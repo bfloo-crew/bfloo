@@ -273,6 +273,35 @@ describe('tree', () => {
     expect(render(lines, 0, 12)).toBe('r\n└─ a_very_long_name_indeed   x\n');
   });
 
+  test('draws a root’s count in parentheses after its bold name, plain', () => {
+    const lines = tree([{ name: 'auth', count: 2, children: [{ name: 'users' }] }]);
+
+    expect(render(lines, 0)).toBe('auth (2)\n└─ users\n');
+    expect(render(lines, 16)).toBe(
+      '\x1b[1mauth\x1b[22m (2)\n\x1b[2m└─ \x1b[22m\x1b[1musers\x1b[22m\n'
+    );
+  });
+
+  test('draws a count of zero as `(0)`, a node with no count as it always was', () => {
+    expect(render(tree([{ name: 'auth', count: 0 }]), 0)).toBe('auth (0)\n');
+    expect(render(tree([{ name: 'auth' }]), 0)).toBe('auth\n');
+  });
+
+  test('counts the count in the width a node’s text lines up after', () => {
+    const lines = tree([
+      { name: 'auth', count: 12, text: ['x'] },
+      { name: 'extensions', text: ['y'] }
+    ]);
+
+    expect(render(lines, 0)).toBe('auth (12)    x\nextensions   y\n');
+  });
+
+  test('keeps the count with its root when the children are laid out in a column per depth', () => {
+    const lines = tree([{ name: 'a', count: 1, children: [{ name: 'b', text: ['t'] }] }], 'depth');
+
+    expect(render(lines, 0)).toBe('a (1)\n└─ b   t\n');
+  });
+
   test('shows a name in the look its span gives, padded by the name it stands for', () => {
     const lines = tree([
       {

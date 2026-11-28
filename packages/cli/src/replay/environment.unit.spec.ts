@@ -16,6 +16,7 @@ function inputWith(rest: Partial<ReplayInput> = {}): ReplayInput {
     repo: '/repo',
     base: 'main~1',
     head: 'main',
+    schemas: ['public'],
     command: 'migrate',
     settings: settingsOf({
       host: 'localhost',

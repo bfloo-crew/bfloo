@@ -46,7 +46,7 @@ export const REVIEW_OPTIONS: CommandOptions = {
     type: 'string',
     value: 'name',
     description:
-      'The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply'
+      'The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply'
   },
   comment: {
     type: 'string',
@@ -72,9 +72,10 @@ export interface ReviewOptions extends PipelineOptions {
    */
   engineVersion?: PostgresMajor;
   /**
-   * The database the run checks, by the config's name rule; left out for none. Whether the config
-   * has it is checked by the run. It is the database the accepted dangers' `database` is matched
-   * to and the record's `database`.
+   * The database the run checks, by the config's name rule; left out for every database. Whether
+   * the config has it is checked by the run (the config is always there, as of 2026-11-28). It is
+   * the database whose `schemas` and `version` the review replays on, the accepted dangers'
+   * `database` is matched to, and the record's `database`.
    */
   database?: string;
   /** The file to write the pull request comment to; left out for none. */

@@ -28,27 +28,29 @@ export type ExitCode = (typeof EXIT_CODES)[number];
  * What a styled span of text is, which decides its look when its stream is in colour (`LOOK_OF`,
  * in `output/terminal.ts`); without colour it is plain text.
  *
- * | Style      | Marks                                                                    |
- * | ---------- | ------------------------------------------------------------------------ |
- * | `path`     | A file or a folder, and a problem's `file:line:column` (`Meaning`)       |
- * | `variable` | An environment variable's name (`Meaning`)                               |
- * | `command`  | A command to run (`Meaning`)                                             |
- * | `key`      | A key in a file, or a problem's key path (`Meaning`)                     |
- * | `name`     | A thing's name, such as a table, a column, a branch (`Meaning`)          |
- * | `heading`  | The help's headings, the environment names of a report                   |
- * | `succeed`  | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it  |
- * | `warn`     | A mark of something to know (⚠)                                          |
- * | `fail`     | A mark of failure (✗)                                                    |
- * | `skip`     | A mark of nothing done (–)                                               |
- * | `skipped`  | The words after a mark of nothing done                                   |
- * | `note`     | A mark of information (•)                                                |
- * | `code`     | A finding's code, at a line's right edge: dim                            |
- * | `dim`      | Secondary text, such as a commit, a note under a line, a footer: dim     |
- * | `together` | Plain text that wrapping keeps whole, such as a code with its meaning    |
+ * | Style          | Marks                                                                    |
+ * | -------------- | ------------------------------------------------------------------------ |
+ * | `path`         | A file or a folder, and a problem's `file:line:column` (`Meaning`)       |
+ * | `variable`     | An environment variable's name (`Meaning`)                               |
+ * | `command`      | A command to run (`Meaning`)                                             |
+ * | `key`          | A key in a file, or a problem's key path (`Meaning`)                     |
+ * | `name`         | A thing's name, such as a table, a column, a branch (`Meaning`)          |
+ * | `heading`      | The help's headings, the environment names of a report                   |
+ * | `succeed`      | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it  |
+ * | `warn`         | A mark of something to know (⚠)                                          |
+ * | `fail`         | A mark of failure (✗)                                                    |
+ * | `skip`         | A mark of nothing done (–)                                               |
+ * | `skipped`      | The words after a mark of nothing done                                   |
+ * | `note`         | A mark of information (•)                                                |
+ * | `code`         | A finding's code, at a line's right edge: dim                            |
+ * | `dim`          | Secondary text, such as a commit, a note under a line, a footer: dim     |
+ * | `together`     | Plain text that wrapping keeps whole, such as a code with its meaning    |
+ * | `dim-together` | Dim text that wrapping keeps whole, such as one item of a dim list       |
  *
- * The `command` style, as `name` and `together`, is never broken across lines.
+ * The `command` style, as `name`, `together` and `dim-together`, is never broken across lines.
  */
-export type Style = Meaning | 'heading' | Ending | 'skipped' | 'note' | 'code' | 'dim' | 'together';
+export type Style =
+  Meaning | 'heading' | Ending | 'skipped' | 'note' | 'code' | 'dim' | 'together' | 'dim-together';
 
 /**
  * The name of a mark: one of the {@link OUTPUT_MARKS}, which say what each means and how it looks.

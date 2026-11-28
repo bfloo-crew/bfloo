@@ -101,8 +101,10 @@ export default [
       variables: ['config', 'project'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       // `manual` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
-      // 2026-11-23), and `output` for the problem list's shape
-      config: ['manual', 'output', 'lib/yaml', 'lib/problems.ts', 'lib/utils'],
+      // 2026-11-23), and `output` for the problem list's shape; `snapshot` for the schemas no one
+      // lists (`OWN_SCHEMAS`, in its `constants.ts`), which the config refuses to name too (as of
+      // 2026-11-28)
+      config: ['manual', 'output', 'lib/yaml', 'lib/problems.ts', 'lib/utils', 'snapshot'],
       // The file of dangers a project accepts (as of 2026-11-23), read and checked as the config
       // is: `config` for the schema's helpers both files share (`strict`, `said`, the naming rule,
       // the schema's issues as problems) and for the name of the config's file in a message, which

@@ -52,7 +52,7 @@ export function pipelineOptions(head: string): CommandOptions {
       type: 'string',
       value: 'image',
       description:
-        "The throwaway PostgreSQL's image; the pinned postgres image of the major the replay needs when left out"
+        "The throwaway PostgreSQL's image; the config's image, else the pinned postgres image of the major the replay needs, when left out"
     }
   };
 }
@@ -80,8 +80,10 @@ export interface PipelineOptions {
   /** The milliseconds each command may run. */
   timeLimit: number;
   /**
-   * The image of the throwaway PostgreSQL bfloo starts, as given; left out for the pinned image of
-   * the major the replay needs, which `replayOrRefuse` chooses (as of 2026-11-25).
+   * The image of the throwaway PostgreSQL bfloo starts, as `--engine-image` gave it; left out for
+   * the config's `image` or the pinned image of the major the replay needs (as of 2026-11-28: a
+   * command chooses the config's, `chooseReviewImage`, and gives `replayOrRefuse` the one chosen,
+   * which chooses the pinned image of the major when it has none).
    */
   engineImage?: string;
 }

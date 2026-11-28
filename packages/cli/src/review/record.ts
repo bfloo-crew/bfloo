@@ -1,8 +1,8 @@
 // The review record built from a run's inputs: counts, the merged left-out list and the outcome
 
-import { byBytes } from '../diff/order.ts';
 import type { Finding } from '../findings/types.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
+import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FAILING_SEVERITIES, FORMAT_VERSION } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
@@ -72,7 +72,8 @@ export function countsOf(findings: readonly RecordFinding[]): RecordCounts {
  * PostgreSQL version it was replayed on (`engineVersion`, as of 2026-11-23), whether the
  * repository has git submodules the replay did not check out (`submodules`, as of 2026-11-23),
  * every change as given, every finding with its sentence, its link and how it was accepted (the entry of
- * the file that accepts it, with whether the entry is new), what the snapshots left out, what a
+ * the file that accepts it, with whether the entry is new), the schemas compared and not and the
+ * references into the ones not (as of 2026-11-28), what the snapshots left out, what a
  * snapshot checks and does not check (`checked` and `notChecked`, as of 2026-11-23), the
  * findings counted by severity and the accepted ones counted, and the outcome. The counts hold
  * every finding, accepted or not; the outcome is `failed` only for a finding that fails the check
@@ -100,6 +101,8 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     database: input.database ?? null,
     engineVersion: input.engineVersion,
     submodules: input.submodules,
+    schemas: input.schemas,
+    references: input.references,
     changes: input.changes,
     findings,
     leftOut: mergedLeftOut(input.baseLeftOut, input.headLeftOut),

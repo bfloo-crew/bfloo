@@ -15,7 +15,7 @@ const CONFIG_PATH = asPath(CONFIG_FILE);
 // A config of two environments: local reaches main and analytics, production main alone
 const CONFIG = (() => {
   const read = readConfig(
-    'databases:\n  main: {}\n  analytics: {}\n' +
+    'databases:\n  main: { schemas: [public] }\n  analytics: { schemas: [public] }\n' +
       'environments:\n' +
       '  local:\n    connections:\n' +
       '      main: { url: { env: DATABASE_URL } }\n' +

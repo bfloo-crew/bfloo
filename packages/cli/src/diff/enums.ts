@@ -1,8 +1,8 @@
 // The changes between the enum types of two snapshots: which are added, removed, renamed or moved,
 // and which of a kept type's labels are added, renamed, removed or put in another order
 
+import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotEnum, SnapshotEnumLabel } from '../snapshot/types.ts';
-import { byBytes } from './order.ts';
 import type { Change, EnumName } from './types.ts';
 
 // One enum type's changes with the place they sort at: its schema, its name, and whether it was

@@ -12,7 +12,8 @@ You need:
 - Docker, running
 - Node and npm
 
-`bfloo review` (steps 1-4) needs no config. Step 5 adds one, because `bfloo gate` reads it.
+`bfloo review` needs the project's Bfloo config, which says which schemas to compare: step 3 writes
+it. Step 5 gives it the address of the database `bfloo gate` reads.
 
 The tutorial uses port `54329` and a container named `bfloo-tutorial`. Both are removed in the last
 step.
@@ -169,6 +170,36 @@ Why: this is the change you want reviewed, a migration that deletes data.
 
 ## 3. Review it
 
+A review needs the project's Bfloo config: it says which schemas to compare. `bfloo init` writes
+it. The `users` table is in `public`, the one schema it offers, so `--yes` takes that without
+asking (on a terminal, `bfloo init` asks, and Enter takes it):
+
+```bash
+bfloo init --yes
+```
+
+```text
+bfloo init · done, with a warning · wrote bfloo/config.yaml
+
+  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make
+
+  database      shop
+  schemas       public
+  environment   local, reads DATABASE_URL from .env (not set yet)
+  • No PostgreSQL address in .env.local, .env.development, .env or your shell
+  ✓ .env added to .gitignore
+
+  Next
+  1. Add DATABASE_URL to .env:
+     DATABASE_URL=postgres://user:password@localhost:5432/database
+  2. bfloo ping   connect, read-only, and check it
+```
+
+`shop` is the database's name in the config: `bfloo init` took it from the project's folder. The
+warning is about the schemas: `bfloo init` never connects to your database, so it cannot read them.
+In a project of your own, list every schema your migrations make. The address comes in step 5; a
+review does not need it. [The config file](config.md) tells every option.
+
 Run the review. `--base` is the branch you would merge into. `--install` runs in each checkout
 before the migration, and `--migrate` is the command that applies your migrations:
 
@@ -181,6 +212,10 @@ bfloo review · failed · 1 danger blocks this pull request
 
   main 6791f70 ──▶ drop-nickname 6987068
   from where drop-nickname branched off main
+
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (1)   drizzle
 
   1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
 
@@ -202,9 +237,9 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
@@ -230,8 +265,10 @@ schema file says.
   [Exit codes](exit-codes.md) lists all of them.
 - `column-dropped` is the finding's code. Its page, [Findings](findings.md#column-dropped), says why
   it matters and what to do instead.
-- The last lines name tables the Bfloo CLI left out of the comparison on purpose: Drizzle's own
-  bookkeeping table.
+- The `Schemas` block says the Bfloo CLI compared only the schemas the config lists, `public`.
+  Drizzle keeps its own bookkeeping table in a schema of its own, `drizzle`, which the config does
+  not list, so it is never read: the block shows it as not compared, and so does the record's
+  `schemas`.
 
 To keep the result, ask for the pull request comment and the review record. Both are files:
 
@@ -249,6 +286,10 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 `main` 6791f70 → `drop-nickname` 6987068
 
 _from where `drop-nickname` branched off `main`_
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
 
 | Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
 | ------- | ---------- | ----------- | -------- |
@@ -278,10 +319,13 @@ dangers:
 ...
 ````
 
-On GitHub it shows as a heading, a table of counts, a line in italics that says what was checked
-and what was not, and one list of findings under each table, so the dangers are the first thing a
-reviewer sees. Below them, two folded sections list every change and the tables left out of the
-comparison. [`bfloo review`](review.md#the-pull-request-comment) describes each part.
+On GitHub it shows as a heading, the schemas compared and those not, a table of counts, a line in
+italics that says what was checked and what was not, and one list of findings under each table, so
+the dangers are the first thing a reviewer sees. Below them, when there are references into schemas
+not compared, a folded section lists the ones the pull request adds (with only unchanged
+references, a single italic line says so); then a folded section lists every change and, when the
+review left tables out of the comparison, a second one, `Tables not compared`, lists them.
+[`bfloo review`](review.md#the-pull-request-comment) describes each part.
 
 `record.json` is the same review for programs. Its start and end:
 
@@ -300,15 +344,19 @@ comparison. [`bfloo review`](review.md#the-pull-request-comment) describes each 
   "database": null,
   "engine_version": "16.15",
   "submodules": false,
+  "schemas": {
+    "compared": ["public"],
+    "not_compared": ["drizzle"],
+    "in_no_database": []
+  },
+  "references": [],
   "changes": [
     ...
   ],
   "findings": [
     ...
   ],
-  "left_out": [
-    ...
-  ],
+  "left_out": [],
   "checked": [
     "tables",
     "columns",
@@ -338,8 +386,10 @@ comparison. [`bfloo review`](review.md#the-pull-request-comment) describes each 
 
 `ref` is the name you gave on the command line, so `base` shows `main` and `head`, which you did not
 give, shows `HEAD`. `commit` is the full hash each one pointed to. `engine_version` is the
-PostgreSQL the migrations were replayed on, and `checked` and `not_checked` say what the review
-compared and what it did not. [JSON output](json.md) describes every field.
+PostgreSQL the migrations were replayed on, `schemas` the schemas the review compared (the ones
+the config lists) and the ones it did not, `references` what the compared tables refer to in
+those (nothing here), and `checked` and `not_checked` say what the review compared and what it did
+not. [JSON output](json.md) describes every field.
 
 Both files are written into the folder; delete them, or ignore them, before the next step.
 
@@ -367,37 +417,16 @@ DATABASE_URL=postgres://postgres:postgres@localhost:54329/shop npx drizzle-kit m
 git switch drop-nickname
 ```
 
-Put the same address in a `.env` file. The Bfloo CLI reads it, and `bfloo init` keeps it out of git:
+Put the same address in a `.env` file, which the config from step 3 reads. `bfloo init` already
+keeps it out of git:
 
 ```bash
 printf 'DATABASE_URL=postgres://postgres:postgres@localhost:54329/shop\n' > .env
 ```
 
-Start the project's Bfloo config. `bfloo init` finds `DATABASE_URL` in `.env` and writes the
-config. On a terminal it asks only about what it cannot guess:
-
-```bash
-bfloo init
-```
-
-```text
-bfloo init · done · wrote bfloo/config.yaml
-
-  database      shop
-  environment   local, reads DATABASE_URL from .env
-  ✓ .env added to .gitignore
-
-  Next
-  1. bfloo env    where each variable comes from
-  2. bfloo ping   connect, read-only, and check it
-```
-
-It made the folder `bfloo/`, holding `config.yaml`. In `database   shop`, `shop` is
-the database's name in the config: `bfloo init` took it from the project's folder.
-
 The config holds the name of the variable, never its value. [The config file](config.md) tells
 every option. In a project of your own you would commit `bfloo/config.yaml` and the changed
-`.gitignore`. The tutorial leaves them uncommitted: the gate reads the config from the folder.
+`.gitignore`. The tutorial leaves them uncommitted: the commands read the config from the folder.
 
 Check where the variable comes from, then that the database can be reached:
 
@@ -434,6 +463,10 @@ bfloo gate · blocked · 1 danger is not accepted
   local matches main 6791f70  ✓ no drift
   main 6791f70 ──▶ drop-nickname 6987068
 
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (1)   drizzle
+
   1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
 
   users
@@ -455,9 +488,9 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
 It exits with code `1`: the deploy is blocked. `✓ no drift` says the database holds exactly what
@@ -478,6 +511,10 @@ bfloo gate · passed · 1 danger accepted
   local matches main 6791f70  ✓ no drift
   main 6791f70 ──▶ drop-nickname 6987068
 
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (1)   drizzle
+
   1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes
 
   users
@@ -486,9 +523,9 @@ bfloo gate · passed · 1 danger accepted
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
 It exits with code `0`: the deploy may go on.

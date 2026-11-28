@@ -18,7 +18,14 @@ import type {
 import type { SnapshotColumn, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
 import { gateRecordOf } from './gate-record.ts';
 import { reviewRecordOf } from './record.ts';
-import type { GateInput, GateRecord, ReviewInput, ReviewRecord, ReviewRevision } from './types.ts';
+import type {
+  GateInput,
+  GateRecord,
+  RecordSchemas,
+  ReviewInput,
+  ReviewRecord,
+  ReviewRevision
+} from './types.ts';
 
 /** Makes a table, in `public` unless another schema is given. */
 export function at(name: string, namespace = 'public'): TableName {
@@ -522,6 +529,13 @@ export const CHANGES: Record<Change['type'], Change> = {
 /** The PostgreSQL version the fixture records were replayed on (as of 2026-11-23). */
 export const REPLAYED_VERSION = '16.11';
 
+/** The schemas of a record whose run compared `public` and saw no other (as of 2026-11-28). */
+export const PUBLIC_ONLY: RecordSchemas = {
+  compared: ['public'],
+  notCompared: [],
+  inNoDatabase: []
+};
+
 /** Makes a revision of a pull request. */
 export function revision(ref: string, commit: string): ReviewRevision {
   return { ref, commit };
@@ -535,6 +549,8 @@ export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
     head: revision('feat/x', 'b'.repeat(40)),
     engineVersion: REPLAYED_VERSION,
     submodules: false,
+    schemas: { ...PUBLIC_ONLY },
+    references: [],
     changes: [],
     findings: [],
     baseLeftOut: [],
@@ -555,6 +571,8 @@ export function recordOf(parts: Partial<ReviewInput> = {}): ReviewRecord {
     head: revision('feat/x', 'b'.repeat(40)),
     engineVersion: REPLAYED_VERSION,
     submodules: false,
+    schemas: { ...PUBLIC_ONLY },
+    references: [],
     changes: [],
     findings: [],
     baseLeftOut: [],

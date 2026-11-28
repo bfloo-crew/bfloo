@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asVariable, say } from '@bfloo/words';
+import { asCommand, asPath, asVariable, say } from '@bfloo/words';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
@@ -13,6 +13,7 @@ import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { matchDangers } from '../../acceptance/match.ts';
 import { readAcceptances } from '../../acceptance/read.ts';
 import type { AcceptedDanger } from '../../acceptance/types.ts';
+import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import type { Finding } from '../../findings/types.ts';
@@ -26,18 +27,30 @@ import {
   found,
   foundEnum,
   foundIndex,
+  PUBLIC_ONLY,
   recordOf,
   revision
 } from '../../review/review.fixtures.ts';
+import type { RecordReference } from '../../review/types.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
-// The direction lines every review of the fixtures' record shows
-const DIRECTION = ['  main aaaaaaa ──▶ feat/x bbbbbbb', '  from where feat/x branched off main'];
+// The direction lines every review of the fixtures' record shows, and under them, after a blank
+// line, its Schemas block: the fixtures' record compared `public` and saw no other schema (as of
+// 2026-11-28)
+const DIRECTION = [
+  '  main aaaaaaa ──▶ feat/x bbbbbbb',
+  '  from where feat/x branched off main',
+  '',
+  '  Schemas',
+  '    ✓ compared (1)   public   (bfloo/config.yaml)'
+];
 
-// The three lines that end every review, after a blank line (as of 2026-11-23): which PostgreSQL it
-// ran on (the fixtures' `16.11`), what was checked and what was not
+// The lines that end every review, after a blank line (as of 2026-11-23): which PostgreSQL it ran
+// on (the fixtures' `16.11`), a blank line, then what was checked and what was not (the footer's
+// groups are a blank line apart, as of 2026-11-28)
 const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
+  '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
@@ -47,6 +60,16 @@ const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
 
 // The line that says where accepting a danger is told, above the line of the findings' page
 const ACCEPT_LINE = `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`;
+
+// A reference of `public.profiles.id` onto `auth.users.id`, which the change adds or does not
+function referenceOf(added: boolean): RecordReference {
+  return {
+    target: { schema: 'auth', name: ['users', 'id'] },
+    from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+    kind: 'foreign_key',
+    added
+  };
+}
 
 // A rule above and below the entries, as a pipe shows it: 30 columns at the narrowest, two in
 const RULE = `  ${'─'.repeat(30)}`;
@@ -208,7 +231,72 @@ describe('renderReview: the direction and the counts', () => {
       findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']]
     });
 
-    expect(linesOf(record)[5]).toBe('  1 change   ✗ 1 danger   ⚠ 0 warnings   • 1 note');
+    expect(linesOf(record)[8]).toBe('  1 change   ✗ 1 danger   ⚠ 0 warnings   • 1 note');
+  });
+});
+
+describe('renderReview: the Schemas block', () => {
+  test('puts the block under the direction and above the counts, the rows’ names in one column', () => {
+    const record = recordOf({
+      schemas: {
+        compared: ['public', 'app'],
+        notCompared: ['auth', 'extensions', 'vault'],
+        inNoDatabase: []
+      }
+    });
+
+    expect(linesOf(record).slice(2, 10)).toEqual([
+      '  main aaaaaaa ──▶ feat/x bbbbbbb',
+      '  from where feat/x branched off main',
+      '',
+      '  Schemas',
+      '    ✓ compared (2)       public · app   (bfloo/config.yaml)',
+      '    – not compared (3)   auth · extensions · vault',
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+  });
+
+  test('marks a typo on its row, says it under the block with the link, and leaves the verdict and the counts', () => {
+    const record = recordOf({
+      schemas: { compared: ['public', 'pubic'], notCompared: ['app'], inNoDatabase: ['pubic'] }
+    });
+
+    expect(linesOf(record).slice(0, 13)).toEqual([
+      'bfloo review · passed · no changes found in what was checked',
+      '',
+      ...DIRECTION.slice(0, 2),
+      '',
+      '  Schemas',
+      '    ✓ compared (2)       public · pubic ⚠ in no database   (bfloo/config.yaml)',
+      '    – not compared (1)   app',
+      '',
+      "  ⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.",
+      `    ${CONFIG_DOCS}`,
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('says no line of a typo when every listed schema is in a database', () => {
+    expect(shown(recordOf())).not.toContain('in none of the databases');
+  });
+
+  test('lists a long list of schemas not compared whole, wrapped under the first name, on a terminal 100 columns wide', () => {
+    const notCompared = Array.from({ length: 24 }, (_, index) => `schema_${index + 10}`);
+
+    const text = render(
+      renderReview(recordOf({ schemas: { ...PUBLIC_ONLY, notCompared } }), {}),
+      0,
+      100
+    );
+
+    expect(text).toContain('· schema_33');
+    expect(text.split('\n').every((line) => line.length <= 100)).toBe(true);
+    expect(
+      text.split('\n').filter((line) => line.startsWith('                          · '))
+    ).not.toEqual([]);
   });
 });
 
@@ -333,7 +421,7 @@ describe('renderReview: the findings', () => {
         found('default-removed', 'note', 'd', { before: '1' }, at('dangers'))
       ]
     });
-    const tables = linesOf(record).filter((line) => /^ {2}\w+$/.test(line));
+    const tables = linesOf(record).filter((line) => /^ {2}\w+$/.test(line) && line !== '  Schemas');
 
     expect(tables).toEqual(['  dangers', '  warns', '  notes_only']);
   });
@@ -737,13 +825,17 @@ describe('renderReview: the footer', () => {
       ]
     });
 
-    expect(shown(record).split('\n').slice(-9)).toEqual([
+    expect(shown(record).split('\n').slice(-11)).toEqual([
       DOCS_LINE,
       '',
-      ...SCOPE,
+      SCOPE[0],
+      '',
       "  Not compared: bfloo.runs (the Bfloo CLI's own table)",
       "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
       '  Not compared: geo (created by the extension postgis)',
+      '',
+      SCOPE[2],
+      SCOPE[3],
       ''
     ]);
   });
@@ -762,7 +854,7 @@ describe('renderReview: the footer', () => {
       `  Not compared: bfloo.t${SHOWN_LEFT_OUT - 1} (the Bfloo CLI's own table)`
     );
     expect(lines.join('\n')).not.toContain(`bfloo.t${SHOWN_LEFT_OUT} `);
-    expect(lines.at(-1)).toBe('  and 2 more');
+    expect(lines.at(-4)).toBe('  and 2 more');
   });
 
   test('says nothing of left-out tables when there are none', () => {
@@ -778,17 +870,18 @@ describe('renderReview: the footer', () => {
       shown(failed, {}, undefined, acceptingFor(failed.findings).accepting)
     ];
 
-    expect(texts.map((text) => text.split('\n').slice(-4))).toEqual(
+    expect(texts.map((text) => text.split('\n').slice(-5))).toEqual(
       texts.map(() => [...SCOPE, ''])
     );
   });
 
-  test('says the version the record holds, directly before the Checked line', () => {
+  test('says the version the record holds, a blank line before the Checked line', () => {
     const lines = shown(recordOf({ engineVersion: '16.4' })).split('\n');
     const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
 
     expect(replayed).toBeGreaterThan(0);
-    expect(lines[replayed + 1]).toStartWith('  Checked:');
+    expect(lines[replayed + 1]).toBe('');
+    expect(lines[replayed + 2]).toStartWith('  Checked:');
   });
 
   test('says where the major came from after the version, when the run says it', () => {
@@ -813,14 +906,50 @@ describe('renderReview: the footer', () => {
     expect(lines).toContain('  Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).');
   });
 
+  test('says the image the config gave after the version and where each came from', () => {
+    const lines = render(
+      renderReview(recordOf({ engineVersion: '17.12' }), {}, undefined, undefined, {
+        source: say`(${asPath('bfloo/config.yaml')})`,
+        image: 'supabase/postgres:17.12.0.002'
+      }),
+      0
+    ).split('\n');
+
+    expect(lines).toContain(
+      '  Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+
+  test('ends with the note of an image not used, after the files written, with the link', () => {
+    const text = render(
+      renderReview(recordOf(), { record: 'out/record.json' }, undefined, undefined, {
+        imageNotUsed: {
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        }
+      }),
+      0
+    );
+
+    expect(text).toEndWith(
+      [
+        '  Wrote the record to out/record.json.',
+        `  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
   test('says no word of a config, and no source, for a run that read it and replayed on the default', () => {
-    const text = shown(recordOf());
+    // The footer only: the Schemas block above it names the config's file, as it always does
+    const text = shown(recordOf()).split('Replayed on')[1] ?? '';
 
     expect(text).not.toContain('config');
     expect(text).not.toContain('(--engine-version)');
   });
 
-  test('puts the three lines after a blank line, below the link and above the tables left out', () => {
+  test('puts the version after a blank line, below the link, then the tables left out, then what was checked', () => {
     const record = recordOf({
       changes: [CHANGES['column-removed']],
       findings: [FINDINGS['column-dropped']],
@@ -831,15 +960,19 @@ describe('renderReview: the footer', () => {
 
     expect(lines[checked - 2]).toBe(DOCS_LINE);
     expect(lines[checked - 1]).toBe('');
-    expect(lines[checked + 3]).toStartWith('  Not compared:');
+    expect(lines[checked + 1]).toBe('');
+    expect(lines[checked + 2]).toStartWith('  Not compared:');
+    expect(lines[checked + 3]).toBe('');
+    expect(lines[checked + 4]).toStartWith('  Checked:');
   });
 
   test('wraps the lines under themselves on a terminal 40 columns wide', () => {
     const lines = render(renderReview(recordOf(), {}), 0, 40).split('\n');
 
-    expect(lines.slice(-8)).toEqual([
+    expect(lines.slice(-9)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
+      '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',
@@ -855,11 +988,16 @@ describe('renderReview: the footer', () => {
     });
 
     expect(
-      shown(record, { comment: 'out/comment.md', record: 'record.json' }).split('\n').slice(-8)
+      shown(record, { comment: 'out/comment.md', record: 'record.json' }).split('\n').slice(-11)
     ).toEqual([
       '',
-      ...SCOPE,
+      SCOPE[0],
+      '',
       "  Not compared: bfloo.runs (the Bfloo CLI's own table)",
+      '',
+      SCOPE[2],
+      SCOPE[3],
+      '',
       '  Wrote the comment to out/comment.md.',
       '  Wrote the record to record.json.',
       ''
@@ -873,6 +1011,49 @@ describe('renderReview: the footer', () => {
     expect(shown(recordOf(), { record: 'record.json' })).toEndWith(
       ['', '  Wrote the record to record.json.', ''].join('\n')
     );
+  });
+
+  test('says the references the change adds and the ones unchanged, with a tree of the added ones', () => {
+    const references = [referenceOf(true), referenceOf(false), referenceOf(false)];
+
+    expect(shown(recordOf({ references })).split('\n').slice(-12)).toEqual([
+      '',
+      SCOPE[0],
+      '',
+      '  References not checked, as their schemas are not compared: 1 this change adds, 2 more unchanged',
+      '    auth (1)',
+      '    └─ users',
+      '       └─ id',
+      '          └─ public.profiles.id   foreign key profiles_id_fkey',
+      '',
+      SCOPE[2],
+      SCOPE[3],
+      ''
+    ]);
+  });
+
+  test('says only what the change adds, when it leaves none unchanged', () => {
+    const text = shown(recordOf({ references: [referenceOf(true)] }));
+
+    expect(text).toContain('compared: 1 this change adds\n    auth (1)');
+    expect(text).not.toContain('unchanged');
+  });
+
+  test('says the unchanged references alone, with no tree, when the change adds none', () => {
+    const text = shown(recordOf({ references: [referenceOf(false), referenceOf(false)] }));
+
+    expect(text).toContain(
+      [
+        '  References not checked, as their schemas are not compared: 2 unchanged',
+        '',
+        SCOPE[2]
+      ].join('\n')
+    );
+    expect(text).not.toContain('auth (');
+  });
+
+  test('says no word of references when the record has none', () => {
+    expect(shown(recordOf())).not.toContain('References');
   });
 
   test('shows the footer dim and a table’s name in the look of a path, in colour', () => {

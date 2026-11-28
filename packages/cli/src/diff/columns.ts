@@ -1,8 +1,8 @@
 // The changes between the columns of one table in two snapshots: which are added, removed,
 // renamed, or kept with other fields
 
+import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';
-import { byBytes } from './order.ts';
 import type { Change, ColumnChanged, ColumnFieldChanges, TableName } from './types.ts';
 
 // A change with the place it sorts at: its column's attnum, then its column's name

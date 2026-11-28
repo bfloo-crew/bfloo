@@ -60,10 +60,11 @@ inputs:
   engine-image:
     description: >-
       The image of a throwaway database the Action starts itself, pinned by digest. Left empty,
-      the Action starts none and the Bfloo CLI starts its own, of the PostgreSQL major the review
-      replays on (needs Docker on the runner). A given image must run that major. Unused when
-      BFLOO_REPLAY_DATABASE_URL is already set in the job's environment (for example by a service
-      container).
+      the Action starts none and the Bfloo CLI starts its own, from the `image` of the project's
+      config, else the pinned image of the PostgreSQL major the review replays on (needs Docker
+      on the runner). A given image must run that major, and wins over the config's `image`,
+      which is then not used (the log says so). Unused when BFLOO_REPLAY_DATABASE_URL is already
+      set in the job's environment (for example by a service container).
     required: false
     default: ''
   engine-version:
@@ -75,8 +76,9 @@ inputs:
     default: ''
   database:
     description: >-
-      The database this run checks, by its name in the project's config; only accepted dangers
-      naming it, or no database, apply.
+      The database this run checks, by its name in the project's config; its schemas, version and
+      image are the ones the review uses, and only accepted dangers naming it, or no database,
+      apply.
     required: false
     default: ''
   github-token:
@@ -221,7 +223,8 @@ runs:
         if [ -n "$ENGINE_VERSION" ]; then args+=(--engine-version "$ENGINE_VERSION"); fi
 
         # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed (a
-        # danger nothing accepts), 2 a wrong call (a bad option, a config with problems), 4 a
+        # danger nothing accepts), 2 a wrong call (a bad option, no config or a config with
+        # problems, databases that list different schemas, none of the listed schemas found), 4 a
         # review that could not be made. What it says on stderr goes to a file first, then to the
         # log
         cd "$WORKING_DIRECTORY"

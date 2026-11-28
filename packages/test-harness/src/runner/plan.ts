@@ -436,6 +436,29 @@ export function skipReport(
 }
 
 /**
+ * Words the opt-in suites a run skipped (as of 2026-11-28): the list the test script prints after
+ * the run, and the note `verify` shows on its Tests line. It is no failure and no warning: the
+ * suites run when a person sets their variable.
+ *
+ * @param lines - What `describeOptIn` logged, one `<spec file> > <suite>: <VARIABLE>=1` per line,
+ * a suite once for each pass or file run that skipped it.
+ * @returns `list`, a heading and a line per suite, once each, in the order first logged; and
+ * `note`, one line.
+ */
+export function optInReport(lines: readonly string[]): { list: string; note: string } {
+  // The suites once each, as the line of a suite skipped again is the same line
+  const suites = [...new Set(lines)];
+  const counted = `${suites.length} opt-in ${suites.length === 1 ? 'suite' : 'suites'} skipped`;
+  return {
+    list: [
+      `${counted}: they run only when their variable is set, never in CI:`,
+      ...suites.map((suite) => `  ${suite}`)
+    ].join('\n'),
+    note: `${counted}: ${suites.length === 1 ? 'it runs' : 'they run'} only when asked`
+  };
+}
+
+/**
  * Says where a package's build leaves the binary: `dist/bfloo`, as `packages/cli/scripts/build.ts`
  * builds it, with `.exe` on Windows.
  *

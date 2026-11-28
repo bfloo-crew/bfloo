@@ -45,9 +45,12 @@
 //    after it, also when a lane fails or the run is stopped, whenever the signal comes. A
 //    container that stopped before PostgreSQL answered has its last lines shown first;
 // 5. it lists the suites it skipped, and notes them for verify's Tests line, then the suites that
-//    wait to run on every major (describePostgres's `waits`), each once. When verify runs the
-//    tests (BFLOO_TEST_PROGRESS), it also writes how many files the lanes of all passes will run,
-//    once, as the first pass starts, and a `lane` line with the lane's file count after each
+//    wait to run on every major (describePostgres's `waits`), each once, then the opt-in suites
+//    skipped for want of their own variable (`describeOptIn`, logged in a file of the run's own,
+//    BFLOO_TEST_OPT_IN_LOG; noted too, and no failure: CI never sets them, as of 2026-11-28).
+//    When verify runs the tests (BFLOO_TEST_PROGRESS), it also writes how many files the lanes
+//    of all passes will run, once, as the first pass starts, and a `lane` line with the lane's
+//    file count after each
 //    lane's `bun test` ends (also when it failed or a signal stopped it), and the setup a line as
 //    each test and each file ends; every line goes through progress-notes.ts. With
 //    BFLOO_TEST_COUNT_ONLY=1 the script ends right after that announcement, with exit code 0, as
@@ -100,6 +103,7 @@ import {
   laneLineOf,
   laneOfPass,
   NOTES_VARIABLE,
+  OPT_IN_LOG_VARIABLE,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
   type PostgresMajor,
@@ -147,6 +151,7 @@ import {
   findSpecFiles,
   inCi,
   lanesOf,
+  optInReport,
   parallelProblem,
   POSTGRES_DOCKERFILE,
   reporterProblem,
@@ -505,6 +510,9 @@ const skip = (kind: 'postgres' | 'tls', reason: string) => {
 // than the primary, where one can be skipped as waiting
 let waitingLog: string | undefined;
 
+// The file describeOptIn logs the opt-in suites it skips in; made by every run that is no count
+let optInLog: string | undefined;
+
 // The folder of the run's lane reports (Bun's JUnit reports), made when the first lane is about to
 // run, so a count only run, which runs none, makes none
 let reportsFolder: string | undefined;
@@ -520,9 +528,12 @@ function reportFile(major: PostgresMajor, lane: typeof QUICK_LANE | typeof CONTA
   return join(reportsFolder, `pg${major}-${lane === QUICK_LANE ? 'quick' : 'container'}.xml`);
 }
 
-// Removes the skip log's folder, the waiting log's and the lane reports', their suites and reports
-// read or no longer wanted
+// Removes the skip log's folder, the waiting log's, the opt-in log's and the lane reports', their
+// suites and reports read or no longer wanted
 const removeLogs = () => {
+  if (optInLog !== undefined) {
+    rmSync(join(optInLog, '..'), { recursive: true, force: true });
+  }
   if (skipping !== undefined) {
     rmSync(join(skipping.log, '..'), { recursive: true, force: true });
   }
@@ -619,6 +630,13 @@ async function startServer(major: PostgresMajor): Promise<void> {
   }
   forwardSignals(true);
   env[POSTGRES_VARIABLE] = JSON.stringify(server);
+}
+
+// The file `describeOptIn` logs the suites it skips in, for the run's end: made by every run that
+// is no count, before any pass starts, whatever the package's specs need
+if (!countOnly) {
+  optInLog = join(mkdtempSync(join(tmpdir(), 'bfloo-test-opt-in-')), 'opt-in.txt');
+  env[OPT_IN_LOG_VARIABLE] = optInLog;
 }
 
 // 2. A package whose specs use PostgreSQL: the checks of Docker and openssl, once, and how a pass
@@ -891,6 +909,8 @@ function suitesLogged(file: string | undefined): string[] {
 const skippedSuites = [...new Set(suitesLogged(skipping?.log))];
 // The suites that wait, as logged, read before the logs go
 const waitingSuites = suitesLogged(waitingLog);
+// The opt-in suites skipped, as logged, read before the logs go
+const optInSuites = suitesLogged(optInLog);
 removeLogs();
 
 // The list for the person, and the note for verify's Tests line when verify runs the tests
@@ -906,6 +926,17 @@ if (skipping !== undefined && skippedSuites.length > 0) {
 // The suites that wait, listed once, each with the TODO that says why
 if (waitingSuites.length > 0) {
   console.log(`\n${waitingReport(waitingSuites)}`);
+}
+
+// The opt-in suites skipped, listed once each with the variable that runs them, and noted for
+// verify's Tests line; no failure, as CI never sets the variables
+if (optInSuites.length > 0) {
+  const { list, note } = optInReport(optInSuites);
+  console.log(`\n${list}`);
+  const notes = process.env[NOTES_VARIABLE];
+  if (notes !== undefined) {
+    appendFileSync(notes, `${note}\n`);
+  }
 }
 
 // 5. A run that failed leaves its log, whose path is the last line the script prints

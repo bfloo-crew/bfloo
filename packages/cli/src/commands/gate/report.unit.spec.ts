@@ -30,10 +30,12 @@ import { exitCodeOf, renderGate } from './report.ts';
 // The line saying where each finding is told, as the report indents it
 const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
 
-// The three lines that end every gate, after a blank line (as of 2026-11-23): which PostgreSQL it
-// ran on (the fixtures' `16.11`), what was checked and what was not
+// The lines that end every gate, after a blank line (as of 2026-11-23): which PostgreSQL it ran
+// on (the fixtures' `16.11`), a blank line, then what was checked and what was not (the footer's
+// groups are a blank line apart, as of 2026-11-28)
 const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
+  '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
@@ -45,6 +47,14 @@ const ACCEPT_LINE = `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`;
 const DEPLOY_LINE =
   '  Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger';
 
+// A reference of `public.profiles.id` onto `auth.users.id`
+const REFERENCE = {
+  target: { schema: 'auth', name: ['users', 'id'] },
+  from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+  kind: 'foreign_key' as const,
+  added: null
+};
+
 // A rule above and below the entries, as a pipe shows it: 30 columns at the narrowest, two in
 const RULE = `  ${'─'.repeat(30)}`;
 
@@ -53,6 +63,10 @@ const MATCHING = [
   '  production matches main aaaaaaa  ✓ no drift',
   '  main aaaaaaa ──▶ feat/x bbbbbbb'
 ];
+
+// The Schemas block of a gate on the fixtures' record, after a blank line: it compared `public`
+// and saw no other schema (as of 2026-11-28)
+const SCHEMAS = ['', '  Schemas', '    ✓ compared (1)   public   (bfloo/config.yaml)'];
 
 // The file of accepted dangers as the report names it
 const FILE = 'bfloo/accepted-dangers.yaml';
@@ -89,6 +103,7 @@ describe('renderGate: the verdict', () => {
         'bfloo gate · passed · nothing blocks this deploy',
         '',
         ...MATCHING,
+        ...SCHEMAS,
         '',
         '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
         '',
@@ -340,7 +355,7 @@ describe('renderGate: the direction and the counts', () => {
       acceptDanger: true
     });
 
-    expect(linesOf(record)[5]).toBe(
+    expect(linesOf(record)[8]).toBe(
       '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note'
     );
   });
@@ -348,7 +363,50 @@ describe('renderGate: the direction and the counts', () => {
   test('says nothing of accepting when no danger was accepted', () => {
     const record = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
 
-    expect(linesOf(record)[5]).toBe('  0 changes   ✗ 1 danger   ⚠ 0 warnings   • 0 notes');
+    expect(linesOf(record)[8]).toBe('  0 changes   ✗ 1 danger   ⚠ 0 warnings   • 0 notes');
+  });
+});
+
+describe('renderGate: the Schemas block', () => {
+  test('puts the block under the two direction lines and above the counts', () => {
+    const record = gateRecordWith({
+      schemas: {
+        compared: ['public', 'app'],
+        notCompared: ['auth', 'extensions', 'vault'],
+        inNoDatabase: []
+      }
+    });
+
+    expect(linesOf(record).slice(2, 10)).toEqual([
+      ...MATCHING,
+      '',
+      '  Schemas',
+      '    ✓ compared (2)       public · app   (bfloo/config.yaml)',
+      '    – not compared (3)   auth · extensions · vault',
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+  });
+
+  test('marks a typo and says it under the block with the link, leaving the verdict as it is', () => {
+    const record = gateRecordWith({
+      schemas: { compared: ['public', 'pubic'], notCompared: [], inNoDatabase: ['pubic'] }
+    });
+
+    expect(linesOf(record).slice(0, 12)).toEqual([
+      'bfloo gate · passed · nothing blocks this deploy',
+      '',
+      ...MATCHING,
+      '',
+      '  Schemas',
+      '    ✓ compared (2)   public · pubic ⚠ in no database   (bfloo/config.yaml)',
+      '',
+      "  ⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.",
+      `    ${CONFIG_DOCS}`,
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+    expect(exitCodeOf(record)).toBe(0);
   });
 });
 
@@ -382,6 +440,7 @@ describe('renderGate: the drift', () => {
         '',
         '  production ≠ main aaaaaaa  ✗ 3 differences',
         '  main aaaaaaa ──▶ feat/x bbbbbbb',
+        ...SCHEMAS,
         '',
         '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
         '',
@@ -536,6 +595,7 @@ describe('renderGate: the findings and the changes', () => {
         'bfloo gate · blocked · 1 danger is not accepted',
         '',
         ...MATCHING,
+        ...SCHEMAS,
         '',
         '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 1 note',
         '',
@@ -1116,7 +1176,7 @@ describe('renderGate: the footer', () => {
     const lines = linesOf(record);
 
     expect(lines).toContain("  Not compared: bfloo.runs (the Bfloo CLI's own table)");
-    expect(lines.at(-1)).toBe('  and 1 more');
+    expect(lines.at(-4)).toBe('  and 1 more');
     expect(render(renderGate(record), 16)).toContain(
       "  \x1b[2mNot compared: \x1b[22m\x1b[36mbfloo.runs\x1b[39m\x1b[2m (the Bfloo CLI's own table)\x1b[22m\n"
     );
@@ -1146,6 +1206,47 @@ describe('renderGate: the footer', () => {
     );
   });
 
+  test('says the image the config gave after the version', () => {
+    const text = render(
+      renderGate(gateRecordWith(), undefined, undefined, undefined, undefined, {
+        image: 'supabase/postgres:17.12.0.002'
+      }),
+      0
+    );
+
+    expect(text).toContain(
+      '  Replayed on PostgreSQL 16.11, on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+
+  test('ends with the major’s note, then the note of an image not used', () => {
+    const text = render(
+      renderGate(
+        gateRecordWith(),
+        undefined,
+        undefined,
+        undefined,
+        { configured: 17, running: 16, database: 'main', environment: 'production' },
+        {
+          imageNotUsed: {
+            image: 'supabase/postgres:17.12.0.002',
+            databases: ['main'],
+            variable: 'BFLOO_REPLAY_DATABASE_URL'
+          }
+        }
+      ),
+      0
+    );
+
+    expect(text).toEndWith(
+      [
+        `  • bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. ${CONFIG_DOCS}`,
+        `  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
   test('draws the note’s mark as a note, the rest dim, in colour', () => {
     const text = render(
       renderGate(gateRecordWith(), undefined, undefined, undefined, {
@@ -1164,12 +1265,13 @@ describe('renderGate: the footer', () => {
   });
 
   test('says nothing of the config when it has no note to give', () => {
-    expect(shown(gateRecordWith())).not.toContain('config');
+    // The footer only: the Schemas block above it names the config's file, as it always does
+    expect(shown(gateRecordWith()).split('Replayed on')[1]).not.toContain('config');
   });
 
   test('says where the record was written, last', () => {
     expect(shown(gateRecordWith(), 'out/record.json')).toEndWith(
-      [...SCOPE, '  Wrote the record to out/record.json.', ''].join('\n')
+      [...SCOPE, '', '  Wrote the record to out/record.json.', ''].join('\n')
     );
   });
 
@@ -1181,20 +1283,56 @@ describe('renderGate: the footer', () => {
       shown(gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true }))
     ];
 
-    expect(texts.map((text) => text.split('\n').slice(-4))).toEqual(
+    expect(texts.map((text) => text.split('\n').slice(-5))).toEqual(
       texts.map(() => [...SCOPE, ''])
     );
   });
 
-  test('says the version the record holds, directly before the Checked line', () => {
+  test('says the version the record holds, a blank line before the Checked line', () => {
     const lines = shown(gateRecordWith({ engineVersion: '16.4' })).split('\n');
     const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
 
     expect(replayed).toBeGreaterThan(0);
-    expect(lines[replayed + 1]).toStartWith('  Checked:');
+    expect(lines[replayed + 1]).toBe('');
+    expect(lines[replayed + 2]).toStartWith('  Checked:');
   });
 
-  test('puts the three lines after a blank line, below the link and above the tables left out', () => {
+  test('says every reference of the replayed head, in a tree for each schema, whatever `added` says', () => {
+    const references = [
+      { ...REFERENCE, added: null },
+      {
+        target: { schema: 'extensions', name: ['citext'] },
+        from: { schema: 'public', table: 'profiles', columns: ['handle'], name: null },
+        kind: 'column_type' as const,
+        added: null
+      }
+    ];
+
+    expect(shown(gateRecordWith({ references })).split('\n').slice(-16)).toEqual([
+      '',
+      SCOPE[0],
+      '',
+      '  References not checked (2), as their schemas are not compared:',
+      '    auth (1)',
+      '    └─ users',
+      '       └─ id',
+      '          └─ public.profiles.id   foreign key profiles_id_fkey',
+      '',
+      '    extensions (1)',
+      '    └─ citext',
+      '       └─ public.profiles.handle   column type',
+      '',
+      SCOPE[2],
+      SCOPE[3],
+      ''
+    ]);
+  });
+
+  test('says no word of references when the record has none', () => {
+    expect(shown(gateRecordWith())).not.toContain('References');
+  });
+
+  test('puts the version after a blank line, below the link, then the tables left out, then what was checked', () => {
     const record = gateRecordWith({
       findings: [FINDINGS['column-dropped']],
       baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
@@ -1204,15 +1342,19 @@ describe('renderGate: the footer', () => {
 
     expect(lines[checked - 2]).toBe(DOCS_LINE);
     expect(lines[checked - 1]).toBe('');
-    expect(lines[checked + 3]).toStartWith('  Not compared:');
+    expect(lines[checked + 1]).toBe('');
+    expect(lines[checked + 2]).toStartWith('  Not compared:');
+    expect(lines[checked + 3]).toBe('');
+    expect(lines[checked + 4]).toStartWith('  Checked:');
   });
 
   test('wraps the lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
     const lines = render(renderGate(gateRecordWith()), 0, 40).split('\n');
 
-    expect(lines.slice(-8)).toEqual([
+    expect(lines.slice(-9)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
+      '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',

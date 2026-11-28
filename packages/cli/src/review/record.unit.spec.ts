@@ -11,7 +11,15 @@ import { FINDINGS_DOCS } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
 import { CHANGES, FINDINGS, found, recordOf } from './review.fixtures.ts';
-import type { AcceptedEntry, RecordFinding, ReviewRecord } from './types.ts';
+import type { AcceptedEntry, RecordFinding, RecordReference, ReviewRecord } from './types.ts';
+
+// A reference of a record: a foreign key of `public.profiles` onto `auth.users (id)`
+const REFERENCE: RecordReference = {
+  target: { schema: 'auth', name: ['users', 'id'] },
+  from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+  kind: 'foreign_key',
+  added: null
+};
 
 // A finding as a record holds it: with its sentence and its link, and `accepted` as given (not
 // accepted, unless said)
@@ -44,6 +52,8 @@ describe('reviewRecordOf', () => {
       database: null,
       engineVersion: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] },
+      references: [],
       changes: [],
       findings: [],
       leftOut: [],
@@ -78,6 +88,15 @@ describe('reviewRecordOf', () => {
   test('holds whether the repository has git submodules, as it was given', () => {
     expect(recordOf({ submodules: true }).submodules).toBe(true);
     expect(recordOf({ submodules: false }).submodules).toBe(false);
+  });
+
+  test('holds the references it was given, in the order it was given them', () => {
+    const references = [
+      { ...REFERENCE, added: true },
+      { ...REFERENCE, kind: 'default' as const, added: false }
+    ];
+
+    expect(recordOf({ references }).references).toEqual(references);
   });
 
   test('holds the database the run checked, or null when it named none', () => {
@@ -339,6 +358,16 @@ describe('reviewRecordOf', () => {
     // Byte order puts capitals, then `_`, before lower case; a locale order would put `_x` first
     expect(record.leftOut.map((item) => item.name)).toEqual(['Zeta', '_x', 'alpha']);
     expect([...names].sort((a, b) => a.localeCompare(b))).not.toEqual(['Zeta', '_x', 'alpha']);
+  });
+
+  test('holds the schemas the run compared and did not, as the run gave them', () => {
+    const schemas = {
+      compared: ['public', 'pubic'],
+      notCompared: ['auth'],
+      inNoDatabase: ['pubic']
+    };
+
+    expect(recordOf({ schemas }).schemas).toEqual(schemas);
   });
 
   test('survives a JSON round trip unchanged', () => {

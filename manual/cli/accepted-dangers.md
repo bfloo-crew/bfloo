@@ -27,11 +27,8 @@ The file is `bfloo/accepted-dangers.yaml`, in the `bfloo/` folder of the project
   untracked or deleted), the text of `review` and `gate` says so above the next step:
   `• bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 01ede3a)`.
   Commit the file, and run it again. The line is not in the comment, the record or `--json`.
-- **`review` finds the `bfloo/` folder from where it runs.** It takes the nearest `bfloo/` folder
-  from the folder you run in up to the root of the repository, and the root's when there is none.
-  `review` needs no config file.
-- **`gate` takes it from the config's project folder.** The folder that holds the `bfloo/config.yaml`
-  it read.
+- **`review` and `gate` read it from the folder that holds the config.** The `bfloo/config.yaml`
+  they read says which project folder it is, wherever in the project you run them from.
 - **A commit with no file accepts nothing, and the Bfloo CLI says nothing about it.**
 
 ## The file
@@ -123,8 +120,8 @@ checks that database, by its name in [the config](config.md):
 - The database of the target environment, for `gate`: the gate knows its name from the config.
 
 A project with one database writes no `database` and passes nothing. Where a config without
-problems is found (always for `gate`, for `review` when the project has one), a `database` that is
-not one of its databases is a problem, with the nearest name.
+problems is found (always, for `review` and `gate`), a `database` that is not one of its databases
+is a problem, with the nearest name.
 
 An entry that names a danger exactly but is for another database does not accept it, and it is easy
 to forget: a review with no `--db` skips every entry that has a `database`. The danger stays
@@ -136,6 +133,9 @@ bfloo review · failed · 1 danger blocks this pull request
 
   main 8dacecd ──▶ drop-nickname d5ebdc3
   from where drop-nickname branched off main
+
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
 
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
@@ -158,9 +158,11 @@ bfloo review · failed · 1 danger blocks this pull request
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 With `--db main` the note ends `this run checks main`; for `gate`, it names the target's database
@@ -183,6 +185,9 @@ bfloo review · passed · 1 danger accepted
   main 35e3b30 ──▶ drop-nickname d1c9b3b
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
@@ -192,9 +197,11 @@ bfloo review · passed · 1 danger accepted
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 `bfloo gate` shows the same, with the target's line, when the commit being deployed holds the
@@ -206,6 +213,9 @@ bfloo gate · passed · 1 danger accepted
   production matches main 35e3b30  ✓ no drift
   main 35e3b30 ──▶ drop-nickname c32038f
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
@@ -215,14 +225,18 @@ bfloo gate · passed · 1 danger accepted
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 In the pull request comment, the same danger reads like this, and the comment asks the reviewer to
 approve only if each reason holds. The reason is shown as written, but made safe: Markdown, HTML,
-links and mentions in it are shown as text.
+links and mentions in it are shown as text. Only the heading, the danger's bullet and the closing
+line are shown here: the comment also holds the direction, the schemas compared, the counts and the
+other findings.
 
 ```markdown
 ## ⚠️ bfloo review: passed: 1 danger accepted
@@ -268,6 +282,9 @@ bfloo review · failed · 1 danger blocks this pull request
   main 8dacecd ──▶ drop-nickname 13b02a8
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
   users
@@ -289,9 +306,11 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The exit code is `1`. What is between the two rules is printed with no bar, as the file holds it, so
@@ -316,6 +335,9 @@ bfloo review · failed · 1 danger blocks this pull request
   main 8dacecd ──▶ drop-nickname 7fba21c
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
   users
@@ -337,9 +359,11 @@ bfloo review · failed · 1 danger blocks this pull request
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 An entry that matches nothing says nothing, except one that names the danger exactly for another
@@ -400,6 +424,9 @@ bfloo review · passed · 1 danger accepted earlier
   main aa424af ──▶ drop-nickname a03b12a
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
@@ -410,9 +437,11 @@ bfloo review · passed · 1 danger accepted earlier
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The check still passes, in yellow. `gate` words the note for what it knows:

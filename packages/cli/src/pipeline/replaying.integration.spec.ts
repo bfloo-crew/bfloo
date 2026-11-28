@@ -57,6 +57,7 @@ function replayOn(
       repo,
       base: 'main~1',
       head: 'main',
+      schemas: ['public'],
       command,
       shell: gitEnvironment(),
       environment: gitEnvironment(),

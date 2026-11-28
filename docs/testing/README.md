@@ -283,6 +283,42 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   package's PostgreSQL server of the pass and the machine: see
   [integration.md](integration.md#speed-and-flakiness) for what that asks of a spec.
 
+### Supabase's image
+
+One spec starts Supabase's own PostgreSQL image, the platform's `auth`, `storage` and `vault`
+schemas and its roles as they are (as of 2026-11-28): `commands/review/supabase.docker.spec.ts`,
+in the container lane. It runs `bfloo review` as a person runs it, on a project whose
+`bfloo/config.yaml` names the image in its `image` key, and holds what a Supabase team relies on:
+the image is ready within the CLI's limit; migrations that refer to `auth.users`, turn on
+row-level security with a policy that calls `auth.uid()` and add a `citext` column replay on it;
+the review passes and compares no table of the platform; the record says `auth`, `extensions` and
+`vault` were not compared and holds the foreign key and the column type as references the change
+adds; and the replay runs as the image's `postgres` role, which is no superuser there.
+
+- **It runs only where `BFLOO_TEST_SUPABASE=1` is set**, exactly `1`: `describeOptIn` of the
+  harness declares it. Without the variable the suite is skipped, and the test script lists it
+  after the run, with the variable that runs it, under a line that counts it ("1 opt-in suite
+  skipped"), and notes it for `verify`'s Tests line. A skipped opt-in suite is no failure, in CI
+  or at home.
+- **CI never runs it**: the image is large, and pulling it on every pull request is billed time
+  for one spec. CI proves the same paths on the plain image instead, on PostgreSQL 15 to 18: the
+  review command's integration spec makes an `auth` schema with `users` and `uid()` by hand, and
+  an `extensions` schema, and replays the same migrations (`test/supabase.fixtures.ts` holds
+  them, for both specs). What only the real image can show, that its roles and schemas are as the
+  spec holds them, is what the local run is for.
+- **How to run it**, with Docker running, after a change to the `image` key's code, to the
+  throwaway's start or to the references, and when Dependabot proposes a new build or tag of the
+  image. The first run pulls it:
+
+  ```sh
+  BFLOO_TEST_SUPABASE=1 bun run --filter @bfloo/cli test src/commands/review/supabase.docker.spec.ts
+  ```
+
+- **Its image is written once**, in `packages/test-harness/supabase.Dockerfile`, one `FROM` line
+  pinned by the digest of the tag's multi-platform index; the spec reads it
+  (`test/supabase.fixtures.ts`), so there is no second constant to keep equal. Nothing is built
+  from the file and no test lane pulls it; Dependabot watches the folder (`.github/dependabot.yml`).
+
 ### The log of a failed run
 
 A run that fails leaves a log, because what a terminal or a hook printed is gone once it scrolls,

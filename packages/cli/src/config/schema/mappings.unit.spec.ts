@@ -13,7 +13,7 @@ const NAME_RULE = "A name is lowercase letters, digits, '-' and '_', starting wi
 function takenInFile(name: string): boolean {
   const text = [
     'databases:',
-    `  "${name}": {}`,
+    `  "${name}": { schemas: [public] }`,
     'environments:',
     '  local:',
     '    connections:',

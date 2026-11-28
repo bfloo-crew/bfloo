@@ -124,7 +124,7 @@ describe('throwawayVersionProblem', () => {
     const problem = throwawayVersionProblem(
       serverOf('16.2'),
       GIVEN,
-      { found: 'started', image: 'postgres:16-alpine' },
+      { found: 'started', image: 'postgres:16-alpine', from: 'option' },
       BY_DATABASE
     );
 
@@ -156,7 +156,7 @@ describe('throwawayVersionProblem', () => {
     const started = throwawayVersionProblem(
       serverOf('18.1'),
       GIVEN,
-      { found: 'started', image: 'postgres:18' },
+      { found: 'started', image: 'postgres:18', from: 'pinned' },
       BY_DEFAULT
     );
     const given = throwawayVersionProblem(serverOf('18.1'), GIVEN, { found: 'given' }, BY_DEFAULT);
@@ -169,7 +169,7 @@ describe('throwawayVersionProblem', () => {
     const problem = throwawayVersionProblem(
       serverOf('18.1'),
       GIVEN,
-      { found: 'started', image: 'postgres:18-alpine' },
+      { found: 'started', image: 'postgres:18-alpine', from: 'option' },
       BY_DEFAULT
     );
 
@@ -184,7 +184,7 @@ describe('throwawayVersionProblem', () => {
     const problem = throwawayVersionProblem(
       serverOf(`${major}.2`),
       GIVEN,
-      { found: 'started', image: `postgres:${major}` },
+      { found: 'started', image: `postgres:${major}`, from: 'option' },
       BY_DEFAULT
     );
 
@@ -197,7 +197,7 @@ describe('throwawayVersionProblem', () => {
     const problem = throwawayVersionProblem(
       serverOf('14.9'),
       GIVEN,
-      { found: 'started', image: 'postgres:14' },
+      { found: 'started', image: 'postgres:14', from: 'option' },
       BY_DEFAULT
     );
 
@@ -214,7 +214,7 @@ describe('throwawayVersionProblem', () => {
     const problem = throwawayVersionProblem(
       serverOf('18.1'),
       GIVEN,
-      { found: 'started', image: 'postgres:18' },
+      { found: 'started', image: 'postgres:18', from: 'option' },
       expected
     );
 
@@ -274,12 +274,42 @@ describe('throwawayVersionProblem', () => {
     const problem = throwawayVersionProblem(
       serverOf('18.1'),
       GIVEN,
-      { found: 'started', image: 'postgres:18' },
+      { found: 'started', image: 'postgres:18', from: 'option' },
       { major: 17, because: { found: 'config', databases: ['main'] } }
     );
 
     expect(plain(problem?.what ?? [])).toBe(
       'the throwaway database is PostgreSQL 18, and bfloo/config.yaml says PostgreSQL 17 for main'
+    );
+    expect(problem?.see?.see).toBe('See every config option:');
+  });
+
+  test('tells a config image to be changed in the config, with the page of the key', () => {
+    const problem = throwawayVersionProblem(
+      serverOf('18.1'),
+      GIVEN,
+      { found: 'started', image: 'supabase/postgres:18.1.0', from: 'config' },
+      BY_OPTION
+    );
+
+    expect(fieldsOf(problem)).toEqual([['image', 'supabase/postgres:18.1.0']]);
+    expect(plain(problem?.next ?? [])).toBe(
+      'change image in bfloo/config.yaml to one of PostgreSQL 17, or give one with --engine-image.'
+    );
+    expect(problem?.next).toContainEqual({ text: 'image', style: 'key' });
+    expect(problem?.see?.see).toBe('See every config option:');
+  });
+
+  test('offers --engine-version and the version key first for a config image that meets the default', () => {
+    const problem = throwawayVersionProblem(
+      serverOf('17.2'),
+      GIVEN,
+      { found: 'started', image: 'supabase/postgres:17.6.1.002', from: 'config' },
+      BY_DEFAULT
+    );
+
+    expect(plain(problem?.next ?? [])).toBe(
+      'say --engine-version 17 to replay on it, write version: 17 beside image in bfloo/config.yaml, change image in bfloo/config.yaml to one of PostgreSQL 16, or give one with --engine-image.'
     );
     expect(problem?.see?.see).toBe('See every config option:');
   });

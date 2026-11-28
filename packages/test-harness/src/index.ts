@@ -23,6 +23,7 @@ export {
   type ServerTls,
   TEST_ROLE_PREFIX
 } from './harness-env.ts';
+export { describeOptIn } from './opt-in.ts';
 export {
   describePostgres,
   forMajor,

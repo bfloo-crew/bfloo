@@ -22,7 +22,7 @@ import type { AcceptedDanger } from './types.ts';
  *
  * @param text - The file's text.
  * @param databases - The names of the config's databases, which an entry's `database` must be one
- * of; left out where no config is known: only the naming rule is checked then.
+ * of; left out for the base's file, whose config is not read: only the naming rule is checked then.
  * @returns The entries, in the order of the file; or every problem in it.
  */
 export function readAcceptances(

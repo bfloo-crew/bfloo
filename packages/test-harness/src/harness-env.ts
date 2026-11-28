@@ -86,6 +86,13 @@ export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
 export const WAITING_LOG_VARIABLE = 'BFLOO_TEST_WAITING_LOG';
 
 /**
+ * The variable holding the file where `describeOptIn` adds each suite it skips for want of its own
+ * variable, one `<spec file> > <suite>: <VARIABLE>=1` per line, for the test script to list once at
+ * the end of the run (as of 2026-11-28). The test script sets it for every run that is not a count.
+ */
+export const OPT_IN_LOG_VARIABLE = 'BFLOO_TEST_OPT_IN_LOG';
+
+/**
  * The variable that sets which PostgreSQL majors the run takes: `all` for every one of
  * {@link POSTGRES_MAJORS}, or one major (`15`, `16`, `17` or `18`). Left out, a whole run (no path
  * filter and no test name pattern among the person's arguments) takes all of them, and a run

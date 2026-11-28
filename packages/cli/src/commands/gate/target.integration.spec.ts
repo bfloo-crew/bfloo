@@ -16,9 +16,10 @@ import { plain } from '@bfloo/words';
 
 import { checkTarget, readTarget } from './target.ts';
 
-// The snapshot the target gives, or the test fails with why not
-async function snapshotOf(settings: Settings) {
-  const read = await readTarget(settings);
+// The snapshot the target gives of the schemas listed (`public` when none are), or the test fails
+// with why not
+async function snapshotOf(settings: Settings, schemas: readonly string[] = ['public']) {
+  const read = await readTarget(settings, schemas);
   if ('problem' in read) throw new Error(plain(failureSentence(read.problem)));
   return read.snapshot;
 }
@@ -32,7 +33,7 @@ async function checkProblemOf(settings: Settings, supported?: VersionRange): Pro
 
 // Why the target can't be read, as a sentence in text; the test fails when it could be
 async function problemOf(settings: Settings): Promise<string> {
-  const read = await readTarget(settings);
+  const read = await readTarget(settings, ['public']);
   if (!('problem' in read)) throw new Error('Expected the target to be unreadable.');
   return plain(failureSentence(read.problem));
 }
@@ -130,6 +131,20 @@ describePostgres(
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
         ]);
+      });
+
+      test('reads only the schemas listed, and says the others the database has', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA auth;
+          CREATE TABLE auth.users (id integer PRIMARY KEY);
+          CREATE TABLE public.profiles (id integer PRIMARY KEY)`);
+
+        const snapshot = await snapshotOf(settingsOf(connection), ['public']);
+
+        expect(snapshot.tables.map((table) => `${table.namespace}.${table.name}`)).toEqual([
+          'public.profiles'
+        ]);
+        expect(snapshot.schemas).toEqual(['auth', 'public']);
       });
 
       test('says a port nothing listens on refused, without the password', async () => {

@@ -99,7 +99,7 @@ export function claimFolder(
  *
  * | File                | Holds                                                     |
  * | ------------------- | --------------------------------------------------------- |
- * | `bfloo/config.yaml` | One database, `main`, in one environment, `local`         |
+ * | `bfloo/config.yaml` | One database, `main`, and its `public` schema, in `local` |
  * | `.env`              | `DATABASE_URL`, the server's address, its password inside |
  * | `.gitignore`        | `.env`                                                    |
  *
@@ -118,7 +118,7 @@ export function makePlayground(folder: string, server: PostgresServer): void {
       '# repository',
       'env_files: [.env]',
       'databases:',
-      '  main: {}',
+      '  main: { schemas: [public] }',
       'environments:',
       '  local:',
       '    connections:',

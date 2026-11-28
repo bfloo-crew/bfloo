@@ -2,7 +2,7 @@
 
 `bfloo init` starts a project: it writes the project's first [config file](config.md) from the
 database address your project already sets, and keeps your `.env` files out of git. Run it once,
-in the folder of your code, before `env`, `ping` or `gate`. `review` needs no config.
+in the folder of your code, before `env`, `ping`, `review` or `gate`.
 
 It never writes a value. The config it makes says where a variable's value is read from, by the
 variable's name. A password, or an address with one, stays in your `.env` file or your shell.
@@ -74,12 +74,19 @@ then it is `.env.local` too. The report tells you to add the variable there.
 
 ### What it asks
 
-On a terminal, it asks up to three questions, on stderr:
+On a terminal, it asks up to four questions, on stderr:
 
 1. Which address, when more than one was found. Press Enter for the first.
 2. Which variable will hold the address, when none was found. Enter takes the default.
-3. `Write it?`, after showing the plan. `y` or Enter writes, `n` stops, `e` lets you change the
-   names. The question is not asked with `--dry-run`.
+3. Which schemas the Bfloo CLI should compare, offering `public`: the names separated by commas, or
+   Enter for `public`. List every schema your migrations make: `bfloo init` never connects to your
+   database, so it cannot read them for you. A name the config refuses (one starting with `pg_`,
+   `information_schema` or `bfloo`), an empty one or one listed twice is asked again, with why. A
+   name is taken as typed, apart from the spaces around it, which are dropped (a capital, a quote or
+   a space inside it stay); one that holds a comma is written in the file instead.
+4. `Write it?`, after showing the plan. `y` or Enter writes, `n` stops, `e` lets you change the
+   names and the schemas: it asks them again, with the schemas you gave as the default, then shows
+   the plan again. The question is not asked with `--dry-run`.
 
 If you answer no, or the input ends, it prints `– Nothing written: you answered no` on stderr and
 exits 1.
@@ -91,6 +98,8 @@ It asks nothing, and takes the first guess, when any of these holds:
 - The `CI` variable is set to anything but nothing, `0` or `false`.
 
 Without a terminal, when no address is found, it uses the default variable and tells you to set it.
+It writes `schemas: [public]`, and says in its report that the list is a starting point to check,
+not something it read from your database ([The schemas](#the-schemas)).
 
 ### What it writes
 
@@ -109,7 +118,10 @@ The config for a project in a folder named `shop`, whose address is in `.env.loc
 
 # Each database, by a name you choose: each environment below says how to reach it.
 databases:
-  shop: {}
+  shop:
+    # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.
+    schemas:
+      - public
 
 # Where the databases run: how each environment reaches them, by name.
 environments:
@@ -126,9 +138,28 @@ environments:
         url: { env: DATABASE_URL }
 ```
 
-The database is written as its name, `shop: {}`: `bfloo init` does not connect to your database, so
-it writes none of the database's own keys (`version`, which tells `bfloo review` the
-PostgreSQL major to replay on, is yours to add, see [the config file](config.md#databases)).
+The database is written with its `schemas`, the one key every database needs ([The
+schemas](#the-schemas)). `bfloo init` does not connect to your database, so it writes none of the
+database's other keys (`version`, which tells `bfloo review` the PostgreSQL major to replay on, is
+yours to add, see [the config file](config.md#databases)).
+
+### The schemas
+
+The schemas are the ones the Bfloo CLI compares, so the list should hold every schema your
+migrations make. `bfloo init` can't know them, as it never connects to your database:
+
+- On a terminal it asks, offering `public`, and writes what you answer, in the order you give it.
+- Without a terminal, or with `--yes` or `--json`, it writes `schemas: [public]`. That is a starting
+  point, not something read from your database, and the report says so in a warning. In `--json`,
+  `schemas.source` is `starting_point`, where it is `asked` for names you answered.
+- Check the list before you rely on it: a schema it leaves out is not compared. The rules a name
+  keeps to are in [the config file](config.md#databases).
+
+The text report's warning reads:
+
+```text
+⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make
+```
 
 An address in parts is written as `host`, `port`, `name`, `user` and `password` keys, each reading
 its variable. When the variables come from your shell alone, no `env_files` key is written. For
@@ -188,6 +219,7 @@ option is the exception: it is still text on stderr.
   "written": true,
   "engine": { "name": "postgresql" },
   "database": "shop",
+  "schemas": { "names": ["public"], "source": "starting_point" },
   "environment": "local",
   "connection": {
     "found": "files",
@@ -215,6 +247,8 @@ option is the exception: it is still text on stderr.
 | `written`                 | boolean          | `false` with `--dry-run`.                                                                                                                                     |
 | `engine`                  | object           | `name` is `postgresql`; it has no version, as `init` never connects.                                                                                          |
 | `database`                | string           | The database's name.                                                                                                                                          |
+| `schemas.names`           | array of strings | The schemas the config lists for the database. Never read from the database: `init` never connects.                                                           |
+| `schemas.source`          | string           | `asked` when you answered the question, `starting_point` when `init` wrote `public` for you to check.                                                         |
 | `environment`             | string           | The environment's name.                                                                                                                                       |
 | `connection.found`        | string           | Where the address was found: `files`, `shell` or `none`.                                                                                                      |
 | `connection.variables`    | array of strings | The variables the config reads. With `none`, the one you are to set.                                                                                          |
@@ -245,9 +279,12 @@ bfloo init
 ```
 
 ```text
-bfloo init · done · wrote bfloo/config.yaml
+bfloo init · done, with a warning · wrote bfloo/config.yaml
+
+  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make
 
   database      shop
+  schemas       public
   environment   local, reads DATABASE_URL from .env.local
   ✓ .gitignore made, with .env.local
 
@@ -257,8 +294,9 @@ bfloo init · done · wrote bfloo/config.yaml
 ```
 
 The first line is the verdict (`done`, `dry run`, or `done, with a warning`) and what was written.
-Under it come what the config holds, a mark for each step taken on `.gitignore` or found on the
-way, and the next steps, numbered.
+Under it come the warnings, what the config holds, a mark for each step taken on `.gitignore` or
+found on the way, and the next steps, numbered. Run on a terminal, where you were asked which
+schemas to compare, it has no warning about them.
 
 ### See what it would write
 
@@ -269,7 +307,10 @@ bfloo init --dry-run
 ```text
 bfloo init · dry run · would write bfloo/config.yaml
 
+  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make
+
   database      shop
+  schemas       public
   environment   local, reads DATABASE_URL from .env.local
   – Would add .env.local to .gitignore
 
@@ -279,7 +320,10 @@ bfloo init · dry run · would write bfloo/config.yaml
   │
   │ # Each database, by a name you choose: each environment below says how to reach it.
   │ databases:
-  │   shop: {}
+  │   shop:
+  │     # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.
+  │     schemas:
+  │       - public
   │
   │ # Where the databases run: how each environment reaches them, by name.
   │ environments:
@@ -307,8 +351,12 @@ With `DATABASE_URL` in `.env.local` and `POSTGRES_URL` in `.env`, on a terminal:
   1  DATABASE_URL in .env.local
   2  POSTGRES_URL in .env
 ›
+List every schema your migrations make: bfloo review and bfloo gate compare these and no others.
+bfloo init never connects to your database, so it can't read them for you.
+? Which schemas should bfloo compare? (separate several with commas) (public) public, app
 bfloo init will write bfloo/config.yaml
   database      shop
+  schemas       public and app
   environment   local, reads DATABASE_URL from .env.local
   .gitignore    gets .env.local
 ? Write it? (Y/n, e to edit) y
@@ -321,8 +369,9 @@ bfloo init · done · wrote bfloo/config.yaml
   2. bfloo ping   connect, read-only, and check it
 ```
 
-Pressing Enter at the first question took the first address. Without a terminal, or with `--yes`,
-the same address is taken without asking, and the report adds a line:
+Pressing Enter at the first question took the first address, and the schemas were typed. Without a
+terminal, or with `--yes`, the same address is taken without asking, `public` is the schemas, and
+the report adds a line:
 
 ```text
 • Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it
@@ -335,9 +384,12 @@ bfloo init
 ```
 
 ```text
-bfloo init · done · wrote bfloo/config.yaml
+bfloo init · done, with a warning · wrote bfloo/config.yaml
+
+  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make
 
   database      shop
+  schemas       public
   environment   local, reads DATABASE_URL from .env (not set yet)
   • No PostgreSQL address in .env.local, .env.development, .env or your shell
   ✓ .gitignore made, with .env
@@ -359,9 +411,11 @@ bfloo init --dir apps/api --db orders --env staging --no-gitignore
 ```text
 bfloo init · done, with a warning · wrote apps/api/bfloo/config.yaml
 
+  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in apps/api/bfloo/config.yaml, and list every schema your migrations make
   ⚠ Left apps/api/.gitignore alone (--no-gitignore): add .env.local to it
 
   database      orders
+  schemas       public
   environment   staging, reads DATABASE_URL from .env.local
 
   Next, in apps/api:

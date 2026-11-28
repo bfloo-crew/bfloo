@@ -1,10 +1,11 @@
-// `judge`, `madeNoTables` and `replayOrRefuse`: what both commands do between finding the commits
-// and building their record: the snapshots compared as one database, the findings, the accepted
-// dangers matched to them and each snapshot's left-out tables and the server's version carried
-// along; a replay that made no tables, in all the combinations of tables and left-out tables at
-// the two commits; and a replay that can't be made, or a throwaway on another major than the one
-// expected, ends the run as a refusal, in the form asked for, the checklist finished first; and
-// the image a started throwaway comes from, the person's or the expected major's
+// `judge`, `madeNoTables`, `noTablesRefusal` and `replayOrRefuse`: what both commands do between
+// finding the commits and building their record: the snapshots compared as one database, the
+// findings, the accepted dangers matched to them and each snapshot's left-out tables and the
+// server's version carried along; a replay that made no tables in the schemas compared, in all the
+// combinations of tables and left-out tables at the two commits, and the refusal it ends with; and
+// a replay that can't be made, or a throwaway on another major than the one expected, ends the run
+// as a refusal, in the form asked for, the checklist finished first; and the image a started
+// throwaway comes from, the person's or the expected major's
 
 import { describe, expect, test } from 'bun:test';
 
@@ -20,7 +21,7 @@ import { recordedProgress } from '../test/progress.fixtures.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import { checklistOf } from './checklist.ts';
 import { POSTGRES_IMAGES } from './constants.ts';
-import { judge, madeNoTables, replayOrRefuse } from './judge.ts';
+import { judge, madeNoTables, noTablesRefusal, replayOrRefuse } from './judge.ts';
 import type { ReplayedOn, ServerReader } from './replaying.ts';
 import { throwawayOf } from './repository.ts';
 import type { ExpectedMajor } from './types.ts';
@@ -71,13 +72,25 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // own name
 const DROPPED: ReplayedOn = {
   engineVersion: '16.11',
-  before: ranWith({ tables: [USERS], enums: [], leftOut: [leftOutNamed('_before')] }),
-  after: ranWith({ tables: [], enums: [], leftOut: [leftOutNamed('_after')] })
+  before: ranWith({
+    tables: [USERS],
+    enums: [],
+    leftOut: [leftOutNamed('_before')],
+    schemas: [],
+    references: []
+  }),
+  after: ranWith({
+    tables: [],
+    enums: [],
+    leftOut: [leftOutNamed('_after')],
+    schemas: [],
+    references: []
+  })
 };
 
 // A snapshot that holds the given tables and left-out tables, and no enum type
 function snapshotOf(tables: SnapshotTable[], leftOut: SnapshotLeftOut[]): Snapshot {
-  return { tables, enums: [], leftOut };
+  return { tables, enums: [], leftOut, schemas: [], references: [] };
 }
 
 // An accepted-dangers file with the entries given, at the repository's root
@@ -118,7 +131,13 @@ describe('judge', () => {
     const renamed: ReplayedOn = {
       engineVersion: '16.11',
       before: DROPPED.before,
-      after: ranWith({ tables: [{ ...USERS, name: 'people' }], enums: [], leftOut: [] })
+      after: ranWith({
+        tables: [{ ...USERS, name: 'people' }],
+        enums: [],
+        leftOut: [],
+        schemas: [],
+        references: []
+      })
     };
 
     const judged = judge({ replayed: renamed, file: fileWith([]) });
@@ -198,6 +217,7 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
       timeLimit: 60_000
     },
     expected: EXPECTED_SIXTEEN,
+    schemas: ['public'],
     repo: '/',
     startCommit: 'a'.repeat(40),
     headCommit: 'b'.repeat(40),
@@ -342,38 +362,101 @@ describe('madeNoTables', () => {
     };
   }
 
+  // `madeNoTables` for the schemas compared, `public` unless given
+  function noTables(replayed: Replayed, schemas: readonly string[] = ['public']): boolean {
+    return madeNoTables(replayed, schemas);
+  }
+
   test('is true when neither commit holds a table or a left-out table', () => {
-    expect(madeNoTables(replayWith({}, {}))).toBe(true);
+    expect(noTables(replayWith({}, {}))).toBe(true);
   });
 
   test('is false for a first migration: nothing at the base, a table at the head', () => {
-    expect(madeNoTables(replayWith({}, { tables: [USERS] }))).toBe(false);
+    expect(noTables(replayWith({}, { tables: [USERS] }))).toBe(false);
   });
 
   test('is false for tables at the base and none at the head, which is a real change', () => {
-    expect(madeNoTables(replayWith({ tables: [USERS] }, {}))).toBe(false);
+    expect(noTables(replayWith({ tables: [USERS] }, {}))).toBe(false);
   });
 
   test('is false for tables at both commits', () => {
-    expect(madeNoTables(replayWith({ tables: [USERS] }, { tables: [USERS] }))).toBe(false);
+    expect(noTables(replayWith({ tables: [USERS] }, { tables: [USERS] }))).toBe(false);
   });
 
   test('is false for a project whose tool made only its own bookkeeping table, at the head', () => {
-    expect(madeNoTables(replayWith({}, { leftOut: [leftOutNamed('_prisma_migrations')] }))).toBe(
-      false
-    );
+    expect(noTables(replayWith({}, { leftOut: [leftOutNamed('_prisma_migrations')] }))).toBe(false);
   });
 
   test('is false for a left-out table at the base alone', () => {
-    expect(madeNoTables(replayWith({ leftOut: [leftOutNamed('_prisma_migrations')] }, {}))).toBe(
-      false
-    );
+    expect(noTables(replayWith({ leftOut: [leftOutNamed('_prisma_migrations')] }, {}))).toBe(false);
   });
 
   test('is false for a left-out table at both commits and no table at either', () => {
     const left = [leftOutNamed('_prisma_migrations')];
 
-    expect(madeNoTables(replayWith({ leftOut: left }, { leftOut: left }))).toBe(false);
+    expect(noTables(replayWith({ leftOut: left }, { leftOut: left }))).toBe(false);
+  });
+
+  test('does not count a table in a schema that is not compared', () => {
+    const elsewhere = { ...USERS, namespace: 'other' };
+
+    expect(noTables(replayWith({}, { tables: [elsewhere] }))).toBe(true);
+  });
+
+  test('does not count a table in bfloo’s own namespace for one the migrations made', () => {
+    const own: SnapshotLeftOut = { namespace: 'bfloo', name: 'lock', why: 'bfloo' };
+    const held = { ...USERS, namespace: 'bfloo' };
+
+    expect(noTables(replayWith({ leftOut: [own] }, { leftOut: [own], tables: [held] }))).toBe(true);
+  });
+
+  test('counts a table in any of the schemas compared', () => {
+    const app = { ...USERS, namespace: 'app' };
+
+    expect(noTables(replayWith({}, { tables: [app] }), ['public', 'app'])).toBe(false);
+  });
+});
+
+describe('noTablesRefusal', () => {
+  // What the refusal says for a replay with the tables given at the head and none at the base
+  function refusalFor(
+    after: SnapshotTable[],
+    format: 'text' | 'json' = 'text',
+    checklistShown = false
+  ): Outcome | undefined {
+    return noTablesRefusal({
+      replayed: { before: ranWith(snapshotOf([], [])), after: ranWith(snapshotOf(after, [])) },
+      schemas: ['public'],
+      options: { start: 'main', migrate: 'true' },
+      startCommit: 'a'.repeat(40),
+      headCommit: 'b'.repeat(40),
+      headName: 'feature',
+      format,
+      command: 'review',
+      checklistShown
+    });
+  }
+
+  test('gives nothing when the replay made a table in the schemas compared', () => {
+    expect(refusalFor([USERS])).toBeUndefined();
+  });
+
+  test('ends a replay that made none with exit code 4 and says the migrate command did nothing', () => {
+    const outcome = refusalFor([]);
+
+    expect(outcome?.exitCode).toBe(4);
+    expect(render(outcome?.stderr ?? [], 0)).toContain('the migrate command made no tables');
+  });
+
+  test('starts the error with a blank line after a shown checklist, and not otherwise', () => {
+    expect(refusalFor([], 'text', true)?.stderr[0]).toEqual([]);
+    expect(refusalFor([], 'text', false)?.stderr[0]).not.toEqual([]);
+  });
+
+  test('says it as a replay_failed problem with --json', () => {
+    const outcome = refusalFor([], 'json');
+
+    expect(outcome?.stdout.join('\n')).toContain('"kind":"replay_failed"');
   });
 });
 

@@ -1,4 +1,5 @@
-// The one order the diff sorts names in, the one PostgreSQL's snapshot is read in
+// The one order names are sorted in, the one PostgreSQL's snapshot is read in: the diff, the review
+// and the snapshot's own references sort by it
 
 /**
  * Compares two names by their UTF-8 bytes, as the snapshot's `COLLATE "C"` does, never by a

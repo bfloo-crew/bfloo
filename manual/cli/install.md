@@ -10,6 +10,7 @@ need access to clone it.
 | You want to run             | You need                                                                    |
 | --------------------------- | --------------------------------------------------------------------------- |
 | `bfloo init`, `env`, `ping` | nothing more: `init` writes the config that `env` and `ping` read           |
+| `bfloo review`, `gate`      | the project's `bfloo/config.yaml`, which `bfloo init` writes                |
 | `bfloo review`, `gate`      | git, with the project's repository checked out                              |
 | `bfloo review`, `gate`      | Docker, unless `BFLOO_REPLAY_DATABASE_URL` points at a throwaway one        |
 | `bfloo ping`, `gate`        | a PostgreSQL 15 to 18 database to connect to (the target), reachable by you |

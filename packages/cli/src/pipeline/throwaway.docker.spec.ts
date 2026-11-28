@@ -134,6 +134,7 @@ describePostgres('replayShown, a started throwaway on another major than expecte
           repo: '/',
           base: 'a',
           head: 'b',
+          schemas: ['public'],
           command: 'true',
           shell: dockerShell(),
           environment: {},
@@ -165,6 +166,52 @@ describePostgres('replayShown, a started throwaway on another major than expecte
     },
     START
   );
+
+  test(
+    'tells the config to be changed when the image came from its image key',
+    async () => {
+      const replayed = await replayShown(
+        {
+          repo: '/',
+          base: 'a',
+          head: 'b',
+          schemas: ['public'],
+          command: 'true',
+          shell: dockerShell(),
+          environment: {},
+          timeLimit: 5000
+        },
+        { start: true },
+        {
+          image: PINNED_IMAGE,
+          from: 'config',
+          expected: { major: 16, because: { found: 'default' } }
+        },
+        undefined,
+        { base: 'main', startWord: 'base', head: 'feature' },
+        () =>
+          Promise.resolve({
+            server: {
+              versionNumber: 170_001,
+              version: '17.1',
+              role: 'postgres',
+              database: 'postgres',
+              superuser: true,
+              tls: null
+            }
+          })
+      );
+      const left = await throwawayContainers();
+
+      expect('problem' in replayed && replayed.kind).toBe('no_database');
+      expect('problem' in replayed && plain(replayed.problem.next)).toContain(
+        'write version: 17 beside image in bfloo/config.yaml'
+      );
+      expect('problem' in replayed && replayed.problem.see?.see).toBe('See every config option:');
+      expect(left).toEqual([]);
+    },
+    START
+  );
 });
 
 // What a review's replay ends with when `--engine-image` is the pinned PostgreSQL 18 while 16 is
@@ -180,6 +227,7 @@ async function refusedOnEighteen(marker: string): Promise<Outcome> {
       engineImage: PINNED_IMAGES[18]
     },
     expected: { major: 16, because: { found: 'default' } },
+    schemas: ['public'],
     repo: '/',
     startCommit: 'a'.repeat(40),
     headCommit: 'b'.repeat(40),

@@ -13,11 +13,14 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    `bfloo review`, it is the commit where the head branched off `--base` (`git merge-base`), so the
    review shows what the pull request adds, not what the base branch gained meanwhile. For
    `bfloo gate`, it is `--deployed`, the commit running on the target, used as given.
-2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
-   does, because your migrations would run on someone's data. It also reads the server's version,
-   in full (`16.15`), before any of your commands runs, and refuses a major version other than the
-   one the replay is meant for: the database's own for `bfloo gate`; for `bfloo review`, the one
-   `--engine-version`, the config's `version` or the database given names, else 16
+2. It checks that the throwaway database holds no tables in the schemas the config lists (the ones
+   compared). It refuses to replay on a database that does, because your migrations would run on
+   someone's data, and names every table it found. A table in another schema, such as one a
+   platform keeps for itself, is not looked for: the guard covers the schemas compared only. It
+   also reads the server's version, in full (`16.15`), before any of your commands runs, and
+   refuses a major version other than the one the replay is meant for: the database's own for
+   `bfloo gate`; for `bfloo review`, the one `--engine-version`, the config's `version` or the
+   database given names, else 16
    ([which major a review replays on](review.md#which-postgresql-major-it-replays-on)), so a change
    is judged by the PostgreSQL it will meet. The version is shown in
    the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `engine_version`.
@@ -46,12 +49,12 @@ command may run as long as `--time-limit` allows, 10 minutes when left out.
 
 The throwaway database is one of two:
 
-- The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty and
-  separate from your target. The Bfloo CLI leaves it as the migrations made it.
-- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--engine-image`, the pinned image
-  of the major the replay needs when left out: for a review the one it replays on, 16 unless told
-  otherwise ([`review`](review.md#which-postgresql-major-it-replays-on)); your database's major for
-  a gate).
+- The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty in the
+  schemas compared and separate from your target. The Bfloo CLI leaves it as the migrations made it.
+- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--engine-image`, else the config's
+  `image`, else the pinned image of the major the replay needs: for a review the one it replays
+  on, 16 unless told otherwise
+  ([`review`](review.md#which-postgresql-major-it-replays-on)); your database's major for a gate).
   It listens on `127.0.0.1` only, with a password made for the run, and is removed when the run
   ends.
 
@@ -70,6 +73,9 @@ A snapshot is the structure of a database, read from PostgreSQL's catalogs, in m
 - Indexes.
 - Enum types and their labels.
 
+It reads these in the schemas the config lists for the database ([`schemas`](config.md#databases))
+and in no others.
+
 Each object is read with PostgreSQL's own ids (its `oid`). In one database, an id follows an object
 through a rename, so a table or column renamed is told from one dropped and added again. The
 review compares the base and the head on one database, so it can use them.
@@ -78,23 +84,61 @@ A snapshot does not read:
 
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
 - Views, functions, triggers, sequences, row-security policies, roles and grants.
-- Schemas.
+- Schemas the config does not list, and all that is in them, so a platform's own schemas never
+  show as a change or as drift. The snapshot knows their names, which the report's `Schemas` block
+  lists as not compared and the record as `not_compared`
+  ([JSON output](json.md#the-schemas-a-run-compared)); what the objects it reads refer to in them
+  is [listed as references not checked](#references-into-schemas-not-compared).
 - Objects that an extension created.
 
 A migration that changes only what a snapshot does not read produces no finding, so a pass says
 nothing of it. A review that finds nothing says so only for what was checked
 (`no destructive or risky steps found in what was checked`), and every report of `bfloo review` and
-`bfloo gate`, whatever its outcome, states both lists. The text ends with two dim lines, after a
-third that names the PostgreSQL the migrations were replayed on; the pull request comment has them
-in one line in italics under the counts, the version as its last sentence; and the record holds
+`bfloo gate`, whatever its outcome, states both lists. The text's footer holds, in groups a blank
+line apart and in this order: the line that names the PostgreSQL the migrations were replayed on,
+the references not checked (when there are any), a line for each table left out (when there are
+any), and the two dim lines `Checked:` and `Not checked:`. The pull request comment has the two
+lists in one line in italics under the counts, the version as its last sentence. The record holds
 them as `checked` and `not_checked`, each a list of names that do not change
-([JSON output](json.md)), with the version as `engine_version`:
+([JSON output](json.md)), with the version as `engine_version`. A report that has no references
+and leaves no table out ends:
 
 ```text
 Replayed on PostgreSQL 16.15.
+
 Checked: tables, columns, constraints, indexes and enum types.
 Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
+
+### References into schemas not compared
+
+A snapshot also notes what the tables it reads refer to in a schema that is not compared: a foreign
+key to `auth.users`, a column whose type is `citext` made in `extensions`, a default that calls a
+function in `util`. It reads them from PostgreSQL's dependency records, never from the text of a
+definition, so a type that prints without its schema (`extensions` is on Supabase's search path) is
+still found in the schema it lives in. A reference names what refers (a table, with the columns
+when it is a column's or a foreign key's, and the name of the constraint or index when it is one's),
+what is referred to (its schema, and its name in parts: a table and its column, a type, a function
+with its argument types) and how it refers, in one of eleven kinds:
+
+| The words              | What refers, and how                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `foreign key <name>`   | A foreign key points at a table there, and at its columns                                                                                                 |
+| `column type`          | A column's type is made there; for an array, its element's type, and for a domain made in a compared schema, its base type                                |
+| `default`              | A column's default uses something there: a function, a type or a sequence                                                                                 |
+| `generated expression` | A generated column's expression uses something there                                                                                                      |
+| `collation`            | A column's collation is made there                                                                                                                        |
+| `check <name>`         | A check constraint's expression uses something there                                                                                                      |
+| `index <name>`         | An index uses something there: an operator class, a collation, an expression or a predicate                                                               |
+| `partition`            | The table is a partition of a table there                                                                                                                 |
+| `inherits`             | The table inherits from a table there (`INHERITS`)                                                                                                        |
+| `table type`           | The table is a typed table (`CREATE TABLE ... OF`), its type made there                                                                                   |
+| `depends on it`        | Any other dependency PostgreSQL records, such as an exclusion constraint's operator or a partition key's expression, so that no reference is ever dropped |
+
+What an identity or serial column makes for itself, and anything on a table an extension created,
+are not references. A reference is not a finding and changes no verdict: it says what a pass leaves
+to the schemas the run did not compare. The record lists every reference of the head as
+`references` ([JSON output](json.md#the-references-into-schemas-not-compared)).
 
 ### Tables it leaves out
 
@@ -146,7 +190,9 @@ its snapshot after the replay. It opens a transaction that is `READ ONLY` and `R
 sets a time limit for each statement, reads, and rolls back. PostgreSQL itself refuses a write in
 that transaction, and `REPEATABLE READ` gives every query in the read one moment of the database.
 The read takes no lock on your tables beyond the shared lock any query takes. The target must run
-PostgreSQL 15 to 18.
+PostgreSQL 15 to 18. It reads the schemas the config lists for the target's database, as the
+replay does, so what a platform keeps in other schemas is never drift, and a listed schema the
+target has that your migrations never make is.
 
 Drift is a difference between the target and what your deployed commit (`--deployed`) makes. The
 gate compares the snapshot of the throwaway after the deployed commit's migrations with the

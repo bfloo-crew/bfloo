@@ -22,6 +22,7 @@ import {
 import { render } from '../../output/terminal.ts';
 import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
+import { SOUND } from '../../test/config.fixtures.ts';
 import { dockerShell, PINNED_IMAGE, throwawayContainers } from '../../test/docker.fixtures.ts';
 import { type RecordedProgress, recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
@@ -64,6 +65,8 @@ function addingATable(): string {
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'commit');
   };
+  // The project's config, which a review needs (as of 2026-11-28)
+  commit('bfloo/config.yaml', SOUND);
   commit('migrations/001.sql', 'CREATE TABLE users (id integer PRIMARY KEY);');
   commit('migrations/002.sql', 'CREATE TABLE posts (id integer PRIMARY KEY);');
   return repo;

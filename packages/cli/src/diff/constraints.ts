@@ -1,10 +1,10 @@
 // The changes between the constraints of one table in two snapshots: which are added, removed,
 // renamed, made again as the same rule, or kept with other fields
 
+import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { withoutStateWords } from './definitions.ts';
 import { sameNumbers, sameNumberSet } from './numbers.ts';
-import { byBytes } from './order.ts';
 import type { Change, ConstraintField, TableName } from './types.ts';
 
 // A change with the name it sorts at: the constraint's later name, or its earlier one if removed

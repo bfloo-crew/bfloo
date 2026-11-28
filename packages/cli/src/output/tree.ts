@@ -21,6 +21,11 @@ export interface TreeNode {
    * widths. Left out: bold.
    */
   nameSpan?: Span;
+  /**
+   * How many things are under it, drawn plain in parentheses after its bold name (`auth (2)`),
+   * for a root that counts what it holds; it counts in the column widths. Left out: none.
+   */
+  count?: number;
   /** What is said of it, which wraps under itself; left out: none. */
   text?: Line;
   /** A code at the line's right edge, dim, such as a finding's; left out: none. */
@@ -35,6 +40,17 @@ export interface TreeNode {
 // code, a tab as a space), which a name taken from a database may hold
 function shownWidth(name: string): number {
   return displayWidth(printableLine(name));
+}
+
+// The count a node carries, as it is drawn after its name: a space and the number in parentheses,
+// nothing for a node with none
+function countText({ count }: TreeNode): string {
+  return count === undefined ? '' : ` (${count})`;
+}
+
+// The columns a node's name takes with its count, which its siblings' texts line up after
+function headWidth(node: TreeNode): number {
+  return shownWidth(node.name) + countText(node).length;
 }
 
 /**
@@ -69,7 +85,7 @@ interface Level extends Columns {
 // The columns of the nodes given, padded to their widest name
 function columnsOf(nodes: readonly TreeNode[]): Columns {
   return {
-    nameWidth: Math.max(0, ...nodes.map(({ name }) => shownWidth(name))),
+    nameWidth: Math.max(0, ...nodes.map(headWidth)),
     marked: nodes.some((node) => node.mark !== undefined)
   };
 }
@@ -113,12 +129,13 @@ function nodeLines(node: TreeNode, last: boolean, level: Level): Line[] {
     : node.mark === undefined
       ? [' '.repeat(MARK_SLOT_WIDTH)]
       : [mark(node.mark), ' '];
-  const padding = ' '.repeat(level.nameWidth - shownWidth(node.name) + COLUMN_GAP);
+  const padding = ' '.repeat(level.nameWidth - headWidth(node) + COLUMN_GAP);
   const own: Line = [
     ...carried,
     ...(level.root ? [] : [asDim(`${level.lead}${branch}`)]),
     ...slot,
     node.nameSpan ?? asName(node.name),
+    ...(node.count === undefined ? [] : [countText(node)]),
     ...(node.text === undefined || node.text.length === 0 ? [] : [padding, HANG, ...node.text]),
     ...(node.code === undefined ? [] : [RIGHT, asCode(node.code)])
   ];
@@ -160,8 +177,9 @@ function drawLevel(
  * Draws nodes as a tree, a root at the margin and what belongs to it under it with `├─ ` and
  * `└─ `, its children's own children indented under `│  ` or spaces:
  *
- * - a node's line is its mark (when it has one), its name in bold, its text, and at the right
- *   edge its code, dim (`RIGHT`: after two spaces where it doesn't fit, or in a pipe);
+ * - a node's line is its mark (when it has one), its name in bold, its count in parentheses
+ *   (when it has one: `auth (2)`), its text, and at the right edge its code, dim (`RIGHT`: after
+ *   two spaces where it doesn't fit, or in a pipe);
  * - the names of siblings are padded to the longest, as a terminal draws them (a wide character
  *   two columns), so their texts start in one column, and marks make room in that column for
  *   siblings that have none; aligned by `depth`, every node at a depth is padded alike, whatever

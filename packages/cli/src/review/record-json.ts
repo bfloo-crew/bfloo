@@ -98,11 +98,13 @@ function fieldNamesNamed(record: ReviewRecord | GateRecord): unknown {
  * the values that name one of those keys written the same way, so a reader can look one up in
  * the document: a constraint's or an index's change `fields` (`['onDelete']` is `['on_delete']`),
  * in the changes, a gate's drift and a finding's changes, and a finding's `facts.fields`
- * (`'onDelete,validated'` is `'on_delete,validated'`). No other value is touched. The comment and
- * the terminal text are built from the record itself, so they are not touched by it. Every object
- * in a record has keys the code named (`counts` has the severities and `accepted`, a finding's
- * `facts` the names the finding rules give, its `accepted` `by`, `match` and `entry`, the entry's
- * `new` and its `from`), so all of them are converted, none skipped.
+ * (`'onDelete,validated'` is `'on_delete,validated'`). No other value is touched: a reference's
+ * `kind` is a value written in snake_case already (`foreign_key`), and its names are the
+ * database's, never converted (as of 2026-11-28). The comment and the terminal text are built from
+ * the record itself, so they are not touched by it. Every object in a record has keys the code
+ * named (`counts` has the severities and `accepted`, a finding's `facts` the names the finding
+ * rules give, its `accepted` `by`, `match` and `entry`, the entry's `new` and its `from`), so all
+ * of them are converted, none skipped.
  *
  * @param record - The review record or the gate record.
  * @returns The document, plain data to give to `JSON.stringify`.

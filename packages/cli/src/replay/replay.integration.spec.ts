@@ -77,6 +77,7 @@ function inputFor(
     repo,
     base: 'main~1',
     head: 'main',
+    schemas: ['public'],
     command: MIGRATE,
     settings: settingsOf(connection),
     url: urlOf(connection),
@@ -695,7 +696,7 @@ describePostgres(
           found: 'not_empty',
           database: connection.database,
           place: placeOf(connection),
-          tables: 1
+          tables: [{ namespace: 'public', name: 'precious' }]
         });
         expect(existsSync(where)).toBe(false);
       });
@@ -712,12 +713,12 @@ describePostgres(
           found: 'not_empty',
           database: connection.database,
           place: placeOf(connection),
-          tables: 1
+          tables: [{ namespace: 'public', name: 'schema_migrations' }]
         });
         expect(existsSync(where)).toBe(false);
       });
 
-      test('counts every table of the database, the snapshot’s and the ones it leaves out', async () => {
+      test('counts every table in the schemas compared, the snapshot’s and the ones it leaves out', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query('CREATE TABLE precious (id integer)');
         await sql.query('CREATE TABLE schema_migrations (version text)');
@@ -730,9 +731,65 @@ describePostgres(
           found: 'not_empty',
           database: connection.database,
           place: placeOf(connection),
-          tables: 2
+          tables: [
+            { namespace: 'public', name: 'precious' },
+            { namespace: 'public', name: 'schema_migrations' }
+          ]
         });
         expect(existsSync(where)).toBe(false);
+      });
+
+      test('names the tables of every schema compared, ordered by schema and name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA app;
+          CREATE TABLE public.profiles (id integer);
+          CREATE TABLE app.orders (id integer)`);
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { schemas: ['public', 'app'] })
+        );
+
+        expect(dataOf(replayed)).toEqual({
+          found: 'not_empty',
+          database: connection.database,
+          place: placeOf(connection),
+          tables: [
+            { namespace: 'app', name: 'orders' },
+            { namespace: 'public', name: 'profiles' }
+          ]
+        });
+      });
+
+      test('does not count a table in a schema that is not compared, a platform’s own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA auth;
+          CREATE TABLE auth.users (id integer PRIMARY KEY)`);
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const { before, after } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+
+        // The migrations ran, and the snapshots hold the schemas compared alone
+        expect(before.snapshot.tables.map((table) => table.name)).toEqual(['users']);
+        expect(after.snapshot.tables.map((table) => table.name)).toEqual(['users']);
+        expect(after.snapshot.schemas).toEqual(['auth', 'public']);
+      });
+
+      test('lists a table of bfloo’s own namespace as left out, and does not count it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE SCHEMA bfloo; CREATE TABLE bfloo.runs (id integer)');
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const { before } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+
+        expect(before.snapshot.leftOut).toContainEqual({
+          namespace: 'bfloo',
+          name: 'runs',
+          why: 'bfloo'
+        });
       });
 
       test('takes a database holding no table, whatever else it holds, as empty', async () => {

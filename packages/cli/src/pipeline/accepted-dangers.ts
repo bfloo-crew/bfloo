@@ -18,7 +18,7 @@ import { renderProblems } from '../output/problem-list.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
 import { shownPath } from '../project/find.ts';
-import { folderInRepository, nearestProjectFolder } from '../project/in-repository.ts';
+import { folderInRepository } from '../project/in-repository.ts';
 import { refusal } from './refusal.ts';
 import { noGitProblem } from './repository.ts';
 import type { RunCommand } from './types.ts';
@@ -96,9 +96,8 @@ function hasUncommittedChanges(
 /**
  * Reads the project's accepted dangers as the head commit holds them and checks them, before the
  * throwaway database starts or a migration runs, so a file with problems is told in seconds. The
- * file is `bfloo/accepted-dangers.yaml` in the project's folder: the one that holds the config for
- * `bfloo gate`, the nearest folder at or above where `bfloo review` runs that holds a `bfloo/`
- * folder (else the repository's root), by real paths.
+ * file is `bfloo/accepted-dangers.yaml` in the project's folder: the one that holds the config the
+ * command read, for `bfloo review` and `bfloo gate` alike, by real paths.
  *
  * A commit with no file accepts nothing and says nothing. A file with problems ends the run with
  * `COULD_NOT_BE_MADE`: its problems numbered as the config's are (`renderProblems`), or, with
@@ -111,13 +110,14 @@ function hasUncommittedChanges(
  * @param input - What to read.
  * @param input.root - The repository's root.
  * @param input.cwd - The folder the run is in, which the file is shown from.
- * @param input.project - The project's folder from its config (`bfloo gate`); left out for the
- * search from `cwd` (`bfloo review`).
+ * @param input.project - The project's folder: the one that holds the config the command read
+ * (`loadConfig`'s `root`). A folder outside the repository, a config found above its root, has no
+ * file to read.
  * @param input.commit - The head's full hash.
  * @param input.base - The base's full hash, whose file only tells which entries are earlier: the
  * merge base for `bfloo review`, the commit deployed for `bfloo gate`.
  * @param input.databases - The names of the config's databases an entry's `database` is checked
- * against; left out where no config is known.
+ * against.
  * @param input.shell - The process's environment, which git runs with.
  * @param input.format - `text` for a person, `json` when the command was given `--json`.
  * @param input.command - The command that is running.
@@ -128,10 +128,10 @@ function hasUncommittedChanges(
 export function acceptedDangersOf(input: {
   root: string;
   cwd: string;
-  project?: string;
+  project: string;
   commit: string;
   base: string;
-  databases?: readonly string[];
+  databases: readonly string[];
   shell: Readonly<Record<string, string | undefined>>;
   format: Format;
   command: RunCommand;
@@ -139,7 +139,7 @@ export function acceptedDangersOf(input: {
 }): AcceptedFile | { outcome: Outcome } {
   // 1. The project's folder in the repository: a project outside it has no file to read
   const { root, cwd, command, format, afterChecklist = false } = input;
-  const folder = folderInRepository(root, input.project ?? nearestProjectFolder(root, cwd));
+  const folder = folderInRepository(root, input.project);
   if (folder === undefined) {
     return {
       entries: [],
@@ -159,7 +159,7 @@ export function acceptedDangersOf(input: {
     folder,
     commit: input.commit,
     shell: input.shell,
-    ...(input.databases === undefined ? {} : { databases: input.databases })
+    databases: input.databases
   });
   const uncommitted = hasUncommittedChanges(root, input.commit, path, input.shell);
   switch (loaded.found) {

@@ -1,20 +1,85 @@
-// `checkedWords`, `notCheckedWords`, `replayedWords`, `submodulesWords` and `gateMajorNoteWords`:
-// the sentences that say what a report checked and what it did not, told from the snapshot's two
-// lists, which PostgreSQL it ran on and where its major came from, that git submodules are not
-// checked out, and that a gate did not follow the config's key
+// `comparedLabel`, `notComparedLabel`, `inNoDatabaseLabel`, `schemaTypoWords`,
+// `gateReferencesWords`, `reviewReferencesWords`, `checkedWords`,
+// `notCheckedWords`, `replayedWords`, `submodulesWords`, `imageNotUsedWords` and
+// `gateMajorNoteWords`: the sentences that say what a report checked and what it did not, told
+// from the snapshot's two lists, which PostgreSQL it ran on and where its major came from, that
+// git submodules are not checked out, and that a gate did not follow the config's key
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asPath, plain, say } from '@bfloo/words';
+import { asCommand, asName, asPath, plain, say } from '@bfloo/words';
 
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import {
   checkedWords,
+  comparedLabel,
   gateMajorNoteWords,
+  gateReferencesWords,
+  imageNotUsedWords,
+  inNoDatabaseLabel,
   notCheckedWords,
+  notComparedLabel,
   replayedWords,
+  reviewReferencesWords,
+  schemaTypoWords,
   submodulesWords
 } from './scope-words.ts';
+
+describe('gateReferencesWords and reviewReferencesWords', () => {
+  test('a gate’s heading counts every reference and ends with a colon', () => {
+    expect(plain(gateReferencesWords(4))).toBe(
+      'References not checked (4), as their schemas are not compared:'
+    );
+  });
+
+  test('a review’s heading says what the change adds and what it leaves, both when both are there', () => {
+    expect(plain(reviewReferencesWords(2, 18))).toBe(
+      'References not checked, as their schemas are not compared: 2 this change adds, 18 more unchanged'
+    );
+  });
+
+  test('a review’s heading drops a part that is zero, and the word more with the added part', () => {
+    expect(plain(reviewReferencesWords(0, 20))).toBe(
+      'References not checked, as their schemas are not compared: 20 unchanged'
+    );
+    expect(plain(reviewReferencesWords(2, 0))).toBe(
+      'References not checked, as their schemas are not compared: 2 this change adds'
+    );
+  });
+});
+
+describe('comparedLabel, notComparedLabel and inNoDatabaseLabel', () => {
+  test('say the count in parentheses after the label', () => {
+    expect(comparedLabel(2)).toBe('compared (2)');
+    expect(notComparedLabel(31)).toBe('not compared (31)');
+  });
+
+  test('says what is beside a schema no database has', () => {
+    expect(inNoDatabaseLabel()).toBe('in no database');
+  });
+});
+
+describe('schemaTypoWords', () => {
+  test('says the schema quoted as a value bfloo could not use, and the config’s path', () => {
+    expect(plain(schemaTypoWords('pubic'))).toBe(
+      "'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling."
+    );
+  });
+
+  test('marks the schema as a name and the path as a path, the quotes plain', () => {
+    expect(schemaTypoWords('pubic')).toEqual([
+      "'",
+      asName('pubic'),
+      "' is in ",
+      asPath('bfloo/config.yaml'),
+      ' but in none of the databases: check its spelling.'
+    ]);
+  });
+
+  test('keeps a mixed-case name and a name with a space as written', () => {
+    expect(plain(schemaTypoWords('Billing Data'))).toStartWith("'Billing Data' is in");
+  });
+});
 
 describe('checkedWords', () => {
   test('lists what a snapshot reads, as a sentence lists things', () => {
@@ -54,6 +119,63 @@ describe('replayedWords with a source', () => {
       text: '--engine-version',
       style: 'command'
     });
+  });
+});
+
+describe('replayedWords with an image', () => {
+  test('says the image and where it came from after the version and where it came from', () => {
+    expect(
+      plain(
+        replayedWords(
+          '17.12',
+          say`(${asPath('bfloo/config.yaml')})`,
+          'supabase/postgres:17.12.0.002'
+        )
+      )
+    ).toBe(
+      'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+
+  test('says the image after a version nothing chose', () => {
+    expect(plain(replayedWords('16.11', undefined, 'postgres:16-alpine'))).toBe(
+      'Replayed on PostgreSQL 16.11, on the image postgres:16-alpine (bfloo/config.yaml).'
+    );
+  });
+
+  test('marks the image as a name', () => {
+    expect(replayedWords('16.11', undefined, 'postgres:16-alpine')).toContainEqual({
+      text: 'postgres:16-alpine',
+      style: 'name'
+    });
+  });
+});
+
+describe('imageNotUsedWords', () => {
+  test('says the image the config names, the databases, and that the database given was used', () => {
+    expect(
+      plain(
+        imageNotUsedWords({
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        })
+      )
+    ).toBe(
+      'bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used.'
+    );
+  });
+
+  test('lists several databases as a sentence does', () => {
+    expect(
+      plain(
+        imageNotUsedWords({
+          image: 'postgres:17',
+          databases: ['main', 'logs'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        })
+      )
+    ).toContain('for main and logs;');
   });
 });
 

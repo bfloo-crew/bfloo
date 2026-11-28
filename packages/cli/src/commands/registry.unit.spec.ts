@@ -209,7 +209,7 @@ describe('the help of every command', () => {
     const lines = helpOf('review').map((line) => line.trim());
 
     expect(lines).toContain(
-      "--engine-image <image>     The throwaway PostgreSQL's image; the pinned postgres image of the major the replay needs when left out"
+      "--engine-image <image>     The throwaway PostgreSQL's image; the config's image, else the pinned postgres image of the major the replay needs, when left out"
     );
     expect(lines).toContain(
       '--time-limit <minutes>     Minutes each command may run; 10 when left out'

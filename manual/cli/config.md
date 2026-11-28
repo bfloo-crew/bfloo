@@ -15,10 +15,14 @@ Which commands read the file:
 
 - [`bfloo env`](env.md) and [`bfloo ping`](ping.md) read it, and need it.
 - [`bfloo gate`](gate.md) reads it too: `--env` names one of its environments, the same ones
-  `env` and `ping` use, and the gate checks one database per run.
-- [`bfloo review`](review.md) needs no config. It runs in any git repository. It reads one key
-  where the file is sound: a database's [`version`](#databases), the PostgreSQL major it replays
-  on. A file with problems, or that can't be read, ends the review at once as
+  `env` and `ping` use, and the gate checks one database per run. Of that target's database it
+  reads [`schemas`](#databases), `version` (for a note only: the gate replays on the major its
+  target runs) and [`image`](#databases).
+- [`bfloo review`](review.md) needs it too, as it says which schemas to compare: a folder with no
+  config is [a wrong call](review.md#a-review-needs-a-config) (exit code `2`). It reads three keys
+  of a database, [`schemas`](#databases), `version`, the PostgreSQL major it replays on, and
+  [`image`](#databases), the Docker image it starts the throwaway database from. A file with
+  problems, or that can't be read, ends the review at once as
   [a wrong call](review.md#a-config-with-problems) (exit code `2`), with the problems listed.
 - [`bfloo init`](init.md) writes it.
 
@@ -37,7 +41,10 @@ already sets. This is the text `bfloo init --dry-run --yes` prints for a folder 
 
 # Each database, by a name you choose: each environment below says how to reach it.
 databases:
-  shop: {}
+  shop:
+    # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.
+    schemas:
+      - public
 
 # Where the databases run: how each environment reaches them, by name.
 environments:
@@ -55,9 +62,10 @@ environments:
 ```
 
 - `shop` is the database's name, here the name of the project's folder: `bfloo init` names the
-  database after it, unless `--db` gives another. The `{}` after it holds the database's own keys,
-  none yet (`version` is [the one it takes](#databases)): where it runs, and how to reach it, are
-  written under `environments`.
+  database after it, unless `--db` gives another. Under it are the database's own keys: `schemas`,
+  the schemas the Bfloo CLI compares, here `public`, which `bfloo init` writes when it is not asked,
+  as a starting point to check ([`schemas`](#databases) says how). Where the database runs, and how
+  to reach it, are written under `environments`.
 - `local` is an environment: a place the database runs, such as your machine, staging or
   production.
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
@@ -74,7 +82,7 @@ your CI sets in the job's environment, or written as text where it is no secret:
 
 ```yaml
 databases:
-  main: {}
+  main: { schemas: [public] }
 
 environments:
   local:
@@ -114,7 +122,7 @@ has. Turn TLS off, and say that it is meant:
 
 ```yaml
 databases:
-  main: {}
+  main: { schemas: [public] }
 
 environments:
   local:
@@ -139,7 +147,7 @@ commit, as it holds no secret:
 
 ```yaml
 databases:
-  main: {}
+  main: { schemas: [public] }
 
 environments:
   production:
@@ -183,11 +191,11 @@ The phrases about TLS:
 
 ## The file, key by key
 
-| Key            | Holds                                                                      |
-| -------------- | -------------------------------------------------------------------------- |
-| `env_files`    | Optional: `.env` files every environment reads ([Variables](#variables))   |
-| `databases`    | The project's databases, at least one, by name, each with its keys or `{}` |
-| `environments` | Where they run, at least one, by name: how each reaches its databases      |
+| Key            | Holds                                                                    |
+| -------------- | ------------------------------------------------------------------------ |
+| `env_files`    | Optional: `.env` files every environment reads ([Variables](#variables)) |
+| `databases`    | The project's databases, at least one, by name, each with its keys       |
+| `environments` | Where they run, at least one, by name: how each reaches its databases    |
 
 **Names.** A database's or an environment's name is lowercase letters, digits, `-` and `_`,
 starting with a letter: `main`, `analytics`, `local`, `staging-eu`.
@@ -199,19 +207,103 @@ told `Unknown key 'env_file': did you mean env_files?` ([Checking it](#checking-
 
 ```yaml
 databases:
-  main: {}
+  main:
+    schemas: [public]
   analytics:
+    schemas: [public, app]
     version: 17
+    image: supabase/postgres:17.12.0.002
 ```
 
-A database is its name, with its keys under it, or `{}` after it for none. `main:` with nothing
-after it reads the same as `main: {}`. The names are the list each environment's `connections` are
-checked against. A key a database doesn't know is refused, named with the one it most likely
-meant.
+A database is its name, with its keys under it, `schemas` always among them. The names are the list
+each environment's `connections` are checked against. A key a database doesn't know is refused,
+named with the one it most likely meant.
 
-| Key       | Holds                                                                       |
-| --------- | --------------------------------------------------------------------------- |
-| `version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18 |
+| Key       | Holds                                                                          |
+| --------- | ------------------------------------------------------------------------------ |
+| `schemas` | Required, with no default: the schemas the Bfloo CLI compares, at least one    |
+| `version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18    |
+| `image`   | Optional: the Docker image the throwaway database starts from, text, no spaces |
+
+**`schemas`** is the list of the schemas your migrations make, and so the ones the Bfloo CLI
+compares: list every one of them. A schema left out is not compared, so a change that touches only
+it passes without a word. It has no default, because a default would be a guess about your database
+that the Bfloo CLI could get wrong without saying so: a config without it is refused, with a line
+to write that is a suggestion for you to adapt, not a default:
+
+```text
+  1  bfloo/config.yaml:2:3  databases.main.schemas
+     A database lists the schemas to compare under schemas.
+     Fix:
+     │ schemas: [public]
+```
+
+- It is a list of at least one name, each written as text.
+- A name is exact, as PostgreSQL stores it: `Billing` and `billing` are two schemas, and a name with
+  a quote, a dot or a space is that name, written in quotes in YAML (`"my.schema"`). Nothing is
+  folded to lowercase or quoted for SQL.
+- A name listed twice is refused, at the second.
+- A name PostgreSQL or the Bfloo CLI keeps for itself is refused, as the Bfloo CLI never compares
+  it: any name starting with `pg_` (`pg_catalog`, `pg_toast`, `pg_temp_3`), `information_schema`,
+  and `bfloo`. The problem quotes the name, points at it, and gives the list without it as the fix:
+
+  ```text
+    1  bfloo/config.yaml:3:23  databases.main.schemas[1]
+       'pg_catalog' can't be listed in schemas: bfloo never compares the schemas PostgreSQL keeps for itself, whose names start with pg_.
+       Fix:
+       │ schemas: [public]
+  ```
+
+- `bfloo init` asks which schemas to compare, offering `public`; without a terminal, or with
+  `--yes`, it writes `[public]` as a starting point and says so, as it never connects to your
+  database to read the schemas it has. Check the list: [`init`](init.md) says how.
+
+**What a run does with it.** [`bfloo review`](review.md) and [`bfloo gate`](gate.md) read the
+schemas the list names, and no others, in every database they read: the replay's throwaway database
+at each commit and, for the gate, its target. A table in another schema is no change and no drift,
+so the schemas a platform keeps for itself (Supabase's `auth` or `vault`, say) can stay out of the
+list ([a Supabase project](review.md#a-supabase-project) and
+[a Neon database](review.md#a-neon-database) show it). The check that the throwaway database is
+empty counts the tables in these schemas alone, a migration tool's and an extension's included, and
+names every one it finds, in the `holds` line of the error (the whole error is on
+[the review page](review.md)):
+
+```text
+  database   test_db
+  address    127.0.0.1:54329
+  holds      2 tables in the schemas compared: public.orders, public.profiles
+```
+
+- **Which databases a command reads.** `review` reads the databases it replays: every database in
+  the file, or the one `--db` names. `gate` reads its target, the one database of the environment
+  `--env` names.
+- **A review needs the file.** Run where no `bfloo/config.yaml` is, it is a wrong call (exit code
+  `2`) that says `bfloo init` writes one.
+- **Several databases, one list.** A review replays every database it reads on one throwaway
+  database, so their lists must name the same schemas: the order is only how a row is shown. Where
+  they don't, the review is a wrong call (exit code `2`) that names each database with its list and
+  says to replay one database with `--db <name>`. `gate` replays for one database, so it takes its
+  target's list and asks nothing of the others.
+- **A name no database has.** Which schemas a run compared, which the databases it read have and it
+  did not compare, and which listed ones none of them has, is in the record's `schemas`
+  ([JSON output](json.md#the-schemas-a-run-compared)): a name misspelt, or a schema your
+  migrations never make, shows there as one listed that is in no database. A run in which none of
+  the listed schemas is in any database it read is refused after the migrations ran (exit code `2`
+  for `review`, `4` for `gate`), quoting the names written:
+
+  ```text
+  ✗ none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'
+
+    migrations   ran at both commits
+
+    Next: check the names of the schemas in bfloo/config.yaml, then run it again.
+    See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  ```
+
+  `bfloo gate` begins it `✗ bfloo gate could not be made: `.
+
+- **What the gate reports as drift.** The gate compares the listed schemas only. A schema it lists
+  that production has and the migrations never make is drift; a schema it does not list is not.
 
 **`version`** tells [`bfloo review`](review.md) which PostgreSQL to replay the migrations on, as a
 review has no database of yours to ask. It is the version of the database engine, which is
@@ -237,11 +329,75 @@ A value that is not a whole number from 15 to 18 is refused, as are a decimal an
 quotes; the problem names the value written, points at it, and gives the line to write:
 
 ```text
-  1  bfloo/config.yaml:3:14  databases.main.version
+  1  bfloo/config.yaml:4:14  databases.main.version
      version must be a PostgreSQL major from 15 to 18, not '19'.
      Fix:
      │ version: 17
 ```
+
+**`image`** is the Docker image the Bfloo CLI starts the throwaway database from, when it starts
+one itself. Name one when your migrations lean on what a plain PostgreSQL does not have: the
+schemas, roles and extensions of Supabase's own image, say
+([a Supabase project](review.md#a-supabase-project) shows it). A neutral example is
+`image: postgres:17-alpine`.
+
+- It is text that is not empty, has no whitespace and does not start with a dash (Docker would
+  read that as an option), an image as Docker names it: a tag (`postgres:17-alpine`), or a digest
+  (`postgres@sha256:<digest>`). The problem names the value written, points at it, and gives the
+  line to write:
+
+  ```text
+    1  bfloo/config.yaml:4:12  databases.main.image
+       image must be the name of a Docker image, as text with no spaces and no leading dash, not 'postgres 17'.
+       Fix:
+       │ image: postgres:17-alpine
+  ```
+
+- **It says no major.** `version` does, and a run checks that the throwaway runs the major it was
+  told, as it does for any image. Write the image's major in `version` (`version: 17` for
+  `supabase/postgres:17.12.0.002`): a review with no `version` replays on PostgreSQL 16 and
+  refuses an image of another major, saying so, with a next step that names the key (write
+  `version` beside `image`, or change the `image`). [`bfloo gate`](gate.md) replays on the major
+  its target runs, so the image must run that one.
+- **Which image a run starts**, the first that says one:
+  1. the option `--engine-image` of [`review`](review.md#options) or [`gate`](gate.md#options);
+  2. the `image` of the databases the review replays: every database in the file, or the one `--db`
+     names (a database without the key has no say). The gate takes its target's database;
+  3. the pinned `postgres:<major>-alpine` image of the major the run needs.
+- **Several databases, one image.** A review replays every database it reads on one throwaway
+  database, so the keys that are set must agree. Where they don't, the review is a wrong call (exit
+  code `2`) that names each database with its image, and says to replay one database with
+  `--db <name>`, or to say the image with `--engine-image`, which wins over the key.
+- **A database you give.** The key is for a throwaway the Bfloo CLI starts. With a database in
+  `BFLOO_REPLAY_DATABASE_URL`, no image is started, so the key is not used, and the last line of
+  the text report's footer says so, ending with the link to this page (the review's pull request
+  comment carries the line too, after its line of what was checked, with `ℹ️` for the mark):
+
+  ```text
+  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  ```
+
+  There is no such line when `--engine-image` was given, or no database names an image. A database
+  you start from a platform's image, Supabase's say, goes in the variable as the image's own
+  `postgres` database: the platform's schemas are in it only, not in a database made inside the
+  container (`CREATE DATABASE replay`), where a migration that refers to `auth.users` fails
+  ([a Supabase project](review.md#a-supabase-project)). The emptiness check looks only at the
+  schemas the config lists, so the platform's own tables do not count: keep their schemas out of
+  `schemas`. Or leave the variable unset, and the Bfloo CLI starts the image from the key.
+
+- **In the footer.** A run that started the throwaway from the key's image says so, with where
+  each value came from. A review's first parenthesis is the version's, the second the image's; the
+  gate's major comes from its target, so its line has the image's parenthesis alone:
+
+  ```text
+  Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).
+  ```
+
+  A run with `--engine-image`, or the pinned image, says nothing of an image.
+
+- **In [the GitHub Action](github-action.md#inputs)**, the `engine-image` input starts the
+  container itself and gives its address, so the key is used only when that input is empty and the
+  Bfloo CLI starts the throwaway.
 
 ### Environments
 

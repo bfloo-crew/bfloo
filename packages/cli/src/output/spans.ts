@@ -1,6 +1,6 @@
 // The spans every output is drawn from, each marked by what it is, never by its colour: a code,
-// secondary text, plain text kept whole, and one of the five marks (a name is `@bfloo/words`' `asName`). The look of each
-// is `output/terminal.ts`'s
+// secondary text, secondary text kept whole, plain text kept whole, and one of the five marks (a
+// name is `@bfloo/words`' `asName`). The look of each is `output/terminal.ts`'s
 
 import { OUTPUT_MARKS } from './constants.ts';
 import type { MarkName, StyledSpan } from './types.ts';
@@ -34,6 +34,17 @@ export function asDim(text: string): StyledSpan {
  */
 export function asTogether(text: string): StyledSpan {
   return { text, style: 'together' };
+}
+
+/**
+ * Marks text as secondary that wrapping keeps whole, such as one item of a dim list: dim, and a
+ * line that must break goes to the next line before it rather than inside it.
+ *
+ * @param text - The text, as shown.
+ * @returns The marked span.
+ */
+export function asDimTogether(text: string): StyledSpan {
+  return { text, style: 'dim-together' };
 }
 
 /**

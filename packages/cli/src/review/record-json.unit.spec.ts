@@ -16,6 +16,16 @@ import {
   indexOf,
   recordOf
 } from './review.fixtures.ts';
+import type { RecordReference } from './types.ts';
+
+// A reference of a record: a foreign key of `public.profiles` onto `auth.users (id)`, as a gate's
+// record holds it (`added` null)
+const REFERENCE: RecordReference = {
+  target: { schema: 'auth', name: ['users', 'id'] },
+  from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+  kind: 'foreign_key',
+  added: null
+};
 
 // Every key a review record with every kind of change and finding holds, once each, sorted, as
 // `recordJson` writes them. The code names each one (a finding's `facts`, `accepted` and the
@@ -23,6 +33,7 @@ import {
 // a name that came out odd, or a key added without thought, shows here
 const KEYS = [
   'accepted',
+  'added',
   'after',
   'after_expression',
   'after_name',
@@ -48,6 +59,7 @@ const KEYS = [
   'column',
   'columns',
   'commit',
+  'compared',
   'constraint',
   'counts',
   'danger',
@@ -73,12 +85,14 @@ const KEYS = [
   'fields',
   'findings',
   'format_version',
+  'from',
   'generated',
   'generated_kind',
   'generated_stored',
   'generation',
   'head',
   'identity',
+  'in_no_database',
   'includes',
   'index',
   'kind',
@@ -93,6 +107,7 @@ const KEYS = [
   'new',
   'no_inherit',
   'not_checked',
+  'not_compared',
   'not_null',
   'not_null_validated',
   'note',
@@ -117,12 +132,15 @@ const KEYS = [
   'references_namespace',
   'retyped',
   'rewrites',
+  'schema',
+  'schemas',
   'sentence',
   'severity',
   'submodules',
   'table',
   'table_kind',
   'table_oid',
+  'target',
   'tool',
   'type',
   'type_modifier',
@@ -206,6 +224,7 @@ function documents(): { review: unknown; gate: unknown } {
       recordOf({
         changes,
         findings,
+        references: [{ ...REFERENCE, added: true }],
         baseLeftOut: leftOut,
         database: 'main',
         accepted: [
@@ -221,6 +240,7 @@ function documents(): { review: unknown; gate: unknown } {
       gateRecordWith({
         changes,
         findings,
+        references: [REFERENCE],
         drift: changes,
         acceptDanger: true,
         database: 'main',
@@ -356,6 +376,8 @@ describe('recordJson', () => {
       database: null,
       engine_version: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+      references: [],
       changes: [],
       findings: [],
       left_out: [],
@@ -373,6 +395,44 @@ describe('recordJson', () => {
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       outcome: 'passed'
     });
+  });
+
+  test('writes the schemas as three lists of names, never an object keyed by a name', () => {
+    const schemas = { compared: ['public', 'Zed'], notCompared: ['auth'], inNoDatabase: ['Zed'] };
+
+    const json = recordJson(recordOf({ schemas }));
+
+    expect(json).toMatchObject({
+      schemas: { compared: ['public', 'Zed'], not_compared: ['auth'], in_no_database: ['Zed'] }
+    });
+  });
+
+  test('writes the references as a list of target, from, kind and added, in the order given', () => {
+    const references = [
+      { ...REFERENCE, added: true },
+      {
+        target: { schema: 'extensions', name: ['citext'] },
+        from: { schema: 'public', table: 'profiles', columns: ['handle'], name: null },
+        kind: 'column_type' as const,
+        added: false
+      }
+    ];
+
+    expect(recordJson(recordOf({ references }))).toMatchObject({ references });
+  });
+
+  test('writes `added` as null in every reference of a gate record', () => {
+    expect(recordJson(gateRecordWith({ references: [REFERENCE] }))).toMatchObject({
+      references: [{ kind: 'foreign_key', added: null }]
+    });
+  });
+
+  test('leaves a referrer’s camelCase table and column names as they are', () => {
+    const from = { schema: 'Public', table: 'userAccounts', columns: ['userId'], name: null };
+
+    const json = recordJson(recordOf({ references: [{ ...REFERENCE, from, added: true }] }));
+
+    expect(json).toMatchObject({ references: [{ from, target: REFERENCE.target }] });
   });
 
   test('writes how a danger was accepted on its finding: `by`, `match`, and for the file the entry’s path, line, reason and `new`', () => {
@@ -450,6 +510,8 @@ describe('recordJson', () => {
       database: null,
       engine_version: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+      references: [],
       changes: [],
       findings: [],
       left_out: [],

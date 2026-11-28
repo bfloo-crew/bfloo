@@ -5,10 +5,14 @@ migration tool (Prisma, Drizzle, Rails, Django, plain SQL); the Action replays y
 throwaway PostgreSQL, compares the database's structure before and after, and comments on the pull
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
-The Action runs [`bfloo review`](review.md) for you. It needs no `bfloo/config.yaml`, but one that
-is there must be sound: a config with problems ends the review at once as
-[a wrong call](review.md#a-config-with-problems), and the step fails with the problems listed. It
-has no mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
+The Action runs [`bfloo review`](review.md) for you. It needs your project's
+[`bfloo/config.yaml`](config.md) in the repository, committed: it says which schemas to compare
+([`bfloo init`](init.md) writes it). A repository with none ends the review at once as
+[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
+[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
+lists different schemas for its databases does too, unless the `database` input names one
+([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
+[`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## What it does
 
@@ -39,10 +43,13 @@ On each run, in your job:
 ## What the comment looks like
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
-verdict as a heading, the two sides compared, the counts as a table, a line in italics saying
-what was checked and what was not and which PostgreSQL the migrations were replayed on, the
-findings under the table each is about, and what to do next, with the entry to paste. For a pull
-request that drops a column:
+verdict as a heading, the two sides compared, the schemas compared and the ones not, the counts as
+a table, a line in italics saying what was checked and what was not and which PostgreSQL the
+migrations were replayed on, the findings under the table each is about, what to do next with the
+entry to paste, and, when the pull request adds references into schemas not compared, those in a
+folded block ([References not checked](review.md#references-not-checked)), then every change in a
+folded block and, when tables were left out of the comparison, `Tables not compared` in another.
+For a pull request that drops a column:
 
 ````text
 <!-- bfloo:review -->
@@ -51,6 +58,10 @@ request that drops a column:
 `main` c0606e7 → `drop-nickname` a07a26e
 
 _from where `drop-nickname` branched off `main`_
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
 
 | Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
 | ------- | ---------- | ----------- | -------- |
@@ -85,15 +96,6 @@ dangers:
 - `-` **`nickname`**: column removed
 
 </details>
-
-<details>
-<summary>Not compared (1)</summary>
-
-bfloo did not compare these tables.
-
-- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
-
-</details>
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
@@ -117,6 +119,10 @@ checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-e
 
 _from where `drop-nickname` branched off `main`_
 
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
+
 | Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
 | ------- | -------------- | ----------- | -------- |
 | 1       | 1 (1 accepted) | 0           | 0        |
@@ -139,15 +145,6 @@ triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16
 ### `users`
 
 - `-` **`nickname`**: column removed
-
-</details>
-
-<details>
-<summary>Not compared (1)</summary>
-
-bfloo did not compare these tables.
-
-- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
 
 </details>
 ```
@@ -287,14 +284,28 @@ changes, but note that the fork's migrations are code that runs in your job (see
 | `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`          |
 
 With `engine-image` left out, the Action starts no database: the Bfloo CLI starts its own, from
-the same pinned image of the major the review replays on as `bfloo review` starts when run by
-hand, so a review on your machine and one in CI use the same database. Only a team whose
-migrations need extensions gives an image: the Action then starts it (pin it by the digest you
-give) and hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. That image must run the
-major the review replays on (`engine-version`, else the config's `version`, else 16);
-when the review says the throwaway database is another PostgreSQL major, change the image, or the
-major, so they agree (or the service container, if you set the variable yourself).
-`engine-version` is given to `bfloo review` as `--engine-version`, and left out when empty.
+the config's [`image`](config.md#databases) of the databases the review replays (which must
+agree), else from the same pinned image of the major the review replays on as `bfloo review`
+starts when run by hand, so a review on your machine and one in CI use the same database. A team
+whose migrations need extensions names an image in the config, which the Bfloo CLI then starts,
+or gives the `engine-image` input, which the Action starts itself (pin it by its digest) before it
+hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. Either image must run the major the
+review replays on
+(`engine-version`, else the config's `version`, else 16); when the review says the throwaway
+database is another PostgreSQL major, change the image, or the major, so they agree (or the
+service container, if you set the variable yourself). `engine-version` is given to `bfloo review`
+as `--engine-version`, and left out when empty.
+
+Which of the two wins is plain: the `engine-image` input starts the container itself and gives the
+review its address, so the review runs on a database it was given, and the config's `image` is
+not used (the footer of the job log ends with a note that says so, and the pull request comment
+carries it after its line of what was checked). A team that keeps its image in the config
+therefore leaves `engine-image` out. The database the Action gives from `engine-image` is the
+image's own `postgres` database, which holds the schemas of a platform's image such as Supabase's;
+a service container you start yourself from such an image must be given the same way, as its
+`postgres` database and not one made inside it ([a Supabase
+project](review.md#a-supabase-project)).
+
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 
 ## Outputs
@@ -343,6 +354,9 @@ What your migrate command must do is on [its own page](migrate-command.md).
 ## See also
 
 - [`bfloo review`](review.md), the command the Action runs.
+- [A Supabase project](review.md#a-supabase-project) and
+  [a Neon database](review.md#a-neon-database): the platform's image or branch as the throwaway
+  database.
 - [Findings](findings.md), every finding the comment can hold.
 - [Exit codes](exit-codes.md) and [JSON output](json.md).
 - [How it works](how-it-works.md).

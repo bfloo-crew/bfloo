@@ -23,9 +23,10 @@ import { plain } from '@bfloo/words';
 
 import { diffSnapshots } from '../diff/compare.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
+import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { PRINT_SETTINGS } from './constants.ts';
-import { readSnapshot, readSnapshotIn } from './read.ts';
+import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
 import type {
   Snapshot,
   SnapshotColumn,
@@ -35,13 +36,16 @@ import type {
   SnapshotTable
 } from './types.ts';
 
-// The snapshot of a test's database, read as the CLI reads it (as the login given, when there is
-// one), or the test fails with why not
+// The schemas the tests that give one list read: the one every fresh database has
+const PUBLIC_ONLY = ['public'];
+
+// The snapshot of a test's database in every schema it has, read as the CLI reads it (as the login
+// given, when there is one), or the test fails with why not
 async function snapshotOf(
   connection: DatabaseConnection,
   login: { user?: string; password?: string } = {}
 ): Promise<Snapshot> {
-  const read = await readSnapshot(settingsOf(connection, undefined, login));
+  const read = await readSnapshotOfEverySchema(settingsOf(connection, undefined, login));
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }
@@ -205,10 +209,10 @@ describePostgres(
         const spy = spyOn(Client.prototype, 'query');
         onTestFinished(() => spy.mockRestore());
 
-        await readSnapshot({
-          ...settingsOf(connection),
-          limits: { connect: 20_000, query: 3_000 }
-        });
+        await readSnapshot(
+          { ...settingsOf(connection), limits: { connect: 20_000, query: 3_000 } },
+          PUBLIC_ONLY
+        );
 
         const statements = spy.mock.calls.map(([statement]) => statement);
 
@@ -221,7 +225,7 @@ describePostgres(
         const { connection } = await freshDatabase();
         const relay = await cuttingRelay(connection, 'pg_class');
 
-        const read = await readSnapshot({ ...settingsOf(connection), ...relay });
+        const read = await readSnapshot({ ...settingsOf(connection), ...relay }, PUBLIC_ONLY);
 
         expect(read).toEqual({
           problem: {
@@ -234,7 +238,13 @@ describePostgres(
       test('gives no tables for an empty database', async () => {
         const { connection } = await freshDatabase();
 
-        expect(await snapshotOf(connection)).toEqual({ tables: [], enums: [], leftOut: [] });
+        expect(await snapshotOf(connection)).toEqual({
+          tables: [],
+          enums: [],
+          leftOut: [],
+          schemas: ['public'],
+          references: []
+        });
       });
 
       test('orders tables by namespace and then name', async () => {
@@ -597,7 +607,13 @@ describePostgres(
         // A temporary table, which lives in a pg_temp_N schema of the harness's session
         await sql.query('CREATE TEMPORARY TABLE scratch (id int)');
 
-        expect(await snapshotOf(connection)).toEqual({ tables: [], enums: [], leftOut: [] });
+        expect(await snapshotOf(connection)).toEqual({
+          tables: [],
+          enums: [],
+          leftOut: [],
+          schemas: ['public'],
+          references: []
+        });
       });
 
       test('keeps the tables of a schema whose name only starts with pg', async () => {
@@ -627,7 +643,7 @@ describePostgres(
         await sql.query('REVOKE SELECT ON pg_catalog.pg_attrdef FROM PUBLIC');
         const role = await testRole(connection, sql, 'app');
 
-        const read = await readSnapshot(settingsOf(connection, undefined, role));
+        const read = await readSnapshot(settingsOf(connection, undefined, role), PUBLIC_ONLY);
 
         const sessions = await sql.query<{ n: number }>(
           'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND usename = $2',
@@ -845,11 +861,13 @@ describePostgres(
 
         // The query is restricted to the covered tables: PostgreSQL's own catalogs hold constraints
         // of their own, which a snapshot attaches to no table
-        test('asks only for the constraints of the covered tables', async () => {
+        test('asks only for the constraints of the tables of the schemas given', async () => {
           const { sql } = await freshDatabase();
-          await sql.query('CREATE TABLE t (a int PRIMARY KEY)');
+          // A table in the schema asked for, and one in another, and PostgreSQL's own catalogs
+          await sql.query(`CREATE TABLE t (a int PRIMARY KEY);
+            CREATE SCHEMA other; CREATE TABLE other.u (a int PRIMARY KEY)`);
 
-          const asked = await sql.query(CONSTRAINTS);
+          const asked = await sql.query(CONSTRAINTS, [['public']]);
 
           expect(asked.rows.map((row) => row.name)).toEqual(['t_pkey']);
         });
@@ -1866,6 +1884,261 @@ describePostgres(
       });
     });
 
+    describe('the schemas a snapshot is given, and the schemas the database has', () => {
+      // The snapshot of a test's database in the schemas given, as the login given when there is
+      // one, or the test fails with why not
+      async function listedSnapshot(
+        connection: DatabaseConnection,
+        schemas: string[],
+        login: { user?: string; password?: string } = {}
+      ): Promise<Snapshot> {
+        const read = await readSnapshot(settingsOf(connection, undefined, login), schemas);
+        if ('problem' in read) {
+          throw new Error(plain(failureSentence(read.problem)));
+        }
+        return read.snapshot;
+      }
+
+      // The schemas a test's database has, as `readSchemasIn` reads them in a read-only session of
+      // the login given, which starts with the session's own search_path
+      async function schemasOf(
+        connection: DatabaseConnection,
+        login: { user?: string; password?: string } = {}
+      ): Promise<string[]> {
+        const opened = await openConnection(settingsOf(connection, undefined, login));
+        if ('problem' in opened) {
+          throw new Error(plain(failureSentence(opened.problem)));
+        }
+        try {
+          return await readOnly(opened.client, readSchemasIn, LIMIT);
+        } finally {
+          await opened.client.end();
+        }
+      }
+
+      // What a snapshot of `app` says of the database `APP_AND_PUBLIC` made, and what the schemas
+      // read say, as the login given: the one answer every variant of the search_path must give
+      async function answersOf(
+        connection: DatabaseConnection,
+        login: { user?: string; password?: string } = {}
+      ) {
+        const snapshot = await listedSnapshot(connection, ['app'], login);
+        return {
+          tables: namesOf(snapshot),
+          columnTypes: tableNamed(snapshot, 'orders').columns.map((found) => found.type),
+          enums: snapshot.enums.map((found) => [found.namespace, found.name]),
+          had: snapshot.schemas,
+          schemas: await schemasOf(connection, login)
+        };
+      }
+
+      // Two schemas that each hold a table (a column of an enum type of its own schema) and the
+      // enum type: `app`, to be read, and `public`, not to be
+      const APP_AND_PUBLIC = `CREATE SCHEMA app;
+        CREATE TYPE app.status AS ENUM ('open');
+        CREATE TABLE app.orders (id int PRIMARY KEY, state app.status);
+        CREATE TYPE public.mood AS ENUM ('ok');
+        CREATE TABLE public.users (id int PRIMARY KEY, feeling public.mood);`;
+
+      // The answer for `APP_AND_PUBLIC`, whatever the search_path or the role
+      const APP_ANSWERS = {
+        tables: [['app', 'orders']],
+        columnTypes: ['integer', 'app.status'],
+        enums: [['app', 'status']],
+        had: ['app', 'public'],
+        schemas: ['app', 'public']
+      };
+
+      test('reads the tables and enum types of the schemas given, and none of the others', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(APP_AND_PUBLIC);
+
+        expect(await answersOf(connection)).toEqual(APP_ANSWERS);
+      });
+
+      test('reads the constraints, indexes and clones of the schemas given only', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A check, an index and a partitioned table with one partition, in each of the two schemas
+        await sql.query(
+          `CREATE SCHEMA app;
+          ${['app', 'public']
+            .map(
+              (schema) => `CREATE TABLE ${schema}.items (n int CHECK (n > 0));
+                CREATE INDEX ${schema}_items_n ON ${schema}.items (n);
+                CREATE TABLE ${schema}.events (id int PRIMARY KEY) PARTITION BY RANGE (id);
+                CREATE TABLE ${schema}.events_1 PARTITION OF ${schema}.events
+                  FOR VALUES FROM (0) TO (10);`
+            )
+            .join('\n')}`
+        );
+
+        const snapshot = await listedSnapshot(connection, ['app']);
+
+        expect({
+          tables: namesOf(snapshot),
+          items: {
+            constraints: tableNamed(snapshot, 'items').constraints.length,
+            indexes: indexesOf(snapshot, 'items').map((found) => found.name)
+          },
+          clones: tableNamed(snapshot, 'events_1').clonedConstraints.length
+        }).toEqual({
+          tables: [
+            ['app', 'events'],
+            ['app', 'events_1'],
+            ['app', 'items']
+          ],
+          items: { constraints: 1, indexes: ['app_items_n'] },
+          clones: 1
+        });
+      });
+
+      test('reads no table for an empty list, and still says the schemas the database has', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(APP_AND_PUBLIC);
+
+        const snapshot = await listedSnapshot(connection, []);
+
+        expect({ tables: snapshot.tables, enums: snapshot.enums, had: snapshot.schemas }).toEqual({
+          tables: [],
+          enums: [],
+          had: ['app', 'public']
+        });
+      });
+
+      test('says every schema the database has, empty ones too, but not PostgreSQL’s or bfloo’s', async () => {
+        const { connection, sql } = await freshDatabase();
+        // Made out of order; `pgxa` only starts like PostgreSQL's prefix; a temporary table
+        // makes a pg_temp_N schema, and any table with a long column a pg_toast one
+        await sql.query(`CREATE SCHEMA zeta; CREATE SCHEMA alpha; CREATE SCHEMA bfloo;
+          CREATE SCHEMA "Mixed"; CREATE SCHEMA pgxa;
+          CREATE TEMPORARY TABLE scratch (id int);
+          CREATE TABLE public.docs (body text)`);
+
+        expect(await schemasOf(connection)).toEqual(['Mixed', 'alpha', 'pgxa', 'public', 'zeta']);
+      });
+
+      test('reads schemas whose names need exact matching, and lists them', async () => {
+        const { connection, sql } = await freshDatabase();
+        // Three names no pattern may blur (a capital, a quote, a dot and a space), each with a table
+        // and an enum type, and two look-alikes holding a table of their own that must stay unread
+        await sql.query(`CREATE SCHEMA "Mixed"; CREATE SCHEMA "with""quote";
+          CREATE SCHEMA "dot.and space"; CREATE SCHEMA mixed; CREATE SCHEMA "dotxand space";
+          CREATE TABLE "Mixed".in_mixed (id int);
+          CREATE TABLE "with""quote".in_quote (id int);
+          CREATE TABLE "dot.and space".in_dot (id int);
+          CREATE TYPE "with""quote".kind AS ENUM ('a');
+          CREATE TABLE mixed.decoy_lower (id int);
+          CREATE TABLE "dotxand space".decoy_dot (id int);`);
+
+        const snapshot = await listedSnapshot(connection, ['Mixed', 'with"quote', 'dot.and space']);
+
+        expect({
+          tables: namesOf(snapshot),
+          enums: snapshot.enums.map((found) => [found.namespace, found.name]),
+          had: snapshot.schemas
+        }).toEqual({
+          tables: [
+            ['Mixed', 'in_mixed'],
+            ['dot.and space', 'in_dot'],
+            ['with"quote', 'in_quote']
+          ],
+          enums: [['with"quote', 'kind']],
+          had: ['Mixed', 'dot.and space', 'dotxand space', 'mixed', 'public', 'with"quote']
+        });
+      });
+
+      test('reads nothing of the schemas PostgreSQL owns, though they are listed', async () => {
+        const { connection } = await freshDatabase();
+
+        const snapshot = await listedSnapshot(connection, [
+          'pg_catalog',
+          'information_schema',
+          'pg_toast'
+        ]);
+
+        expect({
+          tables: namesOf(snapshot),
+          enums: snapshot.enums.length,
+          leftOut: snapshot.leftOut,
+          references: snapshot.references
+        }).toEqual({ tables: [], enums: 0, leftOut: [], references: [] });
+      });
+
+      // The helper that keeps today's behaviour until the config's list replaces it: every schema
+      // the database has but PostgreSQL's own, bfloo's tables listed as left out, names that need
+      // exact matching passed through, an empty schema listed in `schemas`
+      test('reads every schema the database has, bfloo’s own as left out and not as a schema', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA blank; CREATE SCHEMA "Mixed Case"; CREATE SCHEMA "a.b";
+          CREATE SCHEMA bfloo;
+          CREATE TABLE public.p (id int); CREATE TABLE "Mixed Case".m (id int);
+          CREATE TABLE "a.b".d (id int); CREATE TABLE bfloo.state (id int);
+          CREATE TYPE "a.b".kind AS ENUM ('x')`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect({
+          tables: namesOf(snapshot),
+          enums: snapshot.enums.map((found) => [found.namespace, found.name]),
+          leftOut: snapshot.leftOut.map((found) => [found.namespace, found.name, found.why]),
+          schemas: snapshot.schemas
+        }).toEqual({
+          tables: [
+            ['Mixed Case', 'm'],
+            ['a.b', 'd'],
+            ['public', 'p']
+          ],
+          enums: [['a.b', 'kind']],
+          leftOut: [['bfloo', 'state', 'bfloo']],
+          schemas: ['Mixed Case', 'a.b', 'blank', 'public']
+        });
+      });
+
+      // The session's search_path does not change what is read: a role's or a database's, which
+      // names the schema read first, or the schema not read
+      test.each([
+        [
+          'the role',
+          ({ user }: { user: string }) => `ALTER ROLE "${user}" SET search_path = app, public`
+        ],
+        [
+          'the database',
+          ({ database }: { database: string }) =>
+            `ALTER DATABASE "${database}" SET search_path = app, public`
+        ]
+      ])('gives the same answers when %s sets the search_path', async (_title, statement) => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(APP_AND_PUBLIC);
+        const role = await testRole(connection, sql, 'app');
+        await sql.query(statement({ database: connection.database, user: role.user }));
+
+        expect(await answersOf(connection, role)).toEqual(APP_ANSWERS);
+      });
+
+      test('reads as a role that is no superuser and owns the objects', async () => {
+        const { connection, sql } = await freshDatabase();
+        const role = await testRole(connection, sql, 'app');
+        // The role owns the schema, its table and its enum type, and so has no right the others lack
+        await sql.query(`CREATE SCHEMA app AUTHORIZATION "${role.user}";
+          CREATE TYPE app.status AS ENUM ('open');
+          CREATE TABLE app.orders (id int PRIMARY KEY, state app.status);
+          ALTER TYPE app.status OWNER TO "${role.user}";
+          ALTER TABLE app.orders OWNER TO "${role.user}";
+          CREATE TABLE public.users (id int PRIMARY KEY)`);
+
+        const answers = await answersOf(connection, role);
+        const superuser = await sql.query<{ rolsuper: boolean }>(
+          'SELECT rolsuper FROM pg_roles WHERE rolname = $1',
+          [role.user]
+        );
+
+        expect({ superuser: superuser.rows, answers }).toEqual({
+          superuser: [{ rolsuper: false }],
+          answers: APP_ANSWERS
+        });
+      });
+    });
+
     describe('readSnapshotIn', () => {
       // Runs work in a read-only session on the test's database, the connection ended after
       async function inSession<Result>(
@@ -1888,7 +2161,7 @@ describePostgres(
         await sql.query('CREATE TABLE users (id int)');
 
         const read = await inSession(connection, async (session) => ({
-          snapshot: await readSnapshotIn(session),
+          snapshot: await readSnapshotIn(session, PUBLIC_ONLY),
           // Named with its schema, as the read leaves the session's search_path at pg_catalog
           write: await session.query('INSERT INTO public.users VALUES (1)').then(
             () => undefined,
@@ -1925,7 +2198,7 @@ describePostgres(
               asked.push(String(args[0]));
               return Reflect.apply(original, session, args);
             };
-            const snapshot = await readSnapshotIn(session);
+            const snapshot = await readSnapshotIn(session, PUBLIC_ONLY);
             return {
               queries: asked.length,
               tables: snapshot.tables.length,
@@ -1933,12 +2206,12 @@ describePostgres(
             };
           });
 
-        // Nine statements: the transaction asked, the search_path pinned, the print settings
-        // pinned, then the tables, the columns, the constraints, the indexes, the clones and the
-        // enum types
+        // Eleven statements: the transaction asked, the search_path pinned, the print settings
+        // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
+        // types, the schemas the database has and the references onto schemas not given
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 9, tables: 1, columns: 2 },
-          { queries: 9, tables: 60, columns: 600 }
+          { queries: 11, tables: 1, columns: 2 },
+          { queries: 11, tables: 60, columns: 600 }
         ]);
       });
 
@@ -1965,7 +2238,7 @@ describePostgres(
             asked.push(String(args[0]));
             return Reflect.apply(original, client, args);
           };
-          const thrown = await readSnapshotIn(client).then(
+          const thrown = await readSnapshotIn(client, PUBLIC_ONLY).then(
             () => undefined,
             (error: unknown) => error
           );
@@ -2025,7 +2298,8 @@ describePostgres(
       }
 
       // The read in a transaction that `readOnly` starts
-      const readInOwnTransaction = (client: Client) => readOnly(client, readSnapshotIn, LIMIT);
+      const readInOwnTransaction = (client: Client) =>
+        readOnly(client, (session) => readSnapshotIn(session, PUBLIC_ONLY), LIMIT);
 
       test('reads in a serializable read-only transaction too', async () => {
         const { connection, sql } = await freshDatabase();
@@ -2034,7 +2308,7 @@ describePostgres(
         const snapshot = await readAfter(
           connection,
           ['BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE READ ONLY'],
-          readSnapshotIn
+          (session) => readSnapshotIn(session, PUBLIC_ONLY)
         );
 
         expect(namesOf(snapshot)).toEqual([['public', 'users']]);
@@ -2097,12 +2371,12 @@ describePostgres(
         const { client } = opened;
         try {
           const initial = await sessionSettings(client);
-          await readOnly(client, readSnapshotIn, LIMIT);
+          await readOnly(client, (session) => readSnapshotIn(session, PUBLIC_ONLY), LIMIT);
           const afterRead = await sessionSettings(client);
           const failure = await readOnly(
             client,
             async (session) => {
-              await readSnapshotIn(session);
+              await readSnapshotIn(session, PUBLIC_ONLY);
               await session.query('SELECT 1/0');
             },
             LIMIT
@@ -2158,7 +2432,7 @@ describe("readSnapshot, without the run's server", () => {
       limits: { connect: 10_000, query: 10_000 }
     };
 
-    const read = await readSnapshot(settings);
+    const read = await readSnapshot(settings, PUBLIC_ONLY);
 
     expect(problemOf(read)).toBe(
       `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`

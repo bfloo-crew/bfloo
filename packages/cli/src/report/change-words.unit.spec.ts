@@ -333,7 +333,9 @@ describe('changeLine', () => {
         }
       ],
       enums: [],
-      leftOut: []
+      leftOut: [],
+      schemas: [],
+      references: []
     });
 
     const changes = diffSnapshots(withKey(7, 50), withKey(8, 51), { sameDatabase: true });
@@ -361,7 +363,9 @@ describe('changeLine', () => {
         }
       ],
       enums: [],
-      leftOut: []
+      leftOut: [],
+      schemas: [],
+      references: []
     };
   }
 
@@ -387,8 +391,8 @@ describe('changeLine', () => {
 
   // A snapshot of the table `pet` with the one column given
   function petWithColumn(only: SnapshotColumn): Snapshot {
-    const { tables, enums, leftOut } = petWith([], []);
-    return { tables: tables.map((table) => ({ ...table, columns: [only] })), enums, leftOut };
+    const base = petWith([], []);
+    return { ...base, tables: base.tables.map((table) => ({ ...table, columns: [only] })) };
   }
 
   // Each change of the column `a`, from one state to another, as the diff tells it and then the

@@ -1,5 +1,5 @@
 // `acceptedDangersOf` on real git repositories: where the file is looked for (the project's folder
-// from its config, or the nearest `bfloo/` from where a review runs), what a commit without one,
+// the command's config was found in, wherever the command runs), what a commit without one,
 // with a sound one and with a bad one comes to, the bad one as the numbered error of a file's
 // problems or as `invalid_acceptances` JSON with exit code 4, git's own failures as a run with no
 // usable repository, and the lines after a checklist
@@ -56,8 +56,11 @@ function committed(files: Readonly<Record<string, string>>): { root: string; com
   return { root: realpathSync(repo), commit: git(repo, 'rev-parse', 'HEAD').trim() };
 }
 
-// Reads the dangers of a repository from a folder of it, as a review (no project) or a gate (the
-// project's folder), in text
+// The databases the config of a test is taken to list, so an entry for either is a sound one
+const DATABASES = ['main', 'analytics'];
+
+// Reads the dangers of a repository from a folder of it, for a project's folder (the repository's
+// root where a test gives none), in text
 function read(
   input: { root: string; commit: string; base?: string; cwd?: string; project?: string },
   more: { format?: 'text' | 'json'; command?: 'review' | 'gate'; afterChecklist?: boolean } = {}
@@ -65,12 +68,13 @@ function read(
   return acceptedDangersOf({
     root: input.root,
     cwd: input.cwd ?? input.root,
+    project: input.project ?? input.root,
     commit: input.commit,
     base: input.base ?? NO_COMMIT,
+    databases: DATABASES,
     shell: gitEnvironment(),
     format: more.format ?? 'text',
     command: more.command ?? 'review',
-    ...(input.project === undefined ? {} : { project: input.project }),
     ...(more.afterChecklist === undefined ? {} : { afterChecklist: more.afterChecklist })
   });
 }
@@ -117,28 +121,27 @@ describe('acceptedDangersOf, where the file is', () => {
     });
   });
 
-  test("reads a review's file in the root when no folder up from where it runs has a bfloo folder", () => {
+  test("reads the file in the project's folder when the run is in a subfolder of it", () => {
     const { root, commit } = committed({ [FILE]: SOUND, 'apps/api/src/.keep': '' });
-    mkdirSync(join(root, 'apps/api/src'), { recursive: true });
 
     const found = read({ root, commit, cwd: join(root, 'apps/api/src') });
 
     expect(found).toMatchObject({ entries: [{ code: 'column-dropped', line: 2 }] });
   });
 
-  test("reads a review's file in the nearest folder up that holds a bfloo folder", () => {
+  test("reads the file in the config's folder, not in a nearer folder that holds a bfloo folder", () => {
     const { root, commit } = committed({
-      [FILE]: 'dangers: []\n',
-      [`apps/api/${FILE}`]: SOUND,
+      [FILE]: SOUND,
+      [`apps/api/${FILE}`]: BAD,
       'apps/api/src/.keep': ''
     });
 
-    const found = read({ root, commit, cwd: join(root, 'apps/api/src') });
+    const found = read({ root, commit, project: root, cwd: join(root, 'apps/api/src') });
 
     expect(found).toMatchObject({ entries: [{ code: 'column-dropped' }] });
   });
 
-  test("reads a gate's file in the folder its config is in, wherever it runs", () => {
+  test("reads a command's file in the folder its config is in, wherever it runs", () => {
     const { root, commit } = committed({
       [`apps/api/${FILE}`]: SOUND,
       [`apps/web/${FILE}`]: 'dangers: []\n'
@@ -172,7 +175,7 @@ describe('acceptedDangersOf, where the file is', () => {
     const alias = join(tempFolder(), 'alias');
     symlinkSync(join(root, 'apps/api'), alias);
 
-    expect(read({ root, commit, cwd: alias })).toMatchObject({
+    expect(read({ root, commit, project: alias, cwd: alias })).toMatchObject({
       entries: [{ code: 'column-dropped' }]
     });
   });
@@ -242,7 +245,9 @@ describe('acceptedDangersOf, a file with problems', () => {
       'apps/api/src/.keep': ''
     });
 
-    const { stderr } = ended(read({ root, commit, cwd: join(root, 'apps/api/src') }));
+    const { stderr } = ended(
+      read({ root, commit, project: join(root, 'apps/api'), cwd: join(root, 'apps/api/src') })
+    );
 
     expect(stderr).toStartWith('✗ ../bfloo/accepted-dangers.yaml has 2 problems\n');
     expect(stderr).toContain('  1  ../bfloo/accepted-dangers.yaml:2:5  dangers[0].reason');
@@ -333,6 +338,7 @@ describe('acceptedDangersOf, a file with problems', () => {
     const input = {
       root,
       cwd: root,
+      project: root,
       commit,
       base: NO_COMMIT,
       shell: gitEnvironment(),
@@ -506,8 +512,10 @@ describe('acceptedDangersOf, what git can not answer', () => {
     const found = acceptedDangersOf({
       root,
       cwd: root,
+      project: root,
       commit,
       base: NO_COMMIT,
+      databases: DATABASES,
       shell: { PATH: tempFolder() },
       format: 'text',
       command: 'review'

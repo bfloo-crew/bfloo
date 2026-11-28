@@ -7,7 +7,12 @@
 
 import type { Change } from '../diff/types.ts';
 import type { Finding, FindingSeverity } from '../findings/types.ts';
-import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import type {
+  ReferenceKind,
+  ReferenceReferrer,
+  ReferenceTarget,
+  SnapshotLeftOut
+} from '../snapshot/types.ts';
 
 /** One side of a pull request: the ref as given and the commit it was at. */
 export interface ReviewRevision {
@@ -125,6 +130,44 @@ export interface RecordCounts extends Record<FindingSeverity, number> {
   accepted: number;
 }
 
+/**
+ * The schemas a run compared and the ones it did not (as of 2026-11-28), each a list of names
+ * (never an object keyed by a name). Made by `schemasOf` from the config's list and the schemas
+ * the snapshots the run read have.
+ */
+export interface RecordSchemas {
+  /** The schemas the config lists for the run's database, in the config's order. */
+  compared: string[];
+  /**
+   * Every schema the databases the run read have, empty ones included, less the compared ones, in
+   * byte order. PostgreSQL's own and bfloo's are never in it.
+   */
+  notCompared: string[];
+  /** The listed schemas that none of the databases the run read has, in the config's order. */
+  inNoDatabase: string[];
+}
+
+/**
+ * A reference from an object of a compared schema onto an object in a schema that is not compared,
+ * as a record holds it (as of 2026-11-28): the snapshot's reference with its referrer named
+ * `from`, and, for a review, whether the change adds it. In the JSON the record's list is
+ * `references`, a list and never an object keyed by a name.
+ */
+export interface RecordReference {
+  /** What is referred to, in a schema not compared. */
+  target: ReferenceTarget;
+  /** What refers, in a schema compared. */
+  from: ReferenceReferrer;
+  /** How it refers. */
+  kind: ReferenceKind;
+  /**
+   * Whether the change adds the reference, matched by name (`addedReferences`: a renamed referrer
+   * is a new one), in a review; `null` in a gate, which lists what the replayed head makes, not
+   * what a change adds.
+   */
+  added: boolean | null;
+}
+
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
   /** The version of bfloo that ran, as the `program` area has it (that area is not imported). */
@@ -140,6 +183,10 @@ export interface ReviewInput {
    * check submodules out, ran no migration inside one (as of 2026-11-23).
    */
   submodules: boolean;
+  /** The schemas the run compared and did not (`schemasOf`). */
+  schemas: RecordSchemas;
+  /** The head's references into schemas not compared (`recordReferencesOf`), in the snapshot's order. */
+  references: RecordReference[];
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
   /** The findings of those changes, from `findingsOf`. */
@@ -235,6 +282,19 @@ export interface ReviewRecord {
    * 2026-11-23). `false` when neither commit holds one.
    */
   submodules: boolean;
+  /**
+   * The schemas the run compared (the config's list for the run's database), the ones the databases
+   * it read have and it did not compare, and the listed ones none of them has (as of 2026-11-28).
+   * `format_version` stays 1: a field added.
+   */
+  schemas: RecordSchemas;
+  /**
+   * The references from the compared schemas onto objects in schemas not compared (as of
+   * 2026-11-28): a review's are the head's, each with `added` true or false; a gate's are the
+   * replayed head's, what the deploy makes, each with `added` null. In the snapshot's order.
+   * `format_version` stays 1: a field added.
+   */
+  references: RecordReference[];
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
   /**

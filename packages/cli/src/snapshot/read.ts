@@ -1,6 +1,6 @@
-// A database's snapshot read from its catalogs: in a session already open and read-only
-// (`readSnapshotIn`), or from settings, on a connection opened and ended here (`readSnapshot`, which
-// the replay of migrations and the gate's target read use) (as of 2026-11-23)
+// A database's snapshot read from its catalogs, of the schemas it is given: in a session already
+// open and read-only (`readSnapshotIn`), or from settings, on a connection opened and ended here
+// (`readSnapshot`); and the schemas the database has (`readSchemasIn`) (as of 2026-11-28)
 
 import type { Client } from 'pg';
 
@@ -20,14 +20,19 @@ import {
   ENUMS,
   INDEXES,
   type IndexRow,
+  type ReferenceRow,
+  REFERENCES,
+  type SchemaRow,
+  SCHEMAS,
   type TableRow,
   TABLES
 } from './catalog.ts';
-import { PRINT_SETTINGS } from './constants.ts';
+import { OWN_SCHEMAS, PRINT_SETTINGS } from './constants.ts';
 import { constraintOf } from './constraints.ts';
 import { enumsOf } from './enums.ts';
 import { indexOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
+import { referencesOf } from './references.ts';
 import type {
   GeneratedKind,
   IdentityKind,
@@ -98,13 +103,30 @@ function cloneOf(row: CloneRow): SnapshotClone {
 }
 
 /**
+ * Reads the schemas a database has: every one that PostgreSQL does not own and that is not bfloo's
+ * own (`OWN_SCHEMAS`), empty ones included, in byte order (as of 2026-11-28). One query, every
+ * name in it schema-qualified, so the answer is the same under the session's own `search_path` and
+ * under the one `readSnapshotIn` pins.
+ *
+ * @param client - An open connection, which stays open.
+ * @returns The schemas' names.
+ * @throws {unknown} What `pg` throws when the query fails.
+ */
+export async function readSchemasIn(client: Client): Promise<string[]> {
+  const rows = await client.query<SchemaRow>(SCHEMAS, [[...OWN_SCHEMAS.names], OWN_SCHEMAS.prefix]);
+  return rows.rows.map((row) => row.name);
+}
+
+/**
  * Reads the snapshot of the database a session is on: plain and partitioned tables with their
  * live columns, their constraints and their indexes, the copies PostgreSQL keeps for another
- * table's constraints and indexes (told apart, not described), and the enum types, outside
- * PostgreSQL's own schemas, and without the built-in list every comparison leaves out
- * (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). Six queries however many
- * tables there are, the columns, constraints, indexes and clones put with their tables here by
- * `oid`. It writes nothing, and it
+ * table's constraints and indexes (told apart, not described), and the enum types, in the schemas
+ * given and no others (matched by exact name), and without the built-in list every comparison
+ * leaves out (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). It also records
+ * the schemas the database has (`readSchemasIn`) in `schemas`, whichever it was given, and the
+ * references from the kept tables' objects onto objects in schemas not given (`REFERENCES`) in
+ * `references` (as of 2026-11-28). Eight queries however many tables there are, the columns,
+ * constraints, indexes and clones put with their tables here by `oid`. It writes nothing, and it
  * requires a read-only transaction that sees one moment ({@link readOnly}: repeatable read): it
  * asks the server first, in one query, and reads nothing from a session that could change data or
  * would read each query at a different moment. It pins `search_path` to `pg_catalog, pg_temp` for
@@ -128,12 +150,19 @@ function cloneOf(row: CloneRow): SnapshotClone {
  *
  * @param client - An open connection, which stays open, in a read-only transaction that sees one
  * moment.
+ * @param schemas - The schemas to read, by exact name: a name no schema has reads nothing, and
+ * neither does one PostgreSQL owns (`information_schema` and the `pg_` prefix, `OWN_SCHEMAS`), so
+ * its catalog tables are never read as a team's. There is no way to read every schema; a caller
+ * that wants them all names them (`readSchemasIn`).
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
  * @throws {Error} When the transaction can change data or reads each query at its own moment, or
  * there is none: a caller's bug.
  * @throws {unknown} What `pg` throws when a query fails.
  */
-export async function readSnapshotIn(client: Client): Promise<Snapshot> {
+export async function readSnapshotIn(
+  client: Client,
+  schemas: readonly string[]
+): Promise<Snapshot> {
   // 1. The transaction asked what it is, before anything else runs: read only is 'on' only inside
   // BEGIN READ ONLY, and one moment is 'repeatable read' or 'serializable', where a plain
   // transaction is 'read committed' and each query would see the database as it is then. The
@@ -164,16 +193,32 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     [PRINT_SETTINGS.map((setting) => setting.name), PRINT_SETTINGS.map((setting) => setting.value)]
   );
 
-  // 4. The tables, all their columns, constraints, indexes and clones, and the enum types, one
-  // query each
-  const tables = await client.query<TableRow>(TABLES);
-  const columns = await client.query<ColumnRow>(COLUMNS);
-  const constraints = await client.query<ConstraintRow>(CONSTRAINTS);
-  const indexes = await client.query<IndexRow>(INDEXES);
-  const clones = await client.query<CloneRow>(CLONES);
-  const enums = await client.query<EnumRow>(ENUMS);
+  // 4. The schemas to read: those given but the ones PostgreSQL owns, which are never a team's
+  // (bfloo's own namespace stays, as the caller may pass it to have its tables listed as left out)
+  const given = schemas.filter(
+    (name) => name !== 'information_schema' && !name.startsWith(OWN_SCHEMAS.prefix)
+  );
 
-  // 5. The columns, the constraints, the indexes and the clones grouped by their table's oid,
+  // 5. The tables, all their columns, constraints, indexes and clones, and the enum types, of the
+  // schemas given, one query each
+  const tables = await client.query<TableRow>(TABLES, [given]);
+  const columns = await client.query<ColumnRow>(COLUMNS, [given]);
+  const constraints = await client.query<ConstraintRow>(CONSTRAINTS, [given]);
+  const indexes = await client.query<IndexRow>(INDEXES, [given]);
+  const clones = await client.query<CloneRow>(CLONES, [given]);
+  const enums = await client.query<EnumRow>(ENUMS, [given]);
+
+  // 6. The schemas the database has, which the snapshot records whichever it was given
+  const schemasHad = await readSchemasIn(client);
+
+  // 7. The references from the tables onto schemas not given
+  const referencing = await client.query<ReferenceRow>(REFERENCES, [
+    given,
+    [...OWN_SCHEMAS.names],
+    OWN_SCHEMAS.prefix
+  ]);
+
+  // 8. The columns, the constraints, the indexes and the clones grouped by their table's oid,
   // already in attnum order and in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
@@ -206,7 +251,7 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     byKind.set(oid, group);
   }
 
-  // 6. Each table kept with its columns, constraints, indexes and clones, and each one left out
+  // 9. Each table kept with its columns, constraints, indexes and clones, and each one left out
   // with why, in the order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
@@ -230,7 +275,13 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
       clonedIndexes: clonedIndexesByTable.get(oid) ?? []
     });
   }
-  return { tables: kept, enums: enumsOf(enums.rows), leftOut };
+
+  // 10. The references of the kept tables, named by their tables
+  const references = referencesOf(
+    referencing.rows,
+    new Map(kept.map((table) => [table.oid, table]))
+  );
+  return { tables: kept, enums: enumsOf(enums.rows), leftOut, schemas: schemasHad, references };
 }
 
 /**
@@ -241,11 +292,13 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
  * to the caller.
  *
  * @param settings - How the database is reached (`connectionSettings`).
+ * @param schemas - The schemas to read, by exact name ({@link readSnapshotIn}).
  * @returns The snapshot; or why it couldn't be read, in a person's words (`explain`: a
  * {@link Failure}, which `failureSentence` makes a sentence).
  */
 export async function readSnapshot(
-  settings: Settings
+  settings: Settings,
+  schemas: readonly string[]
 ): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
   // 1. The connection, or why it couldn't be opened
   const opened = await openConnection(settings);
@@ -256,7 +309,13 @@ export async function readSnapshot(
 
   // 2. The snapshot, a failure said in words, and the connection ended either way
   try {
-    return { snapshot: await readOnly(client, readSnapshotIn, settings.limits.query) };
+    return {
+      snapshot: await readOnly(
+        client,
+        (session) => readSnapshotIn(session, schemas),
+        settings.limits.query
+      )
+    };
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {

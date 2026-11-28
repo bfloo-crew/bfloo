@@ -28,7 +28,7 @@ describe('loadConfig', () => {
       file,
       root: folder,
       config: {
-        databases: { main: {} },
+        databases: { main: { schemas: ['public'] } },
         environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
       }
     });

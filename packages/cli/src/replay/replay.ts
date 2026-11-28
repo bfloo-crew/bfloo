@@ -6,10 +6,32 @@ import { placeOf } from '@bfloo/database/connection/settings';
 
 import type { CheckoutProblem } from '../lib/worktree.ts';
 import { sweepCheckouts, withCheckouts } from '../lib/worktree.ts';
+import { BFLOO_NAMESPACE } from '../snapshot/constants.ts';
+import { byBytes } from '../snapshot/order.ts';
 import { readSnapshot } from '../snapshot/read.ts';
+import type { LeftOutPlace, Snapshot } from '../snapshot/types.ts';
 import { commandEnvironment, secretsOf } from './environment.ts';
 import { runStep, type StepContext } from './step.ts';
 import type { Replayed, ReplayedCommit, ReplayInput, ReplayProblem, Side } from './types.ts';
+
+// The schemas every snapshot of a replay reads: the ones compared, and bfloo's own namespace
+// beside them, so bfloo's tables are listed as left out
+function readSchemasOf(input: ReplayInput): string[] {
+  return [...input.schemas, BFLOO_NAMESPACE];
+}
+
+// Every table a snapshot holds in the schemas compared, the ones it leaves out too (a migration
+// tool's and an extension's), ordered by schema and then name. Bfloo's own namespace is never one
+// of the schemas compared, so its tables are not counted
+function tablesIn(snapshot: Snapshot, compared: readonly string[]): LeftOutPlace[] {
+  const held = [...snapshot.tables, ...snapshot.leftOut].map(({ namespace, name }) => ({
+    namespace,
+    name
+  }));
+  return held
+    .filter(({ namespace }) => compared.includes(namespace))
+    .sort((a, b) => byBytes(a.namespace, b.namespace) || byBytes(a.name, b.name));
+}
 
 // Why checkouts couldn't be made, as data
 function checkoutProblem(problem: CheckoutProblem): ReplayProblem {
@@ -48,7 +70,7 @@ async function replayAt(
   }
 
   // 3. The database's structure after it
-  const read = await readSnapshot(input.settings);
+  const read = await readSnapshot(input.settings, readSchemasOf(input));
   return 'problem' in read
     ? { problem: { found: 'unreadable', why: read.problem.what } }
     : { snapshot: read.snapshot, ...migrated };
@@ -59,20 +81,22 @@ async function replayAt(
  * command, if any) run in a checkout of the commit it starts from and a snapshot read, then the
  * same in a checkout of the head commit against the same database, so only the pull request's new
  * migrations run and `diffSnapshots(before, after, { sameDatabase: true })` tells what they did.
- * The database must hold no tables (a schema, a type, a view or a function it holds besides is not
- * looked for). The checkouts are git worktrees in a temporary folder, removed whatever happens,
- * an interrupt through `input.signal` included; those of an earlier run that was killed, which
- * could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The team's commands
- * start from `input.environment` less its libpq variables, and get the extra variables and the
- * address in `urlVariable`; git, which checks the commits out, runs with `input.shell`, never with
- * what the commands are given (as of 2026-11-23). The address and the password are blanked out of
- * the output, and appear in no word of bfloo's.
+ * The database must hold no tables in the schemas compared (`input.schemas`): a table of a
+ * migration tool or an extension counts, and so does a partition; a table in another schema, a
+ * type, a view or a function it holds besides is not looked for (as of 2026-11-28). The checkouts
+ * are git worktrees in a temporary folder, removed whatever happens, an interrupt through
+ * `input.signal` included; those of an earlier run that was killed, which could remove nothing,
+ * are swept first (`sweepCheckouts`, as of 2026-11-23). The team's commands start from
+ * `input.environment` less its libpq variables, and get the extra variables and the address in
+ * `urlVariable`; git, which checks the commits out, runs with `input.shell`, never with what the
+ * commands are given (as of 2026-11-23). The address and the password are blanked out of the
+ * output, and appear in no word of bfloo's.
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins.
  * @returns The run at each commit; or why the replay stopped, as data ({@link ReplayProblem}): the
- * database holds a table or can't be read, a ref names no commit, or a command failed, timed out,
- * was interrupted or was ended by a signal, with the end of its output.
+ * database holds a table in the schemas compared or can't be read, a ref names no commit, or a
+ * command failed, timed out, was interrupted or was ended by a signal, with the end of its output.
  * @throws {unknown} What starting git or a command throws besides their absence or failure, such
  * as a shell that can't be started: a bug. Also an Error when a checkout was not made for each
  * commit: a bug.
@@ -84,14 +108,15 @@ export async function replayMigrations(
   // (`sweepCheckouts` says nothing of a sweep it can't make)
   sweepCheckouts(input.repo, input.shell);
 
-  // 2. The database as it is: without tables, or the replay would run the migrations on someone's
-  // data
-  const first = await readSnapshot(input.settings);
+  // 2. The database as it is: without tables in the schemas compared, or the replay would run the
+  // migrations on someone's data. A table in another schema (a platform's, such as Supabase's
+  // `auth`) is not looked for
+  const first = await readSnapshot(input.settings, readSchemasOf(input));
   if ('problem' in first) {
     return { problem: { found: 'unreadable', why: first.problem.what } };
   }
-  const held = first.snapshot.tables.length + first.snapshot.leftOut.length;
-  if (held > 0) {
+  const held = tablesIn(first.snapshot, input.schemas);
+  if (held.length > 0) {
     return {
       problem: {
         found: 'not_empty',

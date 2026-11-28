@@ -28,6 +28,7 @@ import { variablesIn } from '../../config/schema/values.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { postgresMajorOf } from '../../pipeline/expected-major.ts';
 import type { PostgresMajor, RunProblem } from '../../pipeline/types.ts';
+import { BFLOO_NAMESPACE } from '../../snapshot/constants.ts';
 import { readSnapshot } from '../../snapshot/read.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
@@ -266,11 +267,17 @@ export async function checkTarget(
  * Reads the target's structure, in a transaction that changes nothing (`readOnly`), the
  * connection ended either way. The server was checked before ({@link checkTarget}).
  *
+ * It reads the schemas the config lists for the target's database, and bfloo's own namespace
+ * beside them, so bfloo's tables are listed as left out; a schema of the platform the target runs
+ * on (Supabase's `auth`, say) is not read, so it is never drift (as of 2026-11-28).
+ *
  * @param settings - How the target is reached ({@link targetSettingsOf}).
+ * @param schemas - The schemas the config lists for the target's database.
  * @returns The snapshot; or why it couldn't be read.
  */
 export function readTarget(
-  settings: Settings
+  settings: Settings,
+  schemas: readonly string[]
 ): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
-  return readSnapshot(settings);
+  return readSnapshot(settings, [...schemas, BFLOO_NAMESPACE]);
 }

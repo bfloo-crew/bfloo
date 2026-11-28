@@ -3,5 +3,5 @@
 
 /** The text of a `bfloo/config.yaml` with no problem: one database, one environment reaching it. */
 export const SOUND =
-  'databases:\n  main: {}\n' +
+  'databases:\n  main: { schemas: [public] }\n' +
   'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
