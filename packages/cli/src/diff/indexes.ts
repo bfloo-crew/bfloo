@@ -1,9 +1,9 @@
 // The changes between the indexes of one table in two snapshots: which are added, removed,
 // renamed, or kept with other fields
 
+import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotIndex } from '../snapshot/types.ts';
 import { sameNumbers } from './numbers.ts';
-import { byBytes } from './order.ts';
 import { sameStrings } from './strings.ts';
 import type { Change, IndexField, TableName } from './types.ts';
 

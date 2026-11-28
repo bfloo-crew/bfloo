@@ -71,13 +71,25 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // own name
 const DROPPED: ReplayedOn = {
   engineVersion: '16.11',
-  before: ranWith({ tables: [USERS], enums: [], leftOut: [leftOutNamed('_before')] }),
-  after: ranWith({ tables: [], enums: [], leftOut: [leftOutNamed('_after')] })
+  before: ranWith({
+    tables: [USERS],
+    enums: [],
+    leftOut: [leftOutNamed('_before')],
+    schemas: [],
+    references: []
+  }),
+  after: ranWith({
+    tables: [],
+    enums: [],
+    leftOut: [leftOutNamed('_after')],
+    schemas: [],
+    references: []
+  })
 };
 
 // A snapshot that holds the given tables and left-out tables, and no enum type
 function snapshotOf(tables: SnapshotTable[], leftOut: SnapshotLeftOut[]): Snapshot {
-  return { tables, enums: [], leftOut };
+  return { tables, enums: [], leftOut, schemas: [], references: [] };
 }
 
 // An accepted-dangers file with the entries given, at the repository's root
@@ -118,7 +130,13 @@ describe('judge', () => {
     const renamed: ReplayedOn = {
       engineVersion: '16.11',
       before: DROPPED.before,
-      after: ranWith({ tables: [{ ...USERS, name: 'people' }], enums: [], leftOut: [] })
+      after: ranWith({
+        tables: [{ ...USERS, name: 'people' }],
+        enums: [],
+        leftOut: [],
+        schemas: [],
+        references: []
+      })
     };
 
     const judged = judge({ replayed: renamed, file: fileWith([]) });

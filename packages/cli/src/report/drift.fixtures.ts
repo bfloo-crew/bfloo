@@ -24,5 +24,5 @@ export function withConstraints(...constraints: SnapshotConstraint[]): Snapshot 
     clonedConstraints: [],
     clonedIndexes: []
   };
-  return { tables: [table], enums: [], leftOut: [] };
+  return { tables: [table], enums: [], leftOut: [], schemas: [], references: [] };
 }

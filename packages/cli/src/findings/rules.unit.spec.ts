@@ -1731,7 +1731,9 @@ describe('findingsOf', () => {
           }
         ],
         enums: [],
-        leftOut: []
+        leftOut: [],
+        schemas: [],
+        references: []
       });
 
       const changes = diffSnapshots(snapshotWith(7, 'fk_old'), snapshotWith(8, 'fk_new'), {

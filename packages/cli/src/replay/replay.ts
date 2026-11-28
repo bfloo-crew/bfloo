@@ -6,7 +6,7 @@ import { placeOf } from '@bfloo/database/connection/settings';
 
 import type { CheckoutProblem } from '../lib/worktree.ts';
 import { sweepCheckouts, withCheckouts } from '../lib/worktree.ts';
-import { readSnapshot } from '../snapshot/read.ts';
+import { readSnapshotOfAllSchemas } from '../snapshot/all-schemas.ts';
 import { commandEnvironment, secretsOf } from './environment.ts';
 import { runStep, type StepContext } from './step.ts';
 import type { Replayed, ReplayedCommit, ReplayInput, ReplayProblem, Side } from './types.ts';
@@ -48,7 +48,7 @@ async function replayAt(
   }
 
   // 3. The database's structure after it
-  const read = await readSnapshot(input.settings);
+  const read = await readSnapshotOfAllSchemas(input.settings);
   return 'problem' in read
     ? { problem: { found: 'unreadable', why: read.problem.what } }
     : { snapshot: read.snapshot, ...migrated };
@@ -86,7 +86,7 @@ export async function replayMigrations(
 
   // 2. The database as it is: without tables, or the replay would run the migrations on someone's
   // data
-  const first = await readSnapshot(input.settings);
+  const first = await readSnapshotOfAllSchemas(input.settings);
   if ('problem' in first) {
     return { problem: { found: 'unreadable', why: first.problem.what } };
   }

@@ -28,7 +28,7 @@ import { variablesIn } from '../../config/schema/values.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { postgresMajorOf } from '../../pipeline/expected-major.ts';
 import type { PostgresMajor, RunProblem } from '../../pipeline/types.ts';
-import { readSnapshot } from '../../snapshot/read.ts';
+import { readSnapshotOfAllSchemas } from '../../snapshot/all-schemas.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
 import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
@@ -272,5 +272,5 @@ export async function checkTarget(
 export function readTarget(
   settings: Settings
 ): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
-  return readSnapshot(settings);
+  return readSnapshotOfAllSchemas(settings);
 }

@@ -450,18 +450,107 @@ export interface PrintSetting {
 }
 
 /**
- * A database's tables, columns, constraints, indexes and enum types at one moment, without what
- * every comparison leaves out (as of 2026-11-12): bfloo's own namespace, the tables and enum types
- * extensions created and the migration tools' bookkeeping tables (`BOOKKEEPING_TABLES`).
+ * How a reference refers (as of 2026-11-28): one value for each kind. The words each is said in
+ * are in `REFERENCE_KINDS`.
+ */
+export type ReferenceKind =
+  | 'foreign_key'
+  | 'column_type'
+  | 'default'
+  | 'generated_expression'
+  | 'collation'
+  | 'check'
+  | 'index'
+  | 'partition'
+  | 'inherits'
+  | 'table_type'
+  | 'depends_on';
+
+/** One row of `REFERENCE_KINDS`: a kind's value and its words. */
+export interface ReferenceKindRow {
+  /** The kind's value. */
+  kind: ReferenceKind;
+  /** The words a report says it in, before the referrer's name when `named`. */
+  words: string;
+  /** Whether the words end with the referring constraint's or index's name (`check <name>`). */
+  named: boolean;
+}
+
+/** The object of a compared schema that refers, as a snapshot names it. */
+export interface ReferenceReferrer {
+  /** The referring table's schema. */
+  schema: string;
+  /** The referring table's name. */
+  table: string;
+  /**
+   * The referring columns, in order: the column of a column's type, default, generated expression
+   * or collation, and the columns of a foreign key. Empty when the table itself refers (a
+   * partition, an `INHERITS` child, a typed table), and for a check, an index or any other
+   * constraint.
+   */
+  columns: string[];
+  /**
+   * The name of the foreign key, check or other constraint, or of the index, that refers; null
+   * for a column or a table.
+   */
+  name: string | null;
+}
+
+/** The object in a schema that is not compared that is referred to, as a snapshot names it. */
+export interface ReferenceTarget {
+  /** The target's schema. */
+  schema: string;
+  /**
+   * The target's name in parts, as a tree draws it: a table and its column (`users`, `id`), a
+   * foreign key's columns as one part (`users`, `(id, tenant_id)`), a type (`citext`), a function
+   * with its argument types (`is_slug(text)`), an operator class, a sequence or a collation, each
+   * one part. An operator class, an operator family or a collation is named by its name alone, so
+   * two of one name in one schema (an operator class for each access method) are one target.
+   */
+  name: string[];
+}
+
+/**
+ * A reference from an object a snapshot reads, in a schema it compared, onto an object in a schema
+ * it did not (as of 2026-11-28): read from PostgreSQL's dependency records (`REFERENCES`), one for
+ * each referrer, kind and target.
+ */
+export interface SnapshotReference {
+  /** How it refers. */
+  kind: ReferenceKind;
+  /** What refers. */
+  referrer: ReferenceReferrer;
+  /** What is referred to. */
+  target: ReferenceTarget;
+}
+
+/**
+ * A database's tables, columns, constraints, indexes and enum types at one moment, in the schemas
+ * the read was given, without what every comparison leaves out (as of 2026-11-12): bfloo's own
+ * namespace, the tables and enum types extensions created and the migration tools' bookkeeping
+ * tables (`BOOKKEEPING_TABLES`).
  */
 export interface Snapshot {
-  /** The tables, ordered by namespace and then name. */
+  /** The tables of the schemas given, ordered by namespace and then name. */
   tables: SnapshotTable[];
   /**
-   * The enum types outside PostgreSQL's own schemas, bfloo's and the ones an extension made,
+   * The enum types of the schemas given, bfloo's and the ones an extension made left out,
    * ordered by namespace and then name. Unlike a table left out, one left out is not recorded.
    */
   enums: SnapshotEnum[];
   /** The tables left out and why, ordered by namespace and then name; none is also in `tables`. */
   leftOut: SnapshotLeftOut[];
+  /**
+   * The schemas the database has, empty ones included, whether the read was given them or not:
+   * every one that PostgreSQL does not own and that is not bfloo's own (`OWN_SCHEMAS`), in byte
+   * order (as of 2026-11-28). Not the schemas the snapshot compares: `tables`, `enums` and
+   * `leftOut` hold only the ones it was given.
+   */
+  schemas: string[];
+  /**
+   * The references from the kept tables' objects onto objects in schemas that are not compared,
+   * sorted by the target's schema and name, then the referrer's schema, table, columns and name,
+   * in byte order, so the same database gives the same list every time (as of 2026-11-28).
+   */
+  references: SnapshotReference[];
 }

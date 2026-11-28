@@ -13,7 +13,7 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { readSnapshot } from '../snapshot/read.ts';
+import { readSnapshotOfAllSchemas } from '../snapshot/all-schemas.ts';
 import type { IdentityKind, Snapshot, SnapshotTable } from '../snapshot/types.ts';
 
 /**
@@ -169,7 +169,7 @@ export function listingOf(snapshot: Snapshot): Listing {
  */
 export async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
   // 1. The read, as the CLI makes it
-  const read = await readSnapshot(settingsOf(connection));
+  const read = await readSnapshotOfAllSchemas(settingsOf(connection));
 
   // 2. A problem fails the test; a snapshot is the answer
   if ('problem' in read) {

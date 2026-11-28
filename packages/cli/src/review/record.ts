@@ -1,8 +1,8 @@
 // The review record built from a run's inputs: counts, the merged left-out list and the outcome
 
-import { byBytes } from '../diff/order.ts';
 import type { Finding } from '../findings/types.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
+import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FAILING_SEVERITIES, FORMAT_VERSION } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';

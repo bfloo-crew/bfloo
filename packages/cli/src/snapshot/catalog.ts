@@ -1,13 +1,31 @@
-// The six queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
+// The eight queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
 // they answer with as pg types them
 
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
-// and partitioned tables, outside PostgreSQL's own schemas. The `pg_` prefix is reserved to it
-// (`pg_catalog`, `pg_toast`, `pg_temp_N`, `pg_toast_temp_N`), so no user schema is left out by it.
-// The LIKE escapes with `!`, not a backslash, which `standard_conforming_strings` would change
+// and partitioned tables in the schemas given. The list is the query's first parameter (`$1`, an
+// array of text), matched by exact name: no LIKE and no case folding, so a name with a quote, a dot
+// or a space matches itself and nothing else. A query that uses it takes that parameter
 const COVERED = `c.relkind IN ('r', 'p')
-  AND n.nspname <> 'information_schema'
-  AND n.nspname NOT LIKE 'pg!_%' ESCAPE '!'`;
+  AND n.nspname = ANY($1::text[])`;
+
+/** One schema as {@link SCHEMAS} answers. */
+export interface SchemaRow {
+  /** The schema's name. */
+  name: string;
+}
+
+/**
+ * Every schema the database has that PostgreSQL does not own and that is not bfloo's own, empty
+ * ones included, in byte order (as of 2026-11-28). It takes two parameters: `$1`, the names left
+ * out, an array of text, and `$2`, the prefix left out, text (`OWN_SCHEMAS`). Every name is
+ * schema-qualified (`pg_catalog.`), so the answer is the same under any `search_path`, the
+ * snapshot's pinned one or a session's own.
+ */
+export const SCHEMAS = `SELECT n.nspname AS name
+FROM pg_catalog.pg_namespace n
+WHERE n.nspname <> ALL($1::text[])
+  AND NOT pg_catalog.starts_with(n.nspname, $2::text)
+ORDER BY n.nspname COLLATE "C"`;
 
 /** One table as {@link TABLES} answers. */
 export interface TableRow {
@@ -35,7 +53,9 @@ export interface TableRow {
 }
 
 /**
- * Every covered table, in the order a snapshot lists them: byte order, as no locale decides it.
+ * Every covered table (those of the schemas given, `$1`: an array of text, as for every query
+ * below but {@link SCHEMAS}), in the order a snapshot lists them: byte order, as no locale decides
+ * it.
  * Each carries the extension that created it, found in one pass by the dependency PostgreSQL
  * records for it (`deptype` `e`), or else the nearest ancestor's through `pg_inherits`: a
  * partition added to an extension's table after the extension was installed has no dependency of
@@ -400,10 +420,11 @@ export interface EnumRow {
 }
 
 /**
- * Every enum type outside PostgreSQL's own schemas, one row per label, by schema and name in byte
- * order and then by the label's place (`enumsortorder`). A type an extension made (the dependency
- * PostgreSQL records for it, `deptype` `e`) is left out; one with no label keeps a row of its own.
- * The caller decides whether bfloo's own namespace is left out (as of 2026-11-12).
+ * Every enum type in the schemas given (`$1`, an array of text, matched by exact name), one row per
+ * label, by schema and name in byte order and then by the label's place (`enumsortorder`). A type
+ * an extension made (the dependency PostgreSQL records for it, `deptype` `e`) is left out; one with
+ * no label keeps a row of its own. The caller decides whether bfloo's own namespace is left out
+ * (as of 2026-11-12).
  */
 export const ENUMS = `SELECT t.oid, t.typarray AS array_oid, n.nspname AS namespace, t.typname AS name,
   e.oid AS label_oid, e.enumlabel AS label
@@ -411,11 +432,244 @@ FROM pg_type t
 JOIN pg_namespace n ON n.oid = t.typnamespace
 LEFT JOIN pg_enum e ON e.enumtypid = t.oid
 WHERE t.typtype = 'e'
-  AND n.nspname <> 'information_schema'
-  AND n.nspname NOT LIKE 'pg!_%' ESCAPE '!'
+  AND n.nspname = ANY($1::text[])
   AND NOT EXISTS (
     SELECT 1 FROM pg_depend d
     WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid
       AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
   )
 ORDER BY n.nspname COLLATE "C", t.typname COLLATE "C", e.enumsortorder`;
+
+/** One reference as {@link REFERENCES} answers. */
+export interface ReferenceRow {
+  /** The `oid` of the referring object's table, a number to pg. */
+  table_oid: number;
+  /** The kind, one of the values of `REFERENCE_KINDS`. */
+  kind: string;
+  /** The referrer's columns, in order; empty for a referrer that is a table, check or index. */
+  columns: string[];
+  /** The referring constraint's or index's name; null for any other referrer. */
+  referrer_name: string | null;
+  /** The target's schema. */
+  target_schema: string;
+  /** The target's name in parts, as the tree draws it. */
+  target_parts: string[];
+}
+
+/**
+ * Every reference from the objects of a covered table onto an object in a schema that is not
+ * covered (as of 2026-11-28), one row for each referrer, kind and target. It takes three
+ * parameters: `$1`, the schemas compared (as every query above), `$2`, the names no one lists, and
+ * `$3`, the prefix no one lists (`OWN_SCHEMAS`, as for {@link SCHEMAS}). The rows are PostgreSQL's
+ * dependency records (`pg_depend`) of a table, its columns, their defaults and generation
+ * expressions, its constraints and its indexes, of the kinds `n` (normal) and `a` (automatic);
+ * `i` (internal) and `e` (extension) are never read, and a copy PostgreSQL keeps for another
+ * table's constraint or index (`conparentid`, `relispartition`) is left out, as {@link CONSTRAINTS}
+ * and {@link INDEXES} leave it out; so is what a partition or an `INHERITS` child received from its
+ * parent, a column with its default and a check (`attislocal` and `conislocal` false), which the
+ * parent already refers through. Which tables the snapshot keeps (an extension's are not) is the
+ * caller's to decide, from `table_oid`. The order of the rows is the caller's: `referencesOf`
+ * sorts them. Four things are not read from the dependency records as they stand:
+ * - a column's type, which the walk of `walk` answers: an array through its element type, a domain
+ *   of a covered schema through its base type (a domain is told before an array, as a domain of an
+ *   array takes the array's category), until a type outside the covered schemas is met;
+ * - a foreign key, which records two dependencies (its referenced columns and the referenced
+ *   key's index) and is one row, its target the table and its `confkey` columns, a key of several
+ *   columns as one part, `(a, b)`; it also records its equality operators, which are of its own
+ *   kind (a key between two columns of an extension's type refers to that type's `=`);
+ * - a partition's and an `INHERITS` child's parent, read from `pg_inherits`; and
+ * - a typed table's type (`reloftype`), a kind of its own.
+ *
+ * Every other dependency is a row of kind `depends_on`, so none is dropped but one of an object
+ * that has no schema (an access method or a schema itself, say), which is no reference. A target's
+ * name is read from the catalogs, never from printed text: a function with its argument types as
+ * `format_type` writes them under the pinned `search_path`, an operator with its two sides the same
+ * way, an operator class, an operator family or a collation by its name alone (two operator classes
+ * of one name for two access methods are one target), and an array type by its element type's
+ * name. The caller pins `search_path`, as for {@link COLUMNS}.
+ */
+export const REFERENCES = `WITH RECURSIVE tbl AS (
+  -- 1. The covered tables
+  SELECT c.oid, c.reloftype
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ${COVERED}
+),
+referrer AS (
+  -- 2. The objects of those tables that PostgreSQL records dependencies for, each with what it is
+  SELECT 'pg_class'::regclass AS classid, t.oid AS objid, 0::int AS objsubid, t.oid AS table_oid,
+    'table' AS what, ARRAY[]::text[] AS columns, NULL::text AS name
+  FROM tbl t
+  UNION ALL
+  SELECT 'pg_class'::regclass, a.attrelid, a.attnum::int, a.attrelid, 'column',
+    ARRAY[a.attname::text], NULL
+  FROM pg_attribute a
+  JOIN tbl t ON t.oid = a.attrelid
+  WHERE a.attnum > 0 AND NOT a.attisdropped AND (a.attislocal OR a.attinhcount = 0)
+  UNION ALL
+  SELECT 'pg_attrdef'::regclass, d.oid, 0, d.adrelid,
+    CASE WHEN a.attgenerated = '' THEN 'default' ELSE 'generated' END,
+    ARRAY[a.attname::text], NULL
+  FROM pg_attrdef d
+  JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+  JOIN tbl t ON t.oid = d.adrelid
+  WHERE a.attislocal OR a.attinhcount = 0
+  UNION ALL
+  SELECT 'pg_constraint'::regclass, k.oid, 0, k.conrelid, 'constraint ' || k.contype::text,
+    ARRAY[]::text[], k.conname::text
+  FROM pg_constraint k
+  JOIN tbl t ON t.oid = k.conrelid
+  WHERE k.contype IN ('p', 'u', 'f', 'c', 'x') AND k.conparentid = 0
+    AND (k.conislocal OR k.coninhcount = 0)
+  UNION ALL
+  SELECT 'pg_class'::regclass, i.indexrelid, 0, i.indrelid, 'index', ARRAY[]::text[],
+    ic.relname::text
+  FROM pg_index i
+  JOIN pg_class ic ON ic.oid = i.indexrelid
+  JOIN tbl t ON t.oid = i.indrelid
+  WHERE NOT ic.relispartition
+),
+walk(table_oid, attname, typ) AS (
+  -- 3. Each column's type, followed through arrays and through the domains of covered schemas; a
+  -- domain is told first, as it takes its base type's category and, over an array, its element
+  SELECT a.attrelid, a.attname, a.atttypid
+  FROM pg_attribute a
+  JOIN tbl t ON t.oid = a.attrelid
+  WHERE a.attnum > 0 AND NOT a.attisdropped AND (a.attislocal OR a.attinhcount = 0)
+  UNION ALL
+  SELECT w.table_oid, w.attname,
+    CASE WHEN ty.typtype = 'd' THEN ty.typbasetype ELSE ty.typelem END
+  FROM walk w
+  JOIN pg_type ty ON ty.oid = w.typ
+  JOIN pg_namespace tn ON tn.oid = ty.typnamespace
+  WHERE (ty.typtype <> 'd' AND ty.typcategory = 'A' AND ty.typelem <> 0)
+    OR (ty.typtype = 'd' AND tn.nspname = ANY($1::text[]))
+),
+src AS (
+  -- 4. Every reference with its target as a catalog object, before the target is named: the
+  -- dependency records, the column types, the foreign keys and the parents
+  SELECT r.table_oid,
+    CASE
+      WHEN r.what = 'column' AND d.refclassid = 'pg_collation'::regclass THEN 'collation'
+      WHEN r.what = 'default' THEN 'default'
+      WHEN r.what = 'generated' THEN 'generated_expression'
+      WHEN r.what = 'table' AND d.refclassid = 'pg_type'::regclass AND d.refobjid = t.reloftype
+        THEN 'table_type'
+      WHEN r.what = 'constraint c' THEN 'check'
+      WHEN r.what = 'constraint f' THEN 'foreign_key'
+      WHEN r.what = 'index' THEN 'index'
+      ELSE 'depends_on'
+    END AS kind,
+    CASE WHEN r.what = 'constraint f' THEN (
+      SELECT array_agg(a.attname::text ORDER BY u.ord)
+      FROM pg_constraint k
+      CROSS JOIN LATERAL unnest(k.conkey) WITH ORDINALITY AS u(attnum, ord)
+      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum
+      WHERE k.oid = r.objid
+    ) ELSE r.columns END AS columns,
+    r.name, d.refclassid, d.refobjid, d.refobjsubid::int AS refobjsubid, NULL::text AS extra
+  FROM referrer r
+  JOIN tbl t ON t.oid = r.table_oid
+  JOIN pg_depend d ON d.classid = r.classid AND d.objid = r.objid AND d.objsubid = r.objsubid
+  WHERE d.deptype IN ('n', 'a')
+    AND d.refclassid <> 'pg_namespace'::regclass
+    AND NOT (r.what = 'column' AND d.refclassid = 'pg_type'::regclass)
+    AND NOT (r.what = 'table' AND d.refclassid = 'pg_class'::regclass AND EXISTS (
+      SELECT 1 FROM pg_inherits h WHERE h.inhrelid = r.objid AND h.inhparent = d.refobjid
+    ))
+    AND NOT (r.what = 'constraint f' AND d.refclassid = 'pg_class'::regclass AND EXISTS (
+      SELECT 1 FROM pg_constraint k
+      WHERE k.oid = r.objid AND d.refobjid IN (k.confrelid, k.conindid)
+    ))
+  UNION ALL
+  SELECT w.table_oid, 'column_type', ARRAY[w.attname::text], NULL,
+    'pg_type'::regclass, w.typ, 0, NULL
+  FROM walk w
+  JOIN pg_type ty ON ty.oid = w.typ
+  WHERE NOT (ty.typtype <> 'd' AND ty.typcategory = 'A' AND ty.typelem <> 0)
+    AND NOT (ty.typtype = 'd' AND EXISTS (
+      SELECT 1 FROM pg_namespace tn
+      WHERE tn.oid = ty.typnamespace AND tn.nspname = ANY($1::text[])
+    ))
+  UNION ALL
+  SELECT k.conrelid, 'foreign_key', (
+      SELECT array_agg(a.attname::text ORDER BY u.ord)
+      FROM unnest(k.conkey) WITH ORDINALITY AS u(attnum, ord)
+      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum
+    ), k.conname::text, 'pg_class'::regclass, k.confrelid, 0, (
+      SELECT CASE WHEN count(*) = 1 THEN min(a.attname::text)
+        ELSE '(' || string_agg(a.attname::text, ', ' ORDER BY u.ord) || ')' END
+      FROM unnest(k.confkey) WITH ORDINALITY AS u(attnum, ord)
+      JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.attnum
+    )
+  FROM pg_constraint k
+  JOIN tbl t ON t.oid = k.conrelid
+  WHERE k.contype = 'f' AND k.conparentid = 0
+  UNION ALL
+  SELECT h.inhrelid,
+    CASE WHEN c.relispartition AND NOT h.inhdetachpending THEN 'partition' ELSE 'inherits' END,
+    ARRAY[]::text[], NULL, 'pg_class'::regclass, h.inhparent, 0, NULL
+  FROM pg_inherits h
+  JOIN pg_class c ON c.oid = h.inhrelid
+  JOIN tbl t ON t.oid = h.inhrelid
+),
+resolved AS (
+  -- 5. Each distinct target named: its schema and its name in parts, from the catalog of its class
+  SELECT g.refclassid, g.refobjid, g.refobjsubid,
+    COALESCE(rn.nspname, tn.nspname, pn.nspname, opn.nspname, ocn.nspname, ofn.nspname, kn.nspname,
+      CASE WHEN rc.oid IS NULL AND ty.oid IS NULL AND p.oid IS NULL AND op.oid IS NULL
+        AND oc.oid IS NULL AND ofa.oid IS NULL AND co.oid IS NULL
+        THEN (pg_identify_object(g.refclassid, g.refobjid, g.refobjsubid)).schema END) AS schema,
+    CASE
+      WHEN rc.oid IS NOT NULL THEN
+        CASE WHEN g.refobjsubid = 0 THEN ARRAY[rc.relname::text]
+          ELSE ARRAY[rc.relname::text, (
+            SELECT a.attname::text FROM pg_attribute a
+            WHERE a.attrelid = rc.oid AND a.attnum = g.refobjsubid
+          )] END
+      WHEN ty.oid IS NOT NULL THEN ARRAY[COALESCE((
+        SELECT et.typname::text FROM pg_type et
+        WHERE ty.typtype <> 'd' AND ty.typcategory = 'A' AND et.oid = ty.typelem
+      ), ty.typname::text)]
+      WHEN p.oid IS NOT NULL THEN ARRAY[p.proname || '(' || COALESCE((
+        SELECT string_agg(format_type(u.t, NULL), ', ' ORDER BY u.o)
+        FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS u(t, o)
+      ), '') || ')']
+      WHEN op.oid IS NOT NULL THEN ARRAY[op.oprname || '(' ||
+        CASE WHEN op.oprleft = 0 THEN 'NONE' ELSE format_type(op.oprleft, NULL) END || ', ' ||
+        CASE WHEN op.oprright = 0 THEN 'NONE' ELSE format_type(op.oprright, NULL) END || ')']
+      WHEN oc.oid IS NOT NULL THEN ARRAY[oc.opcname::text]
+      WHEN ofa.oid IS NOT NULL THEN ARRAY[ofa.opfname::text]
+      WHEN co.oid IS NOT NULL THEN ARRAY[co.collname::text]
+      ELSE ARRAY[COALESCE((pg_identify_object(g.refclassid, g.refobjid, g.refobjsubid)).name,
+        (pg_identify_object_as_address(g.refclassid, g.refobjid, g.refobjsubid)).object_names[
+          cardinality((pg_identify_object_as_address(
+            g.refclassid, g.refobjid, g.refobjsubid)).object_names)])]
+    END AS parts
+  FROM (SELECT DISTINCT refclassid, refobjid, refobjsubid FROM src) g
+  LEFT JOIN pg_class rc ON g.refclassid = 'pg_class'::regclass AND rc.oid = g.refobjid
+  LEFT JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+  LEFT JOIN pg_type ty ON g.refclassid = 'pg_type'::regclass AND ty.oid = g.refobjid
+  LEFT JOIN pg_namespace tn ON tn.oid = ty.typnamespace
+  LEFT JOIN pg_proc p ON g.refclassid = 'pg_proc'::regclass AND p.oid = g.refobjid
+  LEFT JOIN pg_namespace pn ON pn.oid = p.pronamespace
+  LEFT JOIN pg_operator op ON g.refclassid = 'pg_operator'::regclass AND op.oid = g.refobjid
+  LEFT JOIN pg_namespace opn ON opn.oid = op.oprnamespace
+  LEFT JOIN pg_opclass oc ON g.refclassid = 'pg_opclass'::regclass AND oc.oid = g.refobjid
+  LEFT JOIN pg_namespace ocn ON ocn.oid = oc.opcnamespace
+  LEFT JOIN pg_opfamily ofa ON g.refclassid = 'pg_opfamily'::regclass AND ofa.oid = g.refobjid
+  LEFT JOIN pg_namespace ofn ON ofn.oid = ofa.opfnamespace
+  LEFT JOIN pg_collation co ON g.refclassid = 'pg_collation'::regclass AND co.oid = g.refobjid
+  LEFT JOIN pg_namespace kn ON kn.oid = co.collnamespace
+)
+-- 6. Those whose target is in a schema that is not covered and that PostgreSQL and bfloo do not own
+SELECT DISTINCT s.table_oid, s.kind, s.columns, s.name AS referrer_name,
+  r.schema AS target_schema,
+  CASE WHEN s.extra IS NULL THEN r.parts ELSE r.parts || s.extra END AS target_parts
+FROM src s
+JOIN resolved r ON r.refclassid = s.refclassid AND r.refobjid = s.refobjid
+  AND r.refobjsubid = s.refobjsubid
+WHERE r.schema IS NOT NULL
+  AND r.schema <> ALL($1::text[])
+  AND r.schema <> ALL($2::text[])
+  AND NOT starts_with(r.schema, $3::text)`;

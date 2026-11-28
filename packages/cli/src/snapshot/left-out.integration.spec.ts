@@ -1,4 +1,4 @@
-// What `readSnapshot` leaves out and lists in `leftOut`, against the run's PostgreSQL: bfloo's
+// What `readSnapshot` (here `readSnapshotOfAllSchemas`) leaves out and lists in `leftOut`, against the run's PostgreSQL: bfloo's
 // own namespace, the tables an extension created, and each migration tool's bookkeeping table,
 // with a table that only looks like one kept
 
@@ -7,12 +7,12 @@ import { describe, expect, test } from 'bun:test';
 import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 
-import { readSnapshot } from './read.ts';
+import { readSnapshotOfAllSchemas } from './all-schemas.ts';
 import type { Snapshot, SnapshotLeftOut } from './types.ts';
 
 // The snapshot of a test's database, or the test fails with why not
 async function snapshotOf(connection: Parameters<typeof settingsOf>[0]): Promise<Snapshot> {
-  const read = await readSnapshot(settingsOf(connection));
+  const read = await readSnapshotOfAllSchemas(settingsOf(connection));
   if ('problem' in read) {
     throw new Error('the snapshot could not be read');
   }

@@ -9,7 +9,7 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { readSnapshot } from '../snapshot/read.ts';
+import { readSnapshotOfAllSchemas } from '../snapshot/all-schemas.ts';
 import type { ConstraintKind, Snapshot, SnapshotColumn } from '../snapshot/types.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
 import { wholeConstraint, wholeForeignKey, wholeIndex } from '../test/stacks.fixtures.ts';
@@ -18,7 +18,7 @@ import type { Change } from './types.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
-  const read = await readSnapshot(settingsOf(connection));
+  const read = await readSnapshotOfAllSchemas(settingsOf(connection));
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }

@@ -2,12 +2,12 @@
 // added, removed, renamed, moved or changed, told by PostgreSQL's ids where both snapshots came
 // from one database
 
+import { byBytes } from '../snapshot/order.ts';
 import type { Snapshot, SnapshotClone, SnapshotParent, SnapshotTable } from '../snapshot/types.ts';
 import { diffColumns } from './columns.ts';
 import { diffConstraints } from './constraints.ts';
 import { diffEnums, pairMadeAgain } from './enums.ts';
 import { diffIndexes } from './indexes.ts';
-import { byBytes } from './order.ts';
 import type { Change, TableName } from './types.ts';
 
 // One table's changes with the place they sort at: its schema, its name, and whether it was

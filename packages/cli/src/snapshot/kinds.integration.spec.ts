@@ -1,4 +1,4 @@
-// `readSnapshot` on the three things PostgreSQL 18 adds to a column and a constraint, which the
+// `readSnapshot` (here `readSnapshotOfAllSchemas`) on the three things PostgreSQL 18 adds to a column and a constraint, which the
 // snapshot reads as fields (as of 2026-11-25): a generated column's kind (`generatedKind`, stored or
 // virtual) and its expression for a virtual column too, the validity of a column's NOT NULL
 // (`notNullValidated`) and whether a constraint is enforced (`enforced`). The first suite runs on
@@ -13,12 +13,12 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { readSnapshot } from './read.ts';
+import { readSnapshotOfAllSchemas } from './all-schemas.ts';
 import type { SnapshotTable } from './types.ts';
 
 // The table of a test's database named so, read as the CLI reads it, or the test fails with why
 async function tableOf(connection: DatabaseConnection, name: string): Promise<SnapshotTable> {
-  const read = await readSnapshot(settingsOf(connection));
+  const read = await readSnapshotOfAllSchemas(settingsOf(connection));
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }

@@ -220,7 +220,7 @@ function enumMoves(changes: Change[]) {
 
 // A snapshot of the enum types given, with no table
 function withEnums(...enums: SnapshotEnum[]): Snapshot {
-  return { tables: [], enums, leftOut: [] };
+  return { tables: [], enums, leftOut: [], schemas: [], references: [] };
 }
 
 // The name an enum change of the `public.mood` type carries
@@ -233,7 +233,7 @@ function withConstraints(...constraints: SnapshotConstraint[]): Snapshot {
 
 // A snapshot of tables, as given, with no enum types and nothing left out
 function snapshot(...tables: SnapshotTable[]): Snapshot {
-  return { tables, enums: [], leftOut: [] };
+  return { tables, enums: [], leftOut: [], schemas: [], references: [] };
 }
 
 // The names a change of the `public.users` table carries
@@ -2971,7 +2971,13 @@ describe('diffSnapshots', () => {
       // types given and the column's fields as the test sets them
       function withMoodColumn(enums: SnapshotEnum[], rest: Partial<SnapshotColumn>): Snapshot {
         const columns = [column(1, 'c', { type: 'public.mood', ...rest })];
-        return { tables: [table(1, 'users', columns)], enums, leftOut: [] };
+        return {
+          tables: [table(1, 'users', columns)],
+          enums,
+          leftOut: [],
+          schemas: [],
+          references: []
+        };
       }
 
       test('tells a kept table whose column follows a type made again as nothing', () => {
@@ -3141,7 +3147,9 @@ describe('diffSnapshots', () => {
         const after: Snapshot = {
           tables: [table(1, 'users', [column(1, 'id')])],
           enums: [enumType(2, 'mood', [label(10, 'sad')])],
-          leftOut: []
+          leftOut: [],
+          schemas: [],
+          references: []
         };
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
@@ -3670,7 +3678,13 @@ describe('diffSnapshots', () => {
       // types given and the column's fields as the test sets them
       function withMoodColumn(enums: SnapshotEnum[], rest: Partial<SnapshotColumn>): Snapshot {
         const columns = [column(1, 'c', { type: 'public.mood', ...rest })];
-        return { tables: [table(1, 'users', columns)], enums, leftOut: [] };
+        return {
+          tables: [table(1, 'users', columns)],
+          enums,
+          leftOut: [],
+          schemas: [],
+          references: []
+        };
       }
 
       test('tells a column moved to a type of the same name, whose oids happen to pair, as changed', () => {

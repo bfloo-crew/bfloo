@@ -526,20 +526,41 @@ this list: a change that adds, moves or removes a file updates it.
   for both), whether a column's NOT NULL is validated (`notNullValidated`, from the NOT NULL row
   PostgreSQL 18 keeps in `pg_constraint`, which is never a constraint of the snapshot) and whether
   a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18)),
-  `catalog.ts` (the six set-based queries over the catalogs, and the rows they answer with),
+  `catalog.ts` (the eight set-based queries over the catalogs, and the rows they answer with: six
+  read the schemas they are given, as one parameter of exact names, the seventh reads the schemas
+  the database has, and the eighth, `REFERENCES`, reads the references from the objects of the
+  given schemas onto objects in schemas not given: PostgreSQL's dependency records of kinds `n`
+  and `a`, a foreign key's two records as one reference with its target columns from `confkey`, a
+  column's type followed through arrays and compared schemas' domains, and the parents of a
+  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28),
+  `references.ts` (the references query's rows made into the snapshot's `references`, for the kept
+  tables, sorted in byte order), `added-references.ts` (which of a head's references its base
+  lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
+  objects of the schemas not compared and a reference said as a line, which the references' specs
+  share),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
   snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists
   each with the word a person reads and a stable machine name, `SNAPSHOT_CHECKED` and
   `SNAPSHOT_NOT_CHECKED`, which the reports say and the records name, as of 2026-11-23; bfloo's
-  namespace, the migration tools' bookkeeping tables and the session settings the read pins,
-  `PRINT_SETTINGS`),
+  namespace, the migration tools' bookkeeping tables, the schemas no one lists (`OWN_SCHEMAS`: the
+  names and the prefix), the kinds of a reference with their words (`REFERENCE_KINDS`) and the
+  session settings the read pins, `PRINT_SETTINGS`),
   `left-out.ts` (which table is left out and why),
-  `read.ts` (the snapshot read in a session already open, read-only and at one moment, which it
-  checks with the server first and refuses otherwise, with `search_path` and the settings of
-  `PRINT_SETTINGS` pinned so the role's, the database's and the server's do not change the text;
-  and from settings on a connection opened and ended there). What a change committed during the
-  read can still do is in `readSnapshotIn`'s doc. The snapshot leaves out the built-in list every comparison
+  `read.ts` (the snapshot of the schemas it is given, read in a session already open, read-only
+  and at one moment, which it checks with the server first and refuses otherwise, with
+  `search_path` and the settings of `PRINT_SETTINGS` pinned so the role's, the database's and the
+  server's do not change the text; from settings on a connection opened and ended there; and the
+  schemas the database has, `readSchemasIn`, which the snapshot also records in `schemas`: every
+  one PostgreSQL does not own and bfloo does not, empty ones included, as of 2026-11-28; and the
+  references, in `references`. `readSnapshot` and `readSnapshotIn` have no every-schema path: the
+  list is their argument; a name PostgreSQL owns in it reads nothing), `order.ts` (`byBytes`, the
+  byte order names are sorted in, which the diff, the review and the references use),
+  `all-schemas.ts` (transitional, until the config's list of schemas replaces it in the next
+  commit of #70, which deletes it: the one every-schema read, the snapshot of every schema the
+  database has, the schemas read first in the same transaction, which the replay and the gate's
+  target read use). What a change committed during the read can still do is in `readSnapshotIn`'s
+  doc. The snapshot leaves out the built-in list every comparison
   leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
   tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
   a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
@@ -622,8 +643,8 @@ this list: a change that adds, moves or removes a file updates it.
   compared: tables matched by oid or by schema and name, the changes in a fixed order: the enum
   types' first, as a type is made before a column uses it, then each table's own, including the
   partition it leaves and the one it joins, or its bounds, its columns, its constraints and its indexes; the
-  clones of either snapshot are left out of the constraints and indexes compared), `order.ts` (the
-  byte order names are sorted in). It sits after `replay` in the flow:
+  clones of either snapshot are left out of the constraints and indexes compared; the byte order
+  names are sorted in is the snapshot's, `snapshot/order.ts`). It sits after `replay` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
   one database the ids tell a rename from a drop (as of 2026-11-12). Beside them,
   `stack-prisma.integration.spec.ts`, `stack-drizzle.integration.spec.ts`,

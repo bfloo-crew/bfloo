@@ -1,8 +1,14 @@
 // The settings of a snapshot: what its read covers and what it does not, the session settings it
-// pins so definitions print the same everywhere, the namespace bfloo keeps its own tables in, and
-// the migration tools' bookkeeping tables that every comparison leaves out (as of 2026-11-23)
+// pins so definitions print the same everywhere, the namespace bfloo keeps its own tables in, the
+// schemas no one lists, and the migration tools' bookkeeping tables that every comparison leaves
+// out (as of 2026-11-23)
 
-import type { BookkeepingTable, PrintSetting, SnapshotScopeItem } from './types.ts';
+import type {
+  BookkeepingTable,
+  PrintSetting,
+  ReferenceKindRow,
+  SnapshotScopeItem
+} from './types.ts';
 
 /**
  * What a snapshot reads (as of 2026-11-23), in the order a report says it: tables, with the
@@ -23,9 +29,10 @@ export const SNAPSHOT_CHECKED: readonly SnapshotScopeItem[] = [
 ];
 
 /**
- * What a snapshot does not read (as of 2026-11-23), in the order a report says it: no query of
- * the snapshot touches a view, a function, a trigger, a sequence, a row-security policy, a role,
- * a grant or a row. A migration that changes only these produces no finding, so a pass says
+ * What a snapshot does not read (as of 2026-11-28), in the order a report says it: no query of
+ * the snapshot reads the definition of a view, a function, a trigger, a sequence, a row-security
+ * policy, a role, a grant or a row (a function or a sequence is read only as the name of what a
+ * reference points at). A migration that changes only these produces no finding, so a pass says
  * nothing of them. Shaped as `SNAPSHOT_CHECKED`, for what is not covered.
  */
 export const SNAPSHOT_NOT_CHECKED: readonly SnapshotScopeItem[] = [
@@ -99,6 +106,44 @@ export const PRINT_SETTINGS: readonly PrintSetting[] = [
 
 /** The namespace of bfloo's own tables (managed mode, later); every table in it is left out. */
 export const BFLOO_NAMESPACE = 'bfloo';
+
+/**
+ * The schemas no one lists, as the schemas of a database are read (as of 2026-11-28): the names
+ * left out and the prefix left out. `information_schema` and bfloo's own namespace are left out by
+ * name; PostgreSQL reserves the `pg_` prefix to itself (`pg_catalog`, `pg_toast`, `pg_temp_N`,
+ * `pg_toast_temp_N`), so every name that starts with it is left out too. The one place of this
+ * rule: `readSnapshotIn` and the queries read it, and the config's refusal of these names must
+ * too, so the two never differ.
+ *
+ * TODO(snapshot): the config's refusal of these names reads this constant (a later commit of #70).
+ */
+export const OWN_SCHEMAS: { names: readonly string[]; prefix: string } = {
+  names: ['information_schema', BFLOO_NAMESPACE],
+  prefix: 'pg_'
+};
+
+/**
+ * The kinds of a reference, each with its value and its words, in the order a report says them
+ * (as of 2026-11-28): under a column, a foreign key, its column type, default, generated
+ * expression and collation; under a table, a check, an index, a partition, an `INHERITS` parent
+ * and a table type; and `depends_on` for every other dependency PostgreSQL records, so none is
+ * dropped. A `named` kind's words end with the name of the constraint or index.
+ *
+ * TODO(snapshot): hold the manual's table of these words to this one, when the manual has it.
+ */
+export const REFERENCE_KINDS: readonly ReferenceKindRow[] = [
+  { kind: 'foreign_key', words: 'foreign key', named: true },
+  { kind: 'column_type', words: 'column type', named: false },
+  { kind: 'default', words: 'default', named: false },
+  { kind: 'generated_expression', words: 'generated expression', named: false },
+  { kind: 'collation', words: 'collation', named: false },
+  { kind: 'check', words: 'check', named: true },
+  { kind: 'index', words: 'index', named: true },
+  { kind: 'partition', words: 'partition', named: false },
+  { kind: 'inherits', words: 'inherits', named: false },
+  { kind: 'table_type', words: 'table type', named: false },
+  { kind: 'depends_on', words: 'depends on it', named: false }
+];
 
 /**
  * The migration tools' bookkeeping tables, which no comparison covers: what a tool records of
