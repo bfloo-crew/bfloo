@@ -3,7 +3,11 @@
 // through a direct address and through a transaction pooler (run through PgBouncer in transaction
 // mode, as of 2026-11-28)
 
-import { IDLE_TRANSACTION_SETTINGS } from './constants.ts';
+import {
+  HOLD_CHECK_LIMIT_MILLIS,
+  IDLE_TRANSACTION_SETTINGS,
+  RELEASE_LIMIT_MILLIS
+} from './constants.ts';
 import { explain, type Failure } from './explain.ts';
 import { openConnection } from './open.ts';
 import { placeOf, type Settings } from './settings.ts';
@@ -15,15 +19,34 @@ export interface HeldLock {
    * {@link HeldLock.release} (the server ended it, the network dropped it, a pooler closed it).
    * It is told as it happens, with no query to ask: a holder that must stop when the lock goes
    * waits on it beside its work (`Promise.race`). It never rejects, and never settles for a lock
-   * released by {@link HeldLock.release}: that is no loss. No caller reads it yet (as of
-   * 2026-11-28).
+   * released by {@link HeldLock.release}: that is no loss. A network that drops a connection
+   * without a word is heard only when TCP keep-alive hears it, which may take minutes (as of
+   * 2026-11-28): a holder that must be sure before it acts on the lock asks {@link HeldLock.holds}.
    */
   lost: Promise<void>;
 
   /**
+   * Asks the server, on the lock's own connection and inside its transaction, whether the lock is
+   * still held: `pg_locks` must show this backend holding the advisory lock of the key, which a
+   * transaction ended, a connection swapped by a pooler or a session ended by the server would not.
+   * The question is one simple query with no parameter, as the lock's own statements are, so it
+   * holds no snapshot afterwards. It never rejects: a connection that answers nothing within
+   * `waitMillis` (a network that dropped it silently), that fails or that was lost, or a lock
+   * already released, is a lock not held.
+   *
+   * @param waitMillis - How long to wait for the answer, in milliseconds; left out:
+   * `HOLD_CHECK_LIMIT_MILLIS`.
+   * @returns `true` when the server says the lock is held; `false` otherwise.
+   */
+  holds: (waitMillis?: number) => Promise<boolean>;
+
+  /**
    * Gives the lock back by ending its transaction, then ends the connection; says nothing and
    * never fails, whatever state the connection is in. The server drops the lock when the
-   * transaction ends either way, so a program that is killed leaves none behind.
+   * transaction ends either way, so a program that is killed leaves none behind. A connection
+   * that answers nothing (a network that dropped it without a word) is waited for at most
+   * `RELEASE_LIMIT_MILLIS`, and not at all once {@link HeldLock.holds} found it silent; its
+   * socket is then destroyed, so it keeps no process alive (as of 2026-11-28).
    */
   release: () => Promise<void>;
 }
@@ -47,6 +70,32 @@ function lockedOf(answer: unknown): boolean | undefined {
     return undefined;
   }
   return typeof row.locked === 'boolean' ? row.locked : undefined;
+}
+
+// The text of the question whether this backend holds the advisory lock of a key in this database
+// (`HeldLock.holds`), a simple query with no parameter: the key's two halves (a `bigint` key is
+// held as `classid`, its high 32 bits, and `objid`, its low 32 bits, with `objsubid` 1) are
+// worked out by the server from the key, which is a checked whole number
+function holdsQuery(key: number): string {
+  return `SELECT EXISTS (
+    SELECT 1 FROM pg_locks
+    WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid() AND objsubid = 1
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND classid::oid::bigint = (((${key})::bigint >> 32) & 4294967295)
+      AND objid::oid::bigint = ((${key})::bigint & 4294967295)
+  ) AS held`;
+}
+
+// What the question answered: whether the lock is held, or false for an answer that is none
+function heldOf(answer: unknown): boolean {
+  // 1. The first row of the one result
+  if (typeof answer !== 'object' || answer === null || !('rows' in answer)) {
+    return false;
+  }
+  const row: unknown = Array.isArray(answer.rows) ? answer.rows[0] : undefined;
+
+  // 2. Its `held`, when it is a truth value
+  return typeof row === 'object' && row !== null && 'held' in row && row.held === true;
 }
 
 /**
@@ -88,7 +137,9 @@ function lockedOf(answer: unknown): boolean | undefined {
  *
  * The connection sits idle while the program works, so it asks for TCP keep-alive probes; even so,
  * a connection the network drops loses the lock, as the server frees it when the connection
- * ends, and the loss is heard through {@link HeldLock.lost}.
+ * ends, and the loss is heard through {@link HeldLock.lost}; one the network drops without a word
+ * may go unheard for minutes (as of 2026-11-28), and {@link HeldLock.holds} asks the server
+ * whether the lock is still held.
  *
  * @param settings - How the database is reached ({@link Settings}).
  * @param key - The lock's key: a whole number PostgreSQL's `bigint` holds, chosen once by the
@@ -172,15 +223,60 @@ export async function takeLock(
         };
   }
 
-  // 7. The lock held; given back by ending the transaction on the same connection, which is then
-  // ended
+  // 7. The lock held; asked after by a query on the same connection, in the same transaction, and
+  // given back by ending the transaction, which ends the connection
+  let unanswering = false;
   return {
     lock: {
       lost,
+      holds: async (waitMillis = HOLD_CHECK_LIMIT_MILLIS) => {
+        // A lock given back is no lock held, and nothing is asked of a connection that is gone
+        if (released) {
+          return false;
+        }
+
+        // The question, the loss and the time limit raced: whichever comes first answers, and a
+        // question that fails is no lock held. A connection that did not answer in time is
+        // remembered, so the release does not wait on it
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const unanswered = new Promise<boolean>((settle) => {
+          timer = setTimeout(() => {
+            unanswering = true;
+            settle(false);
+          }, waitMillis);
+        });
+        const asked = client.query(holdsQuery(key)).then(heldOf, () => false);
+        try {
+          return await Promise.race([asked, lost.then(() => false), unanswered]);
+        } finally {
+          clearTimeout(timer);
+        }
+      },
       release: async () => {
+        // 1. The transaction ended, unless the connection is known to answer nothing; one that
+        // answers nothing within the limit is dropped, never waited for
         released = true;
-        await client.query('ROLLBACK').catch(() => {});
-        await client.end().catch(() => {});
+        if (!unanswering) {
+          const answered = new Promise<boolean>((settle) => {
+            void client.query('ROLLBACK').then(
+              () => settle(true),
+              () => settle(true)
+            );
+            setTimeout(() => settle(false), RELEASE_LIMIT_MILLIS).unref();
+          });
+          unanswering = !(await answered);
+        }
+
+        // 2. The connection ended, waited for only when it answers; one that does not is asked to
+        // end and its socket destroyed, as `pg` waits for the peer to close the socket, and a link
+        // that drops everything could keep the process alive until TCP keep-alive heard it (a
+        // relay that went silent did not show it on 2026-11-28: the process ended without it)
+        if (unanswering) {
+          void client.end().catch(() => {});
+          client.connection.stream.destroy();
+        } else {
+          await client.end().catch(() => {});
+        }
       }
     }
   };

@@ -17,6 +17,7 @@ import type { Outcome } from '../output/types.ts';
 import type { Replayed, ReplayedCommit } from '../replay/types.ts';
 import type { Snapshot, SnapshotLeftOut, SnapshotTable } from '../snapshot/types.ts';
 import { fakeDocker } from '../test/docker.fixtures.ts';
+import { alwaysHeld } from '../test/lock.fixtures.ts';
 import { recordedProgress } from '../test/progress.fixtures.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import { checklistOf } from './checklist.ts';
@@ -225,6 +226,8 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
     shell: {},
     environment: {},
     throwaway,
+    // The address is made up and nothing is connected to: the lock is taken by a stand-in
+    takeLock: alwaysHeld,
     shown,
     format,
     command: 'review' as const

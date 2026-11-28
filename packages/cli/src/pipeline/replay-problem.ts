@@ -24,6 +24,7 @@ import {
   MIGRATE_COMMAND_DOCS,
   MIGRATE_COMMAND_SEE
 } from './constants.ts';
+import type { PoolerName } from './pooler-address.ts';
 import { noGitProblem, unknownRefProblem } from './repository.ts';
 import type { EnvironmentGiven, ReplayNames, RunField, RunProblem } from './types.ts';
 
@@ -68,6 +69,30 @@ function commandNext(ended: Ended, name: string): Words {
     default:
       return say`run the command in a clean checkout of ${asName(name)} to see why.`;
   }
+}
+
+// How each recognised pooler is called in the hint of a failed migrate command, and what it asks
+// for instead: Supabase's direct address is IPv6 only, which GitHub's hosted runners lack, so its
+// session pooler (the same host on port 5432, which keeps a session) is named too
+const POOLER_WORDS: Record<PoolerName, { name: string; give: string }> = {
+  neon: { name: "Neon's pooled host", give: "Give the database's direct address there." },
+  supabase: {
+    name: "Supabase's pooler on port 6543",
+    give: "Give the database's direct address there, or its session pooler (the same host on port 5432)."
+  }
+};
+
+// What a failed migrate command is told besides what to do about the command (as of 2026-11-28),
+// when the throwaway address is a transaction pooler bfloo recognises: a pooler lends a server
+// connection for one transaction and keeps no session, and many migrate tools take session-level
+// advisory locks, so the tool may need an address that keeps one. Nothing for a command that was
+// only interrupted
+function poolerHint(ended: Ended, pooler: PoolerName | undefined): Words {
+  if (pooler === undefined || ended.found === 'interrupted') {
+    return [];
+  }
+  const { name, give } = POOLER_WORDS[pooler];
+  return say` The address in ${asVariable(DATABASE_VARIABLE)} is ${name}, a transaction pooler, which keeps no session, and many migrate tools take session-level advisory locks, which need one. ${give}`;
 }
 
 // What a database that is not empty holds, as the value of the `holds` field: how many tables, in
@@ -153,14 +178,19 @@ export function noTablesProblem(input: {
  * message (`base` or `deployed`).
  * @param given - What a gate's commands were given; left out for a review's, which says
  * nothing of it (as of 2026-11-23).
+ * @param pooler - The transaction pooler the throwaway's address is, when it is one bfloo
+ * recognises (`poolerOf`); left out: none, or a replay that did not run on a given address.
  * @returns The problem: for a command, its line, commit and end, the field `printed: nothing`
  * when it printed nothing, what it had (`environment`, a gate's only), and the last lines of its
- * output (`LINES_SHOWN`).
+ * output (`LINES_SHOWN`). For a failed migrate command on a pooler, its next step also says that
+ * many migrate commands need a direct address (not for the install command, nor for a command
+ * that was only interrupted).
  */
 export function replayProblemOf(
   problem: ReplayProblem,
   names: ReplayNames,
-  given?: EnvironmentGiven
+  given?: EnvironmentGiven,
+  pooler?: PoolerName
 ): RunProblem {
   switch (problem.found) {
     case 'command': {
@@ -183,7 +213,10 @@ export function replayProblemOf(
           ...environmentFields(given)
         ],
         output: { heading: COMMAND_OUTPUT_HEADING, lines, keep: LINES_SHOWN },
-        next: commandNext(problem.ended, name)
+        next: sentence([
+          commandNext(problem.ended, name),
+          problem.step === 'migrate' ? poolerHint(problem.ended, pooler) : []
+        ])
       };
     }
     case 'not_empty':
@@ -213,6 +246,13 @@ export function replayProblemOf(
         what: say`git could not check out the commits`,
         fields: [{ label: 'why', value: [problem.message] }],
         next: say`check the repository with ${asCommand('git fsck')}, then run it again.`
+      };
+    case 'stopped':
+      // A stop is said by whoever asked for it, who knows why (`lockLostProblem`); this is the
+      // words for a caller that did not
+      return {
+        what: say`the replay was stopped before it finished`,
+        next: say`run it again.`
       };
   }
 }

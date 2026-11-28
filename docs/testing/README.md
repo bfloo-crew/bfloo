@@ -339,8 +339,22 @@ run it through PgBouncer, in the container lane, so they need Docker and, in CI,
   (`query_wait_timeout`, set to three seconds in the spec), never a hang; a review on a pooled
   address passes, and a second review started while it replays is refused as another run using the
   database. In statement mode, which forbids a transaction of several statements, the take is a
-  problem, never a lock, and a review stops before any migration. Supavisor and Neon's pooler are
-  not run live.
+  problem, never a lock, and a review stops before any migration, saying the throwaway database
+  could not be locked, exit 4 (as of 2026-11-28). A review on a pooler that ends an idle
+  transaction before the migrate command finishes stops with no verdict, exit 4, and the head's
+  migrations never run: the migrate command waits for a file the test makes once the pooler has
+  ended the lock, never for a clock. Supavisor and Neon's pooler are not run live.
+- **Beside them, with no pooler** (the run's PostgreSQL, a relay in the middle, as of 2026-11-28):
+  `pipeline/replaying-lock.integration.spec.ts` and `commands/review/lock.integration.spec.ts` hold
+  a lock that can't be taken (refused before any command), a lock cut while a command runs (no
+  verdict, though the command finished or failed), and a lock the network dropped with no word
+  (caught by the check before the outcome, a failed command's too); the command waits for a file
+  the test makes after the cut, and the test waits until the server holds no lock before it does,
+  so no sleep decides a result. `pipeline/replaying-pooler.integration.spec.ts` and
+  `commands/review/pooler-hint.integration.spec.ts` hold the hint of a direct address (with a fake
+  recogniser, as no Neon or Supabase pooler can be reached), and
+  `pipeline/pooler-address.unit.spec.ts` the host and port `poolerOf` reads, from the address as
+  written.
 - **The helper** is `startPooler` (`test/pooler.fixtures.ts`): a Docker network of its own, a
   PostgreSQL of the harness's pinned images (the primary major unless given) and a PgBouncer on it,
   its mode, pool size and any other setting given by the spec, each published on `127.0.0.1` alone,

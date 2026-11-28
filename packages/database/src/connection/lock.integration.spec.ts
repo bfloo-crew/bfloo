@@ -4,9 +4,11 @@
 // never in the way, the lock is a transaction's that no snapshot of its own and no idle limit of
 // the server touches, a lock dies with its connection and its holder hears it go, however it
 // went, and a release is no loss; and a database that can't be reached, a statement that is cut
-// and a setting the server refuses are said in words
+// and a setting the server refuses are said in words; and a held lock answers whether it is
+// still held, even when the network dropped its connection without a word, and is let go without
+// waiting for it
 
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, onTestFinished, test } from 'bun:test';
 import { Client } from 'pg';
 
 import {
@@ -19,7 +21,7 @@ import {
 import { plain } from '@bfloo/words';
 
 import { closedPort, cuttingRelay, settingsOf } from '../test/postgres.fixtures.ts';
-import { IDLE_TRANSACTION_SETTINGS } from './constants.ts';
+import { IDLE_TRANSACTION_SETTINGS, RELEASE_LIMIT_MILLIS } from './constants.ts';
 import { failureSentence } from './explain.ts';
 import { type HeldLock, takeLock } from './lock.ts';
 
@@ -422,6 +424,171 @@ describePostgres(
         );
 
         expect(rows).toEqual([]);
+      });
+    });
+
+    describe('HeldLock.holds', () => {
+      test('says the lock is held while it is, however often it is asked, beside a lock of another key', async () => {
+        const { connection } = await freshDatabase();
+        const settings = settingsOf(connection);
+        const lock = held(await takeLock(settings, KEY));
+        const other = held(await takeLock(settings, KEY + 1));
+
+        const answers = [await lock.holds(), await lock.holds(), await other.holds()];
+        await other.release();
+
+        expect(answers).toEqual([true, true, true]);
+        expect(await lock.holds()).toBe(true);
+
+        await lock.release();
+      });
+
+      test.each([
+        { key: -5 },
+        { key: -(2 ** 40) - 3 },
+        { key: 2 ** 40 + 7 },
+        { key: Number.MAX_SAFE_INTEGER }
+      ])(
+        'works out the key $key, a negative one or one beyond 32 bits, as the server stores it',
+        async ({ key }) => {
+          const { connection } = await freshDatabase();
+          const lock = held(await takeLock(settingsOf(connection), key));
+
+          const answer = await lock.holds();
+          await lock.release();
+
+          expect(answer).toBe(true);
+        }
+      );
+
+      test('says the lock is not held once it is released, and when the server ended its connection', async () => {
+        const { connection, sql } = await freshDatabase();
+        const settings = settingsOf(connection);
+        const released = held(await takeLock(settings, KEY));
+        await released.release();
+        const killed = held(await takeLock(settings, KEY));
+
+        await killHolders(sql);
+        await killed.lost;
+
+        expect(await released.holds()).toBe(false);
+        expect(await killed.holds()).toBe(false);
+      });
+
+      test('says the lock is not held when the network dropped the connection and nothing has heard it, within the time asked', async () => {
+        const { connection } = await freshDatabase();
+        const relay = await cuttingRelay(connection, undefined);
+        const lock = held(
+          await takeLock({ ...settingsOf(connection), host: relay.host, port: relay.port }, KEY)
+        );
+        const watched = watching(lock);
+        const before = await lock.holds();
+
+        // A network that drops everything and ends nothing: `lost` is not told
+        relay.silence();
+        const began = performance.now();
+        const after = await lock.holds(300);
+        const waited = performance.now() - began;
+
+        expect(before).toBe(true);
+        expect(after).toBe(false);
+        expect(waited).toBeGreaterThanOrEqual(250);
+        expect(watched.heard()).toBe(false);
+
+        // A release does not wait for a connection that answers nothing, as the check found it
+        // silent: the test's own time limit bounds it
+        await lock.release();
+
+        // The link that dropped everything ended, so the server's side of it goes too
+        relay.cut();
+      });
+
+      test('leaves no process kept alive by a connection that answers nothing, once the lock is released', async () => {
+        const { connection } = await freshDatabase();
+        const relay = await cuttingRelay(connection, undefined);
+        const settings = { ...settingsOf(connection), host: relay.host, port: relay.port };
+
+        // A process of its own, as only one that ends shows the socket let go: it takes the lock,
+        // waits for the line that says the link has gone silent, checks and releases, then has
+        // nothing left to do
+        const child = Bun.spawn(
+          [
+            process.execPath,
+            '-e',
+            `const { takeLock } = await import(process.env.LOCK_MODULE);
+             const taken = await takeLock(JSON.parse(process.env.SETTINGS), Number(process.env.KEY));
+             if (!('lock' in taken)) process.exit(2);
+             console.log('taken');
+             await new Promise((go) => process.stdin.once('data', go));
+             process.stdin.pause();
+             await taken.lock.holds(300);
+             await taken.lock.release();`
+          ],
+          {
+            timeout: 15_000,
+            stdin: 'pipe',
+            stdout: 'pipe',
+            stderr: 'inherit',
+            env: {
+              ...process.env,
+              LOCK_MODULE: new URL('./lock.ts', import.meta.url).href,
+              SETTINGS: JSON.stringify(settings),
+              KEY: String(KEY)
+            }
+          }
+        );
+        onTestFinished(() => child.kill());
+        const reader = child.stdout.getReader();
+        await reader.read();
+        relay.silence();
+        child.stdin.write('go\n');
+        await child.stdin.end();
+
+        // Ended on its own: one that is still there when its time limit (set where it is started)
+        // ends is killed, and its exit code is not 0
+        const ended = await child.exited;
+
+        // The link that dropped everything ended, so the server's side of it goes too
+        relay.cut();
+
+        expect(ended).toBe(0);
+      }, 30_000);
+
+      test('is waited for in a release only as long as the release limit, when the check never found the connection silent', async () => {
+        const { connection } = await freshDatabase();
+        const relay = await cuttingRelay(connection, undefined);
+        const lock = held(
+          await takeLock({ ...settingsOf(connection), host: relay.host, port: relay.port }, KEY)
+        );
+        relay.silence();
+
+        const began = performance.now();
+        await lock.release();
+        const waited = performance.now() - began;
+
+        // The link that dropped everything ended, so the server's side of it goes too
+        relay.cut();
+
+        // Never waited for beyond the limit: a release that waited longer would fail on the
+        // test's own time limit
+        expect(waited).toBeGreaterThanOrEqual(RELEASE_LIMIT_MILLIS - 100);
+      }, 20_000);
+
+      test('leaves no snapshot held and no transaction id taken, so an index build is still not blocked', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (id int)');
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+
+        await lock.holds();
+        const { rows } = await sql.query(
+          `SELECT backend_xmin, backend_xid FROM pg_stat_activity
+           WHERE datname = current_database() AND application_name = 'bfloo'`
+        );
+        // Not waited on by a concurrent build, as a transaction that holds no snapshot is not
+        await sql.query('CREATE INDEX CONCURRENTLY t_id ON t (id)');
+        await lock.release();
+
+        expect(rows).toEqual([{ backend_xmin: null, backend_xid: null }]);
       });
     });
   },

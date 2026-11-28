@@ -413,3 +413,89 @@ describe('noTablesProblem', () => {
     ]);
   });
 });
+
+// What a failed migrate command is told on a recognised pooler, besides its own next step
+// (as of 2026-11-28)
+const HINT = (pooler: string, give = "Give the database's direct address there.") =>
+  ` The address in BFLOO_REPLAY_DATABASE_URL is ${pooler}, a transaction pooler, which keeps no session, and many migrate tools take session-level advisory locks, which need one. ${give}`;
+
+// What Supabase's hint asks for: its direct address is IPv6 only, so its session pooler too
+const SUPABASE_GIVE =
+  "Give the database's direct address there, or its session pooler (the same host on port 5432).";
+
+describe('replayProblemOf: the hint of a direct address, on a transaction pooler', () => {
+  test("adds it to a failed migrate command's next step on Neon's pooled host", () => {
+    const problem = replayProblemOf(failed(), NAMES, undefined, 'neon');
+
+    expect(plain(problem.next)).toBe(
+      `run the command in a clean checkout of main to see why.${HINT("Neon's pooled host")}`
+    );
+    expect(problem.next).toContainEqual({ text: 'BFLOO_REPLAY_DATABASE_URL', style: 'variable' });
+  });
+
+  test("adds it on Supabase's pooler on port 6543, naming it", () => {
+    const problem = replayProblemOf(failed(), NAMES, undefined, 'supabase');
+
+    expect(plain(problem.next)).toBe(
+      `run the command in a clean checkout of main to see why.${HINT("Supabase's pooler on port 6543", SUPABASE_GIVE)}`
+    );
+  });
+
+  test('adds it after the time limit’s next step for a command that ran past it, and after a signal', () => {
+    const slow = replayProblemOf(
+      failed({ ended: { found: 'timed_out', limit: 600_000 } }),
+      NAMES,
+      undefined,
+      'neon'
+    );
+    const killed = replayProblemOf(
+      failed({ ended: { found: 'signal', signal: 'SIGKILL' } }),
+      NAMES,
+      undefined,
+      'neon'
+    );
+
+    expect(plain(slow.next)).toBe(
+      `make it finish sooner, or raise --time-limit.${HINT("Neon's pooled host")}`
+    );
+    expect(plain(killed.next)).toStartWith('run the command in a clean checkout of main');
+    expect(plain(killed.next)).toEndWith(HINT("Neon's pooled host"));
+  });
+
+  test('adds nothing for the install command, even on a pooler', () => {
+    const problem = replayProblemOf(failed({ step: 'install' }), NAMES, undefined, 'neon');
+
+    expect(plain(problem.next)).toBe('run the command in a clean checkout of main to see why.');
+  });
+
+  test('adds nothing for a command that was only interrupted', () => {
+    const problem = replayProblemOf(
+      failed({ ended: { found: 'interrupted' } }),
+      NAMES,
+      undefined,
+      'neon'
+    );
+
+    expect(plain(problem.next)).toBe('run it again.');
+  });
+
+  test('adds nothing when the address is no pooler bfloo recognises, and changes no field', () => {
+    const plainProblem = replayProblemOf(failed(), NAMES);
+    const pooled = replayProblemOf(failed(), NAMES, undefined, 'neon');
+
+    expect(plain(plainProblem.next)).toBe(
+      'run the command in a clean checkout of main to see why.'
+    );
+    expect(pooled.fields).toEqual(plainProblem.fields);
+    expect(pooled.what).toEqual(plainProblem.what);
+  });
+});
+
+describe('replayProblemOf: a replay the caller stopped', () => {
+  test('says it was stopped and to run it again, for a caller that has no better words', () => {
+    const problem = replayProblemOf({ found: 'stopped' }, NAMES);
+
+    expect(plain(problem.what)).toBe('the replay was stopped before it finished');
+    expect(plain(problem.next)).toBe('run it again.');
+  });
+});

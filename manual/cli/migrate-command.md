@@ -85,6 +85,38 @@ that printed nothing has the line `printed   nothing` and no output block.
 The Bfloo CLI keeps the last 64 KB of the output. The throwaway database's address and password
 are replaced by `***` wherever they appear in it.
 
+### When the address is a transaction pooler
+
+Many migrate tools need a direct address to the database, not a transaction pooler's. A
+transaction pooler lends a server connection for one transaction at a time and keeps no session,
+and many migrate tools take session-level advisory locks, so that two migrations never run at
+once. A session lock is gone when the pooler lends the connection to another transaction, so such
+a tool's protection against two migrations at once does not work through the pooler. Neon's and
+Supabase's own documentation tell to use a direct connection (Supabase also names its session
+pooler) for schema migrations; the Bfloo CLI read them on 2026-11-28 and did not run either
+service.
+
+When your migrate command fails (not the install command), and `BFLOO_REPLAY_DATABASE_URL` holds
+an address the Bfloo CLI recognises as a transaction pooler, the error's `Next:` line says so and
+asks for the database's direct address:
+
+```text
+  Next: run the command in a clean checkout of main to see why. The address in BFLOO_REPLAY_DATABASE_URL is Neon's pooled host, a transaction pooler, which keeps no session, and many migrate tools take session-level advisory locks, which need one. Give the database's direct address there.
+```
+
+It shows for Neon's pooled host (a host ending in `.neon.tech` whose first label ends with
+`-pooler`, named `Neon's pooled host`) and for Supabase's shared transaction pooler (a host ending
+in `.pooler.supabase.com` on port `6543`, named `Supabase's pooler on port 6543`, whose sentence
+asks for the direct address or the session pooler, the same host on port `5432`, as Supabase's
+direct address is IPv6 only, which GitHub's hosted runners lack). It is not shown for Supabase's
+session pooler (port `5432`), which keeps a session, for Supabase's dedicated pooler (the host
+`db.<project>.supabase.co` on port `6543`), nor for any other pooler, such as a PgBouncer of your
+own: none is recognised. It is a pointer, not a finding: the hint shows whatever way the command
+failed, a time limit and a signal included, and a command that only was interrupted gets none.
+With `--json` it is in the same `Next:` words of the problem's `message`, and there is no field
+for it. The recognition reads the host and the port alone, as the address is written; the Bfloo
+CLI's tests did not run Neon's pooler or Supabase's.
+
 ## A migrate command that made no tables
 
 A command that ends with exit code 0 but leaves the schemas compared (the ones the config lists)

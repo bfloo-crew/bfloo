@@ -2,8 +2,8 @@
 // refusal carries, the code PostgreSQL refuses a password with, the hosts whose TLS doesn't
 // matter, as nothing between can listen in, the neutral words messages fall back on for a
 // setting's parts when a program gives no names, the length from which a secret is hidden
-// wherever it appears, the settings that end an idle transaction, and the largest time limit
-// PostgreSQL takes
+// wherever it appears, the settings that end an idle transaction, how long a held lock's check
+// waits, how long its release waits, and the largest time limit PostgreSQL takes
 
 import type { Names } from './settings.ts';
 
@@ -65,6 +65,21 @@ export const IDLE_TRANSACTION_SETTINGS: readonly string[] = [
   'idle_in_transaction_session_timeout',
   'transaction_timeout'
 ];
+
+/**
+ * How long a held lock's check (`HeldLock.holds`) waits for the server's answer, 10 seconds (as of
+ * 2026-11-28): a connection the network dropped without a word never answers, and TCP keep-alive
+ * may take minutes to hear it, so a check that gets no answer in this time says the lock is not
+ * held.
+ */
+export const HOLD_CHECK_LIMIT_MILLIS = 10_000;
+
+/**
+ * How long a lock's release (`HeldLock.release`) waits for the server to end its transaction, 5
+ * seconds (as of 2026-11-28): a connection the network dropped without a word never answers, and
+ * a run that is ending must not wait on it.
+ */
+export const RELEASE_LIMIT_MILLIS = 5000;
 
 /**
  * The largest time limit PostgreSQL takes, in milliseconds: the largest `statement_timeout`, the

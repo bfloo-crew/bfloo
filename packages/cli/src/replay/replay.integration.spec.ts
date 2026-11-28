@@ -238,6 +238,81 @@ describePostgres("the run's server", () => {
       expect(started).toEqual(['base']);
     });
 
+    test('ends with `stopped`, before it reads or runs anything, when the caller has stopped it already', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+      const started: string[] = [];
+
+      const replayed = await replayMigrations(
+        inputFor(connection, repo, where, { stop: () => true, onStart: (at) => started.push(at) })
+      );
+
+      expect(dataOf(replayed)).toEqual({ found: 'stopped' });
+      expect(started).toEqual([]);
+      expect(ranIn(where)).toEqual([]);
+    });
+
+    test('ends with `stopped` before the install command when the caller stops it as the run begins', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+      const started: string[] = [];
+
+      const replayed = await replayMigrations(
+        inputFor(connection, repo, where, {
+          install: RECORD,
+          stop: () => started.length > 0,
+          onStart: (at) => started.push(at)
+        })
+      );
+
+      expect(dataOf(replayed)).toEqual({ found: 'stopped' });
+      expect(started).toEqual(['base']);
+      expect(ranIn(where)).toEqual([]);
+    });
+
+    test('ends with `stopped` before the migrate command when the caller stops it while the install command runs', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+      const flag = join(tempFolder(), 'flag');
+
+      const replayed = await replayMigrations(
+        inputFor(connection, repo, where, {
+          install: `${RECORD}; touch "${flag}"`,
+          command: RECORD,
+          stop: () => existsSync(flag)
+        })
+      );
+
+      // Only the install command ran, at the base
+      expect(dataOf(replayed)).toEqual({ found: 'stopped' });
+      expect(ranIn(where)).toHaveLength(1);
+    });
+
+    test('ends with `stopped`, reading no snapshot and starting no head, when the caller stops it while the migrate command runs, though that command succeeds', async () => {
+      const { connection, sql } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+      const flag = join(tempFolder(), 'flag');
+      const started: string[] = [];
+
+      const replayed = await replayMigrations(
+        inputFor(connection, repo, where, {
+          command: `touch "${flag}"; ${MIGRATE}`,
+          stop: () => existsSync(flag),
+          onStart: (at) => started.push(at)
+        })
+      );
+      const { rows } = await sql.query("SELECT to_regclass('public.users') AS users");
+
+      // The base's command ran to its end and made its table, and the run went no further
+      expect(dataOf(replayed)).toEqual({ found: 'stopped' });
+      expect(started).toEqual(['base']);
+      expect(rows).toEqual([{ users: 'users' }]);
+    });
+
     test('says a command that fails at the base failed there, with its exit code and output', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith({ 'migrations/001.sql': 'CREATE TABLE oops (' }, {});

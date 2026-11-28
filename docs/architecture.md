@@ -302,13 +302,24 @@ this list: a change that adds, moves or removes a file updates it.
   `replaying.ts` (the database given or started, a database given locked first through
   `@bfloo/database`'s `takeLock` with `REPLAY_LOCK_KEY`, held by a transaction open on a
   connection of its own until the replay ends, so a second run on one address is refused as
-  `no_database`; its PostgreSQL version read through `@bfloo/database`'s `readServer` once it
-  answers and before any command runs, and `replayMigrations` with a step of the checklist for
-  each: the database, the migrations at the base, the migrations at the head; the started container
-  removed and the lock released after on every path, a refused version included; it gives the
-  version beside the two snapshots, as of 2026-11-23), `throwaway-lock.ts` (pure: `lockedProblem`, another run using the throwaway
+  `no_database`, and a lock that can't be taken refuses the run the same way before any command
+  (`lockFailedProblem`); its PostgreSQL version read through `@bfloo/database`'s `readServer`
+  once it answers and before any command runs, and `replayMigrations` with a step of the
+  checklist for each: the database, the migrations at the base, the migrations at the head; the
+  started container removed and the lock released after on every path, a refused version
+  included; it gives the version beside the two snapshots, as of 2026-11-23. It hears the lock
+  lost (`HeldLock.lost`) and stops the replay at its next step through `ReplayInput.stop`, asks
+  the lock whether it is still held (`HeldLock.holds`) before it gives any outcome, a failed
+  replay's too, and gives none for a lost lock (`lockLostProblem`, `replay_failed`); a failed
+  migrate command on an address `poolerOf` recognises says the tool may need a direct address;
+  as of 2026-11-28), `throwaway-lock.ts` (pure: `lockedProblem`, another run using the throwaway
   database as a `RunProblem` with its address, never its user or password, and the two ways out;
-  as of 2026-11-23), `submodules.ts` (`hasSubmodules`: whether the base or the head holds a
+  as of 2026-11-23; `lockFailedProblem`, a lock that could not be taken, in the failure's own
+  words; `lockLostProblem`, a lock lost during the run, by how the loss was found out,
+  `LockLoss`; as of 2026-11-28), `pooler-address.ts` (pure: `poolerOf`, the transaction pooler
+  an address is, Neon's pooled host or Supabase's pooler on 6543, from the host and the port
+  alone, by `POOLER_ADDRESSES` in `constants.ts`; as of 2026-11-28), `submodules.ts`
+  (`hasSubmodules`: whether the base or the head holds a
   `.gitmodules` file at its root, read through `lib/git.ts`'s `showFile`; the commands put the
   answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on another
   major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
@@ -708,7 +719,11 @@ this list: a change that adds, moves or removes a file updates it.
   one throwaway database, at the base and then the head, so only the head's new migrations run on
   the second pass, and compares the two snapshots with `sameDatabase` true; `bfloo review` and
   `bfloo gate` call it, through `pipeline` (as of 2026-11-12). An `AbortSignal` in its input stops
-  the running command and ends the replay with its checkouts removed. The two commands pass no
+  the running command and ends the replay with its checkouts removed. A `stop` function in its
+  input is asked at each step's edge (after each run begins, between the install and migrate
+  commands, before each snapshot read), and when it answers `true` the replay ends there as
+  `stopped`, a running command let finish and its result not used: `pipeline/replaying.ts` stops it
+  when the throwaway's lock is lost (as of 2026-11-28). The two commands pass no
   signal (a `TODO(review)` in `pipeline/replaying.ts`): a signal ends bfloo through `main.ts`
   (only once a progress has started, so not under `--json`), and `lib/command.ts` stops the
   running children as the process ends.
@@ -921,6 +936,8 @@ this list: a change that adds, moves or removes a file updates it.
   schema a test's database has, for the specs that make schemas of their own; a run never reads
   every schema), `server-version.fixtures.ts`
   (the version of the run's server for the command specs, masked out of their expected texts),
+  `lock.fixtures.ts` (`alwaysHeld`, a stand-in for `takeLock` that holds the lock on a made-up
+  address for `judge.unit.spec.ts`, as of 2026-11-28),
   `supabase.fixtures.ts` with `supabase-image.unit.spec.ts` (the image the harness's
   `supabase.Dockerfile` pins, read from it, and the migrations of a platform project that the
   Supabase spec replays on that image and the review command's integration spec on the plain one,
@@ -1230,7 +1247,11 @@ needs.
   one simple query that begins it, so it holds no snapshot and no idle limit of the server ends it,
   and holds besides the advisory lock only a share lock on `pg_settings` and its own virtual
   transaction id, which no migration waits on; the holder hears the lock lost through
-  `HeldLock.lost`, which no caller reads yet; as of 2026-11-28),
+  `HeldLock.lost`, which the replay reads, and asks the server whether it is still held through
+  `HeldLock.holds` (one simple query on the lock's own connection, `pg_locks` showing this backend
+  holding the advisory lock of the key, which gives up after `HOLD_CHECK_LIMIT_MILLIS`), a release
+  never waiting more than `RELEASE_LIMIT_MILLIS` for a connection that answers nothing; as of
+  2026-11-28),
   `explain.ts` (a failure as a `Failure`: a short phrase, what to do and the code that told it
   apart, with every name marked and never quoted; and `failureSentence`, which makes one a
   sentence for a `--json` message, as of 2026-11-21), `secret.ts` (`hideSecrets`: the one rule a
@@ -1238,13 +1259,16 @@ needs.
   wherever it appears, a shorter one only where it stands alone, as of 2026-11-21),
   `constants.ts` (the name, the local hosts, the neutral words for messages when the settings give
   none, the code PostgreSQL refuses a password with, the length from which a secret is hidden
-  anywhere, the settings that end an idle transaction, the largest time limit PostgreSQL takes).
+  anywhere, the settings that end an idle transaction, how long a held lock's check and its release
+  wait for a connection that answers nothing, the largest time limit PostgreSQL takes).
 - **`lib/postgres.ts`**: what PostgreSQL and libpq define: the TLS modes, channel binding, the
   schemes of an address and the default port.
 - **`test`**, test only: `postgres.fixtures.ts` (a test database's settings, a port nothing
   listens on, and a relay that cuts a connection when a client says a given text, or when told
-  to), which other packages' specs and `connection/lock.integration.spec.ts` import, and the specs
-  of its own, `closed-port.integration.spec.ts` and `cutting-relay.integration.spec.ts`.
+  to, or that silences the connections open, as a network that drops packets does, answering
+  no end of theirs either), which other packages' specs and `connection/lock.integration.spec.ts`
+  import, and the specs of its own, `closed-port.integration.spec.ts` and
+  `cutting-relay.integration.spec.ts`.
 
 **What a package exposes.** `exports` in its `package.json` has one key for each file another
 package imports, extensionless (`"./connection/session": "./src/connection/session.ts"`), as

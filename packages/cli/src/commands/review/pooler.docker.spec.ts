@@ -4,8 +4,10 @@
 // on that address, started while the first replays, is refused as another run using the throwaway
 // database, and its lock is free once the first ends; a pool of one server connection, which the
 // lock's transaction holds, ends the run in a stated failure within PgBouncer's wait limit, never
-// a hang; and in statement mode, which forbids a transaction of several statements, the run stops
-// before any migration. Each test starts a pooler of its own, which is removed as the test ends
+// a hang; a pooler's idle transaction limit shorter than the migrate command ends the lock, and the
+// run stops with no verdict (as of 2026-11-28); and in statement mode, which forbids a transaction
+// of several statements, the run stops before any migration, saying the lock could not be taken.
+// Each test starts a pooler of its own, which is removed as the test ends
 // (test/pooler.fixtures.ts)
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
@@ -188,7 +190,7 @@ describePostgres('bfloo review through PgBouncer', () => {
           exitCode: 4,
           stdout: '',
           stderr: [
-            '✗ bfloo review could not be made: the throwaway database could not be read',
+            '✗ bfloo review could not be made: the throwaway database could not be locked',
             '',
             '  why   127.0.0.1:<port> answered with an error: transaction blocks not allowed in statement pooling mode',
             '',
@@ -197,6 +199,68 @@ describePostgres('bfloo review through PgBouncer', () => {
           ].join('\n')
         });
         expect(tables).toEqual([{ tables: 0 }]);
+        expect(await pooler.lockHolders(database.direct.database)).toBe(0);
+      },
+      START
+    );
+  });
+
+  describe('in transaction mode, with an idle transaction limit shorter than the migrate command', () => {
+    test(
+      'loses the lock to the pooler, stops with no verdict, exit 4, though the migrate command finishes',
+      async () => {
+        // A pooler that ends a transaction left idle for two seconds, as a managed one may; the
+        // lock's transaction is idle while the migrate command runs, which waits for a file this
+        // test makes once the pooler has ended the lock's transaction, so no clock decides it
+        const pooler = await startPooler({
+          mode: 'transaction',
+          poolSize: 4,
+          settings: { IDLE_TRANSACTION_TIMEOUT: '2' }
+        });
+        const database = await pooler.newDatabase();
+        const gate = waitingForAFile(MIGRATE);
+
+        const reviewing = review(addingATable(), database, gate.command);
+        await eventually(
+          async () => {
+            expect(await pooler.lockHolders(database.direct.database)).toBe(1);
+          },
+          { timeout: 30_000 }
+        );
+        await eventually(
+          async () => {
+            expect(await pooler.lockHolders(database.direct.database)).toBe(0);
+          },
+          { timeout: 30_000 }
+        );
+        gate.open();
+        const outcome = await reviewing;
+        const tables = await pooler.query(
+          "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1",
+          undefined,
+          database.direct.database
+        );
+
+        expect({
+          exitCode: outcome.exitCode,
+          stdout: outcome.stdout,
+          stderr: outcome.stderr.replace(String(database.pooled.port), '<port>')
+        }).toEqual({
+          exitCode: 4,
+          stdout: '',
+          stderr: [
+            "✗ bfloo review could not be made: the throwaway database's lock was lost",
+            '',
+            `  address   127.0.0.1:<port>/${database.pooled.database}`,
+            "  why       the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it",
+            '',
+            '  Next: run it again, with a database of its own for each run.',
+            ''
+          ].join('\n')
+        });
+        // The base's migration ran to its end (the command finished: `users` and the migrator's own
+        // table) and the run went no further: the head's `posts` was never made
+        expect(tables).toEqual([{ table_name: 'schema_migrations' }, { table_name: 'users' }]);
         expect(await pooler.lockHolders(database.direct.database)).toBe(0);
       },
       START

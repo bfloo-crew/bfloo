@@ -107,6 +107,17 @@ export const SUBMODULES_FILE = '.gitmodules';
  */
 export const REPLAY_LOCK_KEY = 0x62_66_6c_6f;
 
+/**
+ * How a transaction pooler's address is recognised (`poolerOf`, as of 2026-11-28): Neon's pooled
+ * hosts are `*.neon.tech` whose first label ends with `-pooler`; Supabase's transaction pooler is
+ * `*.pooler.supabase.com` on port 6543 (its session pooler, on 5432, keeps a session and is no
+ * transaction pooler). Read from the two services' documentation, not run live.
+ */
+export const POOLER_ADDRESSES = {
+  neon: { suffix: '.neon.tech', label: '-pooler' },
+  supabase: { suffix: '.pooler.supabase.com', port: 6543 }
+} as const;
+
 /** The bytes of random in the generated password, written as twice as many hex digits. */
 export const PASSWORD_BYTES = 24;
 

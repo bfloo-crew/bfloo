@@ -1,13 +1,16 @@
-// `lockedProblem`: what a run says when another run holds the lock on the throwaway database it
-// was given: that another bfloo run is using it, its address with no user and no password, and the
-// two ways out
+// What a run says about the lock on the throwaway database it was given. `lockedProblem`: another
+// run holds it: that another bfloo run is using the database, its address with no user and no
+// password, and the two ways out. `lockFailedProblem` (as of 2026-11-28): it could not be taken,
+// with the failure's own words and the address to check. `lockLostProblem`: it was lost during the
+// run, how that was found out, the address with no user and no password, and to run it again with
+// a database of its own
 
 import { describe, expect, test } from 'bun:test';
 
 import type { Settings } from '@bfloo/database/connection/settings';
-import { plain } from '@bfloo/words';
+import { plain, say } from '@bfloo/words';
 
-import { lockedProblem } from './throwaway-lock.ts';
+import { lockedProblem, lockFailedProblem, lockLostProblem } from './throwaway-lock.ts';
 
 // The settings of a throwaway somebody gave by address, with a user and a password that must never
 // be shown
@@ -45,4 +48,63 @@ describe('lockedProblem', () => {
     expect(text).not.toContain('owner');
     expect(text).not.toContain('hunter2');
   });
+});
+
+describe('lockFailedProblem', () => {
+  const FAILURE = {
+    what: say`db.example.test:5433 answered with an error: transaction blocks not allowed in statement pooling mode`
+  };
+
+  test('says the database could not be locked, with the failure’s own words as the reason', () => {
+    const problem = lockFailedProblem(FAILURE);
+
+    expect(plain(problem.what)).toBe('the throwaway database could not be locked');
+    expect(problem.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
+      [
+        'why',
+        'db.example.test:5433 answered with an error: transaction blocks not allowed in statement pooling mode'
+      ]
+    ]);
+  });
+
+  test('says to check the address, or leave it unset for bfloo to start a database', () => {
+    expect(plain(lockFailedProblem(FAILURE).next)).toBe(
+      'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
+    );
+  });
+});
+
+describe('lockLostProblem', () => {
+  test('says the lock was lost, the address with no user and no password, and the connection’s end as the reason', () => {
+    const problem = lockLostProblem(GIVEN, 'connection');
+
+    expect(plain(problem.what)).toBe("the throwaway database's lock was lost");
+    expect(problem.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
+      ['address', 'db.example.test:5433/replay'],
+      [
+        'why',
+        "the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it"
+      ]
+    ]);
+    expect(JSON.stringify(problem)).not.toContain('hunter2');
+    expect(JSON.stringify(problem)).not.toContain('owner');
+  });
+
+  test('says the check could not confirm the lock, when no connection had said so', () => {
+    const problem = lockLostProblem(GIVEN, 'check');
+
+    expect(problem.fields?.map(({ label, value }) => [label, plain(value)])[1]).toEqual([
+      'why',
+      "the check before the outcome could not confirm that the lock is still held (not held, or no answer in time), though its connection had not said it ended: a pooler's idle limit or the network may have dropped it"
+    ]);
+  });
+
+  test.each([{ how: 'connection' as const }, { how: 'check' as const }])(
+    'says to run it again with a database of its own for each run, when found out by $how',
+    ({ how }) => {
+      expect(plain(lockLostProblem(GIVEN, how).next)).toBe(
+        'run it again, with a database of its own for each run.'
+      );
+    }
+  );
 });
