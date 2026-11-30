@@ -169,8 +169,10 @@ runs it) and `src/test/objdump*` (the captured outputs its specs read), and
 `signature-check.ts` (the entry that runs it) and `src/test/signature-info*` (the captured outputs
 its specs read), and the release's page: `release-tag.ts` (what a release tag is),
 `release-notes.ts` (the changelog's section of a version, and the page made of it) and
-`release-notes-write.ts` (the entry that writes it), described below. Its own specs run the
-program in a throwaway repository
+`release-notes-write.ts` (the entry that writes it), described below, and the release workflow's
+own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
+and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), described below.
+Its own specs run the program in a throwaway repository
 (`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
 `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
 runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
@@ -182,7 +184,8 @@ and write nothing otherwise.
 (`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), the
 spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
-Action). `packages/eslint-config` is the lint every package starts from (`base.ts`, and the guides it
+Action) and the release workflow's own rules (`release-workflow.ts`, below).
+`packages/eslint-config` is the lint every package starts from (`base.ts`, and the guides it
 holds: `areas.ts`, `entry-points.ts`, `test-only.ts`), and `packages/typescript-config` the two
 tsconfig bases every package extends (`tsconfig.base.json`, `tsconfig.node.json`).
 
@@ -920,7 +923,9 @@ this list: a change that adds, moves or removes a file updates it.
   self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
   CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
-  no script injection; every GitHub Actions file passes them) and runs its shell steps under
+  no script injection; every GitHub Actions file passes them, a workflow found by its name in
+  either spelling, `.yml` or `.yaml`, and a `.yaml` one refused: the repository spells it `.yml`)
+  and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`); `dependabot.integration.spec.ts` holds that
   Dependabot watches the Docker images the test harness pins and leaves their majors to a
   decision (as of 2026-11-28).
@@ -1099,7 +1104,8 @@ to `packageManager`): per platform the release asset's name, Bun's zip, its fold
 `--target` name, the runner that runs the binary and, for Linux, the glibc floor, 2.17 and, for
 macOS, whether the signature may keep the hardened-runtime flag (`signatureAllowsRuntime`: the x64
 one may, the arm64 one may not). It is data and small pure functions, for the release workflow and
-the install script's spec to read; nothing in it downloads. Beside it, `glibc.ts` reads the output
+the install script's spec to read (`releaseTargetLines` writes the rows as tab-separated lines,
+which the workflow reads through the entry `release-targets-list.ts`); nothing in it downloads. Beside it, `glibc.ts` reads the output
 of `objdump -T` (the highest `GLIBC_` version, a `GLIBCXX_` or `CXXABI_` name) and says the problems
 against a floor, and the entry `glibc-check.ts <binary> <platform>` runs `objdump -T` itself and
 ends non-zero on any (listed in the root `eslint.config.js` as an entry point, like `main.ts` and
@@ -1163,6 +1169,32 @@ entry point). A candidate uses the section of its base version. Its specs are
 `release-tag.integration.spec.ts` holds to one table of texts (`src/test/release-tags.fixtures.ts`):
 `release-tag.ts`, the build script's check of `--version` (without the `v`) and the install
 script's `valid_tag`.
+
+**The release workflow** (as of 2026-11-30). `.github/workflows/release.yml` runs only for a pushed
+tag `v*`, and makes a release in five jobs: `plan` (the tag read by `release-notes-write.ts`, the
+notes, and for a final release the `IMMUTABLE_ON` variable and the whole `bun run verify`), `build`
+(the four binaries built once on Linux, each on the pinned Bun zip checked against its sha256, the
+Linux ones through `glibc-check.ts`, the macOS ones signed with `rcodesign` and through
+`signature-check.ts`, the archives and `SHA256SUMS`, whose digest is the job output `sums_digest`),
+`verify` (a matrix over the four runners: the files downloaded, the digest compared, `install.sh`
+run from a local folder, the version, `--help` and `init --yes`, and each platform's own checks),
+`publish` (the only job with `contents: write`, no checkout and no action but the download; a draft
+release, the uploads, then public) and `verify-install` (the real address, when the repository is
+public). The build job never holds a copy of the table: `release-targets-list.ts` prints
+`release-targets.ts`'s rows as tab-separated lines (`releaseTargetLines`) and each step reads them.
+The `verify` matrix is written out, as a matrix is read before any step runs, and
+`release-workflow.ts` holds it equal to the table. `release-workflow.ts` is the workflow's rules, a
+pure function of the parsed file and the table (`releaseWorkflowProblems`): the top-level
+`permissions: {}`, `contents: write` in publish alone, publish's environment, its steps and its
+one action, no cache (and `no-cache: true` on `setup-bun`), only a tag push as trigger, what
+publish and each verify job wait for, nothing that lets publish run after a failure (an `if`
+but on the job after publish, `continue-on-error`, a matrix `exclude`), the digest taken into a
+step's `env` and read by its script in each verify job and in publish, a time limit on each job, `persist-credentials: false` on each checkout, the matrix and the runners
+(none larger or retired), no expression in a script (a value reaches it through `env`) and the
+token in the publish job's steps alone. Its specs are `release-workflow.unit.spec.ts` (small
+examples, one rule broken each) and `release-workflow.integration.spec.ts` (the real file, and its
+shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
+maintainer's page for it.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single

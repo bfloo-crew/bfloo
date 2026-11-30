@@ -50,6 +50,13 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   platforms to `release-targets.ts` and runs `shellcheck` over it: on a machine without
   `shellcheck` the case is skipped, but in CI, where it fails (ubuntu-24.04 ships the tool, as of
   2026-11-30).
+- **The release workflow** (`.github/workflows/release.yml`, as of 2026-11-30): `packages/verify`'s
+  `release-workflow.integration.spec.ts` parses the real file and holds it to the rules of
+  `release-workflow.ts` and to the parts of its shape the rules do not say: the five jobs, no copy
+  of a row of `release-targets.ts`, the sha256 checks before a download is opened, and the order of
+  the draft, the uploads and the publish. `release-workflow.unit.spec.ts` breaks each rule once, on
+  a small sound workflow. Nothing runs the workflow: only a pushed tag does, and the first run is
+  the proof of what the specs cannot see (a runner's tools, qemu, rcodesign's tarball).
 - **Processes:** the commands bfloo runs for a team (`lib/command.ts`) are real shell commands in a
   real folder: how each ends, the environment it gets, the output kept, and a time limit that
   stops the command with its children. A test that starts a process is an integration test even

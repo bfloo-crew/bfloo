@@ -1,9 +1,10 @@
 // The safety rules for GitHub Actions files on small examples: a sound file, an action not pinned
-// by a hash, one without its version comment, and a script with an input or an event written in it
+// by a hash, one without its version comment, and a script with an input or an event written in it,
+// and the finding of the workflow files by their names, and the refusal of a `.yaml` one
 
 import { describe, expect, test } from 'bun:test';
 
-import { workflowProblems } from './workflow-safety.ts';
+import { workflowFileNames, workflowNameProblems, workflowProblems } from './workflow-safety.ts';
 
 // A commit hash, as a pin has one
 const HASH = '0c5077e51419868618aeaa5fe8019c62421857d6';
@@ -156,5 +157,40 @@ steps:
       `c/d@${HASH} has no version comment such as "# v1.2.3"`,
       'the script starting "echo ${{ inputs.x }}" has an untrusted expression written into it'
     ]);
+  });
+});
+
+describe('workflowFileNames', () => {
+  test('picks a name ending in .yml or .yaml', () => {
+    expect(workflowFileNames(['ci.yml', 'release.yaml', 'README.md', 'ci.yml.bak'])).toEqual([
+      'ci.yml',
+      'release.yaml'
+    ]);
+  });
+
+  test('picks nothing from no names, and keeps the order given', () => {
+    expect(workflowFileNames([])).toEqual([]);
+    expect(workflowFileNames(['b.yaml', 'a.yml'])).toEqual(['b.yaml', 'a.yml']);
+  });
+
+  test('leaves out a name that only contains the extension', () => {
+    expect(workflowFileNames(['yml', 'a.yml.txt', 'notyaml'])).toEqual([]);
+  });
+});
+
+describe('workflowNameProblems', () => {
+  test('passes a folder whose workflows are all .yml', () => {
+    expect(workflowNameProblems(['ci.yml', 'pr-policy.yml', 'notes.txt'])).toEqual([]);
+  });
+
+  test('refuses each workflow spelled .yaml, naming it', () => {
+    expect(workflowNameProblems(['ci.yml', 'release.yaml', 'tap.yaml'])).toEqual([
+      'release.yaml is spelled .yaml: this repository spells a workflow .yml',
+      'tap.yaml is spelled .yaml: this repository spells a workflow .yml'
+    ]);
+  });
+
+  test('passes no names at all', () => {
+    expect(workflowNameProblems([])).toEqual([]);
   });
 });

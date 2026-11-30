@@ -16,7 +16,8 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
   runs the CLI of any branch or folder.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks
   (`.husky/checks`) and the workflow-safety rules, the table of the release's platforms, the
-  glibc check of a Linux binary and the signature check of a macOS binary.
+  glibc check of a Linux binary, the signature check of a macOS binary and the release workflow's
+  rules.
 
 The commands are `init`, `env`, `ping`, `review` and `gate`, each as text or, with `--json`, as
 JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Action is the root
@@ -24,7 +25,8 @@ JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Act
 
 More to read: `docs/architecture.md` (how the code is laid out, each area's files), `docs/testing/`
 (the tests), `docs/doc-comments.md`, `manual/cli/` (what a user sees, changed in the same commit as
-anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
+anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off), `docs/releasing.md`
+(how a maintainer makes a release).
 
 ## Commands
 

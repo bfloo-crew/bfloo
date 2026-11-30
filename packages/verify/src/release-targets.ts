@@ -108,6 +108,29 @@ export function releaseTarget(platform: string): ReleaseTarget | undefined {
 }
 
 /**
+ * Writes the table as lines a shell can read, one per platform, for the release workflow's build
+ * job, so the workflow never holds a copy of the table.
+ *
+ * @param targets - The rows to write, in the order they are listed.
+ * @returns One line per row, its seven fields separated by a tab, in this order: the platform, the
+ * asset, the address of Bun's zip ({@link bunZipUrl}), the zip's sha256, the folder inside the
+ * zip, Bun's `--target` name and the glibc floor, which is `-` for a platform that has none.
+ */
+export function releaseTargetLines(targets: readonly ReleaseTarget[]): string[] {
+  return targets.map((target) =>
+    [
+      target.platform,
+      target.asset,
+      bunZipUrl(target),
+      target.bunZipSha256,
+      target.bunZipFolder,
+      target.bunTarget,
+      target.glibcFloor ?? '-'
+    ].join('\t')
+  );
+}
+
+/**
  * Says where Bun publishes a platform's zip, for the pinned version.
  *
  * @param target - The platform's row.

@@ -11,7 +11,8 @@ import {
   bunZipUrl,
   RELEASE_BUN_VERSION,
   RELEASE_TARGETS,
-  releaseTarget
+  releaseTarget,
+  releaseTargetLines
 } from './release-targets.ts';
 
 // The root package.json's `packageManager`, the Bun version the repository pins
@@ -120,6 +121,49 @@ describe('releaseTarget', () => {
   test('finds nothing for a platform the table lacks', () => {
     expect(releaseTarget('windows-x64')).toBeUndefined();
     expect(releaseTarget('')).toBeUndefined();
+  });
+});
+
+describe('releaseTargetLines', () => {
+  test('writes one line per row, in the table order', () => {
+    const lines = releaseTargetLines(RELEASE_TARGETS);
+
+    expect(lines.map((line) => line.split('\t')[0])).toEqual(
+      RELEASE_TARGETS.map((row) => row.platform)
+    );
+  });
+
+  test('writes the seven fields of a Linux row, tab separated', () => {
+    const row = releaseTarget('linux-arm64');
+
+    const fields = row && [
+      row.platform,
+      row.asset,
+      bunZipUrl(row),
+      row.bunZipSha256,
+      row.bunZipFolder,
+      row.bunTarget,
+      row.glibcFloor ?? ''
+    ];
+
+    expect(row && releaseTargetLines([row])).toEqual(fields && [fields.join('\t')]);
+  });
+
+  test('writes a dash for the glibc floor of a macOS row', () => {
+    const row = releaseTarget('darwin-x64');
+
+    expect(row && releaseTargetLines([row])[0]?.split('\t').at(-1)).toBe('-');
+  });
+
+  test.each(RELEASE_TARGETS)('keeps every field of $platform free of a tab or a space', (row) => {
+    const fields = releaseTargetLines([row])[0]?.split('\t') ?? [];
+
+    expect(fields).toHaveLength(7);
+    expect(fields.filter((field) => /\s/.test(field) || field === '')).toEqual([]);
+  });
+
+  test('writes no line for no rows', () => {
+    expect(releaseTargetLines([])).toEqual([]);
   });
 });
 

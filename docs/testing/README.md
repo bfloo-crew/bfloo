@@ -36,8 +36,11 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`release-tag.integration.spec.ts`, in `packages/verify`: `parseReleaseTag`, the build script's
     check of `--version` and the install script's `valid_tag`, which is run with no download,
     each take and refuse the same texts);
-  - every GitHub Actions file against the workflow-safety rules
-    (`workflow-safety.integration.spec.ts`);
+  - every GitHub Actions file, found by its name in either spelling (a `.yaml` workflow is refused),
+    against the workflow-safety rules (`workflow-safety.integration.spec.ts`);
+  - the release workflow against its own rules, and the verify matrix against the release table
+    (`release-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
+    examples by `release-workflow.unit.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the

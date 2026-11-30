@@ -1,0 +1,474 @@
+# Publishes a release when a version tag is pushed: the four binaries, SHA256SUMS and install.sh,
+# after each binary was run on its own platform. Only a tag runs it (`v*`, and the plan job refuses
+# any that is not `vX.Y.Z` or `vX.Y.Z-rc.N`), never a pull request or a hand-started run. A failed
+# job is re-run from the run's page, which keeps the tag; a draft release a failed `publish` left
+# behind is deleted first. docs/releasing.md says how a release is made, what each job checks and
+# what to do when one fails; release-workflow.ts holds this file's safety rules, which no edit may
+# weaken.
+#
+# The jobs, in order: `plan` reads the tag and writes the notes, `build` makes the binaries once on
+# Linux, `verify` runs each binary on its own platform from the files the build made, and `publish`
+# makes the release from the files the verify jobs ran (and the plan's notes). `publish` is the
+# only job that can write, and it holds no code of this repository and runs no install: it
+# downloads, compares, and calls `gh`.
+# `verify-install` installs the release anonymously from its real address, once the repository is
+# public (it is private as of 2026-11-30, and the job is skipped then).
+#
+# The checks in this file are conveniences and not controls: whoever can change this file can
+# change them. What controls a release is outside it, in the repository's tag ruleset, the
+# `release` environment and the repository's immutable releases (docs/releasing.md).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    # The limit stops a run that hangs; it leaves room for the full verify of a final release, which
+    # starts the PostgreSQL containers of the tests
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.notes.outputs.version }}
+      prerelease: ${{ steps.notes.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same Bun the repository pins (package.json), which runs the scripts of verify
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true # it would restore a Bun from a cache; the release restores none
+
+      # Reads the tag, finds its version's section in CHANGELOG.md and writes the release's page.
+      # It fails for a tag that is no release tag and for a version with no section, so no
+      # release is made without a changelog entry. Its two lines of standard output are all the
+      # later jobs learn of the tag
+      - name: Read the tag and write the notes
+        id: notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bun packages/verify/src/release-notes-write.ts "$TAG" CHANGELOG.md notes.md >> "$GITHUB_OUTPUT"
+
+      # A final release is made immutable by GitHub once published, and a mistake in it cannot be
+      # taken back; the repository's setting is the maintainer's to turn on, and this variable says
+      # it was. A candidate does not need it
+      - name: Immutable releases are on, for a final release
+        if: ${{ steps.notes.outputs.prerelease == 'false' }}
+        env:
+          IMMUTABLE_ON: ${{ vars.IMMUTABLE_ON }}
+        run: |
+          if [ "$IMMUTABLE_ON" != 'true' ]; then
+            echo "::error::A final release needs the repository variable IMMUTABLE_ON set to true, after turning on immutable releases (docs/releasing.md)."
+            exit 1
+          fi
+
+      # ESLint, Prettier and the type checker are Node tools, and the verify below runs them on the
+      # Node the repository pins, as the pull request's checks do
+      - name: Set up Node, for a final release
+        if: ${{ steps.notes.outputs.prerelease == 'false' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # it only knows npm, pnpm and Yarn
+
+      - name: Install exactly what bun.lock says
+        if: ${{ steps.notes.outputs.prerelease == 'false' }}
+        env:
+          HUSKY: '0' # no git hooks on a runner
+        run: bun ci
+
+      # A candidate's tree was already checked in its pull request, and a final release is the
+      # same tree as a candidate, built again: the full checks run for the final alone
+      - name: Verify the whole repository, for a final release
+        if: ${{ steps.notes.outputs.prerelease == 'false' }}
+        run: bun run verify
+
+      - name: Keep the notes for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+          overwrite: true # a re-run of the whole run uploads the name again
+          retention-days: 14
+
+  build:
+    name: Build
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sums_digest: ${{ steps.digest.outputs.sums_digest }}
+    env:
+      # The version the binaries print: the tag without its `v`, which the plan job read
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true # it would restore a Bun from a cache; the release restores none
+
+      - name: Install exactly what bun.lock says
+        env:
+          HUSKY: '0' # no git hooks on a runner
+        run: bun ci
+
+      # The one table of the platforms (release-targets.ts) as lines, one per platform, which
+      # every step below reads: no platform is named in this file
+      - name: List the platforms
+        run: bun packages/verify/src/release-targets-list.ts > "$RUNNER_TEMP/targets.tsv"
+
+      # rcodesign signs the two macOS binaries from Linux, with no key (ad hoc). Its tarball is
+      # checked against the sha256 below before anything in it runs; the sha256 was read from the
+      # release's own SHA256SUMS and from a download of our own (2026-11-30)
+      - name: Install rcodesign
+        env:
+          RCODESIGN_URL: https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+        run: |
+          set -euo pipefail
+          # 1. The tarball, and its checksum before it is opened
+          folder="$RUNNER_TEMP/rcodesign"
+          mkdir -p "$folder"
+          curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSL -o "$folder/rcodesign.tar.gz" "$RCODESIGN_URL"
+          echo "$RCODESIGN_SHA256  $folder/rcodesign.tar.gz" | sha256sum -c -
+
+          # 2. The program, found wherever the tarball keeps it, and put on the PATH of the next steps
+          tar -xzf "$folder/rcodesign.tar.gz" -C "$folder"
+          program=$(find "$folder" -name rcodesign -type f | head -n 1)
+          chmod +x "$program"
+          echo "$(dirname "$program")" >> "$GITHUB_PATH"
+
+      # Bun's own zip for each platform, checked against the table's sha256 before it is opened.
+      # The binary is built on that Bun and not on the runner's, so each is the platform's own
+      - name: Build each binary
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bun"
+          while IFS=$'\t' read -r -u 3 platform asset zip_url zip_sha256 folder target glibc; do
+            # 1. The zip, its checksum, and the Bun executable inside it
+            zip="$RUNNER_TEMP/bun/$platform.zip"
+            curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSL -o "$zip" "$zip_url"
+            echo "$zip_sha256  $zip" | sha256sum -c -
+            unzip -q "$zip" -d "$RUNNER_TEMP/bun/$platform"
+            chmod +x "$RUNNER_TEMP/bun/$platform/$folder/bun"
+
+            # 2. The CLI compiled for the platform, with the version stamped into it
+            bun packages/cli/scripts/build.ts --version "$VERSION" --target "$target" \
+              --compile-executable-path "$RUNNER_TEMP/bun/$platform/$folder/bun" \
+              --outfile "dist/$platform/bfloo"
+          done 3< "$RUNNER_TEMP/targets.tsv"
+
+      # A Linux binary needs the glibc its platform promises at most, and no libstdc++
+      - name: Check the Linux binaries
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r -u 3 platform asset zip_url zip_sha256 folder target glibc; do
+            case "$platform" in
+              linux-*) bun packages/verify/src/glibc-check.ts "dist/$platform/bfloo" "$platform" ;;
+            esac
+          done 3< "$RUNNER_TEMP/targets.tsv"
+
+      # Bun leaves the macOS binaries with a signature that is not the release's (or an invalid
+      # one), so both are signed again, ad hoc, and the signature is checked
+      - name: Sign and check the macOS binaries
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r -u 3 platform asset zip_url zip_sha256 folder target glibc; do
+            case "$platform" in
+              darwin-*)
+                rcodesign sign --binary-identifier com.bfloo.cli "dist/$platform/bfloo"
+                bun packages/verify/src/signature-check.ts "dist/$platform/bfloo" "$platform"
+                ;;
+            esac
+          done 3< "$RUNNER_TEMP/targets.tsv"
+
+      # One archive for each platform, holding the one file `bfloo`, and SHA256SUMS over the
+      # archives and install.sh, in the table's order
+      - name: Make the archives and SHA256SUMS
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          : > release/SHA256SUMS
+          while IFS=$'\t' read -r -u 3 platform asset zip_url zip_sha256 folder target glibc; do
+            tar --owner=0 --group=0 --numeric-owner -czf "release/$asset" -C "dist/$platform" bfloo
+            if [ "$(tar -tzf "release/$asset")" != 'bfloo' ]; then
+              echo "::error::$asset must hold the one file bfloo."
+              exit 1
+            fi
+          done 3< "$RUNNER_TEMP/targets.tsv"
+          cp install.sh release/install.sh
+          cd release
+          while IFS=$'\t' read -r -u 3 platform asset zip_url zip_sha256 folder target glibc; do
+            sha256sum "$asset" >> SHA256SUMS
+          done 3< "$RUNNER_TEMP/targets.tsv"
+          sha256sum install.sh >> SHA256SUMS
+          cat SHA256SUMS
+
+      # The digest of SHA256SUMS, which names every file by its checksum: each job after this one
+      # recomputes it from the files it downloaded, so a file changed on the way is found
+      - name: Take the digest of SHA256SUMS
+        id: digest
+        run: echo "sums_digest=$(sha256sum release/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the release's files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          overwrite: true # a re-run of the whole run uploads the name again
+          retention-days: 14
+
+  # Each platform's binary, run on its own platform, from the files the build made. Nothing is
+  # rebuilt here. The Intel macOS runner ends with GitHub's support for it in fall 2027 (as of
+  # 2026-11-30); the table (release-targets.ts) and this matrix lose the platform together
+  verify:
+    name: Verify ${{ matrix.platform }}
+    needs: [plan, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      # Every platform answers, so one run shows each that fails
+      fail-fast: false
+      # The table's platforms and runners, written out because a matrix is read before any step
+      # runs; release-workflow.ts holds this list equal to the table
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-26
+          - platform: darwin-x64
+            runner: macos-15-intel
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Get the release's files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/artifact
+
+      # The files are those the build made: SHA256SUMS has the digest the build took, and every
+      # file it names has the checksum it holds
+      - name: The files are the ones the build made
+        env:
+          EXPECTED_DIGEST: ${{ needs.build.outputs.sums_digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/artifact"
+          actual=$(shasum -a 256 SHA256SUMS | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_DIGEST" ]; then
+            echo "::error::SHA256SUMS is not the file the build made."
+            exit 1
+          fi
+          shasum -a 256 -c SHA256SUMS
+
+      # The install script of the release itself, as a user runs it, from a folder laid out as a
+      # release's address is (<folder>/<tag>/<file>), in a folder of its own
+      - name: Install from the release's files
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/feed/$TAG" "$RUNNER_TEMP/bin"
+          cp "$RUNNER_TEMP"/artifact/* "$RUNNER_TEMP/feed/$TAG/"
+          BFLOO_INSTALL_BASE_URL="file://$RUNNER_TEMP/feed" BFLOO_INSTALL_DIR="$RUNNER_TEMP/bin" \
+            sh "$RUNNER_TEMP/feed/$TAG/install.sh" --version "$TAG"
+
+      - name: The binary prints its version and its help
+        run: |
+          set -euo pipefail
+          if [ "$("$RUNNER_TEMP/bin/bfloo" --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi
+          "$RUNNER_TEMP/bin/bfloo" --help > /dev/null
+
+      - name: The binary starts a project in an empty folder
+        run: |
+          set -euo pipefail
+          empty=$(mktemp -d)
+          cd "$empty"
+          "$RUNNER_TEMP/bin/bfloo" init --yes
+          test -f bfloo/config.yaml
+
+      # A file fetched with curl carries no quarantine mark, and the one installed must not; its
+      # signature is the ad-hoc one of the build and not the linker's
+      - name: The macOS binary is not quarantined, and is signed
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/bin/bfloo"
+          if xattr "$file" | grep -qx 'com.apple.quarantine'; then
+            echo "::error::The installed file carries com.apple.quarantine."
+            exit 1
+          fi
+          codesign --verify --strict --verbose=2 "$file"
+          details=$(codesign --display --verbose=4 "$file" 2>&1)
+          echo "$details"
+          echo "$details" | grep -q '^Identifier=com.bfloo.cli$'
+          echo "$details" | grep -q '^Signature=adhoc$'
+          if echo "$details" | grep -q 'linker-signed'; then
+            echo "::error::The signature is the linker's and not the release's."
+            exit 1
+          fi
+
+      # The x64 binary needs a CPU with SSE4.2 and no more (any made since 2008). qemu-user runs it
+      # as a CPU model of each kind: Nehalem (SSE4.2, no AVX2) and Haswell (AVX2) must print the
+      # version, and Penryn (SSE4.1 only) must fail, which shows that the model does restrict the
+      # CPU and the two passes mean something
+      - name: The Linux x64 binary runs on a CPU with SSE4.2 and not on one without
+        if: ${{ matrix.platform == 'linux-x64' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes qemu-user
+          for cpu in Nehalem Haswell; do
+            if [ "$(qemu-x86_64 -cpu "$cpu" "$RUNNER_TEMP/bin/bfloo" --version)" != "$VERSION" ]; then
+              echo "::error::The binary does not print $VERSION as a $cpu CPU."
+              exit 1
+            fi
+          done
+          if qemu-x86_64 -cpu Penryn "$RUNNER_TEMP/bin/bfloo" --version; then
+            echo "::error::The binary ran as a Penryn CPU, so the CPU model is not restricting it."
+            exit 1
+          fi
+
+      # The oldest mainstream distribution still supported has glibc 2.28 (AlmaLinux 8, until
+      # 2029), and the runner's own is newer, so only a container shows the binary does not need
+      # the runner's. The image is the multi-platform one, pinned by its digest (read 2026-11-30)
+      - name: The Linux binary runs on glibc 2.28
+        if: ${{ runner.os == 'Linux' }}
+        env:
+          IMAGE: almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+        run: |
+          set -euo pipefail
+          if [ "$(docker run --rm -v "$RUNNER_TEMP/bin:/opt/bfloo:ro" "$IMAGE" /opt/bfloo/bfloo --version)" != "$VERSION" ]; then
+            echo "::error::The binary does not print $VERSION in $IMAGE."
+            exit 1
+          fi
+
+  publish:
+    name: Publish
+    needs: [plan, build, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The environment holds the tag policy, and once the repository is public a reviewer
+    environment: release
+    # The only job that can write. It checks out nothing and installs nothing: its only action is
+    # the download, and what it publishes is what the verify jobs ran
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - name: Get the release's files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - name: Get the notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes
+
+      # The same check as the verify jobs made, so what is published is what they ran
+      - name: The files are the ones the build made
+        env:
+          EXPECTED_DIGEST: ${{ needs.build.outputs.sums_digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          actual=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_DIGEST" ]; then
+            echo "::error::SHA256SUMS is not the file the build made."
+            exit 1
+          fi
+          sha256sum -c SHA256SUMS
+
+      # A draft is invisible to everyone but the repository's writers, and `--verify-tag` refuses
+      # a tag that is not already on the remote. A candidate is marked a pre-release and a final
+      # release the latest, each said and not left to GitHub
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$PRERELEASE" = 'true' ]; then flag='--prerelease'; else flag='--latest'; fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes/notes.md" "$flag"
+
+      # The files SHA256SUMS names, which the check above found to be what it says, and SHA256SUMS
+      - name: Upload the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          mapfile -t names < <(awk '{ name = $2; sub(/^\*/, "", name); print name }' SHA256SUMS)
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "::error::SHA256SUMS names no file."
+            exit 1
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${names[@]}" SHA256SUMS
+
+      # The release is public only now, with all its files. The mark is given again: GitHub may
+      # not apply "latest" to a draft
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$PRERELEASE" = 'true' ]; then flag='--prerelease'; else flag='--latest'; fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "$flag"
+
+  # Installs the published release as a stranger would, from its real address with no token, on
+  # Linux and macOS. It needs the repository to be public, so it is skipped while it is private
+  verify-install:
+    name: Install the release (${{ matrix.runner }})
+    if: ${{ !github.event.repository.private }}
+    needs: [plan, publish]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26]
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Install from GitHub, as the install page says
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/Bfloo-App/bfloo/releases/download/$TAG/install.sh" \
+            | BFLOO_INSTALL_DIR="$RUNNER_TEMP/bin" sh -s -- --version "$TAG"
+          if [ "$("$RUNNER_TEMP/bin/bfloo" --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi

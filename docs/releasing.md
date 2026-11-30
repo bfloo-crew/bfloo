@@ -1,0 +1,150 @@
+# Making a release
+
+A release is made by pushing a version tag. The workflow `.github/workflows/release.yml` then builds
+the four binaries (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`), runs each one on its
+own platform and publishes them with `SHA256SUMS` and `install.sh` as a GitHub release. Nothing
+else makes a release: the workflow has no manual trigger and no pull request runs it. This page is
+for the maintainer. What a user sees of a release is in [the manual](../manual/cli/README.md).
+
+## What must exist before the first tag
+
+The workflow's checks are conveniences and not controls (below), so what keeps a release safe is
+set up in GitHub, once, by the maintainer. Do not push a release tag before all of these exist.
+
+1. **A tag ruleset on `v[0-9]*`.** Only maintainers may create such a tag, and nobody may move or
+   change one. Just before `v0.1.0`, add a rule that blocks deleting such a tag too. A tag a
+   release was made from must stay what it was.
+2. **Two environments, `release` and `tap`.** Each has its tag policy saved (only `v[0-9]*` tags
+   may deploy to it). The `release` environment is the one the `publish` job runs in. `tap` is for
+   the Homebrew formula, which a later job pushes. On a private repository an environment takes
+   tag policies, secrets and variables but cannot require reviewers; once the repository is
+   public, add the maintainer as the required reviewer of `release`, so each publish waits for a
+   click.
+3. **The repository variable `IMMUTABLE_ON`.** A published immutable release can never be changed
+   or have its tag reused, which is what makes a release trustworthy, and a release cannot be
+   un-announced once it is out. The workflow refuses a final release unless this variable is
+   `true`. Turn on immutable releases in the repository's settings after the last release
+   candidate and before `v0.1.0`, check it with
+   `gh api repos/Bfloo-App/bfloo/immutable-releases` (it answers `{"enabled": true}`; the
+   workflow's token cannot read that, which is why the variable exists), then set the variable to
+   `true`. A release candidate does not need it.
+4. **Optionally, `sha_pinning_required`**, a repository setting that refuses an action not pinned
+   by its commit hash. The workflow-safety rules already hold that for every file here.
+
+## Making a release
+
+1. Write the changelog section of the version in `CHANGELOG.md`, a heading `## <version>` (a
+   release candidate uses the section of the version it is a candidate for: `v0.2.0-rc.1` uses
+   `## 0.2.0`). The workflow fails without it, so no release goes out with no notes.
+2. Merge it, so that the commit to release is on `main` and its checks passed.
+3. Tag that commit and push the tag. The tag is `vX.Y.Z` for a final release and `vX.Y.Z-rc.N` for
+   a candidate, with no leading zero in a number and `N` from 1. The `plan` job refuses any other
+   tag.
+
+   ```bash
+   git tag v0.2.0-rc.1 <commit>
+   git push origin v0.2.0-rc.1
+   ```
+
+4. Watch the run in the Actions tab. When `publish` is behind a required reviewer, approve it once
+   every job before it has passed.
+5. Read the release page and, once the repository is public, the `verify-install` jobs: they
+   install the release from its real address, as a user does.
+
+The tag is the only source of the version. The binary prints the tag without its `v`, the notes are
+the changelog's section of that version, and every job compares against the same one.
+
+## Release candidates
+
+- **When.** A candidate comes before every `x.y.0` release (`0.2.0`, `1.0.0`, `2.0.0`) and before
+  any release that changes how releases are made: the workflow, the install script, the signing
+  or the table of platforms. A patch release ships straight. A candidate stands a few days, and
+  the one before `1.0.0` longer.
+- **How the final is made.** The final release is a new tag `vX.Y.Z` on the commit of the last good
+  candidate, built and checked again by the same workflow. A tag is never moved or reused, and a
+  candidate's files are never promoted to the final, because the version is compiled into the
+  binary. A failed candidate is followed by `rc.N+1`.
+- **Kept.** Candidates stay on the releases page, marked pre-release, and are not deleted: a
+  deleted immutable release burns its tag name anyway. The one exception is the rehearsal before
+  `v0.1.0`. It is published while immutable releases are still off, and deleted the same day with
+  `gh release delete <tag> --cleanup-tag`, before the deletion block goes into the tag ruleset, so
+  its name stays free.
+- **Pre-release and latest.** `publish` says which a release is, with `--prerelease` for a
+  candidate and `--latest` for a final release, and does not leave it to GitHub, which sorts
+  "latest" by creation time and an RC and its final can share a commit. GitHub documents that the
+  latest release skips pre-releases for its REST API; that the same holds for the
+  `releases/latest/download` address the install script uses is confirmed by the first public
+  candidate.
+- **Installing one.** A user installs a candidate only by asking for it, with
+  `--version v0.2.0-rc.1`. The install script never picks one as the newest.
+
+## What each job checks, and why
+
+- **`plan`** reads the tag (the one shape `release-tag.ts` accepts) and writes the notes from the
+  changelog. For a final release it requires `IMMUTABLE_ON` and runs the whole `bun run verify` (on
+  the Node the repository pins, as a pull request's checks do), because the commit was already checked in its pull request or
+  its candidate and a final release is that tree built again. A candidate skips both.
+- **`build`** makes all four binaries once, on Linux, and nothing builds them again. Each is built
+  on the Bun release the repository pins (`packageManager`), whose zip is checked against the
+  sha256 in `release-targets.ts` before it is opened: a version number is not proof of what a
+  download holds. The Linux binaries must stay within the table's glibc floor and need no
+  libstdc++ (`glibc-check.ts`). The macOS binaries are signed ad hoc with `rcodesign` (Bun's own
+  signature is the linker's, or Developer ID on x64 and invalid once the bundle is appended), whose
+  tarball is checked against a pinned sha256, and then pass `signature-check.ts`. Each archive
+  holds the one file `bfloo`. `SHA256SUMS` lists the four archives and `install.sh`, and the digest
+  of `SHA256SUMS` is the job's output `sums_digest`.
+- **`verify`** runs once on each platform's own runner (`macos-26`, `macos-15-intel`,
+  `ubuntu-24.04`, `ubuntu-24.04-arm`) and rebuilds nothing. It downloads the files, recomputes the
+  digest of `SHA256SUMS` and stops when it differs from `sums_digest`, installs with the release's
+  own `install.sh` from a local folder, and checks that `bfloo --version` prints the version, that
+  `--help` works and that `bfloo init --yes` works in an empty folder. On macOS it checks that the
+  installed file has no `com.apple.quarantine` mark and that `codesign --verify --strict` accepts
+  it. On Linux it runs the binary in an `almalinux:8` container (glibc 2.28, the oldest mainstream
+  distribution still supported, pinned by its digest), because the runner's own glibc is newer
+  and would pass a binary that needs it. On `linux-x64` it also runs the binary under `qemu-user`
+  as a Nehalem CPU (SSE4.2, no AVX2) and a Haswell CPU, which must print the version, and as a
+  Penryn CPU (no SSE4.2), which must fail: that last run is the proof the model restricts the CPU
+  and the two passes mean something. The x64 binary needs a CPU from 2008 or later.
+- **`publish`** is the only job that can write, behind the `release` environment. It checks out
+  nothing and installs nothing: its only action is the artifact download. It recomputes the digest
+  against `sums_digest`, makes a **draft** release with the notes (`--verify-tag` refuses a tag not
+  on the remote), uploads the files `SHA256SUMS` names and `SHA256SUMS`, and only then makes it
+  public. A draft is seen by nobody but the repository's writers, so a failure before the last
+  step leaves nothing public. Only the three steps that call `gh` have `GH_TOKEN`.
+- **`verify-install`** runs only when the repository is public. It installs the published release
+  from its real address, anonymously, on Linux and macOS, and checks the version.
+
+## The checks in the workflow are conveniences, not controls
+
+Anyone who can change `release.yml` can change what its checks say. The rules that hold the file
+(`release-workflow.ts`, held by its specs) keep an edit from weakening it by accident, and a review
+catches the rest, but what actually controls a release is outside the file: the tag ruleset, which
+says who may create a release tag; the `release` environment, which says who may approve a publish;
+and immutable releases, which say that what was published stays. Keep those in place.
+
+## When a job fails
+
+- **Before `publish` made the draft.** Nothing is public. When the cause is outside the code (a
+  runner, a download, a setting), fix it and re-run the failed jobs from the run's page, which
+  builds the same tag again. When the cause is in the code, the fix is a new tag with the next
+  number, as a tag is never moved or reused.
+- **A draft exists but is not public.** A draft can be deleted cleanly with the release page or
+  `gh release delete <tag>`. Delete it before anything is re-run, because `publish` makes the draft
+  with `gh release create`, which fails on a release that exists. Then re-run the `publish` job, or
+  the whole run.
+- **A release is public.** It cannot be un-announced: people may already have installed it. With
+  immutable releases the tag name is gone for good. Do not edit it. A failed candidate is
+  followed by the next candidate, and a failed final release by the next patch number, with a note
+  in its changelog section saying what was wrong.
+
+## Things that end, and what the checksum is for
+
+- **The Intel macOS runner ends in fall 2027** (as of 2026-11-30): GitHub is retiring its Intel
+  macOS runners then. `darwin-x64` is built on Linux, so a build does not need that runner, but
+  its binary is only run on it. When the runner goes, the table and the `verify` matrix lose the
+  platform's check together, and the release either keeps shipping an x64 macOS binary that no
+  job has run or stops shipping one. That is a decision for that day.
+- **`SHA256SUMS` guards against damage, not against a changed release.** It lives with the release,
+  so whoever could replace a file could replace it as well. `install.sh` checks the download
+  against it, which catches a corrupt or cut-short download, and `install.sh` itself is the root
+  of trust: a user who pipes it to a shell trusts the repository and GitHub.
