@@ -289,7 +289,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     wanted.push({
       kind: 'comment',
       path: options.comment,
-      text: commentOf(record, headName, { ...accepting, file: acceptedFile.path }, notes)
+      text: commentOf(record, { ...accepting, file: acceptedFile.path }, notes, {
+        ...(options.headBranch === undefined ? {} : { headBranch: options.headBranch }),
+        ...(options.baseBranch === undefined ? {} : { baseBranch: options.baseBranch }),
+        ...(options.repositoryUrl === undefined ? {} : { repositoryUrl: options.repositoryUrl })
+      })
     });
   }
   if (options.record !== undefined) {

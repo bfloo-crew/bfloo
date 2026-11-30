@@ -54,7 +54,9 @@ src/
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
 │                    are put together, what a text tells of the dangers a file accepts, and the
-│                    comment's images (their table, and the address one is read from)
+│                    comment's images (their table, the address one is read from, and how each
+│                    is written) and the parts of the comment (its verdict, compared line, boxes,
+│                    items, groups and what follows the dangers)
 ├── pipeline/        what `bfloo review` and `bfloo gate` share: options, repository, throwaway
 │                    database (given, or started with Docker), commits, the accepted dangers
 │                    read, the replay and its checklist, the judgment of its changes, refusals,
@@ -506,13 +508,15 @@ this list: a change that adds, moves or removes a file updates it.
   checked, the image the config gave after the version (`replayedWords`' third argument) and
   `imageNotUsedWords`, with its `ImageNotUsedNote`) and
   `types.ts` (as of 2026-11-30: `CommentImage`, one image of the comment: its file, size and
-  alternative text), `COMMENT_IMAGES` in `constants.ts` (the table of every image of the comment,
-  the files of `assets/comment/` at the repository's root: a banner for each outcome in a wide
-  and a narrow file, an icon for each group's title and a small icon for each severity, each
-  change type and the comparison), and `comment-image-url.ts` (`commentImageUrl`, the address an
-  image is read from: GitHub's raw address at the tag of the CLI's own release, `v<version>`, so a
-  comment an old release wrote never changes when the images do, and on `main` for a development
-  build; nothing in the comment uses them yet, as of 2026-11-30),
+  alternative text, `CommentImageFile`, a file of the table by its literal name, `CommentVerdict`
+  and `CommentGroup`), `COMMENT_IMAGES` in `constants.ts` (the table of every image of the
+  comment, the files of `assets/comment/` at the repository's root: a banner for each outcome in a
+  wide and a narrow file, an icon for each group's title and a small icon for each severity, each
+  change type and the comparison; with `COMMENT_BANNERS`, the two files of each verdict,
+  `COMMENT_GROUPS`, the word and the icon of each group, and `COMMENT_GROUP_ORDER`), and
+  `comment-image-url.ts` (`commentImageUrl`, the address an image is read from: GitHub's raw
+  address at the tag of the CLI's own release, `v<version>`, so a comment an old release wrote
+  never changes when the images do, and on `main` for a development build),
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -523,20 +527,33 @@ this list: a change that adds, moves or removes a file updates it.
   of 2026-11-23, what a pass says it accepted: `acceptedWords`, the count and how many are by an
   earlier entry, with no file (as of 2026-11-24), `earlierNoteWords`, `skippedWords` for an entry
   for another database, `deployedNameWords` (the gate's note for a name near miss, naming the
-  commit deployed), `uncommittedWords`), and the pull request comment: `comment.ts`
-  (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
-  `✅` or, for a pass that accepted dangers, `⚠️`, the direction, the counts as a table (the
-  dangers with `(N accepted)`), the findings (or the changes, with no findings) by table in the
-  terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
-  to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
-  reason (`accepted earlier in` for an earlier entry), a near miss, or a danger an entry for
-  another database names (skipped), as a bullet under it (as of 2026-11-23; a review's comment
-  only, so the gate's words for a type matched by its final type and for a name differing from the
-  commit deployed's are in the terminal's tree alone), the lines that tell the reviewer what the
-  pull request accepts, by new entries, and what an entry from before it accepts, `**Next:**`
-  with what goes into the file (the entries, `dangers:` first for a new file) in a fenced `yaml`
-  block and a link to how to accept a danger (as of 2026-11-24), every change in a collapsed block
-  and the tables left out in another, cut to `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked
+  commit deployed), `uncommittedWords`), and the pull request comment, rebuilt on 2026-11-30 from
+  the marker down to the next step and the entries to copy, in files of its parts, in the order the
+  comment reads: `comment.ts` (`commentOf`: the marker first, the banner, the verdict's sentence,
+  the compared line, the warning boxes, the groups with what follows the dangers, then below a
+  rule what the comment held before, until each part has its place: the schemas, the line of what
+  was checked, the references not checked and the tables left out, collapsed and cut to
+  `COMMENT_MAX_CHARS`), `comment-images.ts` (a banner as a `<picture>` of a narrow and a wide file
+  and a small icon as a `<picture>`, from the table of images), `comment-verdict.ts` (which
+  banner a record gets, `commentVerdict`, and the sentence under it, `verdictMarkdown`: a failure,
+  the three cases of dangers accepted, a pass with warnings or notes, a pass with changes and
+  none), `comment-compared.ts` (the compared line from the branches the run was given and the
+  repository's address, `ComparedNames`; the shape of an address it links from,
+  `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for a listed schema no migration makes
+  and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
+  finding or a change as one item's sentence, in `finding-parts.ts`'s and `change-parts.ts`'s
+  words, the object's name in bold code and without its schema, what a dropped table or column
+  takes with it told after `dropped`), `comment-items.ts` (the groups' items: each finding in the
+  group of its severity, each change no finding takes in in Removed, Changed or Added, ordered by
+  the config's schemas and then the diff's order, with the lines under an item: how a danger was
+  accepted, a near miss, an entry for another database), `comment-groups.ts` (the groups as
+  Markdown: the title with its icon and count, a heading for each schema, one numbered list, the
+  rule before the plain groups, and the cut), and `comment-dangers.ts` (the lines that tell the
+  reviewer what the pull request accepts, the next step and the entries to copy, each under the
+  number of its danger). A finding's `accepted` and the entry's file and line are told in its item
+  (as of 2026-11-23; a review's comment only, so the gate's words for a type matched by its final
+  type and for a name differing from the commit deployed's are in the terminal's tree alone),
+  `markdown-words.ts` (marked
   words as Markdown, every marked word in a
   code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
   and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page: never

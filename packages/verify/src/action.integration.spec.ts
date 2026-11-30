@@ -18,10 +18,11 @@ import { join } from 'node:path';
 
 import { ROOT } from './test/checks.ts';
 
-// What a step needs to run: its script and its `if`
+// What a step needs to run: its script, its `if` and the expressions of its `env:`, as written
 interface Step {
   run: string;
   condition: string;
+  env: Record<string, string>;
 }
 
 // What one run of a step left behind
@@ -52,7 +53,15 @@ function stepNamed(name: string): Step {
   // 2. The one with the name
   for (const step of steps) {
     if (isRecord(step) && step.name === name && typeof step.run === 'string') {
-      return { run: step.run, condition: typeof step.if === 'string' ? step.if : '' };
+      return {
+        run: step.run,
+        condition: typeof step.if === 'string' ? step.if : '',
+        env: Object.fromEntries(
+          Object.entries(isRecord(step.env) ? step.env : {}).flatMap(([key, value]) =>
+            typeof value === 'string' ? [[key, value]] : []
+          )
+        )
+      };
     }
   }
   throw new Error(`action.yml has no step named "${name}"`);
@@ -266,6 +275,9 @@ describe('Review the migrations', () => {
       WORKING_DIRECTORY: work,
       DATABASE: '',
       ENGINE_VERSION: '',
+      HEAD_BRANCH: '',
+      BASE_BRANCH: '',
+      REPOSITORY_URL: '',
       MARKER
     };
   }
@@ -383,6 +395,56 @@ describe('Review the migrations', () => {
     const run = runStep(step, reviewEnv('echo "bfloo $*" >> "$STUB_LOG"'));
 
     expect(run.calls).not.toContain('--engine-version');
+  });
+
+  test('passes the pull request’s branches and the repository’s address to bfloo review, one argument each (as of 2026-11-30)', () => {
+    // A stub that logs one argument per line, so a value split at its spaces shows as several lines
+    const env = {
+      ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'),
+      HEAD_BRANCH: 'feat/a b; touch x',
+      BASE_BRANCH: 'main',
+      REPOSITORY_URL: 'https://github.com/acme/shop'
+    };
+
+    const run = runStep(step, env);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('--head-branch\nfeat/a b; touch x\n');
+    expect(run.calls).toContain('--base-branch\nmain\n');
+    expect(run.calls).toContain('--repository-url\nhttps://github.com/acme/shop\n');
+    expect(existsSync(join(work, 'x'))).toBe(false);
+  });
+
+  test('takes the branches and the address from the pull request event and the server (as of 2026-11-30)', () => {
+    expect(step.env.BASE_BRANCH).toBe('${{ github.event.pull_request.base.ref }}');
+    expect(step.env.REPOSITORY_URL).toBe('${{ github.server_url }}/${{ github.repository }}');
+  });
+
+  test('takes the head branch only when the pull request’s head is in this repository, not a fork', () => {
+    expect(step.env.HEAD_BRANCH).toBe(
+      "${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || '' }}"
+    );
+  });
+
+  test('leaves the address out, and still reviews, when it is not the shape the CLI links from', () => {
+    const env = {
+      ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'),
+      REPOSITORY_URL: 'https://ghe_host.example.com/acme/shop'
+    };
+
+    const run = runStep(step, env);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).not.toContain('--repository-url');
+    expect(run.calls).toContain('--migrate\nmigrate\n');
+  });
+
+  test('leaves the branches and the address out when they are empty, as on an event that is no pull request', () => {
+    const run = runStep(step, reviewEnv('echo "bfloo $*" >> "$STUB_LOG"'));
+
+    expect(run.calls).not.toContain('--head-branch');
+    expect(run.calls).not.toContain('--base-branch');
+    expect(run.calls).not.toContain('--repository-url');
   });
 
   test('writes no comment when the review passed without one', () => {

@@ -204,6 +204,9 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
         DATABASE: ${{ inputs.database }}
         ENGINE_VERSION: ${{ inputs.engine-version }}
+        HEAD_BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || '' }}
+        BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+        REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
@@ -212,9 +215,20 @@ runs:
         echo "comment=$out/comment.md" >> "$GITHUB_OUTPUT"
         echo "record=$out/record.json" >> "$GITHUB_OUTPUT"
 
-        # 2. The arguments; an option left empty is left out
+        # 2. The arguments; an option left empty is left out. The pull request's two branch names
+        # and the repository's address are for the comment's compared line, which names the
+        # branches and links them. The head branch is empty on an event that is no pull request
+        # and for a fork's pull request (its branch is in the fork, not in this repository), and
+        # the base branch on an event that is no pull request: the commits are shown then. The
+        # address is passed only when it has the shape the CLI links from (`REPOSITORY_URL` in
+        # `packages/cli/src/report/constants.ts`), so a host the CLI would refuse (an underscore
+        # in its name) leaves the names unlinked and never fails the review over a link
+        url_shape='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$'
         args=(review --migrate "$MIGRATE" --time-limit "$TIME_LIMIT"
           --comment "$out/comment.md" --record "$out/record.json")
+        if [ -n "$HEAD_BRANCH" ]; then args+=(--head-branch "$HEAD_BRANCH"); fi
+        if [ -n "$BASE_BRANCH" ]; then args+=(--base-branch "$BASE_BRANCH"); fi
+        if [[ "$REPOSITORY_URL" =~ $url_shape ]]; then args+=(--repository-url "$REPOSITORY_URL"); fi
         if [ -n "$BASE" ]; then args+=(--base "$BASE"); fi
         if [ -n "$HEAD" ]; then args+=(--head "$HEAD"); fi
         if [ -n "$INSTALL" ]; then args+=(--install "$INSTALL"); fi
@@ -234,8 +248,9 @@ runs:
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
         # 4. A review that failed before it wrote its comment gets one saying why, starting with
-        # the marker so it replaces an earlier run's comment (a stale "passed"), then the heading
-        # the review's own comment has (`## <mark> bfloo review: <what happened>`). The last lines
+        # the marker so it replaces an earlier run's comment (a stale "passed"), then a heading of
+        # its own (`## <mark> bfloo review: <what happened>`), as the review's comment has a banner
+        # instead. The last lines
         # of stderr go in a code block, with backticks removed so the text can't end it: forty, so
         # an error that shows twenty lines of a failed command's output keeps its summary on top.
         # The error says its own next step (the `Next:` line of its text), so none is added

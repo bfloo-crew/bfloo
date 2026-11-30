@@ -28,6 +28,16 @@ export function checkedWords(): Words {
 }
 
 /**
+ * The kinds of things a snapshot reads, listed as a sentence does and with no label, which a
+ * verdict says what it speaks for with (as of 2026-11-30).
+ *
+ * @returns The words, with no stop: `tables, columns, constraints, indexes and enum types`.
+ */
+export function checkedKindsWords(): Words {
+  return wordsOf(SNAPSHOT_CHECKED);
+}
+
+/**
  * What the run did not check: the kinds of things a snapshot does not read, listed as a sentence
  * does. A pass speaks only for what was checked, and this is what it leaves unsaid.
  *

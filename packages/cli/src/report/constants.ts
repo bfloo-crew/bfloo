@@ -5,7 +5,7 @@
 import type { FindingSeverity } from '../findings/types.ts';
 import type { MarkName } from '../output/types.ts';
 import { PART_INDENT } from './assemble.ts';
-import type { CommentImage } from './types.ts';
+import type { CommentGroup, CommentImage, CommentImageFile, CommentVerdict } from './types.ts';
 
 /**
  * The first line of the pull request comment, an HTML comment GitHub does not show. A later run
@@ -32,7 +32,7 @@ export const BLOCK_RESERVE_CHARS = 250;
  */
 export const SHOWN_LEFT_OUT = 20;
 
-/** The severities from the gravest to the lightest: the order the comment tells findings in. */
+/** The severities from the gravest to the lightest: the order the terminal tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
 
 /**
@@ -58,8 +58,9 @@ export const RULE_MIN_WIDTH = 30;
 export const RULE_CHARACTER = '─';
 
 /**
- * The spaces an entry sits in under `dangers:` in the file (as of 2026-11-24): the pull request
- * comment's fence keeps them, and the terminal's block gets the same from the report's margin.
+ * The spaces an entry sits in under `dangers:` in the file (as of 2026-11-24): `fileLines` puts
+ * them in the pull request comment's fence, and the terminal's block gets the same from the
+ * report's margin.
  */
 export const ENTRY_INDENT = ' '.repeat(PART_INDENT);
 
@@ -154,3 +155,67 @@ export const COMMENT_IMAGES = [
   { file: 'added.svg', width: 14, height: 16, alt: 'Added:' },
   { file: 'compared.svg', width: 14, height: 16, alt: 'Compared:' }
 ] as const satisfies readonly CommentImage[];
+
+/**
+ * The two files of each verdict's banner (as of 2026-11-30): the wide one, which the comment
+ * shows except where `BANNER_NARROW_MEDIA` holds, and the narrow one, which fits a phone.
+ */
+export const COMMENT_BANNERS: Record<
+  CommentVerdict,
+  { wide: CommentImageFile; narrow: CommentImageFile }
+> = {
+  passed: { wide: 'banner-passed.svg', narrow: 'banner-passed-narrow.svg' },
+  accepted: { wide: 'banner-accepted.svg', narrow: 'banner-accepted-narrow.svg' },
+  failed: { wide: 'banner-failed.svg', narrow: 'banner-failed-narrow.svg' },
+  'not-run': { wide: 'banner-not-run.svg', narrow: 'banner-not-run-narrow.svg' }
+};
+
+/**
+ * The media query that chooses a banner's narrow file: a window up to 1219 pixels wide, where a
+ * pull request's comment is narrower than the wide banner's 720 pixels (measured on GitHub on
+ * 2026-11-30).
+ */
+export const BANNER_NARROW_MEDIA = '(max-width: 1219px)';
+
+/**
+ * The shape of a repository's address the comment links from: `http` or `https`, a host, an
+ * optional port and a path of plain segments, with no query, no fragment and no trailing slash,
+ * so no character of it can end a link or open a tag.
+ */
+export const REPOSITORY_URL = /^https?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~-]+)*$/;
+
+/**
+ * What each group of the comment's items is called (as of 2026-11-30): the title's word for the
+ * plural and for one, the file of the icon that stands before it, and whether the group is judged
+ * by findings (the separator `---` stands between the judged groups and the plain ones).
+ */
+export const COMMENT_GROUPS: Record<
+  CommentGroup,
+  { plural: string; singular: string; icon: CommentImageFile; judged: boolean }
+> = {
+  danger: { plural: 'Dangers', singular: 'Danger', icon: 'danger-title.svg', judged: true },
+  warning: { plural: 'Warnings', singular: 'Warning', icon: 'warning-title.svg', judged: true },
+  note: { plural: 'Notes', singular: 'Note', icon: 'note-title.svg', judged: true },
+  removed: { plural: 'Removed', singular: 'Removed', icon: 'removed-title.svg', judged: false },
+  changed: { plural: 'Changed', singular: 'Changed', icon: 'changed-title.svg', judged: false },
+  added: { plural: 'Added', singular: 'Added', icon: 'added-title.svg', judged: false }
+};
+
+/** The groups in the order the comment lists them: the judged ones, then the plain changes. */
+export const COMMENT_GROUP_ORDER: readonly CommentGroup[] = [
+  'danger',
+  'warning',
+  'note',
+  'removed',
+  'changed',
+  'added'
+];
+
+/** The line that sets one part of the comment apart from the next, a Markdown rule. */
+export const COMMENT_RULE = '---';
+
+/**
+ * The characters kept back in the room of the groups' items for each group's closing line, the
+ * count of the items a cut leaves out (as of 2026-11-30).
+ */
+export const GROUP_MORE_RESERVE_CHARS = 100;

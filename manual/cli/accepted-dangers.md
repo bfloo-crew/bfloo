@@ -166,7 +166,7 @@ bfloo review · failed · 1 danger blocks this pull request
 ```
 
 With `--db main` the note ends `this run checks main`; for `gate`, it names the target's database
-the same way. The pull request comment has the note under the bullet. The record does not change:
+the same way. The pull request comment has the note under the item. The record does not change:
 the finding is not accepted.
 
 ## What the Bfloo CLI shows
@@ -234,17 +234,18 @@ bfloo gate · passed · 1 danger accepted
 
 In the pull request comment, the same danger reads like this, and the comment asks the reviewer to
 approve only if each reason holds. The reason is shown as written, but made safe: Markdown, HTML,
-links and mentions in it are shown as text. Only the heading, the danger's bullet and the closing
-line are shown here: the comment also holds the direction, the schemas compared, the counts and the
-other findings.
+links and mentions in it are shown as text. Only the sentence under the banner (the banner is the
+amber one, an exclamation mark in place of the tick), the danger's item with the line under it,
+and the closing line are shown here: the comment also holds the compared line, the other findings
+and what was checked ([the comment's parts](review.md#the-pull-request-comment)).
 
 ```markdown
-## ⚠️ bfloo review: passed: 1 danger accepted
+**Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.
 
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
-  accepted in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release; copied to the
-  archive first.”
+### 1 Danger, 1 accepted
+
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+   - Accepted in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release; copied to the archive first.”
 
 **This pull request accepts 1 danger.** Approve it only if each reason holds.
 ```
@@ -322,7 +323,8 @@ under `dangers:`. When the run names a database (`--db main`), the entry to past
 `database: main` line under `column`. `bfloo gate` ends its next step with `in a pull request` and
 adds the way at deploy under the rules: `Or accept it at deploy, in a job a person approved: bfloo
 gate --accept-danger`. A review never names `--accept-danger`. The pull request comment gives the
-same lines in a block of YAML, with a link to this page under it and no rules.
+same lines in a block of YAML, folded away under its next step (which links to this page), each
+entry under a `# Danger N` comment with the number its danger has in the comment's Dangers group.
 
 ### An entry that is one key off
 
@@ -449,20 +451,20 @@ The check still passes, in yellow. `gate` words the note for what it knows:
 both accept, the first line counts both: `2 dangers accepted, 1 of them earlier`. The gate counts a
 danger the switch let through too, and only its row says which way it passed.
 
-The pull request comment says `accepted earlier in` in the bullet, and closes with a line for each
-kind. The line about what this pull request accepts counts only the new entries' dangers and is left
-out when there is none:
+The pull request comment says `Accepted earlier, by an entry from before this pull request` under
+the item and in the sentence under the banner, and closes with a line for each kind. The line about
+what this pull request accepts counts only the new entries' dangers and is left out when there is
+none:
 
 ```markdown
-## ⚠️ bfloo review: passed: 1 danger accepted earlier
+**Passed:** 1 danger accepted by an entry from before this pull request. Check that its reason still holds.
 
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
-  accepted earlier in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release; copied
-  to the archive first.”
+### 1 Danger, 1 accepted
 
-**1 danger is accepted by an entry from before this pull request.** Check that its reason still
-holds for this change.
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+   - Accepted earlier, by an entry from before this pull request (`bfloo/accepted-dangers.yaml` line 5): “Unused since the March release; copied to the archive first.”
+
+**1 danger is accepted by an entry from before this pull request.** Check that its reason still holds for this change.
 ```
 
 In the JSON record, the entry of that finding has `"new": false`:
