@@ -845,7 +845,7 @@ here for reading:
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.0.0-dev",
+  "bfloo_version": "0.1.0",
   "deployed": {
     "ref": "main",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"

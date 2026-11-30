@@ -26,30 +26,43 @@ function read(path: string): string | undefined {
 // The manual's own pages
 const MANUAL_PAGES = markdownUnder('manual');
 
+// The pages the CLI manual has, by name
+const EXPECTED_PAGES = [
+  'README',
+  'install',
+  'getting-started',
+  'how-it-works',
+  'init',
+  'env',
+  'ping',
+  'review',
+  'gate',
+  'config',
+  'github-action',
+  'findings',
+  'exit-codes',
+  'json',
+  'migrate-command',
+  'versioning'
+];
+
 // The manual's pages and the root README, which links into it
 const PAGES = [...MANUAL_PAGES, 'README.md'];
 
 describe('the manual', () => {
   test('has the pages of the CLI manual', () => {
-    const expected = [
-      'README',
-      'install',
-      'getting-started',
-      'how-it-works',
-      'init',
-      'env',
-      'ping',
-      'review',
-      'gate',
-      'config',
-      'github-action',
-      'findings',
-      'exit-codes',
-      'json',
-      'migrate-command'
-    ].map((name) => `manual/cli/${name}.md`);
+    const expected = EXPECTED_PAGES.map((name) => `manual/cli/${name}.md`);
 
     expect(expected.filter((page) => !MANUAL_PAGES.includes(page))).toEqual([]);
+  });
+
+  test('lists every page in the index', () => {
+    const index = read('manual/cli/README.md') ?? '';
+    const missing = EXPECTED_PAGES.filter(
+      (name) => name !== 'README' && !index.includes(`](${name}.md`)
+    );
+
+    expect(missing).toEqual([]);
   });
 
   test('passes the link, anchor, heading and dated-note rules, page by page', () => {

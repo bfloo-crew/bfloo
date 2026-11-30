@@ -16,8 +16,8 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
   runs the CLI of any branch or folder.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks
   (`.husky/checks`) and the workflow-safety rules, the table of the release's platforms, the
-  glibc check of a Linux binary, the signature check of a macOS binary and the release workflow's
-  rules.
+  glibc check of a Linux binary, the signature check of a macOS binary, the release workflow's
+  rules and the list of what a `0.x` release keeps.
 
 The commands are `init`, `env`, `ping`, `review` and `gate`, each as text or, with `--json`, as
 JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Action is the root
@@ -26,7 +26,8 @@ JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Act
 More to read: `docs/architecture.md` (how the code is laid out, each area's files), `docs/testing/`
 (the tests), `docs/doc-comments.md`, `manual/cli/` (what a user sees, changed in the same commit as
 anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off), `docs/releasing.md`
-(how a maintainer makes a release).
+(how a maintainer makes a release), `CHANGELOG.md` (what each release changed, which a release's
+notes are made from).
 
 ## Commands
 
@@ -149,9 +150,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off), `doc
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
 - The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
   `how-it-works.md`, a page for each command (`init.md`, `env.md`, `ping.md`, `review.md`,
-  `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md` and
-  `migrate-command.md`. Every page is for users, not contributors: `docs/` is for the people who
-  work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
+  `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md`,
+  `migrate-command.md` and `versioning.md` (what a `0.x` release keeps). Every page is for users,
+  not contributors: `docs/` is for the people who work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
   JSON field, a finding, the config, the Action) changes its page in the same commit. A page says
   what is true today and holds no plan or TODO: what the manual is planned to gain is listed in
   `docs/manual-todo.md`, and an item leaves it in the commit that does it. Every CLI
@@ -164,7 +165,12 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off), `doc
   against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
   page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`), and the
   install page's hand-check commands run against a made-up release
-  (`packages/verify`, `install-docs.integration.spec.ts`).
+  (`packages/verify`, `install-docs.integration.spec.ts`). What `versioning.md` says a `0.x`
+  release keeps (the exit codes, the Action's inputs and outputs, the JSON record's fields) is a
+  committed list, `packages/verify/src/kept-surface-list.ts`, which
+  `kept-surface.integration.spec.ts` holds to the code: a name the code adds goes on the list, and a name the list has that the code
+  lacks needs the words "removed" or "renamed" with that name in a code span in the newest section
+  of `CHANGELOG.md`, the one file a release's notes are made from.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

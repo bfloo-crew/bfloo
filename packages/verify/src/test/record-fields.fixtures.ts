@@ -1,0 +1,84 @@
+// Test only: the field paths of the review and gate records as the CLI's code builds them, for
+// kept-surface.integration.spec.ts. It builds records that hold every kind of change and finding,
+// each way a finding is accepted and each kind of table left out, writes them as the CLI's JSON
+// (`recordJson`) and lists the paths the manual keeps. It imports the CLI's source by path, as this
+// package does not depend on the CLI's
+
+import { recordJson } from '../../../cli/src/review/record-json.ts';
+import {
+  CHANGES,
+  FINDINGS,
+  gateRecordWith,
+  recordOf
+} from '../../../cli/src/review/review.fixtures.ts';
+import type { AcceptedEntry, RecordReference } from '../../../cli/src/review/types.ts';
+import type { SnapshotLeftOut } from '../../../cli/src/snapshot/types.ts';
+import { fieldPaths } from '../kept-surface.ts';
+
+// A reference of a record: a foreign key of `public.profiles` onto `auth.users (id)`
+const REFERENCE: RecordReference = {
+  target: { schema: 'auth', name: ['users', 'id'] },
+  from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+  kind: 'foreign_key',
+  added: true
+};
+
+// One table left out for each reason a record gives
+const LEFT_OUT: SnapshotLeftOut[] = [
+  { namespace: 'bfloo', name: 'state', why: 'bfloo' },
+  { namespace: 'public', name: 'spatial_ref_sys', why: 'extension', extension: 'postgis' },
+  { namespace: 'public', name: '_prisma_migrations', why: 'bookkeeping', tool: 'Prisma' }
+];
+
+// The entry of the file that accepts a danger, as a record holds it
+const ENTRY: AcceptedEntry = {
+  path: 'bfloo/accepted-dangers.yaml',
+  line: 1,
+  reason: 'Unused.',
+  new: true
+};
+
+/**
+ * The field paths of the review record and of the gate record, as the code builds them: every
+ * change kind and finding code, a danger accepted by an entry of the file (exactly, and by its
+ * final type with the entry's own `from`) and by `--accept-danger`, each kind of table left out and
+ * a reference.
+ *
+ * @returns The paths of each record, sorted (`fieldPaths`).
+ */
+export function builtFieldPaths(): { review: string[]; gate: string[] } {
+  // 1. The inputs both records share: every finding and every change
+  const findings = Object.values(FINDINGS);
+  const changes = Object.values(CHANGES);
+  const shared = {
+    findings,
+    changes,
+    references: [REFERENCE],
+    baseLeftOut: LEFT_OUT,
+    database: 'main'
+  };
+
+  // 2. A review accepted by the file's entry, and a gate accepted by its final type and by the flag
+  const review = recordOf({
+    ...shared,
+    accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
+  });
+  const gate = gateRecordWith({
+    ...shared,
+    drift: changes,
+    acceptDanger: true,
+    accepted: [
+      {
+        finding: FINDINGS['column-dropped'],
+        match: 'final_type',
+        entry: { ...ENTRY, from: 'bigint' }
+      }
+    ]
+  });
+
+  // 3. Each record as the JSON it is written as, and its paths
+  return {
+    review: fieldPaths([recordJson(review)]),
+    gate: fieldPaths([recordJson(gate)])
+  };
+}

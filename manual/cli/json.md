@@ -124,7 +124,7 @@ drops a column, from a real run (written over several lines here):
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.0.0-dev",
+  "bfloo_version": "0.1.0",
   "base": {
     "ref": "HEAD~1",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
@@ -570,8 +570,7 @@ config, and a finding's `accepted` says whether the file accepted it (`by` `file
 `format_version` is the version of the record's format. It is `1` now. A change that breaks what
 this page promises (a field renamed or removed, a field's meaning changed) raises it; a field or a
 kind added does not. A script should read `format_version` first and refuse a number it doesn't
-know. Until the first release (v0.1.0) the format is not frozen: a field renamed before it ships
-does not raise the number.
+know. Which fields the `0.x` releases keep is on [the versioning page](versioning.md).
 
 ## What is not promised yet
 
@@ -588,3 +587,4 @@ does not raise the number.
 - [`review`](review.md#json-output) and [`gate`](gate.md#json-output), for their options.
 - [Findings](findings.md), for the meaning of each `code`.
 - [The GitHub Action](github-action.md), which writes the review record and returns its path.
+- [What each version keeps](versioning.md): the fields the `0.x` releases keep.

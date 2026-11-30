@@ -38,6 +38,8 @@ are needed to start.
 - [Exit codes](exit-codes.md): what each exit code means, for every command.
 - [JSON output](json.md): what `--json` prints, and the problem documents.
 - [The migrate command](migrate-command.md): what the command that runs your migrations must do.
+- [What each version keeps](versioning.md): what stays the same within `0.x`, what may change in
+  any release, and how to pin a version.
 
 ## Background
 

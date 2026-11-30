@@ -10,11 +10,13 @@ and the item leaves this list.
 - Two more ways to install, once they exist: a Homebrew formula (#93 adds its route to
   `install.md`) and a package for npm users. The prebuilt binaries and the install script are on
   the page.
-- The examples of the manual's JSON (`bfloo_version`) still say `0.0.0-dev`; they change to the
-  first release's version once it is out.
 - Docker inside WSL 2, which `install.md` says is not tested: it changes when it is.
-- The GitHub Action pinned by a released version instead of a commit, once the repository is public
-  (`github-action.md`).
+
+## Versions (`versioning.md`)
+
+- What `1.x` keeps, which the `1.0.0` release writes onto the page.
+- The fields of the problem documents and of the documents of `init`, `env` and `ping`, none of
+  which `0.x` keeps: each joins the page and `kept-surface-list.ts` when it is promised.
 
 ## The website
 

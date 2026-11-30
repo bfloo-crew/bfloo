@@ -332,7 +332,7 @@ review left tables out of the comparison, a second one, `Tables not compared`, l
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.0.0-dev",
+  "bfloo_version": "0.1.0",
   "base": {
     "ref": "main",
     "commit": "6791f7005f40a5f4644d17e03ba6dde58715f1c1"

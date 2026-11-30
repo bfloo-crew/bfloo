@@ -91,7 +91,9 @@ holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.
 `manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note;
 `install-docs.integration.spec.ts` runs the install page's two checksum commands, read from its
-code blocks, against a made-up release). What the
+code blocks, against a made-up release; `kept-surface.integration.spec.ts` holds what
+`versioning.md` says a `0.x` release keeps, and the Action page's input and output tables, to the
+code). What the
 manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 `bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of
@@ -173,7 +175,9 @@ its specs read), and the release's page: `release-tag.ts` (what a release tag is
 `release-notes.ts` (the changelog's section of a version, and the page made of it) and
 `release-notes-write.ts` (the entry that writes it), described below, and the release workflow's
 own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
-and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), described below.
+and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), described below;
+and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
+`kept-surface.ts` (what reads the code's names and judges the list), described below.
 Its own specs run the program in a throwaway repository
 (`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
 `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
@@ -1197,6 +1201,30 @@ token in the publish job's steps alone. Its specs are `release-workflow.unit.spe
 examples, one rule broken each) and `release-workflow.integration.spec.ts` (the real file, and its
 shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
 maintainer's page for it.
+
+**What a `0.x` release keeps** (as of 2026-11-30). `manual/cli/versioning.md` says the exit codes,
+the Action's inputs and outputs and the fields of the JSON record stay within `0.x`, and that a name
+is removed or renamed only with a note in the changelog. `kept-surface-list.ts` holds those names,
+committed (`KEPT_SURFACE`; the exit codes in `KEPT_EXIT_CODES`, whose names `done`, `no`,
+`wrong-call`, `crash` and `could-not-be-made` are labels for the sentences, only the signal names
+being checked against the code (`exitCodeNameProblems`); a record's fields as
+paths such as `findings[].code`). `kept-surface.ts` reads what the code has: the exit codes from the
+text of the CLI's `output/constants.ts` (this package does not depend on the CLI's, so it reads the
+text: `exitCodesOf`), the Action's names from `action.yml` (`actionNamesOf`), and a record's fields
+from records the CLI's own code builds (`test/record-fields.fixtures.ts` imports the CLI's
+`recordJson` and its review fixtures by path, builds a review and a gate record holding every
+change kind, finding code, way of being accepted and kind of table left out, and lists the paths with
+`fieldPaths`, which leaves out a change's shape beyond its `type` and the names of its table and
+column, and the keys of a finding's `facts`, as `json.md` does not promise them). `keptSurfaceProblems`
+judges the list against them: a name the code has and the list lacks is a fault to put right by
+adding it (an addition is allowed), and a name the list has and the code lacks is a fault until the
+newest section of `CHANGELOG.md` (`newestSection`: the first section, which a release commit dates) says in one item that the name, in a code span,
+was removed or renamed. `kept-surface.integration.spec.ts` runs it over the repository, holds the
+signals' names to the constants' and the Action page's Inputs and Outputs tables to `action.yml`;
+`kept-surface.unit.spec.ts` holds each reader and rule to small examples. The exit codes against
+`exit-codes.md` are the CLI's own spec's (`output/exit-codes-docs.unit.spec.ts`). Not held, so not
+promised in `versioning.md`: the fields of the problem documents and of the `init`, `env` and `ping`
+documents, the keys of `facts`, and the shape of a change beyond what is listed.
 
 **The WSL workflow** (as of 2026-11-30). `.github/workflows/wsl.yml` proves the route a Windows
 user takes, the Linux binary installed with `install.sh` inside WSL 2, and is no part of a

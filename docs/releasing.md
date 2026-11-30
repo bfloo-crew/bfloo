@@ -35,7 +35,13 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
 
 1. Write the changelog section of the version in `CHANGELOG.md`, a heading `## <version>` (a
    release candidate uses the section of the version it is a candidate for: `v0.2.0-rc.1` uses
-   `## 0.2.0`). The workflow fails without it, so no release goes out with no notes.
+   `## 0.2.0`). The workflow fails without it, so no release goes out with no notes. The release
+   commit adds the date to the heading (`## 0.2.0 - 2026-12-01`). A name that
+   [`versioning.md`](../manual/cli/versioning.md) says `0.x` keeps (an exit code, an input or
+   output of the Action, a field of the JSON record) that the release removes or renames needs a
+   line here naming it in a code span and saying it was removed or renamed:
+   `kept-surface.integration.spec.ts` fails without it. The line goes in the new version's section,
+   never in a published one.
 2. Merge it, so that the commit to release is on `main` and its checks passed.
 3. Tag that commit and push the tag. The tag is `vX.Y.Z` for a final release and `vX.Y.Z-rc.N` for
    a candidate, with no leading zero in a number and `N` from 1. The `plan` job refuses any other

@@ -726,7 +726,7 @@ that drops one column, formatted here for reading:
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.0.0-dev",
+  "bfloo_version": "0.1.0",
   "base": {
     "ref": "main",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
@@ -1443,7 +1443,7 @@ bfloo review --base main --migrate 'supabase migration up --db-url "$DATABASE_UR
   it up in a step before the Action):
 
   ```yaml
-  - uses: Bfloo-App/bfloo@<commit hash>
+  - uses: Bfloo-App/bfloo@v0.1.0
     with:
       migrate: supabase migration up --db-url "$DATABASE_URL"
   ```
