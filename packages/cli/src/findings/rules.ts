@@ -13,7 +13,7 @@ import type {
   TableName
 } from '../diff/types.ts';
 import { constraintFindingsOf } from './constraint-rules.ts';
-import { droppedIn, isDroppedWith } from './dropped-with.ts';
+import { dropKeyOf, droppedIn, isDroppedWith, owningDrop } from './dropped-with.ts';
 import { indexFindingsOf } from './index-rules.ts';
 import { newUnfilledColumns } from './new-columns.ts';
 import {
@@ -386,7 +386,9 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * the column before adding the key, which the diff cannot see (as of 2026-11-13). Nor does a
  * constraint or index removed together with a column or table it covers, or a foreign key removed
  * with the table or column it points at: PostgreSQL drops it with them (a replaced column's are
- * told with it; `isDroppedWith` says what is missed).
+ * told with it; `isDroppedWith` says what is missed). Those removals are no finding of their own,
+ * but the finding of the drop (`table-dropped`, `column-dropped`) holds their changes among its
+ * own, in the diff's order (as of 2026-11-30).
  *
  * **Findings** (no constraint, index or partition finding is a `danger` yet, as of 2026-11-13; the
  * severities are in `registry.ts`, and the rules of those that depend on a fact in `severity.ts`):
@@ -489,11 +491,24 @@ export function findingsOf(changes: Change[]): Finding[] {
   // 3. The columns and tables dropped, whose keys and indexes PostgreSQL drops with them
   const dropped = droppedIn(changes);
 
-  // 4. Each change's findings; an added column that replaces a removed one is told with it, not
-  // again as a NOT NULL added, and a key or index dropped with a column or table is not told
+  // 4. The changes of each drop, in the diff's order: the drop itself and the keys and indexes
+  // PostgreSQL drops with it, which its finding takes in
+  const withDrop = new Map<string, Change[]>();
+  for (const change of changes) {
+    const key = dropKeyOf(change, dropped) ?? owningDrop(change, dropped);
+    if (key !== undefined) withDrop.set(key, [...(withDrop.get(key) ?? []), change]);
+  }
+
+  // 5. Each change's findings; an added column that replaces a removed one is told with it, not
+  // again as a NOT NULL added, a key or index dropped with a column or table is not told but taken
+  // in by the finding of the drop
   return changes.flatMap((change) => {
     const key = change.type === 'column-added' ? columnKey(change.table, change.column.name) : '';
     if (removed.has(key) || isDroppedWith(change, dropped)) return [];
-    return findingsOfChange(change, added, unfilled);
+    const drop = dropKeyOf(change, dropped);
+    const taken = drop === undefined ? undefined : withDrop.get(drop);
+    return findingsOfChange(change, added, unfilled).map((found) =>
+      taken === undefined ? found : { ...found, changes: taken }
+    );
   });
 }

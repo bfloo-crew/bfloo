@@ -29,6 +29,7 @@ import {
   databaseSchemasOf,
   needsConfig
 } from '../../pipeline/review-schemas.ts';
+import { runOf } from '../../pipeline/run-facts.ts';
 import { hasSubmodules } from '../../pipeline/submodules.ts';
 import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
@@ -215,7 +216,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     replayed.before.snapshot.schemas,
     replayed.after.snapshot.schemas
   ]);
-  if (compared.inNoDatabase.length === compared.compared.length) {
+  if (compared.compared.length === 0) {
     const none = noneListedProblem(schemas);
     const wrong = wrongCall(
       [
@@ -250,8 +251,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
   // 12. What the head's migrations did, judged, the dangers the file accepts among them, and the
   // record made of it. The record's base keeps the ref as typed and holds the merge base's commit,
-  // and says whether either commit has git submodules, which the replay did not check out. The
-  // entries to paste name the database only when `--db` did
+  // and says whether either commit has git submodules, which the replay did not check out, and how
+  // the run was made (`runOf`). The entries to paste name the database only when `--db` did
   const { accepting, ...judged } = judge({
     replayed,
     file: acceptedFile,
@@ -265,6 +266,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
     submodules: hasSubmodules(root, [mergeBase, commits.headCommit], shell),
+    run: runOf({
+      expected: major.expected,
+      replayed,
+      root,
+      base: mergeBase,
+      head: commits.headCommit,
+      shell
+    }),
     schemas: compared,
     references: recordReferencesOf(
       replayed.after.snapshot.references,

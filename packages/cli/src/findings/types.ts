@@ -76,7 +76,11 @@ export type FindingFacts = Record<string, string | number | boolean | null>;
 interface FindingBase {
   /** How much it matters. */
   severity: FindingSeverity;
-  /** The changes it comes from, in the diff's order: one, or two for a replaced column. */
+  /**
+   * The changes it comes from, in the diff's order: one, or two for a replaced column. A table
+   * or column dropped also holds the constraint and index removals PostgreSQL makes with the drop
+   * (`isDroppedWith`), which tell no finding of their own (as of 2026-11-30).
+   */
   changes: Change[];
   /** The facts behind it, such as the type before and after. */
   facts: FindingFacts;

@@ -857,10 +857,20 @@ here for reading:
   "database": "main",
   "engine_version": "16.15",
   "submodules": false,
+  "run": {
+    "major_from": "database",
+    "image": {
+      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "from": "pinned"
+    },
+    "database": "started",
+    "submodules_moved": []
+  },
   "schemas": {
     "compared": ["public"],
     "not_compared": [],
-    "in_no_database": []
+    "not_found": []
   },
   "references": [],
   "changes": [
@@ -956,8 +966,10 @@ here for reading:
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `engine_version` (the version the migrations were replayed on, as `16.15`), `submodules`
-(whether the repository has git submodules the replay did not check out), `schemas` (the schemas
-compared and not, from the three databases the gate read), `references` (the references not
+(whether the repository has git submodules the replay did not check out), `run` (how the gate was
+made: its `major_from` is always `database`, as the target decides the major; see
+[JSON output](json.md#how-the-run-was-made)), `schemas` (the schemas compared and not, from the
+three databases the gate read), `references` (the references not
 checked, those of the replayed head, each with `added` `null`), `changes`, `findings`, `left_out`,
 `checked`, `not_checked` and `counts`. The target's left-out tables are in `left_out` with the
 others. `checked` and `not_checked` name what the gate looked at and what it did not, as in the

@@ -13,10 +13,11 @@ import {
   FINDINGS,
   foundConstraint,
   gateRecordWith,
+  IMAGE_DIGEST,
   indexOf,
   recordOf
 } from './review.fixtures.ts';
-import type { RecordReference } from './types.ts';
+import type { RecordReference, RecordRun } from './types.ts';
 
 // A reference of a record: a foreign key of `public.profiles` onto `auth.users (id)`, as a gate's
 // record holds it (`added` null)
@@ -73,6 +74,7 @@ const KEYS = [
   'deferred_after',
   'deferred_before',
   'definition',
+  'digest',
   'docs',
   'enforced',
   'engine_version',
@@ -92,7 +94,7 @@ const KEYS = [
   'generation',
   'head',
   'identity',
-  'in_no_database',
+  'image',
   'includes',
   'index',
   'kind',
@@ -100,6 +102,7 @@ const KEYS = [
   'labels',
   'left_out',
   'line',
+  'major_from',
   'match',
   'method',
   'name',
@@ -108,6 +111,7 @@ const KEYS = [
   'no_inherit',
   'not_checked',
   'not_compared',
+  'not_found',
   'not_null',
   'not_null_validated',
   'note',
@@ -132,11 +136,13 @@ const KEYS = [
   'references_namespace',
   'retyped',
   'rewrites',
+  'run',
   'schema',
   'schemas',
   'sentence',
   'severity',
   'submodules',
+  'submodules_moved',
   'table',
   'table_kind',
   'table_oid',
@@ -376,7 +382,13 @@ describe('recordJson', () => {
       database: null,
       engine_version: '16.11',
       submodules: false,
-      schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+      run: {
+        major_from: 'default',
+        image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
+        database: 'started',
+        submodules_moved: []
+      },
+      schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],
       changes: [],
       findings: [],
@@ -397,13 +409,45 @@ describe('recordJson', () => {
     });
   });
 
+  test('writes how the run was made with every field present, a database given as a null image', () => {
+    const run: RecordRun = {
+      majorFrom: 'database',
+      image: null,
+      database: 'given',
+      submodulesMoved: ['vendor/lib']
+    };
+
+    expect(recordJson(recordOf({ run }))).toMatchObject({
+      run: {
+        major_from: 'database',
+        image: null,
+        database: 'given',
+        submodules_moved: ['vendor/lib']
+      }
+    });
+    expect(recordJson(gateRecordWith({ run }))).toMatchObject({ run: { image: null } });
+  });
+
+  test('writes the image with a null digest when Docker said none', () => {
+    const run: RecordRun = {
+      majorFrom: 'config',
+      image: { name: 'postgres:17', digest: null, from: 'config' },
+      database: 'started',
+      submodulesMoved: []
+    };
+
+    expect(recordJson(recordOf({ run }))).toMatchObject({
+      run: { image: { name: 'postgres:17', digest: null, from: 'config' } }
+    });
+  });
+
   test('writes the schemas as three lists of names, never an object keyed by a name', () => {
-    const schemas = { compared: ['public', 'Zed'], notCompared: ['auth'], inNoDatabase: ['Zed'] };
+    const schemas = { compared: ['public'], notCompared: ['auth'], notFound: ['Zed'] };
 
     const json = recordJson(recordOf({ schemas }));
 
     expect(json).toMatchObject({
-      schemas: { compared: ['public', 'Zed'], not_compared: ['auth'], in_no_database: ['Zed'] }
+      schemas: { compared: ['public'], not_compared: ['auth'], not_found: ['Zed'] }
     });
   });
 
@@ -510,7 +554,13 @@ describe('recordJson', () => {
       database: null,
       engine_version: '16.11',
       submodules: false,
-      schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+      run: {
+        major_from: 'default',
+        image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
+        database: 'started',
+        submodules_moved: []
+      },
+      schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],
       changes: [],
       findings: [],

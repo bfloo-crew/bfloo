@@ -373,7 +373,7 @@ describe('renderGate: the Schemas block', () => {
       schemas: {
         compared: ['public', 'app'],
         notCompared: ['auth', 'extensions', 'vault'],
-        inNoDatabase: []
+        notFound: []
       }
     });
 
@@ -390,7 +390,7 @@ describe('renderGate: the Schemas block', () => {
 
   test('marks a typo and says it under the block with the link, leaving the verdict as it is', () => {
     const record = gateRecordWith({
-      schemas: { compared: ['public', 'pubic'], notCompared: [], inNoDatabase: ['pubic'] }
+      schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] }
     });
 
     expect(linesOf(record).slice(0, 12)).toEqual([

@@ -287,7 +287,7 @@ names every one it finds, in the `holds` line of the error (the whole error is o
 - **A name no database has.** Which schemas a run compared, which the databases it read have and it
   did not compare, and which listed ones none of them has, is in the record's `schemas`
   ([JSON output](json.md#the-schemas-a-run-compared)): a name misspelt, or a schema your
-  migrations never make, shows there as one listed that is in no database. A run in which none of
+  migrations never make, shows there in `not_found`. A run in which none of
   the listed schemas is in any database it read is refused after the migrations ran (exit code `2`
   for `review`, `4` for `gate`), quoting the names written:
 

@@ -241,7 +241,7 @@ describe('renderReview: the Schemas block', () => {
       schemas: {
         compared: ['public', 'app'],
         notCompared: ['auth', 'extensions', 'vault'],
-        inNoDatabase: []
+        notFound: []
       }
     });
 
@@ -259,7 +259,7 @@ describe('renderReview: the Schemas block', () => {
 
   test('marks a typo on its row, says it under the block with the link, and leaves the verdict and the counts', () => {
     const record = recordOf({
-      schemas: { compared: ['public', 'pubic'], notCompared: ['app'], inNoDatabase: ['pubic'] }
+      schemas: { compared: ['public'], notCompared: ['app'], notFound: ['pubic'] }
     });
 
     expect(linesOf(record).slice(0, 13)).toEqual([

@@ -10,8 +10,14 @@ import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FINDINGS_DOCS } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
-import { CHANGES, FINDINGS, found, recordOf } from './review.fixtures.ts';
-import type { AcceptedEntry, RecordFinding, RecordReference, ReviewRecord } from './types.ts';
+import { CHANGES, FINDINGS, found, recordOf, STARTED_RUN } from './review.fixtures.ts';
+import type {
+  AcceptedEntry,
+  RecordFinding,
+  RecordReference,
+  RecordRun,
+  ReviewRecord
+} from './types.ts';
 
 // A reference of a record: a foreign key of `public.profiles` onto `auth.users (id)`
 const REFERENCE: RecordReference = {
@@ -52,7 +58,8 @@ describe('reviewRecordOf', () => {
       database: null,
       engineVersion: '16.11',
       submodules: false,
-      schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] },
+      run: STARTED_RUN,
+      schemas: { compared: ['public'], notCompared: [], notFound: [] },
       references: [],
       changes: [],
       findings: [],
@@ -362,12 +369,30 @@ describe('reviewRecordOf', () => {
 
   test('holds the schemas the run compared and did not, as the run gave them', () => {
     const schemas = {
-      compared: ['public', 'pubic'],
+      compared: ['public'],
       notCompared: ['auth'],
-      inNoDatabase: ['pubic']
+      notFound: ['pubic']
     };
 
     expect(recordOf({ schemas }).schemas).toEqual(schemas);
+  });
+
+  test.each<{ way: string; run: RecordRun }>([
+    {
+      way: 'a database started from an image the option chose, a submodule or two moved',
+      run: {
+        majorFrom: 'option',
+        image: { name: 'postgres:17', digest: null, from: 'option' },
+        database: 'started',
+        submodulesMoved: ['b/lib', 'vendor/lib']
+      }
+    },
+    {
+      way: 'a database given, which started no image',
+      run: { majorFrom: 'database', image: null, database: 'given', submodulesMoved: [] }
+    }
+  ])('holds how the run was made as the run gave it: $way', ({ run }) => {
+    expect(recordOf({ run }).run).toEqual(run);
   });
 
   test('survives a JSON round trip unchanged', () => {

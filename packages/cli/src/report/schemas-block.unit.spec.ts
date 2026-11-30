@@ -15,7 +15,7 @@ function shown(schemas: Partial<RecordSchemas>, colours: 0 | 16 = 0, width?: num
   const lines = schemasLines({
     compared: ['public'],
     notCompared: [],
-    inNoDatabase: [],
+    notFound: [],
     ...schemas
   });
   return render(
@@ -69,13 +69,22 @@ describe('schemasLines', () => {
   });
 
   test('is no lines for a run with no schema at all', () => {
-    expect(schemasLines({ compared: [], notCompared: [], inNoDatabase: [] })).toEqual([]);
+    expect(schemasLines({ compared: [], notCompared: [], notFound: [] })).toEqual([]);
   });
 
-  test('marks a compared schema that no database has, on its row, after its name', () => {
-    expect(
-      shown({ compared: ['public', 'pubic'], notCompared: ['app'], inNoDatabase: ['pubic'] })
-    ).toBe(
+  test('puts the schemas no database has last on the compared row, whatever the config listed first', () => {
+    // A config of `pubic`, `public`, `app`: the record keeps the two lists apart
+    expect(shown({ compared: ['public', 'app'], notCompared: [], notFound: ['pubic'] })).toBe(
+      [
+        '  Schemas',
+        '    ✓ compared (3)   public · app · pubic ⚠ in no database   (bfloo/config.yaml)',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('marks a listed schema that no database has, on the compared row, after its name', () => {
+    expect(shown({ compared: ['public'], notCompared: ['app'], notFound: ['pubic'] })).toBe(
       [
         '  Schemas',
         '    ✓ compared (2)       public · pubic ⚠ in no database   (bfloo/config.yaml)',
@@ -178,15 +187,15 @@ describe('schemasLines', () => {
   });
 
   test('paints the warning mark of a typo in the warning colour', () => {
-    const text = shown({ compared: ['pubic'], inNoDatabase: ['pubic'] }, 16);
+    const text = shown({ compared: [], notFound: ['pubic'] }, 16);
 
     expect(text).toContain('pubic \x1b[33m⚠\x1b[39m in no database');
   });
 
   test('keeps the warning mark of a typo on the line of its words when the row wraps', () => {
-    const compared = ['sch0', 'sch1x', 'sch2xx', 'sch3xxx', 'sch4xxxx'];
+    const compared = ['sch0', 'sch1x', 'sch2xx', 'sch4xxxx', 'sch5xxxxx'];
 
-    const lines = shown({ compared, inNoDatabase: ['sch3xxx'] }, 0, 60).split('\n');
+    const lines = shown({ compared, notFound: ['sch3xxx'] }, 0, 60).split('\n');
 
     expect(lines.some((line) => line.endsWith('⚠'))).toBe(false);
     expect(lines.join('\n')).toContain('⚠ in no database');

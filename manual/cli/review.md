@@ -303,7 +303,7 @@ with `--json`), quoting the names as written:
 ```
 
 If only some of the names are missing, the review goes on and the record says which, in
-`in_no_database`, and the report marks each one on its row and under the block, outside the counts
+`not_found`, and the report marks each one on its row and under the block, outside the counts
 (`pubic` is a typo for `public`, and `app` a schema the databases have and the config does not
 list):
 
@@ -392,6 +392,9 @@ your schema, and lists them at the end of its report:
   two spaces. It holds the PostgreSQL version the migrations were replayed on, as
   `engine_version` (`16.15`), so a record says which server judged the change, and whether the
   repository has git submodules the replay did not check out, as `submodules` (`true` or `false`).
+  Its `run` says how the review was made: where the PostgreSQL major came from, the image the
+  throwaway was started from with the digest Docker reported for it, whether the database was
+  started or given, and which submodules moved ([JSON output](json.md#how-the-run-was-made)).
 
 ### What the text shows
 
@@ -400,7 +403,8 @@ Under it:
 
 - The two sides compared, `base ──▶ head`, each as a name and a short commit hash, and where the
   head branched off.
-- The `Schemas` block: a row of the schemas compared (`✓ compared (2)`), in the config's order,
+- The `Schemas` block: a row of the schemas compared (`✓ compared (2)`), the ones a database has in the config's
+  order, then the ones no database has,
   with `(bfloo/config.yaml)` after them, and a dim row of the schemas not compared
   (`– not compared (8)`): every other schema the databases the review read have, empty ones
   included, in byte order. PostgreSQL's own schemas and the `bfloo` schema are never listed, and a
@@ -593,7 +597,7 @@ Its parts, in order:
 - The two sides compared: the base as the merge base's commit, then the head, each name in a code
   span, and where the head branched off.
 - The schemas, under them, as the text's `Schemas` block says them, in two paragraphs:
-  `**Schemas compared (2):**` and the names in code spans in the config's order, then
+  `**Schemas compared (2):**` and the names in code spans in the config's order, those no database has last, then
   `(bfloo/config.yaml)` in italics, and in italics `Schemas not compared (8):` and the other
   schemas, in byte order. A listed schema that no database has is followed by `⚠️` and
   `in no database` in italics. A paragraph with no schema is left out, and a long list is
@@ -738,10 +742,20 @@ that drops one column, formatted here for reading:
   "database": null,
   "engine_version": "16.15",
   "submodules": false,
+  "run": {
+    "major_from": "default",
+    "image": {
+      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "from": "pinned"
+    },
+    "database": "started",
+    "submodules_moved": []
+  },
   "schemas": {
     "compared": ["public"],
     "not_compared": [],
-    "in_no_database": []
+    "not_found": []
   },
   "references": [],
   "changes": [
@@ -833,7 +847,8 @@ that drops one column, formatted here for reading:
 | `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `schemas`        | The schemas the run compared and did not: `compared`, the config's list; `not_compared`, every other schema the base's and the head's databases have; `in_no_database`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                                                |
+| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`) and `submodules_moved`, the git submodules whose commit moved ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                                                                                    |
+| `schemas`        | The schemas the run compared and did not: `compared`, the config's listed schemas that the base's or the head's database has; `not_compared`, every other schema they have; `not_found`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                               |
 | `references`     | The references into schemas not compared: the head's, each with its `target`, `from`, `kind` and, in a review, `added` ([JSON output](json.md#the-references-into-schemas-not-compared)).                                                                                                                                                                                                                                                                                                                                                               |
 | `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"`, `match` (always `"exact"` in a review) and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |

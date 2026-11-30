@@ -136,10 +136,20 @@ drops a column, from a real run (written over several lines here):
   "database": null,
   "engine_version": "16.15",
   "submodules": false,
+  "run": {
+    "major_from": "default",
+    "image": {
+      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "from": "pinned"
+    },
+    "database": "started",
+    "submodules_moved": []
+  },
   "schemas": {
     "compared": ["public"],
     "not_compared": [],
-    "in_no_database": []
+    "not_found": []
   },
   "references": [],
   "changes": [
@@ -243,45 +253,80 @@ drops a column, from a real run (written over several lines here):
 
 The top-level fields:
 
-| Field            | Type            | Holds                                                                                                         |
-| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `format_version` | number          | The version of the record's format ([below](#format-version))                                                 |
-| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                            |
-| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)          |
-| `head`           | object          | `ref` and `commit` of the head                                                                                |
-| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
-| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
-| `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out             |
-| `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                               |
-| `references`     | list of objects | The references into schemas not compared ([below](#the-references-into-schemas-not-compared))                 |
-| `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
-| `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
-| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
-| `checked`        | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                  |
-| `not_checked`    | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows` |
-| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
-| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
+| Field            | Type            | Holds                                                                                                                                |
+| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `format_version` | number          | The version of the record's format ([below](#format-version))                                                                        |
+| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                                                   |
+| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)                                 |
+| `head`           | object          | `ref` and `commit` of the head                                                                                                       |
+| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                                         |
+| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`                                      |
+| `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out                                    |
+| `run`            | object          | How the run was made: where the major came from, the image, the database, the submodules that moved ([below](#how-the-run-was-made)) |
+| `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                                                      |
+| `references`     | list of objects | The references into schemas not compared ([below](#the-references-into-schemas-not-compared))                                        |
+| `changes`        | list of objects | Every change between the two structures, in the diff's order                                                                         |
+| `findings`       | list of objects | The risky steps among the changes, in the changes' order, each with the changes it takes in                                          |
+| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                                                  |
+| `checked`        | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                                         |
+| `not_checked`    | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows`                        |
+| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none                        |
+| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                                            |
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
+
+### How the run was made
+
+`run` says how the run was made: the facts a reader needs to judge a result that depends on the
+server it was replayed on. Every field is always there, in a review's record and in a gate's:
+
+| Field              | Type            | Holds                                                                                                                                                                                                         |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `major_from`       | string          | Where the PostgreSQL major came from: `default` (nothing named one, so 16), `config` (the `version` of the databases the run replays), `option` (`--engine-version`) or `database` (the database's own major) |
+| `image`            | object or null  | The image the throwaway database was started from ([below](#the-image-of-a-run)); `null` when the database was given                                                                                          |
+| `database`         | string          | `started` when the Bfloo CLI started the throwaway database with Docker, `given` when `BFLOO_REPLAY_DATABASE_URL` gave it                                                                                     |
+| `submodules_moved` | list of strings | The paths of the git submodules whose commit differs between the base and the head, in byte order; empty when none                                                                                            |
+
+A database that was given has no `image`: nothing was started. Its `major_from` is `database` unless
+the option or the config named a major, which the database must then run. A gate's major always
+comes from the database it checks, so its `major_from` is `database`.
+
+`submodules_moved` is read from the two commits' trees (a commit git cannot read lists none): each submodule is an entry of mode `160000`,
+and one that is at another commit in the head than in the base, or that only one of the commits
+holds, is listed. It is more than [`submodules`](#the-review-record), which only says that a
+`.gitmodules` file is there: the replay does not check submodules out, so a migration that moved
+inside one was not run. For a gate the two commits are the deployed commit and the head. A commit
+git cannot read lists none.
+
+#### The image of a run
+
+When the Bfloo CLI started the throwaway database, `image` says what from:
+
+| Field    | Type           | Holds                                                                                                                                                 |
+| -------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`   | string         | The image as it was given to Docker                                                                                                                   |
+| `digest` | string or null | The image's repository digest, the `sha256:…` of a pinned image name; `null` for an image with none, such as one built locally                        |
+| `from`   | string         | Who chose the image: `pinned` (the pinned image of the major), `config` (the `image` of the databases the run replays) or `option` (`--engine-image`) |
 
 ### The schemas a run compared
 
 `schemas` says which schemas the run compared and which it did not, each as a list of names (never
 an object keyed by a name, so a schema called anything is one more item):
 
-| Field            | Type            | Holds                                                                                                                                                                      |
-| ---------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compared`       | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked, in the file's order                                                         |
-| `not_compared`   | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                            |
-| `in_no_database` | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one |
+| Field          | Type            | Holds                                                                                                                                                                      |
+| -------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compared`     | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked that some database the run read has, in the file's order                     |
+| `not_compared` | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                            |
+| `not_found`    | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one |
 
-The databases the run read are, for a review, the replay's database at the base and at the head,
-and for a gate, the one at the deployed commit, the one at the head and the target. `not_compared`
-and [`left_out`](#the-review-record) are two lists: `left_out` holds tables of the schemas
-compared that are not compared (a migration tool's own table, say), `not_compared` holds whole
-schemas. A run in which `in_no_database` would hold every name in `compared` is refused, as a
-problem of kind [`config`](#problems), and writes no record. Which schemas are compared is
+The file's list is `compared` and `not_found` together. The databases the run read are, for a
+review, the replay's database at the base and at the head, and for a gate, the one at the deployed
+commit, the one at the head and the target. `not_compared` and
+[`left_out`](#the-review-record) are two lists: `left_out` holds tables of the schemas compared
+that are not compared (a migration tool's own table, say), `not_compared` holds whole schemas. A
+run in which `compared` would be empty, because `not_found` holds every listed name, is refused, as
+a problem of kind [`config`](#problems), and writes no record. Which schemas are compared is
 [`schemas`](config.md#databases) in the config.
 
 ### The references into schemas not compared
@@ -389,25 +434,35 @@ every `danger` has an `accepted` that is not `null`. These fields were added wit
 
 Each finding has these fields:
 
-| Field        | Type            | Holds                                                                  |
-| ------------ | --------------- | ---------------------------------------------------------------------- |
-| `code`       | string          | The finding's code, such as `column-dropped`                           |
-| `severity`   | string          | `danger`, `warning` or `note`                                          |
-| `table`      | object          | `namespace` and `name`. Every finding but an enum type's               |
-| `column`     | string or null  | The column. A finding about a table or a partition has `null`          |
-| `constraint` | string          | The constraint's name. A constraint finding only                       |
-| `index`      | string          | The index's name. An index finding only                                |
-| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                      |
-| `changes`    | list of objects | The change or changes it comes from: one, or two for a column replaced |
-| `facts`      | object          | Details behind it, such as the type before and after                   |
-| `sentence`   | string          | The words a person reads, as the terminal prints them                  |
-| `docs`       | string          | The link to its section of the [findings page](findings.md)            |
-| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))         |
+| Field        | Type            | Holds                                                                        |
+| ------------ | --------------- | ---------------------------------------------------------------------------- |
+| `code`       | string          | The finding's code, such as `column-dropped`                                 |
+| `severity`   | string          | `danger`, `warning` or `note`                                                |
+| `table`      | object          | `namespace` and `name`. Every finding but an enum type's                     |
+| `column`     | string or null  | The column. A finding about a table or a partition has `null`                |
+| `constraint` | string          | The constraint's name. A constraint finding only                             |
+| `index`      | string          | The index's name. An index finding only                                      |
+| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                            |
+| `changes`    | list of objects | Every change it takes in, in the diff's order ([below](#a-findings-changes)) |
+| `facts`      | object          | Details behind it, such as the type before and after                         |
+| `sentence`   | string          | The words a person reads, as the terminal prints them                        |
+| `docs`       | string          | The link to its section of the [findings page](findings.md)                  |
+| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))               |
 
 A finding has `column` (a table or column finding), `constraint` (a constraint finding), `index` (an
 index finding) or `enum_type` (an enum finding); read `code` first. `facts` is a flat object of
 strings, numbers, booleans and nulls. Its keys differ by code, and the findings page does not list
 them yet, so read `sentence` for the words and `code` and `severity` for the logic.
+
+#### A finding's changes
+
+A finding's `changes` holds every change it takes in, each the same as the entry of the record's
+`changes`, in the diff's order. Most findings take in one change, and a column replaced two (the
+column removed and the one added). A table dropped (`table-dropped`) and a column dropped
+(`column-dropped`) also take in the constraint and index removals PostgreSQL makes with the drop:
+an index on the dropped column, a check over it, a foreign key of the table or of another table
+that points at the dropped table or column. Those removals tell no finding of their own, and are in
+the finding of the drop, so a program can see what a drop took with it.
 
 Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the Bfloo CLI's own),
 `extension` (a table an extension made, with its `extension` name) or `bookkeeping` (a migration

@@ -4,6 +4,7 @@
 
 import { CONFIG_FILE } from '../project/constants.ts';
 import { inlineCode } from '../review/inline-code.ts';
+import { listedOf } from '../review/schemas.ts';
 import type { RecordSchemas } from '../review/types.ts';
 import { schemaTypoMarkdown } from './config-notes-markdown.ts';
 import { COMMENT_MARKS, COMMENT_WRAP_WIDTH } from './constants.ts';
@@ -13,10 +14,10 @@ import { comparedLabel, inNoDatabaseLabel, notComparedLabel } from './scope-word
 // What stands between two names of a list
 const SEPARATOR = ' · ';
 
-// A compared schema's name: in a code span, and, when the config lists it but no database has it,
+// A listed schema's name: in a code span, and, when the config lists it but no database has it,
 // followed by the comment's warning mark and its words
-function comparedName(name: string, inNoDatabase: readonly string[]): string {
-  return inNoDatabase.includes(name)
+function comparedName(name: string, notFound: readonly string[]): string {
+  return notFound.includes(name)
     ? `${inlineCode(name)} ${COMMENT_MARKS.warn} _${inNoDatabaseLabel()}_`
     : inlineCode(name);
 }
@@ -24,8 +25,9 @@ function comparedName(name: string, inNoDatabase: readonly string[]): string {
 /**
  * The comment's two lines of schemas, a blank line between them, as wrapped lines of source:
  * `**Schemas compared (2):** `public` · `app` _(bfloo/config.yaml)_`, the names in the config's
- * order, one that no database has marked (`` `pubic` ⚠️ _in no database_ ``), then, in italic,
- * `_Schemas not compared (8): `auth` · `extensions` · …_`, in byte order, each list whole. A line
+ * order, those that no database has last, each marked (`` `pubic` ⚠️ _in no database_ ``), then,
+ * in italic, `_Schemas not compared (8): `auth` · `extensions` · …_`, in byte order, each list
+ * whole. A line
  * with no schema is left out. Under them, after a blank line, a warning line for each schema that
  * no database has and the link to the config's page once (`schemaTypoMarkdown`).
  *
@@ -34,12 +36,13 @@ function comparedName(name: string, inNoDatabase: readonly string[]): string {
  */
 export function schemasMarkdown(schemas: RecordSchemas): string[] {
   // 1. Each line that has a schema to name
+  const listed = listedOf(schemas);
   const compared =
-    schemas.compared.length === 0
+    listed.length === 0
       ? []
       : [
-          `**Schemas ${comparedLabel(schemas.compared.length)}:** ${schemas.compared
-            .map((name) => comparedName(name, schemas.inNoDatabase))
+          `**Schemas ${comparedLabel(listed.length)}:** ${listed
+            .map((name) => comparedName(name, schemas.notFound))
             .join(SEPARATOR)} _(${CONFIG_FILE})_`
         ];
   const others =
@@ -58,6 +61,6 @@ export function schemasMarkdown(schemas: RecordSchemas): string[] {
   ]);
 
   // 3. The lines of a listed schema in no database, a blank line under the two
-  const typos = schemaTypoMarkdown(schemas.inNoDatabase);
+  const typos = schemaTypoMarkdown(schemas.notFound);
   return typos.length === 0 ? lines : [...lines, '', ...typos];
 }

@@ -171,7 +171,7 @@ export function renderReview(
       note: branchNote(headName, record.base.ref)
     }),
     schemasLines(record.schemas),
-    schemaTypoLines(record.schemas.inNoDatabase),
+    schemaTypoLines(record.schemas.notFound),
     [recordCounts(record)],
     listing(record, accepting),
     uncommittedNote(accepting, 'review', headName, record.head.commit),

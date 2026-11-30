@@ -36,6 +36,12 @@ export interface StartedThrowaway {
   url: string;
   /** How to reach it. */
   settings: Settings;
+  /**
+   * The repository digest of the container's image, the `sha256:…` of a pinned name
+   * (`postgres:16-alpine@sha256:…`), as Docker lists it once the container is up; `null` when
+   * Docker lists none, as for an image built locally, or does not say (as of 2026-11-30).
+   */
+  digest: string | null;
   /** Removes the container, whatever state it is in; says nothing and never fails. */
   remove: () => Promise<void>;
 }
@@ -165,6 +171,53 @@ async function logOf(id: string, shell: Shell): Promise<string> {
   return logs.found === 'ran' ? `${logs.stdout}${logs.stderr}`.trim() : '';
 }
 
+// What a repository digest is: `sha256:` and 64 lowercase hexadecimal digits
+const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
+
+// What follows the last `@` of a repo digest entry (`postgres@sha256:…`), or the entry whole when
+// it has none; `undefined` when the entry is no text
+function digestPartOf(entry: unknown): string | undefined {
+  return typeof entry === 'string' ? entry.slice(entry.lastIndexOf('@') + 1) : undefined;
+}
+
+/**
+ * Asks Docker for the repository digest of the image a container runs: the `sha256:…` a person
+ * reads in a pinned name (`postgres:16-alpine@sha256:…`) and on a registry, which the record
+ * keeps (as of 2026-11-30). Docker is asked twice: which image the container runs (its local
+ * id, which stays the same if a tag moves), then that image's repo digests, of which the first
+ * is taken.
+ *
+ * @param id - The container's id.
+ * @param shell - The process's environment, which docker runs with.
+ * @returns The digest (`sha256:` and 64 lowercase hexadecimal digits); `null` when docker is not
+ * there, fails, lists no repo digest (an image built locally has none) or says something that is
+ * no digest.
+ */
+export async function imageDigestOf(id: string, shell: Shell): Promise<string | null> {
+  // 1. The local id of the image the container was started from
+  const container = await quick(['inspect', '--format', '{{.Image}}', id], shell);
+  if (container.found !== 'ran' || container.exit !== 0) return null;
+  const imageId = container.stdout.trim();
+  if (imageId === '') return null;
+
+  // 2. The image's repo digests, as JSON
+  const image = await quick(
+    ['image', 'inspect', '--format', '{{json .RepoDigests}}', imageId],
+    shell
+  );
+  if (image.found !== 'ran' || image.exit !== 0) return null;
+
+  // 3. The first entry's digest, when the answer is a list and the digest is well formed
+  let listed: unknown;
+  try {
+    listed = JSON.parse(image.stdout);
+  } catch {
+    return null;
+  }
+  const first = Array.isArray(listed) ? digestPartOf(listed[0]) : undefined;
+  return first !== undefined && IMAGE_DIGEST.test(first) ? first : null;
+}
+
 /**
  * Starts a throwaway PostgreSQL with Docker. First the containers an earlier run left are removed
  * (those labelled {@link THROWAWAY_LABEL} with the id of a bfloo process that no longer runs, so
@@ -172,8 +225,9 @@ async function logOf(id: string, shell: Shell): Promise<string> {
  * image, labelled with this process's id, with a random password given to docker through its
  * environment (never on its command line), and PostgreSQL's port published on a port Docker picks
  * on `127.0.0.1` alone. It waits for the server to answer, for a minute at most; `docker run` may
- * take several minutes while it pulls the image the first time. Nothing it prints holds the
- * address or the password.
+ * take several minutes while it pulls the image the first time. Once the server answers, it asks
+ * Docker for the repository digest of the container's image (`digest`, as of 2026-11-30). Nothing it prints
+ * holds the address or the password.
  *
  * @param shell - The process's environment, which docker runs with.
  * @param image - The image to start, such as `postgres:16`.
@@ -182,9 +236,9 @@ async function logOf(id: string, shell: Shell): Promise<string> {
  * @param limits.start - The most `docker run` may take.
  * @param limits.port - The most Docker may take to name the port it picked.
  * @param limits.ready - The most the server may take to answer.
- * @returns The database, with the way to remove it; or why there is none, as a problem with the
- * image and what Docker said (`RunProblem`): no Docker, a stopped daemon, an image that can't be
- * pulled or a server that doesn't answer (its container removed).
+ * @returns The database, with its image's digest and the way to remove it; or, when there is none,
+ * a problem with the image and what Docker said (`RunProblem`): no Docker, a stopped daemon, an
+ * image that can't be pulled or a server that doesn't answer (its container removed).
  */
 export async function startThrowaway(
   shell: Shell,
@@ -262,9 +316,12 @@ export async function startThrowaway(
       log
     );
   }
+
+  // 6. The repository digest of the image the container runs, which the record keeps
   return {
     url: `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`,
     settings,
+    digest: await imageDigestOf(id, shell),
     remove
   };
 }

@@ -1791,7 +1791,7 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
         schemas: {
           compared: ['public', 'app'],
           notCompared: ['auth', 'extensions', 'vault'],
-          inNoDatabase: []
+          notFound: []
         }
       })
     );
@@ -1809,10 +1809,23 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
     );
   });
 
-  test('marks a compared schema in no database in the comment’s own way', () => {
+  test('puts the schemas no database has last in the comment, whatever the config listed first', () => {
+    // A config of `pubic`, `public`, `app`: the record keeps the two lists apart
     const comment = commentOf(
       recordOf({
-        schemas: { compared: ['public', 'pubic'], notCompared: [], inNoDatabase: ['pubic'] }
+        schemas: { compared: ['public', 'app'], notCompared: [], notFound: ['pubic'] }
+      })
+    );
+
+    expect(comment).toContain(
+      '**Schemas compared (3):** `public` · `app` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_'
+    );
+  });
+
+  test('marks a listed schema in no database in the comment’s own way', () => {
+    const comment = commentOf(
+      recordOf({
+        schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] }
       })
     );
 
@@ -1825,7 +1838,7 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
   test('says a line for a schema in no database under the schemas lines, with the link', () => {
     const comment = commentOf(
       recordOf({
-        schemas: { compared: ['public', 'pubic'], notCompared: ['app'], inNoDatabase: ['pubic'] }
+        schemas: { compared: ['public'], notCompared: ['app'], notFound: ['pubic'] }
       })
     );
 
@@ -1846,9 +1859,9 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
     const comment = commentOf(
       recordOf({
         schemas: {
-          compared: ['pubic', 'ap'],
+          compared: [],
           notCompared: [],
-          inNoDatabase: ['pubic', 'ap']
+          notFound: ['pubic', 'ap']
         }
       })
     );
@@ -1861,7 +1874,7 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
 
   test('says no such line when every listed schema is in a database', () => {
     const comment = commentOf(
-      recordOf({ schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] } })
+      recordOf({ schemas: { compared: ['public'], notCompared: [], notFound: [] } })
     );
 
     expect(comment).not.toContain('check its spelling');
@@ -1874,7 +1887,7 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
       (_, n) => `schema_${String(n).padStart(2, '0')}`
     );
     const comment = commentOf(
-      recordOf({ schemas: { compared: ['public'], notCompared, inNoDatabase: [] } })
+      recordOf({ schemas: { compared: ['public'], notCompared, notFound: [] } })
     );
     const lines = comment.split('\n');
     const start = lines.findIndex((line) => line.startsWith('_Schemas not compared (40):'));
@@ -1889,7 +1902,7 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
 
   test('leaves the lines out when the record names no schema', () => {
     const comment = commentOf(
-      recordOf({ schemas: { compared: [], notCompared: [], inNoDatabase: [] } })
+      recordOf({ schemas: { compared: [], notCompared: [], notFound: [] } })
     );
 
     expect(comment).not.toContain('Schemas');
@@ -1898,7 +1911,7 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
   test('puts a name with a backtick or Markdown in it in a code span that holds it', () => {
     const comment = commentOf(
       recordOf({
-        schemas: { compared: ['we`ird'], notCompared: ['*bold*', '[x](y)'], inNoDatabase: [] }
+        schemas: { compared: ['we`ird'], notCompared: ['*bold*', '[x](y)'], notFound: [] }
       })
     );
 
