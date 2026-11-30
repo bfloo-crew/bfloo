@@ -1,0 +1,100 @@
+// The Equivalent SQL of the pull request comment (as of 2026-11-30): the script of every change, in
+// an order that runs, as one `sql` block in a closed dropdown, each statement under a comment that
+// names the item it belongs to (`-- Danger 1`), so a reader can match a statement to the item above
+
+import type { RecordChange, ScriptLine } from '../review/types.ts';
+import { foldLines } from './comment-fold.ts';
+import { changeKey, type CommentItems } from './comment-items.ts';
+import { COMMENT_GROUPS, JOB_SUMMARY_WORDS, SQL_NOTE_LINES } from './constants.ts';
+import { codeFence } from './markdown-words.ts';
+import { wordFor } from './plural.ts';
+
+/** One line of the script and the item it is listed under. */
+export interface SqlStatement {
+  /** The statement ending with `;`, or a `--` comment line the script holds. */
+  sql: string;
+  /** The item's label, as the comment numbers it: `Danger 1`, `Added 3`. */
+  label: string;
+}
+
+// The label of each item's changes, by the change's key: the group's word and the item's number
+// in its group, the numbers the groups draw. A change two items hold takes the first's label
+function labelsOf(groups: readonly CommentItems[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const { group, items } of groups) {
+    items.forEach((item, index) => {
+      for (const change of item.changes) {
+        const key = changeKey(change);
+        if (!labels.has(key)) labels.set(key, `${COMMENT_GROUPS[group].singular} ${index + 1}`);
+      }
+    });
+  }
+  return labels;
+}
+
+/**
+ * Pairs each line of the record's script with the item it is for: the item that holds the change
+ * that wrote it. A line of a change no item shows has no place in the comment and is left out.
+ *
+ * @param script - The record's script, in the order it runs (`recordScript`).
+ * @param changes - The record's changes, which the script's lines point into.
+ * @param groups - The comment's groups, whose items hold the changes they stand for.
+ * @returns The statements in the script's order.
+ */
+export function sqlStatements(
+  script: readonly ScriptLine[],
+  changes: readonly RecordChange[],
+  groups: readonly CommentItems[]
+): SqlStatement[] {
+  // 1. Which item each change belongs to
+  const labels = labelsOf(groups);
+
+  // 2. Each line with its item's label, in the script's order
+  return script.flatMap((line): SqlStatement[] => {
+    const change = changes[line.change];
+    const label = change === undefined ? undefined : labels.get(changeKey(change));
+    return label === undefined ? [] : [{ sql: line.sql, label }];
+  });
+}
+
+/**
+ * Draws the Equivalent SQL: a closed dropdown holding one `sql` block. Its first lines are a SQL
+ * comment saying the Bfloo CLI wrote the script from the difference between the two schemas, in
+ * an order that runs, and that it is not what the migrations ran. Then each statement, a
+ * `-- <Group> N` line before the first of each run of statements of one item, a blank line before
+ * each such line, the first included. A script cut to its first statements ends with `-- and 3 more
+ * statements, in this run's job summary` (a code block holds no link).
+ *
+ * @param statements - The script's statements with their items (`sqlStatements`).
+ * @param shown - How many statements to show; the rest are counted.
+ * @returns The lines of the dropdown; none when there is no statement.
+ */
+export function sqlFold(statements: readonly SqlStatement[], shown: number): string[] {
+  // 1. A comment with no statements has no dropdown
+  if (statements.length === 0) return [];
+
+  // 2. The statements shown, a label before the first of each run of one item's
+  const count = Math.min(shown, statements.length);
+  const body: string[] = [];
+  let label: string | undefined;
+  for (const statement of statements.slice(0, count)) {
+    if (statement.label !== label) {
+      body.push('', `-- ${statement.label}`);
+      label = statement.label;
+    }
+    body.push(statement.sql);
+  }
+
+  // 3. What was cut, counted
+  const left = statements.length - count;
+  const more =
+    left === 0
+      ? []
+      : ['', `-- and ${left} more ${wordFor(left, 'statement')}, in ${JOB_SUMMARY_WORDS}`];
+
+  // 4. The dropdown around the block
+  return foldLines('Equivalent SQL', [
+    ...codeFence([...SQL_NOTE_LINES, ...body, ...more], 'sql'),
+    ''
+  ]);
+}

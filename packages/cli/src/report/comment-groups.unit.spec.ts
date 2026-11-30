@@ -1,13 +1,14 @@
-// `groupLines` and `moreLine`: each group as a level-3 title with its icon and count, a level-4
-// heading for each schema, the items as one numbered list whose numbers run through the group, the
-// rule between the judged groups and the plain ones, the lines after the dangers, and the cut
+// `groupLines`: each group as a level-3 title with its icon and count, a level-4 heading for each
+// schema, the items as one numbered list whose numbers run through the group, the rule between the
+// judged groups and the plain ones, the lines after the dangers, and a group that shows only its
+// first items
 
 import { describe, expect, test } from 'bun:test';
 
 import { DANGERS } from '../acceptance/match.fixtures.ts';
 import { recordOf } from '../review/review.fixtures.ts';
 import type { RecordFinding } from '../review/types.ts';
-import { groupLines, moreLine } from './comment-groups.ts';
+import { groupLines } from './comment-groups.ts';
 import type { CommentItem, CommentItems } from './comment-items.ts';
 import type { CommentGroup } from './types.ts';
 
@@ -21,7 +22,7 @@ function title(icon: string, alt: string, words: string): string {
 
 // An item with the given text in a schema, and notes under it
 function item(text: string, schema = 'public', notes: string[] = []): CommentItem {
-  return { schema, text, notes };
+  return { schema, text, notes, changes: [] };
 }
 
 // A group with items of the given texts, all in the one schema
@@ -47,22 +48,13 @@ function acceptedFinding(): RecordFinding {
   return one;
 }
 
-// Room for any list a test draws
-const ROOM = 60000;
-
-describe('moreLine', () => {
-  test('counts the items a cut leaves out and says the record holds them', () => {
-    expect(moreLine(12)).toBe('- and 12 more, see the review record');
-  });
-});
-
 describe('groupLines', () => {
   test('draws nothing for no group', () => {
-    expect(groupLines([], '0.0.0-dev', ROOM, [])).toEqual([]);
+    expect(groupLines([], '0.0.0-dev', {}, [])).toEqual([]);
   });
 
   test('draws a group as its title, the heading of its schema and its numbered items', () => {
-    expect(groupLines([group('danger', 'One.', 'Two.')], '0.0.0-dev', ROOM, [])).toEqual([
+    expect(groupLines([group('danger', 'One.', 'Two.')], '0.0.0-dev', {}, [])).toEqual([
       title('danger', 'Danger', '2 Dangers'),
       '',
       '#### Changes to `public` schema',
@@ -78,7 +70,7 @@ describe('groupLines', () => {
     const lines = groupLines(
       [group('warning', 'One.'), group('note', 'A.', 'B.'), group('added', 'X.')],
       '0.0.0-dev',
-      ROOM,
+      {},
       []
     );
 
@@ -103,7 +95,7 @@ describe('groupLines', () => {
         }
       ],
       '0.0.0-dev',
-      ROOM,
+      {},
       []
     );
 
@@ -128,7 +120,7 @@ describe('groupLines', () => {
 
   test('indents a note as far as its item’s words start, for a number of two digits too', () => {
     const items = Array.from({ length: 11 }, (_, n) => item(`Item ${n + 1}.`, 'public', ['Note.']));
-    const lines = groupLines([{ group: 'danger', items }], '0.0.0-dev', ROOM, []);
+    const lines = groupLines([{ group: 'danger', items }], '0.0.0-dev', {}, []);
 
     expect(lines).toContain('9. Item 9.');
     expect(lines).toContain('   - Note.');
@@ -141,7 +133,7 @@ describe('groupLines', () => {
     const lines = groupLines(
       [group('danger', 'A.', 'B.'), group('warning', 'C.')],
       '0.0.0-dev',
-      ROOM,
+      {},
       []
     );
 
@@ -152,7 +144,7 @@ describe('groupLines', () => {
     const lines = groupLines(
       [{ group: 'note', items: [item('A.', 'we`ird')] }],
       '0.0.0-dev',
-      ROOM,
+      {},
       []
     );
 
@@ -163,7 +155,7 @@ describe('groupLines', () => {
     const lines = groupLines(
       [group('note', 'A.'), group('removed', 'B.'), group('changed', 'C.'), group('added', 'D.')],
       '0.0.0-dev',
-      ROOM,
+      {},
       []
     );
 
@@ -175,10 +167,10 @@ describe('groupLines', () => {
 
   test('puts no rule when the plain groups come first, or when there are none', () => {
     expect(
-      groupLines([group('removed', 'B.'), group('added', 'D.')], '0.0.0-dev', ROOM, [])
+      groupLines([group('removed', 'B.'), group('added', 'D.')], '0.0.0-dev', {}, [])
     ).not.toContain('---');
     expect(
-      groupLines([group('danger', 'A.'), group('note', 'B.')], '0.0.0-dev', ROOM, [])
+      groupLines([group('danger', 'A.'), group('note', 'B.')], '0.0.0-dev', {}, [])
     ).not.toContain('---');
   });
 
@@ -186,15 +178,15 @@ describe('groupLines', () => {
     const accepted: CommentItem = { ...item('A.'), finding: acceptedFinding() };
 
     expect(
-      groupLines([{ group: 'danger', items: [accepted, item('B.')] }], '0.0.0-dev', ROOM, [])[0]
+      groupLines([{ group: 'danger', items: [accepted, item('B.')] }], '0.0.0-dev', {}, [])[0]
     ).toEndWith('</picture> 2 Dangers, 1 accepted');
-    expect(
-      groupLines([{ group: 'danger', items: [accepted] }], '0.0.0-dev', ROOM, [])[0]
-    ).toEndWith('</picture> 1 Danger, 1 accepted');
+    expect(groupLines([{ group: 'danger', items: [accepted] }], '0.0.0-dev', {}, [])[0]).toEndWith(
+      '</picture> 1 Danger, 1 accepted'
+    );
   });
 
   test('draws what follows the dangers right after that group and nowhere else', () => {
-    const lines = groupLines([group('danger', 'A.'), group('warning', 'B.')], '0.0.0-dev', ROOM, [
+    const lines = groupLines([group('danger', 'A.'), group('warning', 'B.')], '0.0.0-dev', {}, [
       '**Next:** fix the danger.',
       ''
     ]);
@@ -207,67 +199,87 @@ describe('groupLines', () => {
   });
 
   test('reads the icons at the ref of the version', () => {
-    expect(groupLines([group('danger', 'A.')], '0.1.0', ROOM, [])[0]).toContain('/v0.1.0/assets/');
+    expect(groupLines([group('danger', 'A.')], '0.1.0', {}, [])[0]).toContain('/v0.1.0/assets/');
   });
 
-  describe('the cut', () => {
-    // An item as long as a finding of a long table's name
-    const long = (n: number) => item(`${'x'.repeat(200)} ${n}.`);
+  describe('a group that shows only its first items', () => {
+    // A group of five items
+    const five = group('danger', 'A.', 'B.', 'C.', 'D.', 'E.');
 
-    test('keeps the leading items that fit and counts the rest, the title’s count whole', () => {
-      const items = Array.from({ length: 100 }, (_, n) => long(n));
-      const lines = groupLines([{ group: 'danger', items }], '0.0.0-dev', 5000, []);
-      const numbered = lines.filter((line) => /^\d+\. /.test(line));
+    test('keeps the leading items and counts the rest, the title’s count whole', () => {
+      const lines = groupLines([five], '0.0.0-dev', { danger: 2 }, []);
 
-      expect(lines[0]).toEndWith('100 Dangers');
-      expect(numbered.length).toBeLessThan(100);
-      expect(numbered.length).toBeGreaterThan(0);
-      expect(numbered[0]).toStartWith('1. x');
-      expect(lines.at(-2)).toBe(moreLine(100 - numbered.length));
-      expect(lines.join('\n').length).toBeLessThanOrEqual(5000);
+      expect(lines[0]).toEndWith('5 Dangers');
+      expect(lines.filter((line) => /^\d+\. /.test(line))).toEqual(['1. A.', '2. B.']);
+      expect(lines.slice(-2)).toEqual(["- and 3 more, in this run's job summary", '']);
     });
 
-    test('shows the title and the count only of every group after the one that was cut', () => {
-      const items = Array.from({ length: 100 }, (_, n) => long(n));
+    test('links the count to the run when its address is given', () => {
       const lines = groupLines(
-        [{ group: 'danger', items }, group('warning', 'W1.', 'W2.'), group('added', 'A1.')],
+        [five],
         '0.0.0-dev',
-        5000,
+        { danger: 4 },
+        [],
+        'https://github.com/o/r/actions/runs/7'
+      );
+
+      expect(lines.slice(-2)).toEqual([
+        "- and 1 more, in [this run's job summary](https://github.com/o/r/actions/runs/7)",
+        ''
+      ]);
+    });
+
+    test('shows the title and the count alone when it shows none, with no heading of a schema', () => {
+      const lines = groupLines([five], '0.0.0-dev', { danger: 0 }, []);
+
+      expect(lines).toEqual([
+        title('danger', 'Danger', '5 Dangers'),
+        '',
+        "- and 5 more, in this run's job summary",
+        ''
+      ]);
+    });
+
+    test('cuts a group by its own name and leaves the others whole', () => {
+      const lines = groupLines(
+        [five, group('warning', 'W1.', 'W2.')],
+        '0.0.0-dev',
+        { warning: 1 },
         []
       );
 
-      expect(lines.some((line) => line.endsWith('2 Warnings'))).toBe(true);
-      expect(lines.some((line) => line.endsWith('1 Added'))).toBe(true);
-      expect(lines).not.toContain('1. W1.');
-      expect(lines).toContain('- and 2 more, see the review record');
-      expect(lines).toContain('- and 1 more, see the review record');
+      expect(lines.filter((line) => /^\d+\. /.test(line))).toEqual([
+        '1. A.',
+        '2. B.',
+        '3. C.',
+        '4. D.',
+        '5. E.',
+        '1. W1.'
+      ]);
+      expect(lines).toContain("- and 1 more, in this run's job summary");
     });
 
-    test('never cuts what follows the dangers, which comes off the room first', () => {
-      const items = Array.from({ length: 100 }, (_, n) => long(n));
-      // Lines so long that items filling the room without them would push the whole past it
-      const after = [`**Next:** ${'y'.repeat(2500)}`, ''];
-      const lines = groupLines([{ group: 'danger', items }], '0.0.0-dev', 5000, after);
-
-      expect(lines).toContain(after[0] ?? '');
-      expect(lines.join('\n').length).toBeLessThanOrEqual(5000);
-    });
-
-    test('says nothing of more when everything fits', () => {
-      const lines = groupLines([group('danger', 'A.', 'B.')], '0.0.0-dev', ROOM, []);
-
-      expect(lines.join('\n')).not.toContain('more, see the review record');
-    });
-
-    test('draws no heading for a schema none of whose items fit', () => {
+    test('draws no heading for a schema none of whose items are shown', () => {
       const items = [
-        ...Array.from({ length: 30 }, (_, n) => ({ ...long(n), schema: 'a' })),
-        ...Array.from({ length: 30 }, (_, n) => ({ ...long(n), schema: 'b' }))
+        { ...item('A1.'), schema: 'a' },
+        { ...item('B1.'), schema: 'b' }
       ];
-      const lines = groupLines([{ group: 'danger', items }], '0.0.0-dev', 4000, []);
+      const lines = groupLines([{ group: 'danger', items }], '0.0.0-dev', { danger: 1 }, []);
 
       expect(lines).toContain('#### Changes to `a` schema');
       expect(lines).not.toContain('#### Changes to `b` schema');
+    });
+
+    test('never cuts what follows the dangers', () => {
+      const lines = groupLines([five], '0.0.0-dev', { danger: 0 }, ['**Next:** fix them.', '']);
+
+      expect(lines).toContain('**Next:** fix them.');
+    });
+
+    test('says nothing of more when every item is shown', () => {
+      const lines = groupLines([five], '0.0.0-dev', { danger: 5 }, []);
+
+      expect(lines.join('\n')).not.toContain('more, in');
     });
   });
 });

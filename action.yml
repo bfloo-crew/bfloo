@@ -207,12 +207,14 @@ runs:
         HEAD_BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || '' }}
         BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
-        # 1. Where the comment and the record go, a folder of the run's own
+        # 1. Where the comment, the summary and the record go, a folder of the run's own
         out="$(mktemp -d "$RUNNER_TEMP/bfloo-review.XXXXXX")"
         echo "comment=$out/comment.md" >> "$GITHUB_OUTPUT"
+        echo "summary=$out/summary.md" >> "$GITHUB_OUTPUT"
         echo "record=$out/record.json" >> "$GITHUB_OUTPUT"
 
         # 2. The arguments; an option left empty is left out. The pull request's two branch names
@@ -220,15 +222,18 @@ runs:
         # branches and links them. The head branch is empty on an event that is no pull request
         # and for a fork's pull request (its branch is in the fork, not in this repository), and
         # the base branch on an event that is no pull request: the commits are shown then. The
-        # address is passed only when it has the shape the CLI links from (`REPOSITORY_URL` in
-        # `packages/cli/src/report/constants.ts`), so a host the CLI would refuse (an underscore
-        # in its name) leaves the names unlinked and never fails the review over a link
+        # addresses (the repository's, and the run's, which the comment's cut lists link to as
+        # the run's job summary) are passed only when they have the shape the CLI links from
+        # (`REPOSITORY_URL` in `packages/cli/src/report/constants.ts`), so a host the CLI would
+        # refuse (an underscore in its name) leaves the names unlinked and never fails the review
+        # over a link. The comment is cut to GitHub's limit; the summary is the same text whole
         url_shape='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$'
         args=(review --migrate "$MIGRATE" --time-limit "$TIME_LIMIT"
-          --comment "$out/comment.md" --record "$out/record.json")
+          --comment "$out/comment.md" --summary "$out/summary.md" --record "$out/record.json")
         if [ -n "$HEAD_BRANCH" ]; then args+=(--head-branch "$HEAD_BRANCH"); fi
         if [ -n "$BASE_BRANCH" ]; then args+=(--base-branch "$BASE_BRANCH"); fi
         if [[ "$REPOSITORY_URL" =~ $url_shape ]]; then args+=(--repository-url "$REPOSITORY_URL"); fi
+        if [[ "$RUN_URL" =~ $url_shape ]]; then args+=(--run-url "$RUN_URL"); fi
         if [ -n "$BASE" ]; then args+=(--base "$BASE"); fi
         if [ -n "$HEAD" ]; then args+=(--head "$HEAD"); fi
         if [ -n "$INSTALL" ]; then args+=(--install "$INSTALL"); fi
@@ -253,7 +258,8 @@ runs:
         # instead. The last lines
         # of stderr go in a code block, with backticks removed so the text can't end it: forty, so
         # an error that shows twenty lines of a failed command's output keeps its summary on top.
-        # The error says its own next step (the `Next:` line of its text), so none is added
+        # The error says its own next step (the `Next:` line of its text), so none is added. The
+        # job summary has the same text, as the review wrote no summary either
         if [ "$code" -ne 0 ] && [ ! -s "$out/comment.md" ]; then
           {
             echo "$MARKER"
@@ -263,18 +269,21 @@ runs:
             tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
             echo '```'
           } > "$out/comment.md"
+          cp "$out/comment.md" "$out/summary.md"
         fi
 
+    # The summary the review wrote, the comment's whole text (the comment itself is cut to fit
+    # GitHub's limit), or the fallback text above for a review that could not be made
     - name: Write the job summary
       if: ${{ !cancelled() }}
       shell: bash
       env:
-        COMMENT_FILE: ${{ steps.review.outputs.comment }}
+        SUMMARY_FILE: ${{ steps.review.outputs.summary }}
       run: |
         set -euo pipefail
-        # The comment's Markdown, when the review got far enough to write it
-        if [ -n "$COMMENT_FILE" ] && [ -s "$COMMENT_FILE" ]; then
-          cat "$COMMENT_FILE" >> "$GITHUB_STEP_SUMMARY"
+        # The summary's Markdown, when the review got far enough to write one
+        if [ -n "$SUMMARY_FILE" ] && [ -s "$SUMMARY_FILE" ]; then
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
         fi
 
     - name: Comment on the pull request

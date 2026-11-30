@@ -32,8 +32,8 @@ On each run, in your job:
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary, and as a JSON record, and fails the job when a finding is a `danger` no entry
-   accepts. The dangers are the steps that lose data or can fail a deploy:
+   the job summary (the comment's whole text, which the comment is cut to fit), and as a JSON
+   record, and fails the job when a finding is a `danger` no entry accepts. The dangers are the steps that lose data or can fail a deploy:
    [Findings](findings.md) lists them all, with the safe way to write each step. Constraint, index
    and partition changes are warnings or notes, never dangers: see [Findings](findings.md).
 
@@ -42,17 +42,19 @@ On each run, in your job:
 
 ## What the comment looks like
 
-The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: a
+The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes (the
+job summary is the same text whole, which `--summary` writes): a
 banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
 warning box when the config lists a schema no migration makes or the pull request moves a git
 submodule, the findings and the changes in groups (Dangers, Warnings, Notes, then Removed,
 Changed and Added), each numbered and under the schema it is in, what to do next with the entries
-to copy folded away, and below a rule the schemas compared and the ones not, a line in italics
-saying what was checked and what was not and which PostgreSQL the migrations were replayed on,
-and, when the pull request adds references into schemas not compared, those in a folded block
-([References not checked](review.md#references-not-checked)) and, when tables were left out of the
-comparison, `Tables not compared` in another. The Action gives the Bfloo CLI the pull request's
-head and base branch names and the repository's address (`--head-branch`, `--base-branch` and
+to copy folded away, and below a rule three closed dropdowns: the Equivalent SQL of every change,
+in an order that runs; when the pull request adds references into schemas not compared, those,
+grouped by what they refer to ([References not checked](review.md#references-not-checked)); and
+"What was checked", which says what was and was not compared, how many references and which tables
+were left out, what a pass speaks for and how the review was run (the PostgreSQL, the image, the
+two commits and the Bfloo CLI's version). The Action gives the Bfloo CLI the pull request's head
+and base branch names and the repository's address (`--head-branch`, `--base-branch` and
 `--repository-url`), which the compared line names and links; the address only when it is a plain
 `http` or `https` address, and the head branch only when it is in your repository, so the line
 never links a page that is not there (it shows the head's commit then). For a pull request that
@@ -91,18 +93,67 @@ dangers:
 
 ---
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+<details>
+<summary>Equivalent SQL</summary>
 
-_Schemas not compared (1): `drizzle`_
+```sql
+-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.
+-- These are not the statements the migrations ran.
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+-- Danger 1
+ALTER TABLE public.users DROP COLUMN nickname;
+```
+
+</details>
+
+<details>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+
+#### 1 schema compared
+
+- `public`
+
+#### 1 schema not compared
+
+- `drizzle`
+
+#### Checked
+
+- tables
+- columns
+- constraints
+- indexes
+- enum types
+
+#### Not checked
+
+- views
+- functions
+- triggers
+- sequences
+- policies
+- roles
+- grants
+- rows
+
+#### How it was run
+
+- PostgreSQL 16.15, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
+- Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
+- Bfloo CLI 0.1.0
+
+</details>
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text. The images are read from this
-repository, at the tag of the release the Action runs; where they do not load (a reader who cannot
-see this repository), the sentence under the banner says the verdict in words.
+push edits the one comment. The job summary holds the same text, whole: a comment that is too long
+for GitHub is cut from its end, each list it cuts ending with the number it leaves out and a link to
+the run's job summary, where the rest is
+([when the comment is too long](review.md#when-the-comment-is-too-long)). The images are read from
+this repository, at the tag of the release the Action runs; where they do not load (a reader who
+cannot see this repository), the sentence under the banner says the verdict in words.
 
 A pull request can accept a danger itself, by adding an entry to `bfloo/accepted-dangers.yaml`, and
 the entry above is what to add. The Action reads the file as the pull request's head commit holds
@@ -115,7 +166,7 @@ counts only the new entries (and is left out when there is none), and a line of 
 many dangers are accepted by an entry from before the pull request, so the reviewer checks that
 the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
 
-```text
+````text
 <!-- bfloo:review -->
 <picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted.svg" width="720" height="48" alt="bfloo review passed with dangers accepted"></picture>
 
@@ -134,13 +185,59 @@ the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) show
 
 ---
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+<details>
+<summary>Equivalent SQL</summary>
 
-_Schemas not compared (1): `drizzle`_
+```sql
+-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.
+-- These are not the statements the migrations ran.
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+-- Danger 1
+ALTER TABLE public.users DROP COLUMN nickname;
 ```
+
+</details>
+
+<details>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+
+#### 1 schema compared
+
+- `public`
+
+#### 1 schema not compared
+
+- `drizzle`
+
+#### Checked
+
+- tables
+- columns
+- constraints
+- indexes
+- enum types
+
+#### Not checked
+
+- views
+- functions
+- triggers
+- sequences
+- policies
+- roles
+- grants
+- rows
+
+#### How it was run
+
+- PostgreSQL 16.15, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
+- Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
+- Bfloo CLI 0.1.0
+
+</details>
+````
 
 The banner is amber with an exclamation mark, not the green tick of a pass, as a pass someone should know the cost of. A reason is text a
 person wrote, so the comment shows it literally: it can't add a heading, a link or a mention (an

@@ -279,7 +279,7 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 `comment.md` is what the GitHub Action posts on the pull request:
 
-```text
+````text
 <!-- bfloo:review -->
 <picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
@@ -295,15 +295,84 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 **Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
-...
+<details>
+<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
+
+```yaml
+dangers:
+  # Danger 1
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
 ```
+
+</details>
+
+---
+
+<details>
+<summary>Equivalent SQL</summary>
+
+```sql
+-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.
+-- These are not the statements the migrations ran.
+
+-- Danger 1
+ALTER TABLE public.users DROP COLUMN nickname;
+```
+
+</details>
+
+<details>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+
+#### 1 schema compared
+
+- `public`
+
+#### 1 schema not compared
+
+- `drizzle`
+
+#### Checked
+
+- tables
+- columns
+- constraints
+- indexes
+- enum types
+
+#### Not checked
+
+- views
+- functions
+- triggers
+- sequences
+- policies
+- roles
+- grants
+- rows
+
+#### How it was run
+
+- PostgreSQL 16.15, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Schemas compared, from `schemas` in `bfloo/config.yaml`
+- Commits `6987068` and `6791f70`
+- Bfloo CLI 0.1.0
+
+</details>
+````
 
 On GitHub it shows as a banner and a sentence that say the verdict, a line of what was compared
 (the two commits, as no branch was named), and the findings numbered in groups, so the dangers are
-the first thing a reviewer sees; under them the entry to copy is folded away. Below a rule come the
-schemas compared and those not (`public`, and `drizzle`, which the config does not list), a line in
-italics that says what was checked and what was not, and, when there are any, the references into
-schemas not compared and the tables left out of the comparison, each folded.
+the first thing a reviewer sees; under them the entry to copy is folded away. Below a rule come
+three dropdowns, closed until opened: the SQL of the change, the Bfloo CLI's own, written from the
+two schemas (`public`, and `drizzle`, which the config does not list, is not compared); the
+references into schemas not compared, when the change adds any; and what was checked, which names
+the schemas, the tables left out, what was and was not checked, and how the review was run.
 [`bfloo review`](review.md#the-pull-request-comment) describes each part.
 
 `record.json` is the same review for programs. Its start and end:

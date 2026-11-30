@@ -372,10 +372,17 @@ describePostgres("the run's server", () => {
         '\n**Passed:** nothing destructive or risky found in tables, columns, constraints, indexes and enum types.\n'
       );
       expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
-        `_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}\n(BFLOO_REPLAY_DATABASE_URL)._\n`
+        `<summary>What was checked: 1 of 1 schema, on PostgreSQL ${MASKED_VERSION}</summary>`
+      );
+      expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
+        `#### How it was run\n\n- PostgreSQL ${MASKED_VERSION}, the version of the database given in \`BFLOO_REPLAY_DATABASE_URL\`\n- On the database given in \`BFLOO_REPLAY_DATABASE_URL\`\n`
       );
       expect(readFileSync(comment, 'utf8')).toContain(
         `${titleOf('added', 'Added', '1 Added')}\n\n#### Changes to \`public\` schema\n\n1. Table **\`posts\`** added.\n`
+      );
+      // The Equivalent SQL, the statement written by the Bfloo CLI under its item
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '<summary>Equivalent SQL</summary>\n\n```sql\n-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.\n-- These are not the statements the migrations ran.\n\n-- Added 1\nCREATE TABLE public.posts ('
       );
 
       const written = JSON.parse(readFileSync(record, 'utf8'));
@@ -624,6 +631,90 @@ describePostgres("the run's server", () => {
       );
     });
 
+    test('writes the whole text to the summary file, the comment’s own when nothing is cut, and says it (as of 2026-11-30)', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const summary = join(out, 'summary.md');
+
+      const outcome = await review(
+        argsOf('--comment', comment, '--summary', summary),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toEndWith(
+        `\n  Wrote the comment to ${comment}.\n  Wrote the summary to ${summary}.\n`
+      );
+      expect(readFileSync(summary, 'utf8')).toBe(readFileSync(comment, 'utf8'));
+      expect(readFileSync(summary, 'utf8')).toContain('<summary>Equivalent SQL</summary>');
+    });
+
+    test('cuts the comment to the limit but not the summary, and links the cut lists to --run-url', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const summary = join(out, 'summary.md');
+      const runUrl = 'https://github.com/o/r/actions/runs/1';
+      // A migration making so many tables that the comment passes GitHub's limit
+      const tables = Array.from(
+        { length: 1200 },
+        (_, number) =>
+          `CREATE TABLE a_table_with_a_long_name_to_fill_the_comment_${number} (id integer PRIMARY KEY);`
+      ).join('\n');
+
+      const outcome = await review(
+        argsOf('--comment', comment, '--summary', summary, '--run-url', runUrl),
+        changingWith(tables),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(readFileSync(comment, 'utf8').length).toBeLessThanOrEqual(65_536);
+      expect(readFileSync(summary, 'utf8').length).toBeGreaterThan(65_536);
+      expect(readFileSync(comment, 'utf8')).toContain(`[this run's job summary](${runUrl})`);
+    });
+
+    test('writes the summary alone when no comment is asked for', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const summary = join(out, 'summary.md');
+
+      const outcome = await review(
+        argsOf('--summary', summary),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(readFileSync(summary, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
+    });
+
+    test('refuses a run’s address that is not a web address, and one file for the summary and the comment, as wrong calls', async () => {
+      const { connection } = await freshDatabase();
+
+      const address = await review(
+        argsOf('--run-url', 'github.com/o/r/actions/runs/1'),
+        addingATable(),
+        shellOf(connection)
+      );
+      const same = await review(
+        argsOf('--comment', 'out.md', '--summary', 'out.md'),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(address.exitCode).toBe(2);
+      expect(address.stderr).toContain(
+        "--run-url must be the run's web address, such as https://github.com/owner/repo/actions/runs/1, not 'github.com/o/r/actions/runs/1'"
+      );
+      expect(same.exitCode).toBe(2);
+      expect(same.stderr).toContain(
+        '--comment and --summary name the same file: the second would replace the first'
+      );
+    });
+
     test('shows HEAD as it is when HEAD is detached', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATable();
@@ -733,15 +824,16 @@ describePostgres("the run's server", () => {
       ]);
       expect(readFileSync(comment, 'utf8')).toContain(
         [
-          '<summary>References not checked, as their schemas are not compared: 1 this change adds</summary>',
+          '<summary>1 new reference into schemas not compared</summary>',
           '',
-          '- **`ext`** (1)',
-          '  - `accounts`',
-          '    - `id`',
-          '      - `public.users.account_id`: foreign key `users_account_id_fkey`',
+          '- **`ext.accounts.id`**',
+          '  - foreign key `users_account_id_fkey` on column `public.users.account_id`',
           '',
           '</details>'
         ].join('\n')
+      );
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '#### 1 reference into schemas not compared\n\n- 1 new in this change, listed in the dropdown above\n'
       );
       expect(JSON.parse(readFileSync(record, 'utf8')).references).toEqual([
         {
@@ -992,19 +1084,73 @@ describePostgres(
             '',
             '---',
             '',
-            '**Schemas compared (1):** `public` _(bfloo/config.yaml)_',
+            '<details>',
+            '<summary>Equivalent SQL</summary>',
             '',
-            '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-            `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}`,
-            '(BFLOO_REPLAY_DATABASE_URL)._',
+            '```sql',
+            '-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.',
+            '-- These are not the statements the migrations ran.',
+            '',
+            '-- Warning 1',
+            'ALTER TABLE public.clinic DROP CONSTRAINT clinic_name_key;',
+            '',
+            '-- Added 1',
+            "ALTER TYPE public.appointment_status ADD VALUE 'NO_SHOW' AFTER 'DONE';",
+            '',
+            '-- Danger 1',
+            'ALTER TYPE public.staff_role RENAME TO staff_role_old;',
+            "CREATE TYPE public.staff_role AS ENUM ('VET', 'NURSE');",
+            "ALTER TABLE public.staff ALTER COLUMN role DROP DEFAULT, ALTER COLUMN role TYPE public.staff_role USING role::text::public.staff_role, ALTER COLUMN role SET DEFAULT 'VET'::public.staff_role;",
+            '',
+            '-- Note 1',
+            'CREATE INDEX pet_species_idx ON public.pet USING btree (species);',
+            '',
+            '-- Warning 2',
+            'ALTER TABLE public.pet ADD CONSTRAINT pet_clinic_id_fkey FOREIGN KEY (clinic_id) REFERENCES public.clinic(id) ON DELETE CASCADE;',
+            '',
+            '-- Danger 1',
+            'DROP TYPE public.staff_role_old;',
+            '```',
+            '',
+            '</details>',
             '',
             '<details>',
-            '<summary>Tables not compared (1)</summary>',
+            `<summary>What was checked: 1 of 1 schema, on PostgreSQL ${MASKED_VERSION}</summary>`,
             '',
-            'bfloo did not compare these tables.',
+            '#### 1 schema compared',
             '',
-            "- `schema_migrations`: named as a migration tool's own table (Rails, golang-migrate, dbmate or",
-            '  Ecto).',
+            '- `public`',
+            '',
+            '#### 1 table not compared',
+            '',
+            "- `schema_migrations`, a migration tool's own table",
+            '',
+            '#### Checked',
+            '',
+            '- tables',
+            '- columns',
+            '- constraints',
+            '- indexes',
+            '- enum types',
+            '',
+            '#### Not checked',
+            '',
+            '- views',
+            '- functions',
+            '- triggers',
+            '- sequences',
+            '- policies',
+            '- roles',
+            '- grants',
+            '- rows',
+            '',
+            '#### How it was run',
+            '',
+            `- PostgreSQL ${MASKED_VERSION}, the version of the database given in \`BFLOO_REPLAY_DATABASE_URL\``,
+            '- On the database given in `BFLOO_REPLAY_DATABASE_URL`',
+            '- Schemas compared, from `schemas` in `bfloo/config.yaml`',
+            `- Commits \`${shortOf(repo, 'main')}\` and \`${shortOf(repo, 'main~1')}\``,
+            '- Bfloo CLI 0.0.0-dev',
             '',
             '</details>'
           )
@@ -1139,9 +1285,8 @@ describePostgres(
           shellOf(connection)
         );
 
-        // The scope line is wrapped, so the sentence may break at any of its spaces
-        expect(maskedVersion(readFileSync(comment, 'utf8')).replaceAll('\n', ' ')).toContain(
-          `Replayed on PostgreSQL ${MASKED_VERSION} (--engine-version)._`
+        expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
+          `\n- PostgreSQL ${MASKED_VERSION}, from \`--engine-version\`\n`
         );
         expect(Object.keys(JSON.parse(readFileSync(record, 'utf8'))).sort()).toEqual([
           'base',
@@ -1345,10 +1490,8 @@ describePostgres(
 
         await review(argsOf('--comment', comment), repo, shellOf(connection));
 
-        const written = readFileSync(comment, 'utf8').replace(/(?<!\n)\n(?!\n)/g, ' ');
-
-        expect(written).toContain(
-          `(BFLOO_REPLAY_DATABASE_URL)._\n\nℹ️ \`bfloo/config.yaml\` names the image \`supabase/postgres:17.12.0.002\` for \`main\`; the run used the database given in \`BFLOO_REPLAY_DATABASE_URL\`, so the image was not used. [Every config option](${MANUAL_FOLDER}config.md)\n`
+        expect(readFileSync(comment, 'utf8')).toContain(
+          '- On the database given in `BFLOO_REPLAY_DATABASE_URL`\n- Image `supabase/postgres:17.12.0.002` not used: `image` in `bfloo/config.yaml` names it for `main`, but a database was given\n'
         );
       });
 
@@ -1369,8 +1512,8 @@ describePostgres(
           shellOf(second.connection)
         );
 
-        expect(readFileSync(asked, 'utf8')).not.toContain('the image was not used');
-        expect(readFileSync(unnamed, 'utf8')).not.toContain('the image was not used');
+        expect(readFileSync(asked, 'utf8')).not.toContain(' not used: ');
+        expect(readFileSync(unnamed, 'utf8')).not.toContain(' not used: ');
       });
 
       test('names every database that names the image in that note', async () => {
@@ -1443,7 +1586,10 @@ describePostgres(
           `\n  Replayed on PostgreSQL ${version} (BFLOO_REPLAY_DATABASE_URL).\n\n`
         );
         expect(readFileSync(comment, 'utf8')).toContain(
-          ` Replayed on PostgreSQL ${version}\n(BFLOO_REPLAY_DATABASE_URL)._\n`
+          `<summary>What was checked: 1 of 1 schema, on PostgreSQL ${version}</summary>`
+        );
+        expect(readFileSync(comment, 'utf8')).toContain(
+          `- PostgreSQL ${version}, the version of the database given in \`BFLOO_REPLAY_DATABASE_URL\`\n`
         );
         expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toBe(version);
       });
@@ -1720,8 +1866,10 @@ describePostgres("the run's server", () => {
         `\n  ⚠ ${WARNING}\n  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).\n\n`
       );
       expect(outcome.stdout.split('git submodules')).toHaveLength(2);
-      expect(readFileSync(comment, 'utf8')).toContain(`\n\n_⚠️ ${WARNING.slice(0, 40)}`);
-      expect(readFileSync(comment, 'utf8').split('git submodules')).toHaveLength(2);
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '\n- rows\n- migrations inside a git submodule: the replay does not check submodules out\n'
+      );
+      expect(readFileSync(comment, 'utf8').split('git submodule')).toHaveLength(2);
       expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(true);
     });
 
@@ -4050,22 +4198,25 @@ describePostgres("the run's server", () => {
       );
     });
 
-    test('says the comment’s line for a listed schema no database has, under its Schemas lines', async () => {
+    test('says a listed schema no database has as not found in what was checked, apart from the one compared', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATableWith(schemasConfigOf('public, pubic'));
       const comment = join(tempFolder(), 'comment.md');
 
       await review(argsOf('--comment', comment), repo, shellOf(connection));
 
-      expect(readFileSync(comment, 'utf8')).toContain(
+      expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
         [
-          '**Schemas compared (2):** `public` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_',
+          `<summary>What was checked: 1 of 1 schema, on PostgreSQL ${MASKED_VERSION}</summary>`,
           '',
-          "⚠️ '`pubic`' is in `bfloo/config.yaml` but in none of the databases: check its spelling.",
+          '#### 1 schema compared',
           '',
-          `[Every config option](${MANUAL_FOLDER}config.md)`,
+          '- `public`',
           '',
-          '_Checked:'
+          '#### 1 schema not found',
+          '',
+          '- `pubic`',
+          ''
         ].join('\n')
       );
     });

@@ -47,6 +47,7 @@ import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
 import { recordReferencesOf } from '../../review/references.ts';
 import { schemasOf } from '../../review/schemas.ts';
+import { recordScript } from '../../review/sql-script.ts';
 import { optionsOf, REVIEW_OPTIONS } from './options.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
@@ -108,10 +109,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // What the footer adds: where the major came from, and, only when the config gave the image, the
-  // image it started the throwaway from, or, for a database given, a note that it was not used
+  // image it started the throwaway from, or, for a database given, a note that it was not used;
+  // the variable that gives a database, which the comment names where one was given
   const source = majorSourceWords(major.expected);
   const fromConfig = image.found === 'config' ? image : undefined;
   const notes: FooterNotes = {
+    variable: DATABASE_VARIABLE,
     ...(source === undefined ? {} : { source }),
     ...(fromConfig === undefined || given ? {} : { image: fromConfig.image }),
     ...(fromConfig === undefined || !given
@@ -285,16 +288,29 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 13. The files asked for, only now that there is something to write; each is tried, and one that
   // can't be written is a problem naming its path, beside the files that were
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
-  if (options.comment !== undefined) {
-    wanted.push({
-      kind: 'comment',
-      path: options.comment,
-      text: commentOf(record, { ...accepting, file: acceptedFile.path }, notes, {
+  // The script of the changes' SQL, made once for the comment and the summary
+  const script = recordScript(record, judged.snapshots);
+  const commentWith = (whole: boolean): string =>
+    commentOf(
+      record,
+      { ...accepting, file: acceptedFile.path },
+      notes,
+      {
         ...(options.headBranch === undefined ? {} : { headBranch: options.headBranch }),
         ...(options.baseBranch === undefined ? {} : { baseBranch: options.baseBranch }),
         ...(options.repositoryUrl === undefined ? {} : { repositoryUrl: options.repositoryUrl })
-      })
-    });
+      },
+      {
+        script,
+        ...(options.runUrl === undefined ? {} : { runUrl: options.runUrl }),
+        whole
+      }
+    );
+  if (options.comment !== undefined) {
+    wanted.push({ kind: 'comment', path: options.comment, text: commentWith(false) });
+  }
+  if (options.summary !== undefined) {
+    wanted.push({ kind: 'summary', path: options.summary, text: commentWith(true) });
   }
   if (options.record !== undefined) {
     wanted.push({
@@ -357,8 +373,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * never changed. The team's tool is given the address in `--url-variable` (`DATABASE_URL` when
  * left out). Each command may run `--time-limit` minutes (10 when left out, 35791 at most). The
  * structure after each is compared, the destructive and risky steps found, and the result
- * printed; `--comment` writes the pull request comment's Markdown to a file and `--record` the
- * review record's JSON (two different files).
+ * printed; `--comment` writes the pull request comment's Markdown to a file, cut to fit GitHub's
+ * limit (`--run-url` is where its cut lists say the rest is), `--summary` the same text whole and
+ * never cut (as of 2026-11-30), and `--record` the review record's JSON (three different files).
  *
  * A danger finding that an entry of the project's `bfloo/accepted-dangers.yaml` at the head commit
  * accepts (the same code, the same object and facts, and no `database` or the one `--db` names)
@@ -376,9 +393,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * no `--engine-version` is given, their `image` names different images and no `--engine-image`
  * is given, their `schemas` name different schemas, there is no config, or
  * none of the schemas listed is in the databases the replay made (as of 2026-11-28), `--db` is no
- * name by the config's rule or names a database it doesn't cover, `--comment` and `--record` are
- * one file, or the project's config has problems or can't be read (said as every command says it,
- * with its problems and the link to the config's page, before anything starts; as of 2026-11-27);
+ * name by the config's rule or names a database it doesn't cover, two of `--comment`,
+ * `--summary` and `--record` are one file, `--repository-url` or `--run-url` is no web address of
+ * the shape the comment links from, or the project's config has problems or can't be read (said
+ * as every command says it, with its problems and the link to the config's page, before anything
+ * starts; as of 2026-11-27);
  * 4 when the review could not be made: no git repository, the database's variable
  * unusable, or unset with Docker not installed or not running or an image that can't be started,
  * a ref that names no commit or two with no commit in common, a `bfloo/accepted-dangers.yaml` at

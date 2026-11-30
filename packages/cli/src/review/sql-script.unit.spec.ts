@@ -1,13 +1,14 @@
-// `sqlScript`: the statements of many changes in an order that runs, where the diff's order does
-// not: a foreign key dropped before the table it points at, a table made before the keys and
-// partitions that need it, an enum type dropped after the column that used it
+// `sqlScript`, `sqlScriptLines` and `recordScript`: the statements of many changes in an order that
+// runs, where the diff's order does not: a foreign key dropped before the table it points at, a
+// table made before the keys and partitions that need it, an enum type dropped after the column
+// that used it, each line with the change that wrote it
 
 import { describe, expect, test } from 'bun:test';
 
 import type { Change } from '../diff/types.ts';
 import { CANNOT_WRITE } from './constants.ts';
-import { at, constraint, enumAt } from './review.fixtures.ts';
-import { sqlScript } from './sql-script.ts';
+import { at, constraint, emptySnapshots, enumAt, recordOf } from './review.fixtures.ts';
+import { recordScript, sqlScript, sqlScriptLines } from './sql-script.ts';
 import { columnOf, contextOf, enumOf, snapshotOf, tableOf } from './sql.fixtures.ts';
 
 // A foreign key from a table to `a`
@@ -267,5 +268,96 @@ describe('sqlScript', () => {
       `${CANNOT_WRITE}the table one and tables dropped with it point at each other with foreign keys`,
       `${CANNOT_WRITE}the table two and tables dropped with it point at each other with foreign keys`
     ]);
+  });
+});
+
+describe('sqlScriptLines', () => {
+  test('gives each line the place of the change that wrote it, in the order the script runs', () => {
+    const changes: Change[] = [
+      { type: 'table-removed', table: at('a'), tableKind: 'table' },
+      { type: 'constraint-removed', table: at('z'), constraint: POINTS_AT_A }
+    ];
+
+    expect(sqlScriptLines(changes, contextOf())).toEqual([
+      { sql: 'ALTER TABLE public.z DROP CONSTRAINT z_a_fkey;', change: 1 },
+      { sql: 'DROP TABLE public.a;', change: 0 }
+    ]);
+  });
+
+  test('says the lines of sqlScript, the same ones without who wrote them', () => {
+    const changes: Change[] = [
+      { type: 'table-removed', table: at('a'), tableKind: 'table' },
+      { type: 'constraint-removed', table: at('z'), constraint: POINTS_AT_A }
+    ];
+
+    expect(sqlScriptLines(changes, contextOf()).map((line) => line.sql)).toEqual(
+      sqlScript(changes, contextOf())
+    );
+  });
+
+  test('puts a type made again under the first change that writes it, however many labels are dropped', () => {
+    const jobs = tableOf(1, 'jobs', [columnOf('state', 'public.status')]);
+    const changes: Change[] = [
+      { type: 'enum-label-removed', enumType: enumAt('status'), label: 'b', index: 1 },
+      { type: 'enum-label-removed', enumType: enumAt('status'), label: 'c', index: 2 }
+    ];
+    const context = contextOf(
+      snapshotOf([jobs], [enumOf(10, 'status', ['a'])]),
+      snapshotOf([jobs], [enumOf(10, 'status', ['a', 'b', 'c'])])
+    );
+
+    expect(new Set(sqlScriptLines(changes, context).map((line) => line.change))).toEqual(
+      new Set([0])
+    );
+  });
+
+  test('is empty for no change', () => {
+    expect(sqlScriptLines([], contextOf())).toEqual([]);
+  });
+});
+
+describe('recordScript', () => {
+  test('writes the script of a record’s changes, each line pointing into the record’s changes', () => {
+    const record = recordOf({
+      changes: [
+        { type: 'table-removed', table: at('a'), tableKind: 'table' },
+        { type: 'constraint-removed', table: at('z'), constraint: POINTS_AT_A }
+      ]
+    });
+
+    expect(recordScript(record, emptySnapshots())).toEqual([
+      { sql: 'ALTER TABLE public.z DROP CONSTRAINT z_a_fkey;', change: 1 },
+      { sql: 'DROP TABLE public.a;', change: 0 }
+    ]);
+  });
+
+  test('reads the PostgreSQL major from the record’s server version, as the record’s SQL does', () => {
+    // A stored column's expression is changed in place from PostgreSQL 17, made again before it
+    const changes: Change[] = [
+      {
+        type: 'column-changed',
+        table: at('orders', 'trading'),
+        column: 'note',
+        fields: { generated: { before: 'id * 2', after: 'id * 3' } },
+        generation: { kind: 'stored', expression: 'id * 3', notNull: false }
+      }
+    ];
+    const later = columnOf('note', 'integer', { generated: 'id * 3', generatedKind: 'stored' });
+    const orders = tableOf(1, 'orders', [columnOf('id'), later], { namespace: 'trading' });
+    const snapshots = { before: snapshotOf(), after: snapshotOf([orders]) };
+
+    expect(recordScript(recordOf({ changes, engineVersion: '17.4' }), snapshots)).toEqual([
+      {
+        sql: 'ALTER TABLE trading.orders ALTER COLUMN note SET EXPRESSION AS (id * 3);',
+        change: 0
+      }
+    ]);
+    expect(
+      recordScript(recordOf({ changes, engineVersion: '16.4' }), snapshots).length
+    ).toBeGreaterThan(1);
+  });
+
+  test('is empty for a record with no change', () => {
+    expect(recordScript(recordOf(), emptySnapshots())).toEqual([]);
   });
 });

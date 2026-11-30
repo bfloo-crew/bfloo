@@ -29,6 +29,12 @@ function parentName(parent: SnapshotParent): TableName {
   return { namespace: parent.namespace, name: parent.name };
 }
 
+// The `parent` field of a table added or removed that is a partition, as the snapshot it is in
+// names the parent; nothing to spread for a table that is no partition
+function parentField(table: SnapshotTable): { parent?: TableName } {
+  return table.partitionOf === null ? {} : { parent: parentName(table.partitionOf) };
+}
+
 // Whether two parents are one table: by oid within one database, so a parent only renamed is the
 // same one; by schema and name across two
 function sameParent(before: SnapshotParent, after: SnapshotParent, same: boolean): boolean {
@@ -242,7 +248,12 @@ export function diffSnapshots(
     const at = { namespace: table.namespace, name: table.name, phase: 1 };
     // A table with no earlier self is added
     if (old === undefined) {
-      const added: Change = { type: 'table-added', table: nameOf(table), tableKind: table.kind };
+      const added: Change = {
+        type: 'table-added',
+        table: nameOf(table),
+        tableKind: table.kind,
+        ...parentField(table)
+      };
       groups.push({ ...at, changes: [added] });
       continue;
     }
@@ -254,7 +265,12 @@ export function diffSnapshots(
   // 5. Each earlier table no later one matched is removed
   for (const table of before.tables) {
     if (kept.has(keyOf(table))) continue;
-    const removed: Change = { type: 'table-removed', table: nameOf(table), tableKind: table.kind };
+    const removed: Change = {
+      type: 'table-removed',
+      table: nameOf(table),
+      tableKind: table.kind,
+      ...parentField(table)
+    };
     groups.push({ namespace: table.namespace, name: table.name, phase: 0, changes: [removed] });
   }
 

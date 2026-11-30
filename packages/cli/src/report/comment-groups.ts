@@ -1,22 +1,13 @@
 // The groups of the pull request comment drawn as Markdown (as of 2026-11-30): each group's title
 // with its icon and count, a heading for each schema, and the items as one numbered list whose
-// numbers run through the whole group; cut to the room the comment has, never in a title's count
+// numbers run through the whole group; a group may show only its first items, never a title's count
 
 import { inlineCode } from '../review/inline-code.ts';
 import { iconMarkdown } from './comment-images.ts';
 import type { CommentItem, CommentItems } from './comment-items.ts';
-import { COMMENT_GROUPS, COMMENT_RULE, GROUP_MORE_RESERVE_CHARS } from './constants.ts';
-
-/**
- * The line that stands for the items a cut list leaves out: it counts them and says the review
- * record holds every one.
- *
- * @param count - How many items were left out.
- * @returns The line, a bullet of a list.
- */
-export function moreLine(count: number): string {
-  return `- and ${count} more, see the review record`;
-}
+import { moreLine } from './comment-more.ts';
+import { COMMENT_GROUPS, COMMENT_RULE } from './constants.ts';
+import type { CommentShown } from './types.ts';
 
 // A group's title as its count and its word: `3 Dangers`, `1 Note`; for the dangers of a group
 // that has accepted ones, `2 Dangers, 1 accepted`
@@ -52,64 +43,46 @@ function itemLines(item: CommentItem, number: number, heading: boolean): string[
  * (dangers, warnings, notes) came before it. What follows the Dangers group (`after`) is drawn
  * right after it.
  *
- * The items are cut to the room, leading ones kept, the rest of the group counted in a closing
- * line (`moreLine`); every group after a cut shows its title and that line only. A title and its
- * count are never cut, and neither is `after`.
+ * A group shows the first items `shown` says, the rest counted in a closing line (`moreLine`); the
+ * title and its count are never cut, and neither is `after`.
  *
  * @param groups - The groups that have items, in the comment's order (`commentItems`).
  * @param version - The CLI's version, which decides the ref the icons are read at.
- * @param room - The characters the groups may take, titles, items and `after` all counted.
+ * @param shown - How many items each group shows; a group it does not name shows all.
  * @param after - The lines to put after the Dangers group.
+ * @param runUrl - The run's address, which the closing line of a cut group links to; left out:
+ * plain words.
  * @returns The lines, each group ending with a blank line.
  */
 export function groupLines(
   groups: readonly CommentItems[],
   version: string,
-  room: number,
-  after: readonly string[]
+  shown: CommentShown,
+  after: readonly string[],
+  runUrl?: string
 ): string[] {
-  // 1. What is not cut comes off the room first: the titles, what follows the dangers and the
-  // line each group may end with
-  const titles = groups.map(
-    (entry) => `### ${iconMarkdown(COMMENT_GROUPS[entry.group].icon, version)} ${titleWords(entry)}`
-  );
-  const fixed =
-    titles.reduce((sum, title) => sum + title.length + 2, 0) +
-    after.reduce((sum, line) => sum + line.length + 1, 0) +
-    groups.length * GROUP_MORE_RESERVE_CHARS;
-  let remaining = room - fixed;
-  let cut = false;
-
-  // 2. Each group: its title, as many items as the room holds, the count of the rest
   const lines: string[] = [];
   groups.forEach((entry, at) => {
-    // The rule before the first plain group that follows a judged one
+    // 1. The rule before the first plain group that follows a judged one, then the title
     const before = groups[at - 1];
     const startsPlain = !COMMENT_GROUPS[entry.group].judged;
     if (startsPlain && before !== undefined && COMMENT_GROUPS[before.group].judged) {
       lines.push(COMMENT_RULE, '');
     }
-    lines.push(titles[at] ?? '', '');
+    const { icon } = COMMENT_GROUPS[entry.group];
+    lines.push(`### ${iconMarkdown(icon, version)} ${titleWords(entry)}`, '');
 
-    // The items that fit, a schema's heading before the first of it
-    let shown = 0;
+    // 2. The items the group shows, a schema's heading before the first of it, and the count of
+    // the rest
+    const count = Math.min(shown[entry.group] ?? entry.items.length, entry.items.length);
     let schema: string | undefined;
-    for (const [index, item] of entry.items.entries()) {
-      if (cut) break;
-      const drawn = itemLines(item, index + 1, item.schema !== schema);
-      const cost = drawn.reduce((sum, line) => sum + line.length + 1, 0);
-      if (cost > remaining) {
-        cut = true;
-        break;
-      }
-      remaining -= cost;
-      lines.push(...drawn);
+    for (const [index, item] of entry.items.slice(0, count).entries()) {
+      lines.push(...itemLines(item, index + 1, item.schema !== schema));
       schema = item.schema;
-      shown += 1;
     }
-    if (shown < entry.items.length) lines.push(moreLine(entry.items.length - shown), '');
+    if (count < entry.items.length) lines.push(moreLine(entry.items.length - count, runUrl), '');
 
-    // What follows the dangers
+    // 3. What follows the dangers
     if (entry.group === 'danger') lines.push(...after);
   });
   return lines;

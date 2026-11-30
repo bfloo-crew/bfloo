@@ -1,0 +1,158 @@
+// The last dropdown of the pull request comment, "What was checked" (as of 2026-11-30): a small
+// title for each part with its count first and one name a line under it (the schemas compared, not
+// found and not compared, the references and the tables not compared, what was checked and what
+// was not) and how the review was run. Its closed line says how many of the database's schemas were
+// compared and on which PostgreSQL
+
+import { inlineCode } from '../review/inline-code.ts';
+import { tableCode } from '../review/names.ts';
+import type { ReviewRecord } from '../review/types.ts';
+import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
+import type { SnapshotLeftOut, SnapshotScopeItem } from '../snapshot/types.ts';
+import { foldLines, htmlText } from './comment-fold.ts';
+import { moreLine } from './comment-more.ts';
+import { runLines, type RunWords } from './comment-run.ts';
+import { wordFor } from './plural.ts';
+
+// What the lines say of a repository that has git submodules, the last line of what was not checked
+const SUBMODULES_LINE =
+  'migrations inside a git submodule: the replay does not check submodules out';
+
+/** How many names of each cut list "What was checked" shows. */
+export interface CheckedShown {
+  /** How many of the schemas not compared. */
+  schemas: number;
+  /** How many of the tables not compared. */
+  tables: number;
+}
+
+// A title of a part, a level-4 heading with a blank line after it
+function titled(title: string, lines: readonly string[]): string[] {
+  return [`#### ${title}`, '', ...lines, ''];
+}
+
+// A count with its noun: `1 schema`, `5 schemas`
+function counted(count: number, singular: string): string {
+  return `${count} ${wordFor(count, singular)}`;
+}
+
+// The first names of a list as bullets, each in a code span, then the line that counts the rest
+function namesLines(names: readonly string[], shown: number, runUrl: string | undefined): string[] {
+  const count = Math.min(shown, names.length);
+  return [
+    ...names.slice(0, count).map((name) => `- ${inlineCode(name)}`),
+    ...(count < names.length ? [moreLine(names.length - count, runUrl)] : [])
+  ];
+}
+
+// Why a table was left out, in a few words: the migration tool's own, the Bfloo CLI's own, or made
+// by an extension (named in a code span)
+function leftOutWhy(item: SnapshotLeftOut): string {
+  switch (item.why) {
+    case 'bfloo':
+      return "the Bfloo CLI's own table";
+    case 'extension':
+      return `made by the extension ${inlineCode(item.extension)}`;
+    case 'bookkeeping':
+      return "a migration tool's own table";
+  }
+}
+
+// What a list of the scope says, from the stable names the record holds: each name's words in the
+// snapshot's table of the kinds, the name itself for one the table lacks
+function scopeWords(names: readonly string[], table: readonly SnapshotScopeItem[]): string[] {
+  return names.map((name) => table.find((item) => item.name === name)?.word ?? name);
+}
+
+// How many references the record lists and how many the change adds, as "What was checked" counts
+// them: the total with the two parts under it
+function referencesLines(record: ReviewRecord): string[] {
+  // 1. Nothing to say when the compared schemas refer to nothing outside
+  const total = record.references.length;
+  if (total === 0) return [];
+
+  // 2. The new ones, listed in the dropdown above, and the rest
+  const added = record.references.filter((reference) => reference.added === true).length;
+  const unchanged = total - added;
+  return titled(`${counted(total, 'reference')} into schemas not compared`, [
+    added === 0
+      ? '- none new in this change'
+      : `- ${added} new in this change, listed in the dropdown above`,
+    ...(unchanged === 0 ? [] : [`- ${unchanged} unchanged`])
+  ]);
+}
+
+/**
+ * Draws "What was checked" as a closed dropdown. Its closed line is `What was checked: 5 of 14
+ * schemas, on PostgreSQL 18.7`: the schemas really compared, of the compared and the not compared
+ * together, and the version the replay ran on. Inside, in this order, each part with a level-4
+ * title that has its count first and one name a line under it: the schemas compared; the schemas
+ * not found (the config names them, no migration makes them); the schemas not compared; the
+ * references into schemas not compared, with how many are new in this change and how many are
+ * unchanged; the tables not compared, each with why; Checked; Not checked, with the git submodules
+ * line last when the repository has some; and How it was run (`runLines`). A schema, reference or
+ * table part with nothing in it is left out; Checked, Not checked and How it was run are always
+ * drawn. The lists of schemas and tables not compared may be cut to their first names,
+ * the rest counted in a closing line (`moreLine`); a title's count is never cut.
+ *
+ * @param record - The review record.
+ * @param words - What "How it was run" is told beyond the record ({@link RunWords}).
+ * @param shown - How many names of the two cut lists to show.
+ * @param runUrl - The run's address, which a closing line links to; left out: plain words.
+ * @returns The lines of the dropdown, ending with a blank line.
+ */
+export function checkedFold(
+  record: ReviewRecord,
+  words: RunWords,
+  shown: CheckedShown,
+  runUrl?: string
+): string[] {
+  // 1. The closed line: the schemas compared of all the database has, and the PostgreSQL
+  const { compared, notFound, notCompared } = record.schemas;
+  const summary = `What was checked: ${compared.length} of ${counted(compared.length + notCompared.length, 'schema')}, on PostgreSQL ${htmlText(record.engineVersion)}`;
+
+  // 2. The parts that have something to say, in their order
+  const parts = [
+    ...(compared.length === 0
+      ? []
+      : titled(
+          `${counted(compared.length, 'schema')} compared`,
+          namesLines(compared, compared.length, undefined)
+        )),
+    ...(notFound.length === 0
+      ? []
+      : titled(
+          `${counted(notFound.length, 'schema')} not found`,
+          namesLines(notFound, notFound.length, undefined)
+        )),
+    ...(notCompared.length === 0
+      ? []
+      : titled(
+          `${counted(notCompared.length, 'schema')} not compared`,
+          namesLines(notCompared, shown.schemas, runUrl)
+        )),
+    ...referencesLines(record),
+    ...(record.leftOut.length === 0
+      ? []
+      : titled(`${counted(record.leftOut.length, 'table')} not compared`, [
+          ...record.leftOut
+            .slice(0, shown.tables)
+            .map((item) => `- ${tableCode(item)}, ${leftOutWhy(item)}`),
+          ...(shown.tables < record.leftOut.length
+            ? [moreLine(record.leftOut.length - shown.tables, runUrl)]
+            : [])
+        ])),
+    ...titled(
+      'Checked',
+      scopeWords(record.checked, SNAPSHOT_CHECKED).map((word) => `- ${word}`)
+    ),
+    ...titled('Not checked', [
+      ...scopeWords(record.notChecked, SNAPSHOT_NOT_CHECKED).map((word) => `- ${word}`),
+      ...(record.submodules ? [`- ${SUBMODULES_LINE}`] : [])
+    ]),
+    ...titled('How it was run', runLines(record, words))
+  ];
+
+  // 3. The dropdown around them
+  return foldLines(summary, parts);
+}
