@@ -11,12 +11,13 @@ export default [
   { ignores: ['.local/**'] },
   ...baseConfig,
   // verify's checks, and the release-age check CI runs on its own (ci.yml) and the glibc and
-  // signature checks the release workflow runs on its own; the CLI's entry point is in its own
-  // config
+  // signature checks and the release's notes writer, which the release workflow runs on its own;
+  // the CLI's entry point is in its own config
   entryPoints(
     'packages/verify/src/main.ts',
     'packages/verify/src/release-age-check.ts',
     'packages/verify/src/glibc-check.ts',
-    'packages/verify/src/signature-check.ts'
+    'packages/verify/src/signature-check.ts',
+    'packages/verify/src/release-notes-write.ts'
   )
 ];

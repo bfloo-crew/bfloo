@@ -167,8 +167,10 @@ packages and the workflows, and hold the release's platforms: `release-targets.t
 runs it) and `src/test/objdump*` (the captured outputs its specs read), and
 `release-signature.ts` (what `rcodesign print-signature-info` says a macOS binary is signed with),
 `signature-check.ts` (the entry that runs it) and `src/test/signature-info*` (the captured outputs
-its specs read), described below with the build script. Its own specs run the program in a
-throwaway repository
+its specs read), and the release's page: `release-tag.ts` (what a release tag is),
+`release-notes.ts` (the changelog's section of a version, and the page made of it) and
+`release-notes-write.ts` (the entry that writes it), described below. Its own specs run the
+program in a throwaway repository
 (`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
 `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
 runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
@@ -1139,6 +1141,24 @@ no macOS row (listed in the root `eslint.config.js` as an entry point). Its spec
 captured outputs, `src/test/signature-info-*.txt`, read by `src/test/signature-info.fixtures.ts`:
 each binary as Bun made it, each re-signed with `rcodesign sign --binary-identifier com.bfloo.cli`,
 and one with no signature.
+
+**The release's notes** (as of 2026-11-30). `release-tag.ts` reads a release tag,
+`v<MAJOR>.<MINOR>.<PATCH>` or the same with `-rc.<N>` (numbers without a leading zero, `N` from 1;
+nothing before or after, so a second line, a command after the tag or build metadata is refused), as
+`{ tag }` holding the tag, the version the binary prints, the base version and the candidate's
+number (`null` for a final release), or as `{ problem }`, one sentence that echoes the text.
+`release-notes.ts` finds a version's section in the changelog (`changelogSection`: the lines after
+the heading `## <base>` or `## <base> - <YYYY-MM-DD>` up to the next `## ` heading, a heading inside
+a fenced code block not counting, no heading, two and an empty section each a problem of its own)
+and makes the release page of it (`releaseNotes`: a release candidate's line, the section as it is,
+and the install footer, whose addresses all carry the tag). The entry `release-notes-write.ts <tag>
+<changelog file> <out file>` ties them together: exit code 0 with the `version=` and `prerelease=`
+lines on standard output, and nothing else there, for the release workflow to append to
+`$GITHUB_OUTPUT` (the line saying what was written goes to standard error), 1 with the problem on
+standard error and nothing written, 2 for a wrong call (listed in the root `eslint.config.js` as an
+entry point). A candidate uses the section of its base version. Its specs are
+`release-tag.unit.spec.ts`, `release-notes.unit.spec.ts` and
+`release-notes-write.integration.spec.ts`.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single
