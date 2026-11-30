@@ -14,6 +14,7 @@ import type { Finding } from '../findings/types.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
 import type { Replayed } from '../replay/types.ts';
+import type { RunSnapshots } from '../review/types.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import type { Checklist } from './checklist.ts';
 import { replayImageOf } from './expected-major.ts';
@@ -34,6 +35,8 @@ export interface Judged extends Acceptance {
   engineVersion: string;
   /** What the head's migrations changed, from the database after the base to after the head. */
   changes: Change[];
+  /** The two snapshots the changes were diffed from, which the record writes their SQL with. */
+  snapshots: RunSnapshots;
   /** The destructive and risky steps among them. */
   findings: Finding[];
   /** The tables the snapshot at the base leaves out. */
@@ -259,8 +262,9 @@ export async function replayOrRefuse(input: {
  * @param input.matching - How entries are matched to findings (`matchDangers`): `exact` for a
  * review, `final_type` for the gate, whose net change from the commit deployed to the head may
  * span several pull requests; left out: `exact`.
- * @returns The PostgreSQL version the replay ran on, the changes, the findings, what was accepted,
- * the tables each snapshot leaves out and what the texts add (`acceptingOf`).
+ * @returns The PostgreSQL version the replay ran on, the changes and the two snapshots they were
+ * diffed from (which the record writes the SQL of each change with), the findings, what was
+ * accepted, the tables each snapshot leaves out and what the texts add (`acceptingOf`).
  */
 export function judge(input: {
   replayed: ReplayedOn;
@@ -285,6 +289,7 @@ export function judge(input: {
   return {
     engineVersion: input.replayed.engineVersion,
     changes,
+    snapshots: { before: before.snapshot, after: after.snapshot },
     findings,
     ...acceptance,
     baseLeftOut: before.snapshot.leftOut,

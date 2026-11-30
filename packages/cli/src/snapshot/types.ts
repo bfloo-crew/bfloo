@@ -311,6 +311,12 @@ export interface SnapshotTable {
    * `DETACH PARTITION ... CONCURRENTLY` is half done (`inhdetachpending`) counts as detached.
    */
   partitionOf: SnapshotParent | null;
+  /**
+   * How a partitioned table is split, as `pg_get_partkeydef` prints it (`RANGE (ts)`,
+   * `LIST (region)`, `HASH (id)`), so a table can be made again with its `PARTITION BY`; `null`
+   * for a table that is not partitioned (as of 2026-11-30).
+   */
+  partitionKey: string | null;
   /** Its columns in `attnum` order, dropped and system columns left out. */
   columns: SnapshotColumn[];
   /**

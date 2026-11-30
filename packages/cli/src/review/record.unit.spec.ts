@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Change } from '../diff/types.ts';
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { Finding } from '../findings/types.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
@@ -10,7 +11,16 @@ import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FINDINGS_DOCS } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
-import { CHANGES, FINDINGS, found, recordOf, STARTED_RUN } from './review.fixtures.ts';
+import {
+  at,
+  CHANGES,
+  FINDINGS,
+  found,
+  recordChangeFor,
+  recordOf,
+  STARTED_RUN
+} from './review.fixtures.ts';
+import { columnOf, snapshotOf, tableOf } from './sql.fixtures.ts';
 import type {
   AcceptedEntry,
   RecordFinding,
@@ -32,6 +42,7 @@ const REFERENCE: RecordReference = {
 function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null): RecordFinding {
   return {
     ...finding,
+    changes: finding.changes.map(recordChangeFor),
     sentence: findingSentence(finding),
     docs: findingDocs(finding.code),
     accepted
@@ -294,8 +305,68 @@ describe('reviewRecordOf', () => {
     const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];
     const record = recordOf({ changes, findings });
 
-    expect(record.changes).toEqual(changes);
+    expect(record.changes).toEqual(changes.map(recordChangeFor));
     expect(record.findings).toEqual(findings.map((finding) => withWords(finding)));
+  });
+
+  test('gives each change the SQL that makes it, one statement to a line', () => {
+    const changes = [CHANGES['column-removed'], CHANGES['column-renamed']];
+
+    const record = recordOf({ changes });
+
+    expect(record.changes.map((change) => change.sql)).toEqual([
+      'ALTER TABLE public.users DROP COLUMN email;',
+      'ALTER TABLE public.users RENAME COLUMN full_name TO name;'
+    ]);
+  });
+
+  test('writes the SQL of a change from the snapshots the record is given', () => {
+    const table = tableOf(1, 'users', [columnOf('id', 'integer', { notNull: true })]);
+
+    const record = recordOf({
+      changes: [{ type: 'table-added', table: at('users'), tableKind: 'table' }],
+      snapshots: { before: snapshotOf(), after: snapshotOf([table]) }
+    });
+
+    expect(record.changes.map((change) => change.sql)).toEqual([
+      'CREATE TABLE public.users (id integer NOT NULL);'
+    ]);
+  });
+
+  test('gives the changes of a finding the same SQL as the record’s', () => {
+    const change = CHANGES['column-removed'];
+    const finding = { ...FINDINGS['column-dropped'], changes: [change] };
+
+    const record = recordOf({ changes: [change], findings: [finding] });
+
+    expect(record.findings[0]?.changes.map((one) => one.sql)).toEqual([
+      'ALTER TABLE public.users DROP COLUMN email;'
+    ]);
+  });
+
+  test('writes SQL for the major the replay ran on', () => {
+    const change: Change = {
+      type: 'column-changed',
+      table: at('users'),
+      column: 'total',
+      fields: { generated: { before: 'a + b', after: 'a * b' } },
+      generation: { kind: 'stored', expression: 'a * b', notNull: false }
+    };
+    const total = columnOf('total', 'integer', { generated: 'a * b', generatedKind: 'stored' });
+    const snapshots = {
+      before: snapshotOf(),
+      after: snapshotOf([tableOf(1, 'users', [total])])
+    };
+
+    const older = recordOf({ changes: [change], snapshots, engineVersion: '16.4' });
+    const newer = recordOf({ changes: [change], snapshots, engineVersion: '17.0' });
+
+    expect(newer.changes.map((one) => one.sql)).toEqual([
+      'ALTER TABLE public.users ALTER COLUMN total SET EXPRESSION AS (a * b);'
+    ]);
+    expect(older.changes.map((one) => one.sql.split('\n')[1])).toEqual([
+      'ALTER TABLE public.users DROP COLUMN total, ADD COLUMN total integer GENERATED ALWAYS AS (a * b) STORED;'
+    ]);
   });
 
   test('merges both snapshots left-out lists, each table once, ordered by place', () => {

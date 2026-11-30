@@ -55,7 +55,14 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
 // A table in `public` with the given columns, no parent and no constraints, indexes or clones,
 // unless the test says otherwise
 function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
-  const plain = { oid, namespace: 'public', name, kind: 'table', partitionOf: null } as const;
+  const plain = {
+    oid,
+    namespace: 'public',
+    name,
+    kind: 'table',
+    partitionOf: null,
+    partitionKey: null
+  } as const;
   return {
     ...plain,
     columns,

@@ -175,7 +175,8 @@ drops a column, from a real run (written over several lines here):
         "collation_oid": 100,
         "default_stored": null,
         "generated_stored": null
-      }
+      },
+      "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
     }
   ],
   "findings": [
@@ -210,7 +211,8 @@ drops a column, from a real run (written over several lines here):
             "collation_oid": 100,
             "default_stored": null,
             "generated_stored": null
-          }
+          },
+          "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
         }
       ],
       "facts": {
@@ -265,7 +267,7 @@ The top-level fields:
 | `run`            | object          | How the run was made: where the major came from, the image, the database, the submodules that moved ([below](#how-the-run-was-made)) |
 | `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                                                      |
 | `references`     | list of objects | The references into schemas not compared ([below](#the-references-into-schemas-not-compared))                                        |
-| `changes`        | list of objects | Every change between the two structures, in the diff's order                                                                         |
+| `changes`        | list of objects | Every change between the two structures, in the diff's order, each with the SQL that makes it ([below](#the-sql-of-a-change))        |
 | `findings`       | list of objects | The risky steps among the changes, in the changes' order, each with the changes it takes in                                          |
 | `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                                                  |
 | `checked`        | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                                         |
@@ -457,8 +459,8 @@ them yet, so read `sentence` for the words and `code` and `severity` for the log
 #### A finding's changes
 
 A finding's `changes` holds every change it takes in, each the same as the entry of the record's
-`changes`, in the diff's order. Most findings take in one change, and a column replaced two (the
-column removed and the one added). A table dropped (`table-dropped`) and a column dropped
+`changes` (its `sql` included), in the diff's order. Most findings take in one change, and a column
+replaced two (the column removed and the one added). A table dropped (`table-dropped`) and a column dropped
 (`column-dropped`) also take in the constraint and index removals PostgreSQL makes with the drop:
 an index on the dropped column, a check over it, a foreign key of the table or of another table
 that points at the dropped table or column. Those removals tell no finding of their own, and are in
@@ -528,6 +530,71 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 > from PostgreSQL) may be added to, renamed or removed. Read `type` and the names (`table`,
 > `column`), and treat the rest as detail. Fields that name a record field, such as the `fields` of
 > a changed constraint, are written in snake_case too (`on_delete`).
+
+### The SQL of a change
+
+Every entry of a review's `changes`, and every change a finding takes in, has `sql`: the statements
+that make that change, as text, each ending with `;`, one to a line. The Bfloo CLI compares two
+structures and never sees the statements your migrations ran, so it writes this SQL itself, from
+the two structures: it is not what your migrations ran, and it is not a migration to run as it is.
+It shows a reader what the change comes to in plain SQL, whichever tool wrote the migrations.
+
+```json
+{
+  "type": "table-renamed",
+  "before": { "namespace": "public", "name": "candles" },
+  "after": { "namespace": "public", "name": "ohlc" },
+  "sql": "ALTER TABLE public.candles RENAME TO ohlc;"
+}
+```
+
+- Every name is written as PostgreSQL's own `quote_ident` writes it (in double quotes when it needs
+  them), and every table, index and type with its schema.
+- A definition PostgreSQL printed (a constraint's, an index's, a default, a generated expression, a
+  partition's bounds) is written as it printed it.
+- A change can take more than one statement: a label taken out of an enum type has no statement of
+  its own in PostgreSQL, so it is the type renamed out of the way, made again with the labels it
+  has now, every column that used it moved to the new type, and the old type dropped; a table added
+  is its `CREATE TABLE`, then its keys and its indexes.
+- A line that begins with `--` is a comment. A change the Bfloo CLI cannot write exactly is one
+  comment, `-- the Bfloo CLI cannot write this change as SQL: <why>`, and never a statement that
+  would be wrong: a table that is plain on one side and partitioned on the other (PostgreSQL has no
+  statement for it), a column whose default draws from a sequence the structure does not hold, an
+  index that is not valid, tables dropped together that point at each other with foreign keys, an
+  enum type made again (a label taken out, or the labels put in another order) that has a generated
+  column of the type or whose old copy would wait under a name, `<name>_old`, that a type has
+  already, a rename to a name that another object of the same kind holds in the earlier structure
+  (a table, column, constraint, index or enum type, as when two swap names, a rename chain, or a
+  name a dropped object had: the renames run first, so the name is still taken), and a primary key
+  or unique constraint that must be dropped and added again while a foreign key points at it
+  (PostgreSQL does not let go of a key a foreign key points at). A column PostgreSQL cannot change
+  in place (it becomes generated, stops being a virtual column, or changes between stored and
+  virtual) is dropped and added again, after a comment that says it loses what it holds, moves
+  after the table's other columns, and drops the indexes and constraints over it, which the changes
+  do not list.
+- A column of a partition that stays attached to its parent with the same bounds has no statement
+  of its own: its parent's change of the column makes it there too, which a comment line says. A
+  check the partition has only because its parent has it, added, dropped, renamed or changed, is the
+  same: its parent's change makes it on the partition, and a comment line says so.
+- A label added to an enum type is `ALTER TYPE ... ADD VALUE`, and PostgreSQL does not let its
+  transaction use the new label before it commits: a script that adds a label and uses it runs in
+  more than one transaction.
+- The statements of a change name tables, columns, constraints and indexes as they are named after
+  the renames the pull request makes, so they run after those.
+- `changes` is in the diff's order, which keeps a table's changes together. That order does not
+  always run as it is: a foreign key has to be dropped before the table it points at, and an enum
+  type made before the column that uses it. To run the statements of several changes, put them in
+  this order: enum types renamed or moved; tables renamed or moved; columns, constraints and
+  indexes renamed; partitions detached; constraints and indexes dropped, foreign keys first; tables
+  dropped, a table that others depend on after them; enum types made, and labels added or renamed;
+  enum types made again; tables made, a partitioned table before its partitions; columns added,
+  dropped and changed; partitions attached; constraints and indexes added, but foreign keys;
+  foreign keys added; enum types dropped, the old type of one made again included. Within one step
+  keep the order of `changes`, and write the rebuild of an enum type once, though several of its
+  labels were dropped.
+
+A gate's record has `sql` on its `changes`, which are the changes from the deployed commit's
+migrations to the head's, and not on its `drift`.
 
 ### Columns and constraints in a change
 
@@ -631,6 +698,8 @@ does not raise the number.
 ## What is not promised yet
 
 - The shape of each change beyond its `type` and the names of its table and column.
+- The words of `sql`: the statements are written to be right, and may be written another way later
+  (a statement split, or joined).
 - The keys of `facts`, which differ by finding code.
 - That new fields, new change kinds, new finding codes and new problem kinds will not be added.
   Read the fields you need, and ignore the rest.

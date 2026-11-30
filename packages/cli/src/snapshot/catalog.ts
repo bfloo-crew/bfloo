@@ -50,6 +50,8 @@ export interface TableRow {
    * `DEFAULT`); null for a table that is no partition.
    */
   parent_bound: string | null;
+  /** The partition key as `pg_get_partkeydef` prints it (`RANGE (ts)`); null for a plain table. */
+  partition_key: string | null;
 }
 
 /**
@@ -79,7 +81,8 @@ export const TABLES = `SELECT c.oid, n.nspname AS namespace, c.relname AS name, 
     ORDER BY line.depth
     LIMIT 1) AS extension,
   pc.oid AS parent_oid, pn.nspname AS parent_namespace, pc.relname AS parent_name,
-  CASE WHEN pc.oid IS NOT NULL THEN pg_get_expr(c.relpartbound, c.oid) END AS parent_bound
+  CASE WHEN pc.oid IS NOT NULL THEN pg_get_expr(c.relpartbound, c.oid) END AS parent_bound,
+  CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END AS partition_key
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 LEFT JOIN pg_inherits pi ON c.relispartition AND pi.inhrelid = c.oid AND NOT pi.inhdetachpending

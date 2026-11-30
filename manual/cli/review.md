@@ -778,7 +778,8 @@ that drops one column, formatted here for reading:
         "collation_oid": 100,
         "default_stored": null,
         "generated_stored": null
-      }
+      },
+      "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
     }
   ],
   "findings": [
@@ -807,7 +808,8 @@ that drops one column, formatted here for reading:
             "collation_oid": 100,
             "default_stored": null,
             "generated_stored": null
-          }
+          },
+          "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
         }
       ],
       "facts": { "type": "text", "virtual": false },
@@ -850,7 +852,7 @@ that drops one column, formatted here for reading:
 | `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`) and `submodules_moved`, the git submodules whose commit moved ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                                                                                    |
 | `schemas`        | The schemas the run compared and did not: `compared`, the config's listed schemas that the base's or the head's database has; `not_compared`, every other schema they have; `not_found`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                               |
 | `references`     | The references into schemas not compared: the head's, each with its `target`, `from`, `kind` and, in a review, `added` ([JSON output](json.md#the-references-into-schemas-not-compared)).                                                                                                                                                                                                                                                                                                                                                               |
-| `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `changes`        | Every change between the two structures, each with a `type`, what it is about and the `sql` that makes it ([JSON output](json.md#the-sql-of-a-change)).                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"`, `match` (always `"exact"` in a review) and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `checked`        | What the review looked at, by name: `tables`, `columns`, `constraints`, `indexes` and `enum_types`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

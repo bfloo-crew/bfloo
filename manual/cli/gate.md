@@ -890,7 +890,8 @@ here for reading:
         "nulls_not_distinct": false,
         "valid": true,
         "options": null
-      }
+      },
+      "sql": "CREATE INDEX users_email_idx ON public.users USING btree (email);"
     }
   ],
   "findings": [
@@ -916,7 +917,8 @@ here for reading:
             "nulls_not_distinct": false,
             "valid": true,
             "options": null
-          }
+          },
+          "sql": "CREATE INDEX users_email_idx ON public.users USING btree (email);"
         }
       ],
       "facts": {
