@@ -15,7 +15,8 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `test-harness`: what every package's tests run with, the playground script, and `bfloo-dev`, which
   runs the CLI of any branch or folder.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks
-  (`.husky/checks`) and the workflow-safety rules.
+  (`.husky/checks`) and the workflow-safety rules, the table of the release's platforms and the
+  glibc check of a Linux binary.
 
 The commands are `init`, `env`, `ping`, `review` and `gate`, each as text or, with `--json`, as
 JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Action is the root
@@ -214,7 +215,12 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   each compile leaves behind, wherever the binary goes (oven-sh/bun#14020, open as of
   2026-10-16). It takes `--version <x.y.z>` (or `x.y.z-rc.N`), which stamps a release's version
   into the binary (`BFLOO_VERSION`, read in `program/version.ts`; a build without it prints
-  `0.0.0-dev`), and `--outfile <path>`, where the binary is written in place of `dist/bfloo`.
+  `0.0.0-dev`), `--outfile <path>`, where the binary is written in place of `dist/bfloo`, and for
+  another platform `--target <bun-os-arch>` with `--compile-executable-path <path>`, the pinned Bun
+  executable it is built on (an executable is never given without a target, and a release gives
+  both, since a target alone builds on the running Bun or downloads a runtime); a compile that fails ends the script
+  with its exit code and leaves no file at the outfile. `packages/verify/src/release-targets.ts`
+  is the one table of the release's platforms and the Bun version they are pinned to.
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
 - TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and

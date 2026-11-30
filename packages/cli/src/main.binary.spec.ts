@@ -1,7 +1,7 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
 // `bfloo env`, `bfloo init` from a pipe, and a folder's `.env` and `bunfig.toml` kept out, each
-// beside plain Bun's behaviour, and the build script's `--version` and `--outfile`, with a wrong
-// call refused
+// beside plain Bun's behaviour, and the build script's `--version`, `--outfile`, `--target` and
+// `--compile-executable-path`, with a wrong call and a failed compile ended as they should
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -83,6 +83,114 @@ describe('the compiled bfloo', () => {
     // Only the binary: the compile's full copy, a dotfile, is gone from its folder
     expect(readdirSync(join(folder, 'out'))).toEqual(['bfloo']);
   }, 150_000);
+
+  // Both flags end to end with no download: this machine's own target, on the Bun that runs the
+  // spec, which `--compile-executable-path` takes in place of a runtime Bun would fetch
+  test('prints its version when built with --target and --compile-executable-path', async () => {
+    const folder = tempFolder();
+    const built = join(folder, 'bfloo');
+
+    const build = await runProcess(
+      [
+        process.execPath,
+        join(import.meta.dirname, '..', 'scripts', 'build.ts'),
+        '--version',
+        '0.1.0-rc.2',
+        '--outfile',
+        'bfloo',
+        '--target',
+        `bun-${process.platform}-${process.arch}`,
+        '--compile-executable-path',
+        process.execPath
+      ],
+      { cwd: folder, timeout: 120_000 }
+    );
+    const run = await runProcess([built, '--version'], { cwd: folder });
+
+    expect(build).toMatchObject({ exitCode: 0, signal: null });
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.1.0-rc.2\n', stderr: '' });
+    expect(readdirSync(folder)).toEqual(['bfloo']);
+  }, 150_000);
+
+  // A compile that fails: the executable is a file but no Bun, so the compile ends non-zero. The
+  // script ends with that code, not 2 (which is for a wrong call), and leaves nothing at the path.
+  // The stale file is removed before the compile, and Bun writes none when it fails here, so the
+  // removal after a failed compile (build.ts, for a partial file) is not held by this test
+  test("ends with the compile's exit code and leaves no file, when the compile fails", async () => {
+    const folder = tempFolder();
+    const notBun = join(folder, 'not-bun');
+    writeFileSync(notBun, 'this is no Bun executable');
+    // A stale file already at the path, which a failed build must not leave
+    writeFileSync(join(folder, 'bfloo'), 'stale');
+
+    const build = await runProcess(
+      [
+        process.execPath,
+        join(import.meta.dirname, '..', 'scripts', 'build.ts'),
+        '--outfile',
+        'bfloo',
+        '--target',
+        `bun-${process.platform}-${process.arch}`,
+        '--compile-executable-path',
+        notBun
+      ],
+      { cwd: folder, timeout: 120_000 }
+    );
+
+    expect(build.signal).toBeNull();
+    expect(build.exitCode).not.toBe(0);
+    expect(build.exitCode).not.toBe(2);
+    expect(readdirSync(folder)).toEqual(['not-bun']);
+  }, 150_000);
+
+  // The target reaches the compile: Bun refuses a target it does not have, by the Bun that runs the
+  // spec, so the compile fails with Bun's own words and the script ends with its code, not 2
+  test('passes --target to the compile, which refuses a target Bun does not have', async () => {
+    const folder = tempFolder();
+
+    const build = await runProcess(
+      [
+        process.execPath,
+        join(import.meta.dirname, '..', 'scripts', 'build.ts'),
+        '--outfile',
+        'bfloo',
+        '--target',
+        'bun-nowhere-x64',
+        '--compile-executable-path',
+        process.execPath
+      ],
+      { cwd: folder, timeout: 120_000 }
+    );
+
+    expect(build.signal).toBeNull();
+    expect(build.exitCode).not.toBe(0);
+    expect(build.exitCode).not.toBe(2);
+    expect(build.stderr).toContain('Unsupported target "nowhere" in "bun-nowhere-x64"');
+    expect(readdirSync(folder)).toEqual([]);
+  }, 150_000);
+
+  // An executable that is no file is a wrong call: stopped before anything is removed or made
+  test('refuses a --compile-executable-path that is no file, without compiling', async () => {
+    const folder = tempFolder();
+
+    const build = await runProcess(
+      [
+        process.execPath,
+        join(import.meta.dirname, '..', 'scripts', 'build.ts'),
+        '--target',
+        'bun-linux-x64',
+        '--compile-executable-path',
+        'nowhere/bun'
+      ],
+      { cwd: folder }
+    );
+
+    expect(build.exitCode).toBe(2);
+    expect(build.stdout).toBe('');
+    expect(build.stderr).toStartWith("'nowhere/bun' is no file");
+    expect(build.stderr).toEndWith(`\n${BUILD_USAGE}\n`);
+    expect(readdirSync(folder)).toEqual([]);
+  });
 
   // A wrong call stops before any compile: the problem and the usage on stderr, exit code 2
   test('refuses a wrong call to the build script, without compiling', async () => {

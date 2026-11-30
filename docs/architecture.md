@@ -159,12 +159,15 @@ taken out of what a tool printed, and `runTool`'s reading of both of its pipes i
 each line after the line written before it, whichever pipe it came on), `trim.ts` (a tool's output
 cut to 150 lines, for the checks that run one: types, lint, formatting; the Tests check's report is
 cut by `failure-cut.ts` instead), `count.ts` (how many of something, in words) and
-`report.ts` (the words of a check's
-line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
-is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check
-the lockfile, the manual, the release age of the packages and the workflows. Its own specs run the
-program in a throwaway repository (`src/test/fake-repository.ts`: real workspace packages
-`@bfloo/fake-<n>`, each `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
+`report.ts` (the words of a check's line, the verdict, a failure's heading and `-q`'s lines, and
+the run's plain decisions: why a check is not run, the exit code). It reads and draws with
+`@bfloo/terminal`, and its other files check the lockfile, the manual, the release age of the
+packages and the workflows, and hold the release's platforms: `release-targets.ts` (the table),
+`glibc.ts` (what `objdump -T` says a Linux binary needs of glibc), `glibc-check.ts` (the entry that
+runs it) and `src/test/objdump*` (the captured outputs its specs read), described below with the
+build script. Its own specs run the program in a throwaway repository
+(`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
+`"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
 runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
 folder as the real one is, several at the same time). The harness's
 `run.ts` and `setup.ts` add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it,
@@ -1067,11 +1070,34 @@ seam a release build stamps: `VERSION` is `BFLOO_VERSION` when `bun build --defi
 and `0.0.0-dev` when it did not (as of 2026-11-30).
 
 **The build script.** `packages/cli/scripts/build.ts` compiles the binary, and takes
-`--version <x.y.z>` (or `x.y.z-rc.N`), the version stamped as `BFLOO_VERSION`, and `--outfile
-<path>`, where the binary goes instead of `dist/bfloo`. `scripts/build-options.ts` reads and
-checks them as a value (`{ options }` or `{ problem }`); its spec is
-`src/test/build-options.unit.spec.ts`, as a spec outside `src/` is refused by lint. With no
-argument it compiles exactly what it always has.
+`--version <x.y.z>` (or `x.y.z-rc.N`), the version stamped as `BFLOO_VERSION`, `--outfile
+<path>`, where the binary goes instead of `dist/bfloo`, `--target <name>`, Bun's name for the
+platform to compile for (checked only for its form, `bun-` and lowercase words, since it is written
+into the flag `--target=<name>`: the script does not know the release table), and
+`--compile-executable-path <path>`, the pinned Bun executable the binary is built on, passed on as
+Bun's flag of the same name, resolved against the folder the script started in. The executable is
+refused without `--target` (without the matching target the compile fails or builds on another
+runtime, measured with Bun 1.4.4) and when the path is no existing file
+(`resolveCompileExecutable`). `scripts/build-options.ts` reads and checks them as a value
+(`{ options }` or `{ problem }`); its spec is `src/test/build-options.unit.spec.ts`, as a spec
+outside `src/` is refused by lint. A compile that fails ends the script with the compile's own exit
+code and removes what it wrote at the outfile (`main.binary.spec.ts` holds it, and both flags built
+on the Bun that runs the spec). A target alone builds on the running Bun or downloads a runtime,
+so a release always gives both flags. With no argument it compiles the same as it always has, but
+a failed compile now leaves no file at `dist/bfloo`.
+
+**The release table.** `packages/verify/src/release-targets.ts` is the one table of the platforms
+a release is built for (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) and of the Bun
+version they are pinned to (`RELEASE_BUN_VERSION`, which `release-targets.unit.spec.ts` holds equal
+to `packageManager`): per platform the release asset's name, Bun's zip, its folder and sha256, Bun's
+`--target` name, the runner that runs the binary and, for Linux, the glibc floor, 2.17. It is data
+and small pure functions, for the release workflow to read; nothing in it downloads. Beside it,
+`glibc.ts` reads the output of `objdump -T` (the highest `GLIBC_` version, a `GLIBCXX_` or
+`CXXABI_` name) and says the problems against a floor, and the entry `glibc-check.ts <binary>
+<platform>` runs `objdump -T` itself and ends non-zero on any (listed in the root `eslint.config.js`
+as an entry point, like `main.ts` and `release-age-check.ts`). The specs of `glibc.ts` run over
+real captured outputs of both Linux builds, `src/test/objdump-linux-x64.txt` and
+`objdump-linux-arm64.txt`, read by `src/test/objdump.fixtures.ts`.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single

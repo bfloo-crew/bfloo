@@ -1,0 +1,105 @@
+// The one table of the platforms a release is built for, and the Bun version every one of them is
+// built on. The release workflow reads it to download each platform's pinned Bun, check the zip
+// against its sha256, build with `packages/cli/scripts/build.ts` and run the binary on the
+// platform's own runner; it is data and small pure functions, so a spec can hold it to its rules
+
+/**
+ * The Bun version the release binaries are built on, which is the repository's own: the specs hold
+ * it equal to `packageManager` in the root package.json.
+ */
+export const RELEASE_BUN_VERSION = '1.4.4';
+
+/**
+ * One platform a release is built for.
+ */
+export type ReleaseTarget = {
+  /** The platform's name, as the release's tooling and logs call it: `linux-arm64`. */
+  platform: string;
+  /** The release asset's name, without a version in it: `bfloo-<platform>.tar.gz`. */
+  asset: string;
+  /** Bun's zip for the platform. Bun writes aarch64 in a zip's name and arm64 in a target's. */
+  bunZip: string;
+  /** The folder inside Bun's zip that holds the `bun` executable. */
+  bunZipFolder: string;
+  /** The sha256 of Bun's zip, 64 lowercase hexadecimal characters, from Bun's SHASUMS256.txt. */
+  bunZipSha256: string;
+  /** Bun's `--target` name, which `scripts/build.ts` passes to the compile. */
+  bunTarget: string;
+  /** The GitHub runner that runs the built binary, on the platform's own operating system. */
+  runner: string;
+  /** For a Linux platform, the highest glibc version the binary may need; `undefined` otherwise. */
+  glibcFloor: string | undefined;
+};
+
+/**
+ * Every platform a release is built for, in the order a release lists them: `darwin-arm64`,
+ * `darwin-x64`, `linux-x64`, `linux-arm64`.
+ *
+ * The plain x64 zips and not `-baseline`: they hold the same executable in Bun 1.4.4 (measured
+ * 2026-11-29), and an x64 binary needs a CPU with SSE4.2 (any made since 2008). The sha256 values
+ * are Bun's own, from SHASUMS256.txt of the release bun-v1.4.4 (fetched 2026-11-30). A Linux
+ * binary needs at most glibc 2.17 (measured 2026-11-29 on both Linux builds) and no libstdc++
+ * name: `glibc.ts` checks both.
+ */
+export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
+  {
+    platform: 'darwin-arm64',
+    asset: 'bfloo-darwin-arm64.tar.gz',
+    bunZip: 'bun-darwin-aarch64.zip',
+    bunZipFolder: 'bun-darwin-aarch64',
+    bunZipSha256: 'c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510',
+    bunTarget: 'bun-darwin-arm64',
+    runner: 'macos-26',
+    glibcFloor: undefined
+  },
+  {
+    platform: 'darwin-x64',
+    asset: 'bfloo-darwin-x64.tar.gz',
+    bunZip: 'bun-darwin-x64.zip',
+    bunZipFolder: 'bun-darwin-x64',
+    bunZipSha256: '50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e',
+    bunTarget: 'bun-darwin-x64',
+    runner: 'macos-15-intel',
+    glibcFloor: undefined
+  },
+  {
+    platform: 'linux-x64',
+    asset: 'bfloo-linux-x64.tar.gz',
+    bunZip: 'bun-linux-x64.zip',
+    bunZipFolder: 'bun-linux-x64',
+    bunZipSha256: 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c',
+    bunTarget: 'bun-linux-x64',
+    runner: 'ubuntu-24.04',
+    glibcFloor: '2.17'
+  },
+  {
+    platform: 'linux-arm64',
+    asset: 'bfloo-linux-arm64.tar.gz',
+    bunZip: 'bun-linux-aarch64.zip',
+    bunZipFolder: 'bun-linux-aarch64',
+    bunZipSha256: 'baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e',
+    bunTarget: 'bun-linux-arm64',
+    runner: 'ubuntu-24.04-arm',
+    glibcFloor: '2.17'
+  }
+];
+
+/**
+ * Finds a platform's row.
+ *
+ * @param platform - The platform's name, as {@link ReleaseTarget.platform} spells it.
+ * @returns The row, or `undefined` when the table has no such platform.
+ */
+export function releaseTarget(platform: string): ReleaseTarget | undefined {
+  return RELEASE_TARGETS.find((target) => target.platform === platform);
+}
+
+/**
+ * Says where Bun publishes a platform's zip, for the pinned version.
+ *
+ * @param target - The platform's row.
+ * @returns The zip's address on Bun's GitHub releases, the release `bun-v<version>`.
+ */
+export function bunZipUrl(target: ReleaseTarget): string {
+  return `https://github.com/oven-sh/bun/releases/download/bun-v${RELEASE_BUN_VERSION}/${target.bunZip}`;
+}
