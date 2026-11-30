@@ -29,6 +29,12 @@ export type ReleaseTarget = {
   runner: string;
   /** For a Linux platform, the highest glibc version the binary may need; `undefined` otherwise. */
   glibcFloor: string | undefined;
+  /**
+   * For a macOS platform, whether the release's ad-hoc signature may keep the hardened-runtime
+   * flag (`RUNTIME`): `release-signature.ts` refuses it where this is `false`. `undefined` for a
+   * platform that is not macOS, which has no signature to check.
+   */
+  signatureAllowsRuntime: boolean | undefined;
 };
 
 /**
@@ -39,7 +45,9 @@ export type ReleaseTarget = {
  * 2026-11-29), and an x64 binary needs a CPU with SSE4.2 (any made since 2008). The sha256 values
  * are Bun's own, from SHASUMS256.txt of the release bun-v1.4.4 (fetched 2026-11-30). A Linux
  * binary needs at most glibc 2.17 (measured 2026-11-29 on both Linux builds) and no libstdc++
- * name: `glibc.ts` checks both.
+ * name: `glibc.ts` checks both. A macOS binary carries the ad-hoc signature `rcodesign` makes,
+ * which `release-signature.ts` checks; the x64 one keeps Bun's hardened-runtime flag after the
+ * re-sign (measured 2026-11-30 with rcodesign 0.29.0), the arm64 one has none.
  */
 export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
   {
@@ -50,7 +58,8 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     bunZipSha256: 'c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510',
     bunTarget: 'bun-darwin-arm64',
     runner: 'macos-26',
-    glibcFloor: undefined
+    glibcFloor: undefined,
+    signatureAllowsRuntime: false
   },
   {
     platform: 'darwin-x64',
@@ -60,7 +69,8 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     bunZipSha256: '50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e',
     bunTarget: 'bun-darwin-x64',
     runner: 'macos-15-intel',
-    glibcFloor: undefined
+    glibcFloor: undefined,
+    signatureAllowsRuntime: true
   },
   {
     platform: 'linux-x64',
@@ -70,7 +80,8 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     bunZipSha256: 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c',
     bunTarget: 'bun-linux-x64',
     runner: 'ubuntu-24.04',
-    glibcFloor: '2.17'
+    glibcFloor: '2.17',
+    signatureAllowsRuntime: undefined
   },
   {
     platform: 'linux-arm64',
@@ -80,7 +91,8 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     bunZipSha256: 'baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e',
     bunTarget: 'bun-linux-arm64',
     runner: 'ubuntu-24.04-arm',
-    glibcFloor: '2.17'
+    glibcFloor: '2.17',
+    signatureAllowsRuntime: undefined
   }
 ];
 

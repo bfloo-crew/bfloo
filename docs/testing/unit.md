@@ -420,8 +420,8 @@ writes `process.env` or calls `process.chdir`: lint refuses both in a spec.
 
 A command's result is what it prints and the code it exits with. Both come back as values from
 the code that decides them, and only a program's entry point writes them out: the CLI's `main.ts`,
-or a script run on its own, such as `packages/verify`'s `main.ts`, `release-age-check.ts` and
-`glibc-check.ts`.
+or a script run on its own, such as `packages/verify`'s `main.ts`, `release-age-check.ts`,
+`glibc-check.ts` and `signature-check.ts`.
 
 - **Text is rendered, then printed.** A function returns the report as a string (how many colours, and
   the width, passed in as facts); the entry point writes it. A unit test compares the string. In Bun,

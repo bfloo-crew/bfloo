@@ -164,8 +164,11 @@ the run's plain decisions: why a check is not run, the exit code). It reads and 
 `@bfloo/terminal`, and its other files check the lockfile, the manual, the release age of the
 packages and the workflows, and hold the release's platforms: `release-targets.ts` (the table),
 `glibc.ts` (what `objdump -T` says a Linux binary needs of glibc), `glibc-check.ts` (the entry that
-runs it) and `src/test/objdump*` (the captured outputs its specs read), described below with the
-build script. Its own specs run the program in a throwaway repository
+runs it) and `src/test/objdump*` (the captured outputs its specs read), and
+`release-signature.ts` (what `rcodesign print-signature-info` says a macOS binary is signed with),
+`signature-check.ts` (the entry that runs it) and `src/test/signature-info*` (the captured outputs
+its specs read), described below with the build script. Its own specs run the program in a
+throwaway repository
 (`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
 `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
 runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
@@ -1090,14 +1093,27 @@ a failed compile now leaves no file at `dist/bfloo`.
 a release is built for (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) and of the Bun
 version they are pinned to (`RELEASE_BUN_VERSION`, which `release-targets.unit.spec.ts` holds equal
 to `packageManager`): per platform the release asset's name, Bun's zip, its folder and sha256, Bun's
-`--target` name, the runner that runs the binary and, for Linux, the glibc floor, 2.17. It is data
-and small pure functions, for the release workflow to read; nothing in it downloads. Beside it,
+`--target` name, the runner that runs the binary and, for Linux, the glibc floor, 2.17 and, for
+macOS, whether the signature may keep the hardened-runtime flag (`signatureAllowsRuntime`: the x64
+one may, the arm64 one may not). It is data and small pure functions, for the release workflow to read; nothing in it downloads. Beside it,
 `glibc.ts` reads the output of `objdump -T` (the highest `GLIBC_` version, a `GLIBCXX_` or
 `CXXABI_` name) and says the problems against a floor, and the entry `glibc-check.ts <binary>
 <platform>` runs `objdump -T` itself and ends non-zero on any (listed in the root `eslint.config.js`
 as an entry point, like `main.ts` and `release-age-check.ts`). The specs of `glibc.ts` run over
 real captured outputs of both Linux builds, `src/test/objdump-linux-x64.txt` and
 `objdump-linux-arm64.txt`, read by `src/test/objdump.fixtures.ts`.
+
+**The signature check.** `release-signature.ts` reads the YAML of `rcodesign print-signature-info`
+on a macOS binary, with the `yaml` package (the catalog's, the version the CLI already uses), and
+refuses any shape it does not know. A binary passes only with exactly one entry, a code directory,
+the identifier `com.bfloo.cli`, the flag `ADHOC`, no `LINKER_SIGNED`, no team and `RUNTIME` only
+where the platform's row allows it; each condition that fails is its own problem. The entry
+`signature-check.ts <binary> <platform>` runs `rcodesign` itself, ends 0 for the release's
+signature, 1 for a problem or an `rcodesign` that is missing or fails and 2 for a platform that is
+no macOS row (listed in the root `eslint.config.js` as an entry point). Its specs run over real
+captured outputs, `src/test/signature-info-*.txt`, read by `src/test/signature-info.fixtures.ts`:
+each binary as Bun made it, each re-signed with `rcodesign sign --binary-identifier com.bfloo.cli`,
+and one with no signature.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single

@@ -1,0 +1,32 @@
+- path: bfloo-darwin-arm64
+  file_size: 88412402
+  file_sha256: 50519600f4cb8994135ccc5a2bcb50ead553a37fa258052a8ac725877cc6c034
+  entity:
+    mach_o:
+      macho_linkedit_start_offset: 87457792 / 0x5368000
+      macho_signature_start_offset: 87726912 / 0x53a9b40
+      macho_signature_end_offset: 88412402 / 0x54510f2
+      macho_linkedit_end_offset: 88412402 / 0x54510f2
+      macho_end_offset: 88412402 / 0x54510f2
+      linkedit_signature_start_offset: 269120 / 0x41b40
+      linkedit_signature_end_offset: 954610 / 0xe90f2
+      linkedit_bytes_after_signature: 0 / 0x0
+      signature:
+        superblob_length: 685490 / 0xa75b2
+        blob_count: 1
+        blobs:
+        - slot: CodeDirectory (0)
+          magic: fade0c02
+          length: 685470
+          sha1: dd7d6f13f9b663a474da6c91b7600d82e3665c3a
+          sha256: d08966f7121a0be49136594454149ef24298188c49f446e6718ce1d6388e5288
+        code_directory:
+          version: '0x20400'
+          flags: CodeSignatureFlags(ADHOC | LINKER_SIGNED)
+          identifier: a.out
+          digest_type: sha256
+          platform: 0
+          signed_entity_size: 87726912
+          executable_segment_flags: ExecutableSegmentFlags(MAIN_BINARY)
+          code_digests_count: 21418
+        cms: null

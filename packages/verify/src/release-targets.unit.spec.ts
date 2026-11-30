@@ -1,6 +1,7 @@
 // The release table's rules: every platform named and asset named once and in the stated form,
 // every zip pinned by a well-formed sha256, the Bun version the repository's own, no runner the
-// release must not use, and a glibc floor on the Linux rows alone
+// release must not use, a glibc floor on the Linux rows alone and a signature rule on the macOS
+// rows alone
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -98,6 +99,16 @@ describe('RELEASE_TARGETS', () => {
     { platform: 'linux-arm64', floor: '2.17' }
   ])('gives $platform the glibc floor $floor', ({ platform, floor }) => {
     expect(releaseTarget(platform)?.glibcFloor).toBe(floor);
+  });
+
+  // Only the macOS rows carry a signature rule, and only the x64 one lets RUNTIME stay
+  test.each([
+    { platform: 'darwin-arm64', allowed: false },
+    { platform: 'darwin-x64', allowed: true },
+    { platform: 'linux-x64', allowed: undefined },
+    { platform: 'linux-arm64', allowed: undefined }
+  ])('gives $platform the signature rule $allowed on RUNTIME', ({ platform, allowed }) => {
+    expect(releaseTarget(platform)?.signatureAllowsRuntime).toBe(allowed);
   });
 });
 
