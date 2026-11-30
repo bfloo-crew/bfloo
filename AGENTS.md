@@ -211,7 +211,10 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's
   bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
   The CLI's binary test holds both halves. The script also removes the full copy of the binary
-  each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
+  each compile leaves behind, wherever the binary goes (oven-sh/bun#14020, open as of
+  2026-10-16). It takes `--version <x.y.z>` (or `x.y.z-rc.N`), which stamps a release's version
+  into the binary (`BFLOO_VERSION`, read in `program/version.ts`; a build without it prints
+  `0.0.0-dev`), and `--outfile <path>`, where the binary is written in place of `dist/bfloo`.
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
 - TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and

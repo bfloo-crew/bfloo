@@ -1063,7 +1063,15 @@ they are used instead: a lookup table that is part of how one function works (th
 the failure words by code, the parameters an address may hold), a fact of a format (the byte-order
 mark, TCP's 65535), and a message, which sits beside its rule. What PostgreSQL and libpq define is
 in `@bfloo/database`'s `lib/postgres.ts`. `program/version.ts` holds the version alone, as the
-seam a release build stamps.
+seam a release build stamps: `VERSION` is `BFLOO_VERSION` when `bun build --define` replaced it,
+and `0.0.0-dev` when it did not (as of 2026-11-30).
+
+**The build script.** `packages/cli/scripts/build.ts` compiles the binary, and takes
+`--version <x.y.z>` (or `x.y.z-rc.N`), the version stamped as `BFLOO_VERSION`, and `--outfile
+<path>`, where the binary goes instead of `dist/bfloo`. `scripts/build-options.ts` reads and
+checks them as a value (`{ options }` or `{ problem }`); its spec is
+`src/test/build-options.unit.spec.ts`, as a spec outside `src/` is refused by lint. With no
+argument it compiles exactly what it always has.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single

@@ -378,10 +378,11 @@ and each is real and cheap:
 The CLI tested whole, as it ships.
 
 - **The binary, built once per run.** In a package with binary specs, the test script builds
-  `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, exactly as a release is
-  built, runs it once with `--version` (the first launch of a fresh binary is the slow one, so no
-  test pays for it; a binary that doesn't start ends the run), and gives the specs its path. A bare
-  `bun test` has no binary, and the helpers fail with a message naming the script to run.
+  `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, as a release is but
+  with no version stamped, runs it once with `--version` (the first launch of a fresh binary is the
+  slow one, so no test pays for it; a binary that doesn't start ends the run), and gives the specs
+  its path. A bare `bun test` has no binary, and the helpers fail with a message naming the script
+  to run.
 - **Run as a person runs it.** `runBfloo(args, { cwd, env, stdin, timeout })` from the harness runs
   the binary and returns `{ exitCode, signal, stdout, stderr }`:
   - **`cwd`** is a folder the test was given ([Every test starts from empty](#every-test-starts-from-empty));

@@ -1,9 +1,10 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
 // `bfloo env`, `bfloo init` from a pipe, and a folder's `.env` and `bunfig.toml` kept out, each
-// beside plain Bun's behaviour
+// beside plain Bun's behaviour, and the build script's `--version` and `--outfile`, with a wrong
+// call refused
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -17,6 +18,7 @@ import {
   tempFolder
 } from '@bfloo/test-harness';
 
+import { BUILD_USAGE } from '../scripts/build-options.ts';
 import { CONFIG_DOCS } from './config/constants.ts';
 import { BFLOO_HELP as HELP } from './program/help.fixtures.ts';
 import { SOUND } from './test/config.fixtures.ts';
@@ -49,6 +51,69 @@ describe('the compiled bfloo', () => {
     const run = await runBfloo(['--version'], { cwd: tempFolder() });
 
     expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
+  });
+
+  // The build is made in the test's own folder, never in dist, which the other binary specs run.
+  // It covers a relative `--outfile` (resolved against the folder the script starts in) and a stale
+  // file at the path, which the run proves replaced; that the removal comes first, so a failed
+  // build leaves nothing runnable, the compile's own overwrite would hide here
+  test('prints the version a release build stamped, when built with --version', async () => {
+    const folder = tempFolder();
+    const built = join(folder, 'out', 'bfloo');
+    // A stale file already at the path, which the build must replace
+    mkdirSync(join(folder, 'out'));
+    writeFileSync(built, 'stale');
+
+    const build = await runProcess(
+      [
+        process.execPath,
+        join(import.meta.dirname, '..', 'scripts', 'build.ts'),
+        '--version',
+        '0.1.0-rc.1',
+        '--outfile',
+        'out/bfloo'
+      ],
+      { cwd: folder, timeout: 120_000 }
+    );
+    const run = await runProcess([built, '--version'], { cwd: folder });
+
+    expect(build).toMatchObject({ exitCode: 0, signal: null, stderr: '' });
+    expect(readFileSync(built).length).toBeGreaterThan(1000);
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.1.0-rc.1\n', stderr: '' });
+    // Only the binary: the compile's full copy, a dotfile, is gone from its folder
+    expect(readdirSync(join(folder, 'out'))).toEqual(['bfloo']);
+  }, 150_000);
+
+  // A wrong call stops before any compile: the problem and the usage on stderr, exit code 2
+  test('refuses a wrong call to the build script, without compiling', async () => {
+    const folder = tempFolder();
+
+    const build = await runProcess(
+      [process.execPath, join(import.meta.dirname, '..', 'scripts', 'build.ts'), '--version', 'v1'],
+      { cwd: folder }
+    );
+
+    expect(build.exitCode).toBe(2);
+    expect(build.stdout).toBe('');
+    expect(build.stderr).toStartWith("'v1' is not a version to stamp");
+    expect(build.stderr).toEndWith(`\n${BUILD_USAGE}\n`);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  // A folder at the `--outfile` path is a wrong call too: exit code 2, not a stack trace
+  test('refuses an --outfile that names a folder', async () => {
+    const folder = tempFolder();
+
+    const build = await runProcess(
+      [process.execPath, join(import.meta.dirname, '..', 'scripts', 'build.ts'), '--outfile', '.'],
+      { cwd: folder }
+    );
+
+    expect(build.exitCode).toBe(2);
+    expect(build.stdout).toBe('');
+    expect(build.stderr).toStartWith("'.' is a folder");
+    expect(build.stderr).toEndWith(`\n${BUILD_USAGE}\n`);
+    expect(readdirSync(folder)).toEqual([]);
   });
 
   // stdout is a pipe here, so the help's headings come without colour
