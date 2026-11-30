@@ -164,7 +164,33 @@ describe('hideSecrets', () => {
     { case: 'the mask itself as a secret', text: 'a * b', secrets: ['*'], said: 'a *** b' },
     { case: 'no secret', text: 'nothing here', secrets: [], said: 'nothing here' },
     { case: 'an empty secret', text: 'nothing here', secrets: [''], said: 'nothing here' },
-    { case: 'empty text', text: '', secrets: ['abcd', 'p'], said: '' }
+    { case: 'empty text', text: '', secrets: ['abcd', 'p'], said: '' },
+
+    // The password of any address, listed or not
+    {
+      case: 'the password of an address no secret lists',
+      text: 'connecting to postgres://app:hunter2@db.example.com:5432/app',
+      secrets: [],
+      said: 'connecting to postgres://app:***@db.example.com:5432/app'
+    },
+    {
+      case: 'the password of an address, whatever the scheme',
+      text: 'redis://:pw@h and mysql+ssl://root:r00t!@h/x',
+      secrets: ['unrelated'],
+      said: 'redis://:***@h and mysql+ssl://root:***@h/x'
+    },
+    {
+      case: 'the passwords of two addresses on a line',
+      text: 'a://u:one@h b://v:two@g',
+      secrets: [],
+      said: 'a://u:***@h b://v:***@g'
+    },
+    {
+      case: 'an address with no password',
+      text: 'postgres://app@db/app and postgres://db:5432/app and 12:30 at https://x.test/a',
+      secrets: [],
+      said: 'postgres://app@db/app and postgres://db:5432/app and 12:30 at https://x.test/a'
+    }
   ])('hides $case', ({ text, secrets, said }) => {
     expect(hideSecrets(text, secrets)).toBe(said);
   });

@@ -283,6 +283,18 @@ function expectBlanked(printed: string, connection: DatabaseConnection): void {
   expect(printed).not.toContain(urlOf(connection));
 }
 
+// Expects text that a failing command's output reached to show the passwords of the test that
+// printed them as blanks: the given database's, bare and in another address, and an address's no
+// one listed
+function expectPasswordsBlanked(printed: string, connection: DatabaseConnection): void {
+  expectBlanked(printed, connection);
+
+  expect(printed).toContain('the password is ***');
+  expect(printed).toContain('postgres://app:***@elsewhere.example.com/app');
+  expect(printed).toContain('postgres://other:***@else.example.com:5432/db');
+  expect(printed).not.toContain('hunter2xyz');
+}
+
 // The shell of a test: git's environment and the database's address
 function shellOf(connection: DatabaseConnection, extra: Record<string, string> = {}) {
   return { ...gitEnvironment(), BFLOO_REPLAY_DATABASE_URL: urlOf(connection), ...extra };
@@ -2804,6 +2816,32 @@ describePostgres("the run's server", () => {
 
       expectBlanked(outcome.stderr, connection);
       expectBlanked(readFileSync(comment, 'utf8'), connection);
+    });
+
+    test('blanks the given database’s password, bare and in another address, and the password of any address, in the terminal, the comment and the summary', async () => {
+      const { connection } = await freshDatabase();
+      const comment = join(tempFolder(), 'comment.md');
+      const summary = join(tempFolder(), 'summary.md');
+      const printing = [
+        // The password read from the address, so the command's own text holds none
+        `pw="$(printf %s "$DATABASE_URL" | sed -E 's#^[a-z]+://[^:]*:([^@]*)@.*#\\1#')"`,
+        'echo "the password is $pw"',
+        'echo "retrying postgres://app:$pw@elsewhere.example.com/app"',
+        'echo "also postgres://other:hunter2""xyz@else.example.com:5432/db"',
+        'exit 1'
+      ].join('; ');
+
+      const outcome = await review(
+        [...argsWith(printing), '--comment', comment, '--summary', summary],
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+
+      expectPasswordsBlanked(outcome.stderr, connection);
+      expectPasswordsBlanked(readFileSync(comment, 'utf8'), connection);
+      expectPasswordsBlanked(readFileSync(summary, 'utf8'), connection);
     });
 
     test.each([

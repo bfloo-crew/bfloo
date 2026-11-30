@@ -19,6 +19,9 @@ lists different schemas for its databases does too, unless the `database` input 
 On each run, in your job:
 
 1. It builds the Bfloo CLI from the Action's own code (the version you name in `uses:`).
+   When you name a release's tag (`uses: Bfloo-App/bfloo@v0.1.0`) the Bfloo CLI it builds is that
+   release's version, which "How it was run" in the comment names and which the comment's images
+   are read at; for a branch or a commit it is a development build.
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
    the review replays on (16 unless the config or the `engine-version` input says another),
    reachable from the runner only, with a password made for the run, and removes it when the review
@@ -284,15 +287,18 @@ the review after that: the install or migrate command failing or running past it
 migrate command that makes no tables, Docker or the throwaway database, the database you gave, a
 `bfloo/accepted-dangers.yaml` that breaks a rule. The list holds what the error says (the command
 and how it ended, why, the image, the database's address with its password blanked), the next
-step is the error's own, and the dropdown holds the last lines the command printed. The job
-summary holds the same text.
+step is the error's own, and the dropdown holds the last lines the command printed, the
+password of the database and of any address in them replaced with `***`. The job summary holds the
+same text.
 
 For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
 Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
 starting the throwaway database) the Action writes the same form itself: the grey banner, a
 sentence that names the step that failed, a link to the run's log and, when the Bfloo CLI printed
-something, the last 40 lines of it in the dropdown. In the case of a step before the review there
-is nothing to print, so there is no dropdown.
+something, the last 40 lines of it in the dropdown, with the password of any address of the form
+`scheme://user:password@` replaced with `***`. In the case of a step before the review there is
+nothing to print, so there is no dropdown. The banner is read at the tag of the release the Action
+is used at (`uses: Bfloo-App/bfloo@v0.1.0`), and on `main` when it is used at a branch or a commit.
 
 The Bfloo CLI sees only the database's structure at the merge base and at the head, so a migration
 done in two steps is told as one change: see

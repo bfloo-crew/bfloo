@@ -926,7 +926,11 @@ compared line, as in any comment, and the facts of the error as a short list, in
 error on stderr: the command, how it ended, why, the image, the database's address with its
 password blanked, or one line for each problem of a `bfloo/accepted-dangers.yaml`. Then the next
 step, and the last lines the command printed in a closed dropdown, each line cut to 500
-characters. The comment starts with the same marker, so the next run edits it in place.
+characters. The last lines are never shown as printed: the password of the database the review used
+(the throwaway, or the one you gave in `BFLOO_REPLAY_DATABASE_URL`) and the password of any address
+of the form `scheme://user:password@` in them are replaced with `***`, in the comment, in the
+job summary and on the terminal. The comment starts with the same marker, so the next run edits it
+in place.
 
 ## Environment variables
 

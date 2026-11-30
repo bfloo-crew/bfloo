@@ -97,6 +97,37 @@ outputs:
 runs:
   using: composite
   steps:
+    # The release the Action is used at, read once for the steps after it: the version the Bfloo
+    # CLI is built as, and the grey banner of a review that could not run (the two steps that write
+    # that comment themselves show it). `github.action_ref` is "the ref of the action being
+    # executed" (GitHub's contexts reference), and GitHub says to read it through `env:` in a
+    # composite action, never in `run:`: it holds a release's tag (`v0.1.0`) when the Action is used
+    # at one, and a branch, a commit or nothing (`uses: ./`) when it is not. Only the exact shape
+    # of a release tag counts (`valid_tag` of `install.sh`), so a moving tag such as `v1` is no
+    # release: its version is empty and its images are read on main, as a development build reads
+    # them (as of 2026-11-30)
+    - name: Read the release the Action is at
+      id: release
+      shell: bash
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+      run: |
+        set -euo pipefail
+        # 1. The release: the tag and its version without the `v`, or neither when the ref is not
+        # a release's tag
+        tag_shape='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$'
+        ref=main
+        version=
+        if [[ "$ACTION_REF" =~ $tag_shape ]]; then
+          ref="$ACTION_REF"
+          version="${ACTION_REF#v}"
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+        # 2. The banner as the CLI writes it (`bannerMarkdown`), at that ref
+        images="https://raw.githubusercontent.com/Bfloo-App/bfloo/$ref/assets/comment"
+        echo "line=<picture><source media=\"(max-width: 1219px)\" srcset=\"$images/banner-not-run-narrow.svg\" width=\"280\" height=\"48\"><img src=\"$images/banner-not-run.svg\" width=\"720\" height=\"48\" alt=\"bfloo review could not run\"></picture>" >> "$GITHUB_OUTPUT"
+
     # The Bun version package.json's packageManager pins, which the build below needs
     - name: Read the Bun version bfloo is built with
       id: bun-version
@@ -126,12 +157,21 @@ runs:
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
+        VERSION: ${{ steps.release.outputs.version }}
         HUSKY: '0' # no git hooks on a runner
       run: |
         set -euo pipefail
         cd "$ACTION_PATH"
         bun install --frozen-lockfile
-        bun run build
+        # At a release's tag the binary is stamped with that version (`--version` of the build
+        # script, which only the CLI's own `build` script takes, so it is run from its package),
+        # so the comments it writes link their images at the tag and say the real version; at
+        # anything else it is a development build
+        if [ -n "$VERSION" ]; then
+          bun run --cwd packages/cli build --version "$VERSION"
+        else
+          bun run build
+        fi
         test -x packages/cli/dist/bfloo
 
     # An address already in the job's environment is the team's own database service: left alone.
@@ -211,6 +251,7 @@ runs:
         BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        BANNER: ${{ steps.release.outputs.line }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
@@ -259,13 +300,15 @@ runs:
         # 4. A review that failed before the CLI wrote its comment (a wrong call, a config with
         # problems, a crash, an error before the two commits were resolved) gets the form the CLI
         # writes for a review that could not run (`notRunComment`, as of 2026-11-30): the marker,
-        # so it replaces an earlier run's comment (a stale "passed"), the grey banner (read on
-        # main, as the CLI built here is a development build), a sentence naming this step and how
-        # it ended, a link to the run, and the end of stderr in a closed dropdown: forty lines, so
-        # an error that shows twenty lines of a failed command's output keeps its summary on top,
-        # each cut to 500 characters and with its backticks removed so the text can't end the
-        # block. The error says its own next step (the `Next:` line of its text), so none is
-        # added. The job summary has the same text, as the review wrote no summary either
+        # so it replaces an earlier run's comment (a stale "passed"), the grey banner (`BANNER`,
+        # built by the first step), a sentence naming this step and how it ended, a link to the
+        # run, and the end of stderr in a closed dropdown: forty lines, so an error that shows
+        # twenty lines of a failed command's output keeps its summary on top, each cut to 500
+        # characters, with its backticks removed so the text can't end the block, and the password
+        # of any `scheme://user:password@` address replaced with `***`, the mark the CLI blanks a
+        # password with, as a tool may print an address it was given. The error says its own next
+        # step (the `Next:` line of its text), so none is added. The job summary has the same
+        # text, as the review wrote no summary either
         if [ "$code" -ne 0 ] && [ ! -s "$out/comment.md" ]; then
           case "$code" in
             2) what="the Bfloo CLI refused the call or the project's config" ;;
@@ -273,12 +316,12 @@ runs:
             4) what="the Bfloo CLI could not make the review" ;;
             *) what="the Bfloo CLI ended without a review" ;;
           esac
-          banner='<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>'
-          tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`' > "$out/tail.txt"
+          tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`' \
+            | sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/@]*:)[^[:space:]@]+@#\1***@#g' > "$out/tail.txt"
           shown="$(grep -c '' "$out/tail.txt" || true)"
           {
             echo "$MARKER"
-            echo "$banner"
+            echo "$BANNER"
             echo
             echo "**Could not review:** $what, in the step \"Review the migrations\" (exit code $code)."
             echo
@@ -412,6 +455,7 @@ runs:
         REPOSITORY: ${{ github.repository }}
         PULL_NUMBER: ${{ github.event.pull_request.number }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        BANNER: ${{ steps.release.outputs.line }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
@@ -440,15 +484,13 @@ runs:
         done
 
         # 3. The comment in the form of a review that could not run: the marker, the grey banner
-        # (read on main, as the CLI built here is a development build), the sentence naming the
-        # step, and a link to the run when its address has the shape the CLI links from. The job
-        # summary has the same text
+        # (`BANNER`, built by the first step), the sentence naming the step, and a link to the run
+        # when its address has the shape the CLI links from. The job summary has the same text
         url_shape='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$'
-        banner='<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>'
         out="$(mktemp -d "$RUNNER_TEMP/bfloo-stale.XXXXXX")"
         {
           echo "$MARKER"
-          echo "$banner"
+          echo "$BANNER"
           echo
           echo "**Could not review:** $what."
           echo

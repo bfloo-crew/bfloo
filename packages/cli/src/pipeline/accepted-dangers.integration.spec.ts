@@ -421,8 +421,10 @@ describe('acceptedDangersOf, a file with problems', () => {
 
     const { problem } = refusedBy(read({ root, commit: 'b'.repeat(40) }));
 
-    expect(plain(problem.what)).toStartWith('git could not read bfloo/accepted-dangers.yaml at');
-    expect(problem.commit).toBeUndefined();
+    expect(plain(problem.what)).toBe(
+      'git could not read bfloo/accepted-dangers.yaml at the head commit'
+    );
+    expect(problem.commit).toBe('b'.repeat(40));
   });
 
   test('starts with a blank line after a checklist, none otherwise, and never in JSON', () => {
@@ -638,7 +640,7 @@ describe('acceptedDangersOf, what git can not answer', () => {
 
     expect(text.exitCode).toBe(4);
     expect(text.stderr).toContain(
-      `✗ bfloo review could not be made: git could not read bfloo/accepted-dangers.yaml at ${'b'.repeat(7)}`
+      `✗ bfloo review could not be made: git could not read bfloo/accepted-dangers.yaml at the head commit`
     );
     expect(text.stderr).toContain(`why   '${missing}' names no commit`);
     expect(JSON.parse(json.stdout).problems).toEqual([

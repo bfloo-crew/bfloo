@@ -210,10 +210,90 @@ function runStep(step: Step, env: Record<string, string>): StepRun {
 // The marker every comment of bfloo starts with
 const MARKER = '<!-- bfloo:review -->';
 
-// The grey banner of a review that could not run, as the Action writes it: its images are read on
-// main, which is where the development build the Action compiles reads its own
+// The grey banner of a review that could not run on main, as the step that chooses the banner
+// hands it on to the steps that write the comment (`BANNER`) when the Action is not used at a
+// release's tag, and as the CLI's development build writes it
 const NOT_RUN_BANNER =
   '<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>';
+
+describe('Read the release the Action is at', () => {
+  const step = stepNamed('Read the release the Action is at');
+
+  // The banner line the step hands on, for the ref the Action is used at
+  function bannerFor(ref: string): string {
+    const run = runStep(step, { ACTION_REF: ref });
+    const line = run.outputs.split('\n').find((entry) => entry.startsWith('line='));
+    return line?.slice('line='.length) ?? 'no line output';
+  }
+
+  test('takes the ref through env: and writes none into its script', () => {
+    expect(step.run).not.toContain('${{');
+    expect(step.env).toEqual({ ACTION_REF: '${{ github.action_ref }}' });
+  });
+
+  test.each([
+    ['v0.1.0', '0.1.0'],
+    ['v1.2.3', '1.2.3'],
+    ['v10.20.30', '10.20.30'],
+    ['v1.2.3-rc.1', '1.2.3-rc.1'],
+    ['v1.2.3-rc.12', '1.2.3-rc.12']
+  ])('links the banner at the tag %s, as the CLI of that release does', (ref, version) => {
+    expect(bannerFor(ref)).toBe(bannerMarkdown('not-run', version));
+    expect(bannerFor(ref)).toContain(`/Bfloo-App/bfloo/${ref}/assets/comment/`);
+  });
+
+  test.each([
+    '',
+    'main',
+    'v1',
+    'v1.2',
+    '1.2.3',
+    'V1.2.3',
+    'v01.2.3',
+    'v1.2.03',
+    'v1.2.3-rc.0',
+    'v1.2.3-rc.01',
+    'v1.2.3-beta.1',
+    'v1.2.3+build',
+    'v1.2.3.4',
+    'feat/x',
+    'a33dc4d3b0ab1d4eb9b1d3f2e3c3b0a1b2c3d4e5',
+    'v1.2.3 ',
+    'v1.2.3\nv1.2.4'
+  ])('links the banner on main, as a development build does, for the ref %j', (ref) => {
+    expect(bannerFor(ref)).toBe(NOT_RUN_BANNER);
+    expect(bannerFor(ref)).toBe(bannerMarkdown('not-run', '0.0.0-dev'));
+  });
+
+  // The `version` output the step hands on, for the ref the Action is used at
+  function versionFor(ref: string): string {
+    const line = runStep(step, { ACTION_REF: ref })
+      .outputs.split('\n')
+      .find((entry) => entry.startsWith('version='));
+    return line?.slice('version='.length) ?? 'no version output';
+  }
+
+  test.each([
+    ['v0.1.0', '0.1.0'],
+    ['v1.2.3', '1.2.3'],
+    ['v10.20.30', '10.20.30'],
+    ['v1.2.3-rc.1', '1.2.3-rc.1'],
+    ['main', ''],
+    ['', ''],
+    ['v1', ''],
+    ['v01.2.3', ''],
+    ['v1.2.3-rc.0', ''],
+    ['v1.2.3\nv1.2.4', ''],
+    ['a33dc4d3b0ab1d4eb9b1d3f2e3c3b0a1b2c3d4e5', '']
+  ])('gives the version of the ref %j: %j', (ref, version) => {
+    expect(versionFor(ref)).toBe(version);
+  });
+
+  test('comes first, so every step after it can read what it chose', () => {
+    expect(stepNames()[0]).toBe('Read the release the Action is at');
+    expect(stepIdOf('Read the release the Action is at')).toBe('release');
+  });
+});
 
 describe('Start a throwaway PostgreSQL', () => {
   const step = stepNamed('Start a throwaway PostgreSQL');
@@ -291,6 +371,43 @@ describe('action.yml', () => {
   });
 });
 
+describe('Build bfloo', () => {
+  const step = stepNamed('Build bfloo');
+
+  // What the step runs, with `bun` a stand-in that logs its call, in an action folder that holds
+  // the files the step looks at; the version it is given, empty or not
+  function build(version: string): StepRun {
+    const action = join(work, 'action');
+    mkdirSync(join(action, 'packages', 'cli', 'dist'), { recursive: true });
+    writeFileSync(join(action, 'packages', 'cli', 'dist', 'bfloo'), '');
+    chmodSync(join(action, 'packages', 'cli', 'dist', 'bfloo'), 0o755);
+    stub(join(work, 'bin'), 'bun', 'echo "bun $*" >> "$STUB_LOG"');
+    return runStep(step, { ACTION_PATH: action, VERSION: version, HUSKY: '0' });
+  }
+
+  test('takes the version from the first step through env: and writes none into its script', () => {
+    expect(step.run).not.toContain('${{');
+    expect(step.env.VERSION).toBe('${{ steps.release.outputs.version }}');
+  });
+
+  test('passes --version to the CLI’s own build script when the Action is at a release', () => {
+    const run = build('0.1.0');
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe(
+      'bun install --frozen-lockfile\nbun run --cwd packages/cli build --version 0.1.0\n'
+    );
+  });
+
+  test('builds with no --version when the Action is not at a release', () => {
+    const run = build('');
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('bun install --frozen-lockfile\nbun run build\n');
+    expect(run.calls).not.toContain('--version');
+  });
+});
+
 describe('Remove the throwaway PostgreSQL', () => {
   const step = stepNamed('Remove the throwaway PostgreSQL');
 
@@ -332,6 +449,7 @@ describe('Review the migrations', () => {
       BASE_BRANCH: '',
       REPOSITORY_URL: '',
       RUN_URL: '',
+      BANNER: NOT_RUN_BANNER,
       MARKER
     };
   }
@@ -378,8 +496,37 @@ describe('Review the migrations', () => {
     );
   });
 
-  test('uses the banner the CLI writes for a review that could not run, as its development build does', () => {
-    expect(NOT_RUN_BANNER).toBe(bannerMarkdown('not-run', '0.0.0-dev'));
+  test('uses the banner the first step chose, through env:', () => {
+    expect(step.env.BANNER).toBe('${{ steps.release.outputs.line }}');
+    expect(
+      commentOf(runStep(step, { ...reviewEnv('echo x >&2\nexit 4'), BANNER: 'THE BANNER' }))
+    ).toContain('\nTHE BANNER\n');
+  });
+
+  test('masks the password of an address in the end of the error, the mark the CLI uses', () => {
+    const run = runStep(
+      step,
+      reviewEnv(
+        [
+          "echo 'connecting to postgres://app:hunter2@db.example.com:5432/app failed' >&2",
+          "echo 'redis://:pw@h and mysql+ssl://root:r00t!@h/x and a://u:one@h b://v:two@g' >&2",
+          "echo 'postgres://app@db/app, postgres://db:5432/app, 12:30 and https://x.test/a stay' >&2",
+          'exit 4'
+        ].join('\n')
+      )
+    );
+
+    const comment = commentOf(run);
+
+    expect(comment).toContain('connecting to postgres://app:***@db.example.com:5432/app failed');
+    expect(comment).toContain(
+      'redis://:***@h and mysql+ssl://root:***@h/x and a://u:***@h b://v:***@g'
+    );
+    expect(comment).toContain(
+      'postgres://app@db/app, postgres://db:5432/app, 12:30 and https://x.test/a stay'
+    );
+    expect(comment).not.toMatch(/hunter2|r00t|:pw@|:one@|:two@/u);
+    expect(summaryOf(run)).toBe(comment);
   });
 
   test.each([
@@ -807,6 +954,7 @@ describe('Replace a stale comment', () => {
       REPOSITORY: 'o/r',
       PULL_NUMBER: '7',
       RUN_URL: 'https://github.com/o/r/actions/runs/42',
+      BANNER: NOT_RUN_BANNER,
       MARKER,
       ...overrides
     };

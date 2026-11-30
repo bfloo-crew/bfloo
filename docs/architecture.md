@@ -1016,7 +1016,12 @@ this list: a change that adds, moves or removes a file updates it.
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
   input; a review the CLI wrote no comment for (a wrong call, a config with problems, a crash)
   gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
-  sentence naming its step, a link to the run and the end of stderr in a dropdown; and the last
+  sentence naming its step, a link to the run and the end of stderr in a dropdown, a password of an
+  address in it masked as the CLI masks it; the banner, built once by the first step from
+  `github.action_ref` (a release's tag, else main) by the first step, `Read the release the Action
+is at`, which also outputs the tag's version, empty for any other ref: the build step passes it as
+  `--version` (through the CLI's own `build` script, `bun run --cwd packages/cli build --version`),
+  so a release's CLI is stamped with its version; and the last
   step before the outcome's, `Replace a stale comment`, which runs after a failure but not when the
   run was cancelled (a newer run may have posted already), on a pull request of
   the repository with `comment` true, replaces the earlier comment, or posts one, when this run

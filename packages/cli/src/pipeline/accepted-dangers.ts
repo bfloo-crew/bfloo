@@ -5,13 +5,13 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { asCommand, asName, asPath, say } from '@bfloo/words';
+import { asCommand, asPath, say } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { earlierLines } from '../acceptance/earlier.ts';
 import { acceptedDangersPath, loadAcceptances } from '../acceptance/load.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
-import { commitOf, differsFromCommit, shortCommit } from '../lib/git.ts';
+import { commitOf, differsFromCommit } from '../lib/git.ts';
 import { COULD_NOT_BE_MADE, SHOWN_PROBLEMS } from '../output/constants.ts';
 import { fileProblemsJson, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
@@ -250,7 +250,8 @@ export function acceptedDangersOf(input: {
       return refused(
         'no_repository',
         {
-          what: say`git could not read ${asPath(loaded.path)} at ${asName(shortCommit(input.commit))}`,
+          what: say`git could not read ${asPath(loaded.path)} at the head commit`,
+          commit: input.commit,
           fields: [{ label: 'why', value: [loaded.message] }],
           next: say`check that the repository is whole, then run ${asCommand(`bfloo ${command}`)} again.`
         },
