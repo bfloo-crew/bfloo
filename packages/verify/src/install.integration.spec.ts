@@ -26,6 +26,7 @@ import { type ProcessRun, runProcess, tempFolder } from '@bfloo/test-harness';
 
 import { RELEASE_TARGETS } from './release-targets.ts';
 import { ROOT } from './test/checks.ts';
+import { TAG_ROWS } from './test/release-tags.fixtures.ts';
 
 // The script under test
 const SCRIPT = join(ROOT, 'install.sh');
@@ -934,13 +935,9 @@ describe.each(SHELLS)('install.sh under $name', (shell) => {
     { what: 'a backquoted command', tag: 'v1.2.3`id`' },
     { what: 'a leading dash', tag: '-v1.2.3' },
     { what: 'an option as the tag', tag: '--help' },
-    { what: 'a second line', tag: 'v1.2.3\nv1.2.3' },
     { what: 'a path', tag: '../v1.2.3' },
-    { what: 'no v', tag: '1.2.3' },
-    { what: 'two numbers', tag: 'v1.2' },
-    { what: 'a pre-release name that is not rc', tag: 'v1.2.3-beta.1' },
-    { what: 'a release candidate with no number', tag: 'v1.2.3-rc' },
-    { what: 'an empty tag', tag: '' }
+    // The shapes that are no tag come from the table the drift spec uses
+    ...TAG_ROWS.filter((row) => !row.isTag).map(({ what, text }) => ({ what, tag: text }))
   ])('refuses a --version with $what, before any download', async ({ tag }) => {
     const world = releaseWorld();
     writeFileSync(join(world.root, 'x'), 'kept');
@@ -976,6 +973,18 @@ describe.each(SHELLS)('install.sh under $name', (shell) => {
 
     expect(await afterInstall(world, run)).toEqual(installedAs(world, 'linux-x64', '1.3.0-rc.1'));
   });
+
+  // The shapes that are a tag come from the table the drift spec uses
+  test.each(TAG_ROWS.filter((row) => row.isTag).map(({ what, text }) => ({ what, tag: text })))(
+    'installs $what that --version names',
+    async ({ tag }) => {
+      const world = releaseWorld({}, { tag });
+
+      const run = await install(world, shell, { args: ['--version', tag] });
+
+      expect(await afterInstall(world, run)).toEqual(installedAs(world, 'linux-x64', tag.slice(1)));
+    }
+  );
 
   test('refuses a newest-release address that does not end in a tag', async () => {
     const world = makeWorld();

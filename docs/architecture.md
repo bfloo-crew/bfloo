@@ -1126,9 +1126,10 @@ atomic); a trap removes the temporary folder on every way out. `BFLOO_INSTALL_BA
 or `file://`, with `--version` required) replaces the release's address for the specs and the
 release's own checks, and the script says so on a line of its own. It uses no `sudo` and edits no
 start-up file. Its words (`error: …` lines on standard error) pass the control characters of a value
-through `tr`, so a problem stays one line. `install.integration.spec.ts` in `packages/verify` runs
-it, as described in `docs/testing/integration.md`, and `release-targets.ts` is the table its
-platform names are held to.
+through `tr`, so a problem stays one line. It takes a tag of exactly the shape `release-tag.ts`
+reads (no number with a leading zero, a candidate's from 1). `install.integration.spec.ts` in
+`packages/verify` runs it, as described in `docs/testing/integration.md`, and `release-targets.ts`
+is the table its platform names are held to.
 
 **The signature check.** `release-signature.ts` reads the YAML of `rcodesign print-signature-info`
 on a macOS binary, with the `yaml` package (the catalog's, the version the CLI already uses), and
@@ -1158,7 +1159,10 @@ lines on standard output, and nothing else there, for the release workflow to ap
 standard error and nothing written, 2 for a wrong call (listed in the root `eslint.config.js` as an
 entry point). A candidate uses the section of its base version. Its specs are
 `release-tag.unit.spec.ts`, `release-notes.unit.spec.ts` and
-`release-notes-write.integration.spec.ts`.
+`release-notes-write.integration.spec.ts`. The shape of a tag is written in three places, which
+`release-tag.integration.spec.ts` holds to one table of texts (`src/test/release-tags.fixtures.ts`):
+`release-tag.ts`, the build script's check of `--version` (without the `v`) and the install
+script's `valid_tag`.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single

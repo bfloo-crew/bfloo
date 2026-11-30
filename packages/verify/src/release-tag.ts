@@ -1,8 +1,8 @@
 // What a release's tag is: `v<MAJOR>.<MINOR>.<PATCH>`, or the same with `-rc.<N>` for a release
 // candidate, read from the text the release workflow was given. The reading is pure;
 // release-notes-write.ts is the entry that uses it. The build script's version check holds the
-// same shape (without the `v`); install.sh's `valid_tag` is looser, taking a leading zero and
-// `-rc.0` too, since it only has to accept what a release made (as of 2026-11-30)
+// same shape (without the `v`), and so does install.sh's `valid_tag`:
+// release-tag.integration.spec.ts holds the three to one table of texts, so they can't part
 
 // A release tag: three numbers without a leading zero (`0` itself is fine), then, for a release
 // candidate, `-rc.` and a number from 1. No `m` flag: `$` is the end of the text, never a line's

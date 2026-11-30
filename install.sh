@@ -84,13 +84,15 @@ cleanup() {
   fi
 }
 
-# Says whether a text is a release tag this script installs: `v1.2.3` or `v1.2.3-rc.4`. The text
-# is first held to a short alphabet, so a newline can't make a second line the pattern matches
+# Says whether a text is a release tag this script installs: `v1.2.3` or `v1.2.3-rc.4`, each of the
+# three numbers `0` or digits with no leading zero, and a candidate's number from 1: the shape
+# `parseReleaseTag` reads, which a spec keeps the same. The text is first held to a short alphabet,
+# so a newline can't make a second line the pattern matches
 valid_tag() {
   case "$1" in
     '' | *[!0-9A-Za-z.-]*) return 1 ;;
   esac
-  printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+  printf '%s\n' "$1" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$'
 }
 
 # Says whether this Linux uses musl, which the binary can't run on: what `ldd --version` says, or,

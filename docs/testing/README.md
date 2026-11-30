@@ -32,6 +32,10 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   - the install script's platforms against the release table (`install.integration.spec.ts`, in
     `packages/verify`: every platform of `release-targets.ts` is one the script can choose, and
     the script names no asset the table lacks);
+  - the three readers of a release's version against one table of texts, each marked a tag or not
+    (`release-tag.integration.spec.ts`, in `packages/verify`: `parseReleaseTag`, the build script's
+    check of `--version` and the install script's `valid_tag`, which is run with no download,
+    each take and refuse the same texts);
   - every GitHub Actions file against the workflow-safety rules
     (`workflow-safety.integration.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help
