@@ -57,6 +57,15 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   the draft, the uploads and the publish. `release-workflow.unit.spec.ts` breaks each rule once, on
   a small sound workflow. Nothing runs the workflow: only a pushed tag does, and the first run is
   the proof of what the specs cannot see (a runner's tools, qemu, rcodesign's tarball).
+- **The WSL workflow** (`.github/workflows/wsl.yml`, as of 2026-11-30): `packages/verify`'s
+  `wsl-workflow.integration.spec.ts` parses the real file and holds the parts of its shape that
+  make it a proof: it runs for a pull request that touches the install route and by hand only, has
+  no secret and no write permission, runs its second job on `windows-2025` after the build, sets up
+  WSL 2 with Ubuntu 24.04 by a pinned commit, fails unless `wsl -l -v` and the kernel say WSL 2,
+  passes the folder's path to WSL, and compares the installed binary's version exactly. It has no
+  rules module and so no unit spec: nothing in it is a rule to break on an example. Nothing runs
+  the workflow: only GitHub does, and each run is the proof that WSL 2 works on the runner
+  (GitHub does not document nested virtualisation for it, as of 2026-11-30).
 - **Processes:** the commands bfloo runs for a team (`lib/command.ts`) are real shell commands in a
   real folder: how each ends, the environment it gets, the output kept, and a time limit that
   stops the command with its children. A test that starts a process is an integration test even

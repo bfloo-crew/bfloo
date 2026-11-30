@@ -1196,6 +1196,23 @@ examples, one rule broken each) and `release-workflow.integration.spec.ts` (the 
 shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
 maintainer's page for it.
 
+**The WSL workflow** (as of 2026-11-30). `.github/workflows/wsl.yml` proves the route a Windows
+user takes, the Linux binary installed with `install.sh` inside WSL 2, and is no part of a
+release. It runs on a pull request to `main` that changes `install.sh`, `release-targets.ts`,
+`release-targets-list.ts`, `packages/cli/scripts/` or the workflow itself, and by hand (a path
+filter is per workflow, which is why it is not a job of `ci.yml`). Two jobs: `build` (ubuntu-24.04) makes the `linux-x64`
+binary as the release workflow does, from the table's row read through `release-targets-list.ts`
+and stamped `0.0.0`, and lays out a folder as a release's address is (`v0.0.0/` with the archive,
+`install.sh` and `SHA256SUMS`); `wsl` (windows-2025, after `build`) sets up WSL 2 with Ubuntu
+24.04 (`Vampire/setup-wsl`, pinned by its commit), shows `wsl -l -v` and `uname -r` and fails
+unless both say WSL 2, runs `install.sh` there from the folder (`BFLOO_INSTALL_BASE_URL=file://…`,
+the folder's Windows path handed over by `WSLENV` as the path WSL sees) and requires
+`bfloo --version` to print `0.0.0` exactly. It has no secret, a read-only token in `build` and none
+in `wsl`. The workflow-safety rules hold it with every other workflow, and
+`wsl-workflow.integration.spec.ts` (one of `packages/verify`'s files) holds its shape (the `paths`
+filter, the runners, the WSL 2 proof, the exact version). It has no rules module of its own:
+nothing in it needs more than a spec reading the file.
+
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single
 function makes (`Command`, `Outcome`). zod types are written `z.infer<typeof X_Schema>` where used,

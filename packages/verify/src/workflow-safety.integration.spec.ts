@@ -31,6 +31,10 @@ describe('the repository GitHub Actions files', () => {
     expect(FILES).toContain(join('.github', 'workflows', 'release.yml'));
   });
 
+  test('include the WSL workflow', () => {
+    expect(FILES).toContain(join('.github', 'workflows', 'wsl.yml'));
+  });
+
   test('spell every workflow .yml', () => {
     expect(workflowNameProblems(NAMES)).toEqual([]);
   });

@@ -114,6 +114,37 @@ the changelog's section of that version, and every job compares against the same
 - **`verify-install`** runs only when the repository is public. It installs the published release
   from its real address, anonymously, on Linux and macOS, and checks the version.
 
+## Windows, inside WSL 2
+
+A Windows user runs the Linux binary inside WSL 2, installed by `install.sh`. A release does not
+run that, as it has no Windows job: `.github/workflows/wsl.yml` does, on its own, apart from any
+release. It proves the route on GitHub's `windows-2025` runner (GitHub does not document
+nested virtualisation for it, so each run is the proof, as of 2026-11-30).
+
+- **When.** On a pull request to `main` that changes `install.sh`, `release-targets.ts`,
+  `release-targets-list.ts` (the build reads the table through it), anything in
+  `packages/cli/scripts/` (the build script and its options) or the workflow itself, and by hand
+  from the Actions tab. Not on every pull request: while the repository is private a Windows
+  minute costs more than a Linux one. A tag does not run it: start it by hand on the commit to
+  release when a change since its last run could have touched the route.
+- **`build`** makes the `linux-x64` binary as the release does (the pinned Bun's zip checked against
+  the table's sha256 before it is opened), stamped `0.0.0`, and lays out a folder as a release's
+  address is: `v0.0.0/` holding `bfloo-linux-x64.tar.gz` (the one file `bfloo`), `install.sh` and
+  `SHA256SUMS` over both. The folder is handed to the next job as an artifact kept one day.
+- **`wsl`** downloads the folder on `windows-2025`, sets up WSL 2 with Ubuntu 24.04 (the action
+  `Vampire/setup-wsl`, pinned by its commit), prints `wsl -l -v` and `uname -r` and fails unless the
+  distribution is version 2 and the kernel is WSL 2's. It then runs `install.sh --version v0.0.0`
+  inside WSL, with `BFLOO_INSTALL_BASE_URL` set to the folder as WSL sees it (`/mnt/d/...`), and
+  requires `bfloo --version` to print exactly `0.0.0` and `bfloo --help` to run.
+- **What it holds.** A read-only token in `build` and none in `wsl`, no secret, no write
+  permission, a time limit on each job and the safety rules every workflow passes.
+  `wsl-workflow.integration.spec.ts` holds the shape (the `paths` filter, the runner, the WSL 2
+  proof, the exact version comparison).
+- **What it does not test.** Docker inside WSL 2, which the throwaway database needs, and any
+  distribution but Ubuntu 24.04. The manual says nothing more of Windows than this job proved.
+- **When it fails.** If a run cannot be made green on the runner, the manual does not say Windows
+  works, and the workflow is deleted rather than left red.
+
 ## The checks in the workflow are conveniences, not controls
 
 Anyone who can change `release.yml` can change what its checks say. The rules that hold the file

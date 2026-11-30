@@ -41,6 +41,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   - the release workflow against its own rules, and the verify matrix against the release table
     (`release-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
     examples by `release-workflow.unit.spec.ts`);
+  - the WSL workflow (`.github/workflows/wsl.yml`): its triggers and `paths` filter, its runners,
+    no secret, the WSL 2 proof and the exact version (`wsl-workflow.integration.spec.ts`, in
+    `packages/verify`);
   - the manual (`manual/cli/`): each command page's options against the command's help
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
