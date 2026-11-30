@@ -162,7 +162,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off), `doc
   (`review/findings-docs.unit.spec.ts`), what a snapshot reads and does not read against the
   snapshot's two lists (`report/scope-docs.unit.spec.ts`), the config page's Databases section
   against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
-  page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`).
+  page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`), and the
+  install page's hand-check commands run against a made-up release
+  (`packages/verify`, `install-docs.integration.spec.ts`).
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

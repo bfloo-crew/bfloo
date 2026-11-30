@@ -89,7 +89,9 @@ as of 2026-11-23; `config/schema/databases-docs.unit.spec.ts`, with its
 database takes, as of 2026-11-25), and `packages/verify`
 holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
 `manual.integration.spec.ts`: each
-relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
+relative link leads to a file, each anchor to a heading, one H1 a page, no dated note;
+`install-docs.integration.spec.ts` runs the install page's two checksum commands, read from its
+code blocks, against a made-up release). What the
 manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 `bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of

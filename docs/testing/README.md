@@ -48,7 +48,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
     exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding
-    codes, and every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
+    codes, every page's links, anchors and headings (`manual.integration.spec.ts` in
+    `packages/verify`), and the install page's two checksum commands, run as written against a
+    made-up release (`install-docs.integration.spec.ts`, in `packages/verify`).
     A check that reads the CLI's code lives in the CLI's package; one that reads only committed
     files lives in `packages/verify`.
 

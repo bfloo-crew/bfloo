@@ -43,7 +43,7 @@ export type ReleaseTarget = {
  * `darwin-x64`, `linux-x64`, `linux-arm64`.
  *
  * The plain x64 zips and not `-baseline`: they hold the same executable in Bun 1.4.4 (measured
- * 2026-11-29), and an x64 binary needs a CPU with SSE4.2 (any made since 2008). The sha256 values
+ * 2026-11-29), and an x64 binary needs a CPU with SSE4.2 (Intel since 2008, AMD since 2011). The sha256 values
  * are Bun's own, from SHASUMS256.txt of the release bun-v1.4.4 (fetched 2026-11-30). A Linux
  * binary needs at most glibc 2.17 (measured 2026-11-29 on both Linux builds) and no libstdc++
  * name: `glibc.ts` checks both. A macOS binary carries the ad-hoc signature `rcodesign` makes,

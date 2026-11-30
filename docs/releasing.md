@@ -104,7 +104,7 @@ the changelog's section of that version, and every job compares against the same
   and would pass a binary that needs it. On `linux-x64` it also runs the binary under `qemu-user`
   as a Nehalem CPU (SSE4.2, no AVX2) and a Haswell CPU, which must print the version, and as a
   Penryn CPU (no SSE4.2), which must fail: that last run is the proof the model restricts the CPU
-  and the two passes mean something. The x64 binary needs a CPU from 2008 or later.
+  and the two passes mean something. The x64 binary needs a CPU with SSE4.2 (Intel since 2008, AMD since 2011).
 - **`publish`** is the only job that can write, behind the `release` environment. It checks out
   nothing and installs nothing: its only action is the artifact download. It recomputes the digest
   against `sums_digest`, makes a **draft** release with the notes (`--verify-tag` refuses a tag not

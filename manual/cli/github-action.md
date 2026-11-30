@@ -230,9 +230,10 @@ Prisma reads `DATABASE_URL`, the Action's default `url-variable`. A tool that re
 variable names it in `url-variable`. Pin the Action as you pin any other: by the full commit hash,
 with a note of what it is in a comment.
 
-> **Note:** Nothing is released yet, and the repository is private (see [Install](install.md)).
-> The line `uses: Bfloo-App/bfloo@<commit hash>` works only in a workflow that GitHub lets read the
-> repository, and there is no version to pin, only a commit.
+> **Note:** The repository is private. The line `uses: Bfloo-App/bfloo@<commit hash>` works only in
+> a workflow that GitHub lets read the repository, and the Action is pinned by a commit. The `bfloo`
+> binary a release ships is a separate thing (see [Install](install.md)); the Action does not
+> download it.
 
 For a migrate command that is not Prisma's, or a Prisma 8 project, see
 [the migrate command](migrate-command.md).

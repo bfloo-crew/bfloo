@@ -7,14 +7,12 @@ and the item leaves this list.
 
 ## Installing
 
-- Ways to install that need no clone and no Bun: prebuilt binaries for each platform on a release
-  page, an install script, a Homebrew formula, and a package for npm users. Each needs a release
-  first; `install.md` then leads with them, and building from source moves to the end.
-- A version that means something: a release build can stamp its version, but no release exists,
-  so `bfloo --version` and the examples of the manual's JSON still say `0.0.0-dev` until the first
-  release.
-- Which platforms are supported: CI builds and tests on Linux and the CLI is used on macOS; Windows
-  is not tested. `install.md` says so; it changes with the first decision on Windows.
+- Two more ways to install, once they exist: a Homebrew formula (#93 adds its route to
+  `install.md`) and a package for npm users. The prebuilt binaries and the install script are on
+  the page.
+- The examples of the manual's JSON (`bfloo_version`) still say `0.0.0-dev`; they change to the
+  first release's version once it is out.
+- Docker inside WSL 2, which `install.md` says is not tested: it changes when it is.
 - The GitHub Action pinned by a released version instead of a commit, once the repository is public
   (`github-action.md`).
 
