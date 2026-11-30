@@ -31,6 +31,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     rule (`no-secrets.integration.spec.ts`);
   - every GitHub Actions file against the workflow-safety rules
     (`workflow-safety.integration.spec.ts`);
+  - the pull request comment's images: the files in `assets/comment/` against the CLI's table of
+    them (`COMMENT_IMAGES`), in both directions and in size, and each file against the rules of an
+    image GitHub serves to every reader (`comment-images.integration.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the

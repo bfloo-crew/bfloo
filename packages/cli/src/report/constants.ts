@@ -1,10 +1,11 @@
 // The settings the texts of `bfloo review` and `bfloo gate` share: how many findings and left-out
 // tables they list, the order severities are told in, and how the pull request comment is marked,
-// sized and wrapped
+// sized and wrapped, and the images it shows
 
 import type { FindingSeverity } from '../findings/types.ts';
 import type { MarkName } from '../output/types.ts';
 import { PART_INDENT } from './assemble.ts';
+import type { CommentImage } from './types.ts';
 
 /**
  * The first line of the pull request comment, an HTML comment GitHub does not show. A later run
@@ -84,3 +85,72 @@ export const COMMENT_WRAP_WIDTH = 100;
 
 /** What a wrapped line of a list item in the comment starts with: two spaces, under the text. */
 export const COMMENT_CONTINUATION = '  ';
+
+/**
+ * The repository's raw address on GitHub (as of 2026-11-30), before the ref the comment's images
+ * are read at.
+ */
+export const COMMENT_IMAGES_ROOT = 'https://raw.githubusercontent.com/Bfloo-App/bfloo';
+
+/** The folder of the repository, from its root, that holds the comment's image files. */
+export const COMMENT_IMAGES_FOLDER = 'assets/comment';
+
+/**
+ * The ref the comment's images are read at for a development build, which has no release tag:
+ * the repository's main branch.
+ */
+export const COMMENT_IMAGES_DEV_REF = 'main';
+
+/**
+ * The suffix of a development build's version (`0.0.0-dev`), which reads its images from
+ * `COMMENT_IMAGES_DEV_REF`. Only a version that ends in exactly this counts: `0.1.0-dev.1` or
+ * `0.1.0-develop` is read at its own tag.
+ */
+export const DEV_VERSION_SUFFIX = '-dev';
+
+/**
+ * Every image of the pull request comment, with the size and the alternative text the comment
+ * writes it with (as of 2026-11-30). A banner is two files, a wide one (720 by 48) and a narrow
+ * one (280 by 48) for a narrow window; a group's title has an icon (19 by 22) with its group's
+ * name, and a small icon (14 by 16) its meaning and a colon. `packages/verify` holds the files in
+ * `assets/comment/` to this table, in both directions and in size. Its file names are literal
+ * types, so `commentImageUrl` takes only a file of this table.
+ */
+export const COMMENT_IMAGES = [
+  { file: 'banner-passed.svg', width: 720, height: 48, alt: 'bfloo review passed' },
+  { file: 'banner-passed-narrow.svg', width: 280, height: 48, alt: 'bfloo review passed' },
+  {
+    file: 'banner-accepted.svg',
+    width: 720,
+    height: 48,
+    alt: 'bfloo review passed with dangers accepted'
+  },
+  {
+    file: 'banner-accepted-narrow.svg',
+    width: 280,
+    height: 48,
+    alt: 'bfloo review passed with dangers accepted'
+  },
+  { file: 'banner-failed.svg', width: 720, height: 48, alt: 'bfloo review failed' },
+  { file: 'banner-failed-narrow.svg', width: 280, height: 48, alt: 'bfloo review failed' },
+  { file: 'banner-not-run.svg', width: 720, height: 48, alt: 'bfloo review could not run' },
+  {
+    file: 'banner-not-run-narrow.svg',
+    width: 280,
+    height: 48,
+    alt: 'bfloo review could not run'
+  },
+  { file: 'danger-title.svg', width: 19, height: 22, alt: 'Danger' },
+  { file: 'warning-title.svg', width: 19, height: 22, alt: 'Warning' },
+  { file: 'note-title.svg', width: 19, height: 22, alt: 'Note' },
+  { file: 'removed-title.svg', width: 19, height: 22, alt: 'Removed' },
+  { file: 'changed-title.svg', width: 19, height: 22, alt: 'Changed' },
+  { file: 'added-title.svg', width: 19, height: 22, alt: 'Added' },
+  { file: 'danger.svg', width: 14, height: 16, alt: 'Danger:' },
+  { file: 'warning.svg', width: 14, height: 16, alt: 'Warning:' },
+  { file: 'note.svg', width: 14, height: 16, alt: 'Note:' },
+  { file: 'removed.svg', width: 14, height: 16, alt: 'Removed:' },
+  { file: 'changed.svg', width: 14, height: 16, alt: 'Changed:' },
+  { file: 'added.svg', width: 14, height: 16, alt: 'Added:' },
+  { file: 'compared.svg', width: 14, height: 16, alt: 'Compared:' }
+] as const satisfies readonly CommentImage[];
