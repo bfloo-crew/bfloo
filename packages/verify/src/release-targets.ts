@@ -1,7 +1,8 @@
 // The one table of the platforms a release is built for, and the Bun version every one of them is
 // built on. The release workflow reads it to download each platform's pinned Bun, check the zip
 // against its sha256, build with `packages/cli/scripts/build.ts` and run the binary on the
-// platform's own runner; it is data and small pure functions, so a spec can hold it to its rules
+// platform's own runner, and the install script's spec reads it for the platforms and assets the
+// script must name; it is data and small pure functions, so a spec can hold it to its rules
 
 /**
  * The Bun version the release binaries are built on, which is the repository's own: the specs hold

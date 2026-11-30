@@ -29,6 +29,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`bun run verify`);
   - the credential check run over every file in the repository, so the repository passes its own
     rule (`no-secrets.integration.spec.ts`);
+  - the install script's platforms against the release table (`install.integration.spec.ts`, in
+    `packages/verify`: every platform of `release-targets.ts` is one the script can choose, and
+    the script names no asset the table lacks);
   - every GitHub Actions file against the workflow-safety rules
     (`workflow-safety.integration.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help

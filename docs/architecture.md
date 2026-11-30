@@ -177,7 +177,8 @@ folder as the real one is, several at the same time). The harness's
 and write nothing otherwise.
 
 `packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
-(`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), and the
+(`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), the
+spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
 Action). `packages/eslint-config` is the lint every package starts from (`base.ts`, and the guides it
 holds: `areas.ts`, `entry-points.ts`, `test-only.ts`), and `packages/typescript-config` the two
@@ -1095,13 +1096,37 @@ version they are pinned to (`RELEASE_BUN_VERSION`, which `release-targets.unit.s
 to `packageManager`): per platform the release asset's name, Bun's zip, its folder and sha256, Bun's
 `--target` name, the runner that runs the binary and, for Linux, the glibc floor, 2.17 and, for
 macOS, whether the signature may keep the hardened-runtime flag (`signatureAllowsRuntime`: the x64
-one may, the arm64 one may not). It is data and small pure functions, for the release workflow to read; nothing in it downloads. Beside it,
-`glibc.ts` reads the output of `objdump -T` (the highest `GLIBC_` version, a `GLIBCXX_` or
-`CXXABI_` name) and says the problems against a floor, and the entry `glibc-check.ts <binary>
-<platform>` runs `objdump -T` itself and ends non-zero on any (listed in the root `eslint.config.js`
-as an entry point, like `main.ts` and `release-age-check.ts`). The specs of `glibc.ts` run over
-real captured outputs of both Linux builds, `src/test/objdump-linux-x64.txt` and
-`objdump-linux-arm64.txt`, read by `src/test/objdump.fixtures.ts`.
+one may, the arm64 one may not). It is data and small pure functions, for the release workflow and
+the install script's spec to read; nothing in it downloads. Beside it, `glibc.ts` reads the output
+of `objdump -T` (the highest `GLIBC_` version, a `GLIBCXX_` or `CXXABI_` name) and says the problems
+against a floor, and the entry `glibc-check.ts <binary> <platform>` runs `objdump -T` itself and
+ends non-zero on any (listed in the root `eslint.config.js` as an entry point, like `main.ts` and
+`release-age-check.ts`). The specs of `glibc.ts` run over real captured outputs of both Linux
+builds, `src/test/objdump-linux-x64.txt` and `objdump-linux-arm64.txt`, read by
+`src/test/objdump.fixtures.ts`.
+
+**The install script** (as of 2026-11-30). `install.sh` at the root is how a team installs a
+release: `curl -fsSL <its address> | sh`, or with `--version <tag>`. It is POSIX `sh` with its steps
+in one function, `main`, called on its last line with `--end-of-script` as its last argument, which
+`main` refuses to run without (`main ` alone is a complete command), so a download cut short runs
+nothing (its helpers above it are only definitions), and it reads no standard input, which the
+script itself may be arriving on. It picks the platform from `uname` (one of the four rows of
+`release-targets.ts`; a shell under Rosetta gets arm64; musl, a Windows shell and any other system
+or processor are refused, each in words that say what to do), takes the newest release from one
+request to `releases/latest` (a tag with a `-`, a release candidate, only when `--version` names
+it), downloads `SHA256SUMS` and the archive with `curl -q --proto '=https' --tlsv1.2 --proto-redir
+'=https' -fsSL` (`-q`: no `~/.curlrc`) and nothing else, and installs nothing unless exactly one
+line of `SHA256SUMS` names the archive (the name field compared whole, never a pattern; a `*` before
+it, binary mode's way, counts) and its sha256 is the archive's. It unpacks the member `bfloo` into a
+temporary folder inside the install folder (`$BFLOO_INSTALL_DIR`, default `$HOME/.local/bin`), runs
+it with `--version`, requires the tag's version, and renames it into place (one filesystem, so
+atomic); a trap removes the temporary folder on every way out. `BFLOO_INSTALL_BASE_URL` (`https://`
+or `file://`, with `--version` required) replaces the release's address for the specs and the
+release's own checks, and the script says so on a line of its own. It uses no `sudo` and edits no
+start-up file. Its words (`error: …` lines on standard error) pass the control characters of a value
+through `tr`, so a problem stays one line. `install.integration.spec.ts` in `packages/verify` runs
+it, as described in `docs/testing/integration.md`, and `release-targets.ts` is the table its
+platform names are held to.
 
 **The signature check.** `release-signature.ts` reads the YAML of `rcodesign print-signature-info`
 on a macOS binary, with the `yaml` package (the catalog's, the version the CLI already uses), and
