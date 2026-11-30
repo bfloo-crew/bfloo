@@ -46,13 +46,13 @@ function banner(name: 'passed' | 'accepted' | 'failed', alt: string): string {
 }
 
 // The title of a group as the comment writes it
-function title(icon: string, alt: string, words: string): string {
-  return `### <picture><img src="${IMAGES}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt="${alt}"></picture> ${words}`;
+function title(icon: string, words: string): string {
+  return `### <picture><img src="${IMAGES}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> ${words}`;
 }
 
 // The compared line with its icon, as the comment writes it
 function compared(head: string, base: string): string {
-  return `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared ${head} with ${base}`;
+  return `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared ${head} with ${base}`;
 }
 
 // A finding's code as the link that ends its item
@@ -161,6 +161,9 @@ const CHECKED_AND_RUN = [
   '- functions',
   '- triggers',
   '- sequences',
+  '- domains',
+  '- composite types',
+  '- range types',
   '- policies',
   '- roles',
   '- grants',
@@ -342,7 +345,7 @@ describe('commentOf', () => {
         '> [!WARNING]',
         '> This pull request moves the submodule `vendor/billing-db`. The replay does not check submodules out, so migrations inside it were not run.',
         '',
-        title('danger', 'Danger', '3 Dangers, 1 accepted'),
+        title('danger', '3 Dangers, 1 accepted'),
         '',
         '#### Changes to `ref` schema',
         '',
@@ -380,13 +383,13 @@ describe('commentOf', () => {
         '',
         '</details>',
         '',
-        title('warning', 'Warning', '1 Warning'),
+        title('warning', '1 Warning'),
         '',
         '#### Changes to `market` schema',
         '',
         `1. Table **\`ohlc\`** renamed from \`candles\`: code that still uses the old name fails. ${chip('table-renamed')}`,
         '',
-        title('note', 'Note', '1 Note'),
+        title('note', '1 Note'),
         '',
         '#### Changes to `trading` schema',
         '',
@@ -394,7 +397,7 @@ describe('commentOf', () => {
         '',
         '---',
         '',
-        title('added', 'Added', '2 Added'),
+        title('added', '2 Added'),
         '',
         '#### Changes to `market` schema',
         '',
@@ -473,7 +476,7 @@ describe('commentOf', () => {
           '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
         ),
         '',
-        title('added', 'Added', '1 Added'),
+        title('added', '1 Added'),
         '',
         '#### Changes to `public` schema',
         '',
@@ -558,7 +561,7 @@ describe('commentOf', () => {
       '',
       compared('`f1e6839`', '`3fddeb1`'),
       '',
-      title('danger', 'Danger', '1 Danger, 1 accepted'),
+      title('danger', '1 Danger, 1 accepted'),
       '',
       '#### Changes to `public` schema',
       '',

@@ -353,7 +353,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The pull request comment says it twice. Under its compared line, a warning box (`> [!WARNING]`),
@@ -572,9 +572,9 @@ https://github.com/acme/shop`:
 
 **Failed:** 1 danger blocks this pull request.
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture> 1 Danger
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
 #### Changes to `public` schema
 
@@ -597,7 +597,7 @@ dangers:
 
 </details>
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/note-title.svg" width="19" height="22" align="absmiddle" alt="Note"></picture> 1 Note
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/note-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Note
 
 #### Changes to `public` schema
 
@@ -605,7 +605,7 @@ dangers:
 
 ---
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/added-title.svg" width="19" height="22" align="absmiddle" alt="Added"></picture> 1 Added
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/added-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Added
 
 #### Changes to `public` schema
 
@@ -657,6 +657,9 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 - functions
 - triggers
 - sequences
+- domains
+- composite types
+- range types
 - policies
 - roles
 - grants
@@ -902,7 +905,7 @@ that failed at the head, run with the same options as above:
 
 **Could not review:** the migrate command failed at the head commit, [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256).
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
 - Command: `npx prisma migrate deploy`
 - Ended: exit code 1
@@ -1191,7 +1194,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 
   Wrote the comment to comment.md.
   Wrote the record to record.json.
@@ -1243,7 +1246,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The line ends with the head's name and its short hash. The file is not in the commit, so the review
@@ -1288,7 +1291,7 @@ bfloo review · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`. The head's id differs from the sample above because the file is part of the
@@ -1323,7 +1326,7 @@ bfloo review · passed · 1 danger accepted earlier
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`, and the record has `"new": false` in that finding's `entry`.
@@ -1350,11 +1353,12 @@ bfloo review · passed · no changes found in what was checked
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`. A pass speaks only for what was checked: a migration that changes a view, a
-function, a trigger, a sequence, a row-security policy, a role, a grant or rows is not looked at,
+function, a trigger, a sequence, a domain, a composite type, a range type, a row-security
+policy, a role, a grant or rows is not looked at,
 which is why the sentence says `in what was checked`
 ([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)). When there are changes
 but no findings, the first line says that no destructive or risky steps were found in what was
@@ -1378,7 +1382,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 ### Use a database you started yourself
@@ -1805,7 +1809,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
        └─ public.profiles.handle   column type
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The pull request comment says the same, below the rule under its groups, in two dropdowns, each

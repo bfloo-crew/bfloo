@@ -83,7 +83,8 @@ review compares the base and the head on one database, so it can use them.
 A snapshot does not read:
 
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
-- Views, functions, triggers, sequences, row-security policies, roles and grants.
+- Views, functions, triggers, sequences, domains, composite types, range types, row-security
+  policies, roles and grants.
 - Schemas the config does not list, and all that is in them, so a platform's own schemas never
   show as a change or as drift. The snapshot knows their names, which the report's `Schemas` block
   lists as not compared and the record as `not_compared`
@@ -108,7 +109,7 @@ and leaves no table out ends:
 Replayed on PostgreSQL 16.15.
 
 Checked: tables, columns, constraints, indexes and enum types.
-Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 ### References into schemas not compared

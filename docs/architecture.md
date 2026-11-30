@@ -180,7 +180,7 @@ workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, be
 Action), and `comment-images.integration.spec.ts` (as of 2026-11-30), which holds the files of
 `assets/comment/` to the CLI's table of the comment's images (`COMMENT_IMAGES` of `report`): every
 row a file, every file a row, each file's size the row's, and each file an image whose title is the
-row's alternative text and that holds no script, `foreignObject` or reference to anything outside
+row's title and that holds no script, `foreignObject` or reference to anything outside
 it.
 
 The folder `assets/comment/`, at the repository's root, holds the SVG files the pull request
@@ -521,7 +521,7 @@ this list: a change that adds, moves or removes a file updates it.
   labels of the schemas compared, the words of a typo and the headings of the references not
   checked, the image the config gave after the version (`replayedWords`' third argument) and
   `imageNotUsedWords`, with its `ImageNotUsedNote`) and
-  `types.ts` (as of 2026-11-30: `CommentImage`, one image of the comment: its file, size and
+  `types.ts` (as of 2026-11-30: `CommentImage`, one image of the comment: its file, size, title and
   alternative text, `CommentImageFile`, a file of the table by its literal name, `CommentVerdict`
   and `CommentGroup`), `COMMENT_IMAGES` in `constants.ts` (the table of every image of the
   comment, the files of `assets/comment/` at the repository's root: a banner for each outcome in a

@@ -239,7 +239,7 @@ dangers:
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
@@ -285,9 +285,9 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 **Failed:** 1 danger blocks this pull request.
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared `6987068` with `6791f70`
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared `6987068` with `6791f70`
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture> 1 Danger
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
 #### Changes to `public` schema
 
@@ -350,6 +350,9 @@ ALTER TABLE public.users DROP COLUMN nickname;
 - functions
 - triggers
 - sequences
+- domains
+- composite types
+- range types
 - policies
 - roles
 - grants
@@ -548,7 +551,7 @@ dangers:
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 It exits with code `1`: the deploy is blocked. `✓ no drift` says the database holds exactly what
@@ -583,7 +586,7 @@ bfloo gate · passed · 1 danger accepted
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 It exits with code `0`: the deploy may go on.

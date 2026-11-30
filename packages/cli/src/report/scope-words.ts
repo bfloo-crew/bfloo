@@ -43,7 +43,7 @@ export function checkedKindsWords(): Words {
  * does. A pass speaks only for what was checked, and this is what it leaves unsaid.
  *
  * @returns The words, ended with a stop: `Not checked: views, functions, triggers, sequences,
- * policies, roles, grants and rows.`
+ * domains, composite types, range types, policies, roles, grants and rows.`
  */
 export function notCheckedWords(): Words {
   return say`Not checked: ${wordsOf(SNAPSHOT_NOT_CHECKED)}.`;

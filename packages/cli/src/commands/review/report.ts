@@ -135,8 +135,8 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   as a tree for each schema they point into outside the dim, and how many more are
  *   unchanged); the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted); what was
  *   checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.` and
- *   `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`, as of
- *   2026-11-23); and where the files were written.
+ *   `Not checked: views, functions, triggers, sequences, domains, composite types, range types,
+ *   policies, roles, grants and rows.`, as of 2026-11-30); and where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of; one that failed is red, whatever else was accepted.

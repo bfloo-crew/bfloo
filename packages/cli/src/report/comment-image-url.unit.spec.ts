@@ -47,9 +47,9 @@ describe('COMMENT_IMAGES', () => {
     expect(new Set(files).size).toBe(files.length);
   });
 
-  test('gives every image a size and an alternative text', () => {
+  test('gives every image a size and a title', () => {
     const wrong = COMMENT_IMAGES.filter(
-      (image) => !(image.width > 0 && image.height > 0 && image.alt.length > 0)
+      (image) => !(image.width > 0 && image.height > 0 && image.title.length > 0)
     ).map((image) => image.file);
 
     expect(wrong).toEqual([]);

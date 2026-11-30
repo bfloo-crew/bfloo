@@ -65,14 +65,14 @@ function bannerOf(name: 'passed' | 'accepted' | 'failed' | 'not-run', alt: strin
   return `<picture><source media="(max-width: 1219px)" srcset="${IMAGES}/banner-${name}-narrow.svg" width="280" height="48"><img src="${IMAGES}/banner-${name}.svg" width="720" height="48" alt="${alt}"></picture>`;
 }
 
-// A group's title in the comment: its icon, with its alternative text, and the count and word
-function titleOf(icon: string, alt: string, words: string): string {
-  return `### <picture><img src="${IMAGES}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt="${alt}"></picture> ${words}`;
+// A group's title in the comment: its icon (no alternative text, the words say it), and the count and word
+function titleOf(icon: string, words: string): string {
+  return `### <picture><img src="${IMAGES}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> ${words}`;
 }
 
 // The compared line of the comment, from the two sides as it writes them
 function comparedOf(head: string, base: string): string {
-  return `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared ${head} with ${base}`;
+  return `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared ${head} with ${base}`;
 }
 
 // What the footer says before the files written: which PostgreSQL it ran on (masked) and that the
@@ -85,7 +85,7 @@ const FOOTER_LINES = [
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
 ];
 
 // The Schemas block of a review of a project that lists `public` and whose databases hold no other
@@ -391,7 +391,7 @@ describePostgres("the run's server", () => {
         `#### How it was run\n\n- PostgreSQL ${MASKED_VERSION}, the version of the database given in \`BFLOO_REPLAY_DATABASE_URL\`\n- On the database given in \`BFLOO_REPLAY_DATABASE_URL\`\n`
       );
       expect(readFileSync(comment, 'utf8')).toContain(
-        `${titleOf('added', 'Added', '1 Added')}\n\n#### Changes to \`public\` schema\n\n1. Table **\`posts\`** added.\n`
+        `${titleOf('added', '1 Added')}\n\n#### Changes to \`public\` schema\n\n1. Table **\`posts\`** added.\n`
       );
       // The Equivalent SQL, the statement written by the Bfloo CLI under its item
       expect(readFileSync(comment, 'utf8')).toContain(
@@ -432,6 +432,9 @@ describePostgres("the run's server", () => {
           'functions',
           'triggers',
           'sequences',
+          'domains',
+          'composite_types',
+          'range_types',
           'policies',
           'roles',
           'grants',
@@ -532,6 +535,9 @@ describePostgres("the run's server", () => {
           'functions',
           'triggers',
           'sequences',
+          'domains',
+          'composite_types',
+          'range_types',
           'policies',
           'roles',
           'grants',
@@ -1050,7 +1056,7 @@ describePostgres(
             '',
             comparedOf(`\`${shortOf(repo, 'main')}\``, `\`${shortOf(repo, 'main~1')}\``),
             '',
-            titleOf('danger', 'Danger', '1 Danger'),
+            titleOf('danger', '1 Danger'),
             '',
             '#### Changes to `public` schema',
             '',
@@ -1073,7 +1079,7 @@ describePostgres(
             '',
             '</details>',
             '',
-            titleOf('warning', 'Warning', '2 Warnings'),
+            titleOf('warning', '2 Warnings'),
             '',
             '#### Changes to `public` schema',
             '',
@@ -1081,7 +1087,7 @@ describePostgres(
             '',
             `2. Foreign key **\`pet_clinic_id_fkey\`** on \`pet\` added: the migration fails if a row points at no row of \`clinic\`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked. ${codeLink('constraint-added')}`,
             '',
-            titleOf('note', 'Note', '1 Note'),
+            titleOf('note', '1 Note'),
             '',
             '#### Changes to `public` schema',
             '',
@@ -1089,7 +1095,7 @@ describePostgres(
             '',
             '---',
             '',
-            titleOf('added', 'Added', '1 Added'),
+            titleOf('added', '1 Added'),
             '',
             '#### Changes to `public` schema',
             '',
@@ -1152,6 +1158,9 @@ describePostgres(
             '- functions',
             '- triggers',
             '- sequences',
+            '- domains',
+            '- composite types',
+            '- range types',
             '- policies',
             '- roles',
             '- grants',

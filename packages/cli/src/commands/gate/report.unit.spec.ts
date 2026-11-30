@@ -37,7 +37,7 @@ const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
 ];
 
 // The line that says where accepting a danger is told, above the line of the findings' page
@@ -1351,15 +1351,16 @@ describe('renderGate: the footer', () => {
   test('wraps the lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
     const lines = render(renderGate(gateRecordWith()), 0, 40).split('\n');
 
-    expect(lines.slice(-9)).toEqual([
+    expect(lines.slice(-10)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
       '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',
-      '  triggers, sequences, policies, roles,',
-      '  grants and rows.',
+      '  triggers, sequences, domains,',
+      '  composite types, range types,',
+      '  policies, roles, grants and rows.',
       ''
     ]);
     expect(render(renderGate(gateRecordWith()), 16)).toContain(

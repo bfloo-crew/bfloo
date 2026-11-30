@@ -33,7 +33,8 @@ export function bannerMarkdown(verdict: CommentVerdict, version: string): string
 
 /**
  * Writes one of the comment's small images as the `<picture>` that stands in a line of text,
- * centred on it, with the alternative text the table gives it.
+ * centred on it, with the alternative text the table gives it (empty for every icon: the words
+ * beside it say the same, so a reader without images reads them once).
  *
  * @param file - The image's file, one of those `COMMENT_IMAGES` has.
  * @param version - The CLI's version, which decides the ref the image is read at

@@ -17,7 +17,7 @@ const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/co
 const BANNER = `<picture><source media="(max-width: 1219px)" srcset="${IMAGES}/banner-not-run-narrow.svg" width="280" height="48"><img src="${IMAGES}/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>`;
 
 // The icon that starts the compared line
-const COMPARED = `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture>`;
+const COMPARED = `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture>`;
 
 // The merge base the replay starts from, as a full hash
 const BASE = 'a'.repeat(40);

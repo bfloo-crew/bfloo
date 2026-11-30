@@ -72,11 +72,10 @@ describe('the comment images', () => {
   });
 
   test('are images with the words of the table as their title', () => {
-    // A small icon's alternative text ends in a colon, which its title leaves out
     const wrong = COMMENT_IMAGES.filter((image) => {
       const text = svg(image.file);
       const title = /<title>([^<]*)<\/title>/.exec(text)?.[1];
-      return rootAttribute(text, 'role') !== 'img' || title !== image.alt.replace(/:$/, '');
+      return rootAttribute(text, 'role') !== 'img' || title !== image.title;
     }).map((image) => image.file);
 
     expect(wrong).toEqual([]);

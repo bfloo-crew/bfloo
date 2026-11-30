@@ -52,7 +52,7 @@ const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
 ];
 
 // The line after the findings, which says where each is told
@@ -969,15 +969,16 @@ describe('renderReview: the footer', () => {
   test('wraps the lines under themselves on a terminal 40 columns wide', () => {
     const lines = render(renderReview(recordOf(), {}), 0, 40).split('\n');
 
-    expect(lines.slice(-9)).toEqual([
+    expect(lines.slice(-10)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
       '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',
-      '  triggers, sequences, policies, roles,',
-      '  grants and rows.',
+      '  triggers, sequences, domains,',
+      '  composite types, range types,',
+      '  policies, roles, grants and rows.',
       ''
     ]);
   });

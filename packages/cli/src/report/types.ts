@@ -45,6 +45,12 @@ export interface CommentImage {
   width: number;
   /** The height the comment gives the image, in pixels; the file's own `height` and `viewBox`. */
   height: number;
-  /** The alternative text the comment gives the image, what a reader sees where it can't load. */
+  /** The `<title>` of the file, what the image calls itself to a reader who opens the file. */
+  title: string;
+  /**
+   * The alternative text the comment gives the image, what a reader sees where it can't load:
+   * the verdict in words for a banner, and empty for an icon, which stands before words that say
+   * the same.
+   */
   alt: string;
 }

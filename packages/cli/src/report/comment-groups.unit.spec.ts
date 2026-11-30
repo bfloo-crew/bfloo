@@ -15,9 +15,9 @@ import type { CommentGroup } from './types.ts';
 // The address a development build's title icons are read from
 const ICONS = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
 
-// A title as the comment writes it: the group's icon with its alternative text, then the words
-function title(icon: string, alt: string, words: string): string {
-  return `### <picture><img src="${ICONS}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt="${alt}"></picture> ${words}`;
+// A title as the comment writes it: the group's icon (no alternative text, the words say it), then the words
+function title(icon: string, words: string): string {
+  return `### <picture><img src="${ICONS}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> ${words}`;
 }
 
 // An item with the given text in a schema, and notes under it
@@ -55,7 +55,7 @@ describe('groupLines', () => {
 
   test('draws a group as its title, the heading of its schema and its numbered items', () => {
     expect(groupLines([group('danger', 'One.', 'Two.')], '0.0.0-dev', {}, [])).toEqual([
-      title('danger', 'Danger', '2 Dangers'),
+      title('danger', '2 Dangers'),
       '',
       '#### Changes to `public` schema',
       '',
@@ -75,9 +75,9 @@ describe('groupLines', () => {
     );
 
     expect(lines.filter((line) => line.startsWith('### '))).toEqual([
-      title('warning', 'Warning', '1 Warning'),
-      title('note', 'Note', '2 Notes'),
-      title('added', 'Added', '1 Added')
+      title('warning', '1 Warning'),
+      title('note', '2 Notes'),
+      title('added', '1 Added')
     ]);
   });
 
@@ -246,7 +246,7 @@ describe('groupLines', () => {
       const lines = groupLines([five], '0.0.0-dev', { danger: 0 }, []);
 
       expect(lines).toEqual([
-        title('danger', 'Danger', '5 Dangers'),
+        title('danger', '5 Dangers'),
         '',
         "- and 5 more, in this run's job summary",
         ''

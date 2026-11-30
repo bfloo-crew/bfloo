@@ -125,50 +125,88 @@ export const COMMENT_IMAGES_DEV_REF = 'main';
 export const DEV_VERSION_SUFFIX = '-dev';
 
 /**
- * Every image of the pull request comment, with the size and the alternative text the comment
- * writes it with (as of 2026-11-30). A banner is two files, a wide one (720 by 48) and a narrow
- * one (280 by 48) for a narrow window; a group's title has an icon (19 by 22) with its group's
- * name, and a small icon (14 by 16) its meaning and a colon. `packages/verify` holds the files in
- * `assets/comment/` to this table, in both directions and in size. Its file names are literal
- * types, so `commentImageUrl` takes only a file of this table.
+ * Every image of the pull request comment, with the size, the title of its file and the
+ * alternative text the comment writes it with (as of 2026-11-30). A banner is two files, a wide
+ * one (720 by 48) and a narrow one (280 by 48) for a narrow window; a group's title has an icon
+ * (19 by 22), and a small icon (14 by 16) stands before a line. A banner's alternative text is the
+ * verdict in words, the one thing it says (the sentence below it does not repeat it); an icon's is
+ * empty, as every icon stands before the words that say the same (the group's title, `Compared`),
+ * so a reader where no image loads, an e-mail or an agent reading the Markdown, reads each once
+ * (`Danger 4 Dangers`, as the alternative text `Danger` would make it, is what this avoids). The
+ * title is what the file calls itself, for a reader who opens it. `packages/verify` holds the files
+ * in `assets/comment/` to this table, in both directions, in size and in title. Its file names are
+ * literal types, so `commentImageUrl` takes only a file of this table.
  */
 export const COMMENT_IMAGES = [
-  { file: 'banner-passed.svg', width: 720, height: 48, alt: 'bfloo review passed' },
-  { file: 'banner-passed-narrow.svg', width: 280, height: 48, alt: 'bfloo review passed' },
+  {
+    file: 'banner-passed.svg',
+    width: 720,
+    height: 48,
+    title: 'bfloo review passed',
+    alt: 'bfloo review passed'
+  },
+  {
+    file: 'banner-passed-narrow.svg',
+    width: 280,
+    height: 48,
+    title: 'bfloo review passed',
+    alt: 'bfloo review passed'
+  },
   {
     file: 'banner-accepted.svg',
     width: 720,
     height: 48,
+    title: 'bfloo review passed with dangers accepted',
     alt: 'bfloo review passed with dangers accepted'
   },
   {
     file: 'banner-accepted-narrow.svg',
     width: 280,
     height: 48,
+    title: 'bfloo review passed with dangers accepted',
     alt: 'bfloo review passed with dangers accepted'
   },
-  { file: 'banner-failed.svg', width: 720, height: 48, alt: 'bfloo review failed' },
-  { file: 'banner-failed-narrow.svg', width: 280, height: 48, alt: 'bfloo review failed' },
-  { file: 'banner-not-run.svg', width: 720, height: 48, alt: 'bfloo review could not run' },
+  {
+    file: 'banner-failed.svg',
+    width: 720,
+    height: 48,
+    title: 'bfloo review failed',
+    alt: 'bfloo review failed'
+  },
+  {
+    file: 'banner-failed-narrow.svg',
+    width: 280,
+    height: 48,
+    title: 'bfloo review failed',
+    alt: 'bfloo review failed'
+  },
+  {
+    file: 'banner-not-run.svg',
+    width: 720,
+    height: 48,
+    title: 'bfloo review could not run',
+    alt: 'bfloo review could not run'
+  },
   {
     file: 'banner-not-run-narrow.svg',
     width: 280,
     height: 48,
+    title: 'bfloo review could not run',
     alt: 'bfloo review could not run'
   },
-  { file: 'danger-title.svg', width: 19, height: 22, alt: 'Danger' },
-  { file: 'warning-title.svg', width: 19, height: 22, alt: 'Warning' },
-  { file: 'note-title.svg', width: 19, height: 22, alt: 'Note' },
-  { file: 'removed-title.svg', width: 19, height: 22, alt: 'Removed' },
-  { file: 'changed-title.svg', width: 19, height: 22, alt: 'Changed' },
-  { file: 'added-title.svg', width: 19, height: 22, alt: 'Added' },
-  { file: 'danger.svg', width: 14, height: 16, alt: 'Danger:' },
-  { file: 'warning.svg', width: 14, height: 16, alt: 'Warning:' },
-  { file: 'note.svg', width: 14, height: 16, alt: 'Note:' },
-  { file: 'removed.svg', width: 14, height: 16, alt: 'Removed:' },
-  { file: 'changed.svg', width: 14, height: 16, alt: 'Changed:' },
-  { file: 'added.svg', width: 14, height: 16, alt: 'Added:' },
-  { file: 'compared.svg', width: 14, height: 16, alt: 'Compared:' }
+  { file: 'danger-title.svg', width: 19, height: 22, title: 'Danger', alt: '' },
+  { file: 'warning-title.svg', width: 19, height: 22, title: 'Warning', alt: '' },
+  { file: 'note-title.svg', width: 19, height: 22, title: 'Note', alt: '' },
+  { file: 'removed-title.svg', width: 19, height: 22, title: 'Removed', alt: '' },
+  { file: 'changed-title.svg', width: 19, height: 22, title: 'Changed', alt: '' },
+  { file: 'added-title.svg', width: 19, height: 22, title: 'Added', alt: '' },
+  { file: 'danger.svg', width: 14, height: 16, title: 'Danger', alt: '' },
+  { file: 'warning.svg', width: 14, height: 16, title: 'Warning', alt: '' },
+  { file: 'note.svg', width: 14, height: 16, title: 'Note', alt: '' },
+  { file: 'removed.svg', width: 14, height: 16, title: 'Removed', alt: '' },
+  { file: 'changed.svg', width: 14, height: 16, title: 'Changed', alt: '' },
+  { file: 'added.svg', width: 14, height: 16, title: 'Added', alt: '' },
+  { file: 'compared.svg', width: 14, height: 16, title: 'Compared', alt: '' }
 ] as const satisfies readonly CommentImage[];
 
 /**
