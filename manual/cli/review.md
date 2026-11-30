@@ -417,7 +417,9 @@ your schema, and lists them at the end of its report:
 - the bookkeeping tables of migration tools, such as `schema_migrations`, `_prisma_migrations`,
   `__drizzle_migrations` or `django_migrations`, matched by exact name.
 
-**What it writes.** Only the files you ask for, and only after the review is made:
+**What it writes.** Only the files you ask for, and only after the review is made (a review that
+could not run still writes the comment, `--comment` and `--summary`, and no record:
+[when the review could not run](#when-the-review-could-not-run)):
 
 - `--comment` writes the pull request comment as Markdown, cut to fit the limit GitHub puts on a
   comment. The first line is a marker the Bfloo CLI uses to find its comment again. The Bfloo CLI
@@ -875,6 +877,57 @@ record holds every item whatever is cut.
 Every name from your database, a table, a column, an index or a type, is in a code span, so a name
 that holds Markdown or HTML shows as it is written. The record and `--json` do not change.
 
+#### When the review could not run
+
+A review that could not be made ([exit code `4`](#exit-codes)) from the moment the Bfloo CLI has
+found the two commits writes a comment of its own to `--comment` and, the same text, to
+`--summary`, so a pull request says why there is no verdict instead of keeping an earlier
+comment. It does so for the problems the Bfloo CLI finds after that: your install or migrate
+command failing or running past `--time-limit`, a migrate command that made no tables, Docker or
+the throwaway database (not started, not empty, in use, of another major, not reachable), a
+database address in `BFLOO_REPLAY_DATABASE_URL` it cannot use, and a `bfloo/accepted-dangers.yaml`
+with problems. It writes no record. A wrong call, a config with problems, no git repository or a
+ref that names no commit are found before, and write no comment, nor does the one wrong call found
+after the replay, that none of the schemas listed is in the databases the migrations made (the
+[GitHub Action](github-action.md) writes its own for them). The commits are resolved before the
+database address is read, so a ref that names no commit and an address that cannot be used together
+are told as the ref. The exit code is `4`, and what the
+command prints on stderr, or with `--json`, is as ever, with a file it could not write told after
+the problem. This is the comment, for a migrate command
+that failed at the head, run with the same options as above:
+
+````text
+<!-- bfloo:review -->
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
+
+**Could not review:** the migrate command failed at the head commit, [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256).
+
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+
+- Command: `npx prisma migrate deploy`
+- Ended: exit code 1
+
+**Next:** run the command in a clean checkout of `f1e6839` to see why.
+
+<details>
+<summary>The last 2 lines it printed</summary>
+
+```text
+Error: P3009 migrate found failed migrations in the target database
+Migration `20261130_drop_nickname` failed to apply cleanly
+```
+
+</details>
+````
+
+The banner is grey with a dash, and the sentence under it starts `**Could not review:**` and says
+what failed, with the commit as a link when the failure is at one (the base or the head). Then the
+compared line, as in any comment, and the facts of the error as a short list, in the words of the
+error on stderr: the command, how it ended, why, the image, the database's address with its
+password blanked, or one line for each problem of a `bfloo/accepted-dangers.yaml`. Then the next
+step, and the last lines the command printed in a closed dropdown, each line cut to 500
+characters. The comment starts with the same marker, so the next run edits it in place.
+
 ## Environment variables
 
 | Variable                    | What it does                                                                        |
@@ -910,7 +963,7 @@ checking the server is refused. Use `sslmode=verify-full`, or a database on `loc
 | `1`  | The review was made and the check fails: a `danger` finding that is not accepted. This code is for that alone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, `--engine-version` is not a whole number from 15 to 18, the config's databases name different `version`s and no `--engine-version` is given or different `schemas` ([which](#which-schemas-it-compares)), `--db` is not a name or names a database the config does not have, two of `--comment`, `--summary` and `--record` name one file, `--repository-url` or `--run-url` is not a web address, the folder has [no `bfloo/config.yaml`](#a-review-needs-a-config), the project's `bfloo/config.yaml` [has problems or cannot be read](#a-config-with-problems), or none of the schemas the config lists is in the databases the migrations made ([a name no database has](#which-schemas-it-compares)). |
 | `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `4`  | The review could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `4`  | The review could not be made. The reason is said on stderr, and in the comment of [a review that could not run](#when-the-review-could-not-run).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The review could not be made (`4`) when:
 
@@ -943,8 +996,8 @@ The review could not be made (`4`) when:
   does nothing would otherwise pass for ever. A first migration (no tables at the base, tables at
   the head) and a project whose tool made only its own table in a schema compared are not this. A
   run in which none of the listed schemas exists is refused before it, as a wrong call;
-- a file asked for with `--comment` or `--record` cannot be written. The review is still printed,
-  and the other file is still written.
+- a file asked for with `--comment`, `--summary` or `--record` cannot be written. The review is
+  still printed, and the other files are still written.
 
 A pipeline can therefore tell a migration that is dangerous (`1`) from a tool that could not check
 it (`4`). With `--json`, a review that could not be made prints a problem document on stdout

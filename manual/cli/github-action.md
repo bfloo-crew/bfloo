@@ -250,22 +250,49 @@ check, and the comment gives its entry to paste. For a project with several data
 accept a danger. [Accepted dangers](accepted-dangers.md) tells the file in full, and how to make
 GitHub's review approve it.
 
-When the review could not be made, the comment is this instead, with what the Bfloo CLI printed in
-a block (here a `--base` that names no commit):
+When the review could not run, the comment is this instead: a grey banner, a sentence that says
+what failed and at which commit, what was compared, the facts of the failure, the next step, and
+the end of what the command printed in a closed dropdown (here a migrate command that failed at
+the head):
 
 ````text
 <!-- bfloo:review -->
-## ⚠️ bfloo review: could not review this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
+
+**Could not review:** the migrate command failed at the head commit, [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256).
+
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+
+- Command: `npx prisma migrate deploy`
+- Ended: exit code 1
+
+**Next:** run the command in a clean checkout of `f1e6839` to see why.
+
+<details>
+<summary>The last 2 lines it printed</summary>
 
 ```text
-✗ bfloo review could not be made: 'nope' names no commit here
-
-  ref      nope
-  option   --base
-
-  Next: git branch -a lists the branches, git log the commits.
+Error: P3009 migrate found failed migrations in the target database
+Migration `20261130_drop_nickname` failed to apply cleanly
 ```
+
+</details>
 ````
+
+The Bfloo CLI writes this itself from the moment it has found the two commits, for whatever stops
+the review after that: the install or migrate command failing or running past its time limit, a
+migrate command that makes no tables, Docker or the throwaway database, the database you gave, a
+`bfloo/accepted-dangers.yaml` that breaks a rule. The list holds what the error says (the command
+and how it ended, why, the image, the database's address with its password blanked), the next
+step is the error's own, and the dropdown holds the last lines the command printed. The job
+summary holds the same text.
+
+For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
+Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
+starting the throwaway database) the Action writes the same form itself: the grey banner, a
+sentence that names the step that failed, a link to the run's log and, when the Bfloo CLI printed
+something, the last 40 lines of it in the dropdown. In the case of a step before the review there
+is nothing to print, so there is no dropdown.
 
 The Bfloo CLI sees only the database's structure at the merge base and at the head, so a migration
 done in two steps is told as one change: see
@@ -343,10 +370,16 @@ fetched, a time limit passed, a database that could not be reached). The job end
 code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
 apart too: a migration with a danger nothing accepts ends with code 1 and `failed`; a review that could not be made
 ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
-For a problem, the comment's heading reads "bfloo review: could not review this pull request" and
-it shows the last lines of what the Bfloo CLI said, which end with its next step; it replaces the
-comment an earlier run left, so a stale "passed" never stays beside a red check. The whole message
-is in the log of the "Review the migrations" step.
+For a problem, the comment's banner is grey and reads "bfloo review could not run", its sentence
+starts "Could not review:", and it shows the next step or the last lines of what the Bfloo CLI
+said, which end with its next step. It replaces the comment an earlier run left, so a stale
+"passed" never stays beside a red check, and that holds for a step before the review that fails
+too (setting up Bun, building the Bfloo CLI, starting the throwaway database): a last step of the
+Action, which runs after a failure, replaces the earlier comment, or posts one when there is none,
+if this run left none. It does so on a pull request of the repository with `comment` left `true`,
+and not for a fork's pull request, whose token cannot write, nor for a run that was cancelled (a
+newer run, with `cancel-in-progress`, may already have posted its own). The whole message is in the log of the
+"Review the migrations" step.
 
 The Action can be used more than once in a job (two migration tools, two folders): each use gets
 its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the

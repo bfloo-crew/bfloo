@@ -114,12 +114,15 @@ runs:
         # 2. Handed to the next step
         echo "version=$version" >> "$GITHUB_OUTPUT"
 
-    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+    - name: Set up Bun
+      id: setup-bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
         bun-version: ${{ steps.bun-version.outputs.version }}
 
     # bfloo is built from the action's own checkout, so the version in `uses:` is the code that runs
     - name: Build bfloo
+      id: build
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -253,22 +256,50 @@ runs:
         cat "$out/problem.txt" >&2
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
-        # 4. A review that failed before it wrote its comment gets one saying why, starting with
-        # the marker so it replaces an earlier run's comment (a stale "passed"), then a heading of
-        # its own (`## <mark> bfloo review: <what happened>`), as the review's comment has a banner
-        # instead. The last lines
-        # of stderr go in a code block, with backticks removed so the text can't end it: forty, so
-        # an error that shows twenty lines of a failed command's output keeps its summary on top.
-        # The error says its own next step (the `Next:` line of its text), so none is added. The
-        # job summary has the same text, as the review wrote no summary either
+        # 4. A review that failed before the CLI wrote its comment (a wrong call, a config with
+        # problems, a crash, an error before the two commits were resolved) gets the form the CLI
+        # writes for a review that could not run (`notRunComment`, as of 2026-11-30): the marker,
+        # so it replaces an earlier run's comment (a stale "passed"), the grey banner (read on
+        # main, as the CLI built here is a development build), a sentence naming this step and how
+        # it ended, a link to the run, and the end of stderr in a closed dropdown: forty lines, so
+        # an error that shows twenty lines of a failed command's output keeps its summary on top,
+        # each cut to 500 characters and with its backticks removed so the text can't end the
+        # block. The error says its own next step (the `Next:` line of its text), so none is
+        # added. The job summary has the same text, as the review wrote no summary either
         if [ "$code" -ne 0 ] && [ ! -s "$out/comment.md" ]; then
+          case "$code" in
+            2) what="the Bfloo CLI refused the call or the project's config" ;;
+            3) what="the Bfloo CLI crashed" ;;
+            4) what="the Bfloo CLI could not make the review" ;;
+            *) what="the Bfloo CLI ended without a review" ;;
+          esac
+          banner='<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>'
+          tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`' > "$out/tail.txt"
+          shown="$(grep -c '' "$out/tail.txt" || true)"
           {
             echo "$MARKER"
-            echo "## ⚠️ bfloo review: could not review this pull request"
+            echo "$banner"
             echo
-            echo '```text'
-            tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
-            echo '```'
+            echo "**Could not review:** $what, in the step \"Review the migrations\" (exit code $code)."
+            echo
+            if [[ "$RUN_URL" =~ $url_shape ]]; then
+              echo "[The run's log]($RUN_URL) has the whole output."
+              echo
+            fi
+            if [ "$shown" -gt 0 ]; then
+              echo '<details>'
+              if [ "$shown" -eq 1 ]; then
+                echo '<summary>The last line it printed</summary>'
+              else
+                echo "<summary>The last $shown lines it printed</summary>"
+              fi
+              echo
+              echo '```text'
+              cat "$out/tail.txt"
+              echo '```'
+              echo
+              echo '</details>'
+            fi
           } > "$out/comment.md"
           cp "$out/comment.md" "$out/summary.md"
         fi
@@ -289,6 +320,7 @@ runs:
         fi
 
     - name: Comment on the pull request
+      id: comment
       if: ${{ !cancelled() && inputs.comment == 'true' }}
       shell: bash
       env:
@@ -311,7 +343,7 @@ runs:
           exit 0
         fi
         if [ -z "$COMMENT_FILE" ] || [ ! -s "$COMMENT_FILE" ]; then
-          echo "The Bfloo CLI wrote no comment, so none is posted." >> "$GITHUB_STEP_SUMMARY"
+          echo "The Bfloo CLI wrote no comment." >> "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
 
@@ -329,14 +361,17 @@ runs:
           exit 0
         fi
 
-        # 4. Updated if there is one, else created. A refusal (a read-only token) is a warning:
-        # the check's verdict is the exit code, not the comment
+        # 4. Updated if there is one, else created, and said as posted, which the last step reads
+        # to leave an earlier comment alone. A refusal (a read-only token) is a warning: the
+        # check's verdict is the exit code, not the comment
         if [ -n "$existing" ]; then
           post=(gh api --method PATCH "repos/$REPOSITORY/issues/comments/$existing" --input "$body")
         else
           post=(gh api --method POST "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" --input "$body")
         fi
-        if ! "${post[@]}" > /dev/null; then
+        if "${post[@]}" > /dev/null; then
+          echo "posted=true" >> "$GITHUB_OUTPUT"
+        else
           echo "::warning::The Bfloo CLI could not post its comment (does the job have pull-requests: write?). The review is in the job summary."
         fi
 
@@ -352,6 +387,96 @@ runs:
         # 2. Its address, emptied: left in the job's environment it would make a second use of the
         # Action in this job believe a database is provided, and show the password to later steps
         echo "BFLOO_REPLAY_DATABASE_URL=" >> "$GITHUB_ENV"
+
+    # A step before the review can fail (setup-bun, the build, the throwaway's start), and then no
+    # comment is written or posted: the pull request would keep an earlier run's comment, a
+    # "passed" for an older push. This step runs after a failure, on a pull request of this
+    # repository when the comment input is `true`, and when this run left no comment of its own it
+    # replaces the earlier one with the form of a review that could not run, as the Bfloo CLI
+    # writes it (as of 2026-11-30). A cancelled run leaves the comment alone: with
+    # `cancel-in-progress` a newer run may already have posted its own, which this one would
+    # replace. Values reach the script through `env:` alone
+    - name: Replace a stale comment
+      id: stale
+      if: ${{ always() && !cancelled() && inputs.comment == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        POSTED: ${{ steps.comment.outputs.posted }}
+        COMMENT_FILE: ${{ steps.review.outputs.comment }}
+        BUN_VERSION_OUTCOME: ${{ steps.bun-version.outcome }}
+        SETUP_BUN_OUTCOME: ${{ steps.setup-bun.outcome }}
+        BUILD_OUTCOME: ${{ steps.build.outcome }}
+        DATABASE_OUTCOME: ${{ steps.database.outcome }}
+        REVIEW_OUTCOME: ${{ steps.review.outcome }}
+        REPOSITORY: ${{ github.repository }}
+        PULL_NUMBER: ${{ github.event.pull_request.number }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        MARKER: '<!-- bfloo:review -->'
+      run: |
+        set -euo pipefail
+        # 1. Nothing to replace when this run posted its comment, nor when it wrote one that could
+        # not be posted (a token that can't write fails the same here)
+        if [ "$POSTED" = true ]; then
+          echo "This run posted its comment: no earlier comment is left to replace."
+          exit 0
+        fi
+        if [ -n "$COMMENT_FILE" ] && [ -s "$COMMENT_FILE" ]; then
+          echo "This run wrote a comment that could not be posted: it is in the job summary."
+          exit 0
+        fi
+
+        # 2. The step that stopped the run: the first of the steps up to the review that failed;
+        # when none says so, the run ended some other way
+        names=("Read the Bun version bfloo is built with" "Set up Bun" "Build bfloo" "Start a throwaway PostgreSQL" "Review the migrations")
+        outcomes=("$BUN_VERSION_OUTCOME" "$SETUP_BUN_OUTCOME" "$BUILD_OUTCOME" "$DATABASE_OUTCOME" "$REVIEW_OUTCOME")
+        what="the run ended before the review was made"
+        for index in "${!names[@]}"; do
+          case "${outcomes[$index]}" in
+            failure)
+              what="the step \"${names[$index]}\" failed before the review was made"
+              break ;;
+          esac
+        done
+
+        # 3. The comment in the form of a review that could not run: the marker, the grey banner
+        # (read on main, as the CLI built here is a development build), the sentence naming the
+        # step, and a link to the run when its address has the shape the CLI links from. The job
+        # summary has the same text
+        url_shape='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$'
+        banner='<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>'
+        out="$(mktemp -d "$RUNNER_TEMP/bfloo-stale.XXXXXX")"
+        {
+          echo "$MARKER"
+          echo "$banner"
+          echo
+          echo "**Could not review:** $what."
+          echo
+          if [[ "$RUN_URL" =~ $url_shape ]]; then
+            echo "[The run's log]($RUN_URL) has the details."
+          fi
+        } > "$out/comment.md"
+        cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        jq --raw-input --slurp '{body: .}' < "$out/comment.md" > "$out/body.json"
+
+        # 4. The comment an earlier run posted, found by the marker it starts with in all the pages
+        # read as one list, and replaced; when there is none, this one is posted, so the pull
+        # request says the review could not run. A refusal (a token without pull-requests access)
+        # is a warning, as in the step that comments
+        if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
+          | jq -rs --arg marker "$MARKER" \
+            '[.[][] | select(.body | startswith($marker)) | .id] | first // empty')"; then
+          echo "::warning::The Bfloo CLI could not read the pull request's comments (does the job have pull-requests: write?). An earlier comment may be out of date."
+          exit 0
+        fi
+        if [ -n "$existing" ]; then
+          post=(gh api --method PATCH "repos/$REPOSITORY/issues/comments/$existing" --input "$out/body.json")
+        else
+          post=(gh api --method POST "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" --input "$out/body.json")
+        fi
+        if ! "${post[@]}" > /dev/null; then
+          echo "::warning::The Bfloo CLI could not post its comment (does the job have pull-requests: write?). An earlier comment may be out of date."
+        fi
 
     # The last step: the outputs, then bfloo's own exit code, so a danger or a review that could
     # not be made fails the job

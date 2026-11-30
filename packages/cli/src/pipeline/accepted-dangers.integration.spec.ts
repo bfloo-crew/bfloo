@@ -9,10 +9,12 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
+import { asPath, plain, say } from '@bfloo/words';
 
-import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
+import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { render } from '../output/terminal.ts';
 import { acceptedDangersOf } from './accepted-dangers.ts';
+import type { Refused, RunProblem } from './types.ts';
 
 // The file's name as the text shows it from the repository's root
 const FILE = 'bfloo/accepted-dangers.yaml';
@@ -90,6 +92,21 @@ function ended(read: ReturnType<typeof acceptedDangersOf>) {
     stderr: render(read.outcome.stderr, 0)
   };
 }
+
+// The run's ending and its problem, for a read that ended the run
+function refusedBy(read: ReturnType<typeof acceptedDangersOf>): Refused {
+  if (!('outcome' in read)) {
+    throw new Error('Expected the run to end.');
+  }
+  return read;
+}
+
+// A file that could not be written, as `writeOutput` says one
+const UNWRITTEN: RunProblem = {
+  what: say`could not write ${asPath('comment.md')}`,
+  standalone: true,
+  next: say`check the folder.`
+};
 
 describe('acceptedDangersOf, where the file is', () => {
   test('accepts nothing, and says nothing, when the commit has no file', () => {
@@ -321,6 +338,91 @@ describe('acceptedDangersOf, a file with problems', () => {
         }
       ]
     });
+  });
+
+  test('keeps the file’s problems as one problem of the run, for the pull request comment', () => {
+    const { root, commit } = committed({ [FILE]: BAD });
+
+    const { problem } = refusedBy(read({ root, commit }));
+
+    expect(plain(problem.what)).toBe(
+      'bfloo/accepted-dangers.yaml has 2 problems at the head commit'
+    );
+    expect(problem.commit).toBe(commit);
+    expect(problem.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
+      ['line 2', 'Every danger says why it is safe, under reason.'],
+      ['line 6', "'index-added' is a note, not a danger: only dangers are accepted."]
+    ]);
+    expect(plain(problem.next)).toBe(
+      'put them right in bfloo/accepted-dangers.yaml, then push again.'
+    );
+    expect(problem.see).toEqual(ACCEPTED_DANGERS_PROBLEM_DOCS);
+  });
+
+  test('names the file by its path from the repository’s root, not as shown from the folder the run is in', () => {
+    const { root, commit } = committed({ [`apps/api/${FILE}`]: BAD, 'apps/api/src/.keep': '' });
+
+    const { problem } = refusedBy(
+      read({ root, commit, project: join(root, 'apps/api'), cwd: join(root, 'apps/api/src') })
+    );
+
+    expect(plain(problem.what)).toStartWith('apps/api/bfloo/accepted-dangers.yaml has 2 problems');
+  });
+
+  test('says one problem in the singular', () => {
+    const { root, commit } = committed({ [FILE]: SOUND.replace('    reason: Unused.\n', '') });
+
+    const { problem } = refusedBy(read({ root, commit }));
+
+    expect(plain(problem.what)).toContain('has 1 problem at the head commit');
+    expect(plain(problem.next)).toStartWith('put it right in');
+  });
+
+  test('lists the first twenty problems and counts the rest', () => {
+    const entry = [
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      '    column: nickname'
+    ];
+    const { root, commit } = committed({
+      [FILE]: ['dangers:', ...Array.from({ length: 23 }, () => entry).flat(), ''].join('\n')
+    });
+
+    const { problem } = refusedBy(read({ root, commit }));
+
+    expect(plain(problem.what)).toContain('has 45 problems at the head commit');
+    expect(problem.fields).toHaveLength(21);
+    expect(problem.fields?.at(-1)).toEqual({ label: 'other problems', value: ['25'] });
+  });
+
+  test('says a file that could not be written after the problem, in text and in JSON', () => {
+    const { root, commit } = committed({ [FILE]: BAD });
+
+    const text = refusedBy(read({ root, commit })).withUnwritten([UNWRITTEN]);
+    const json = refusedBy(read({ root, commit }, { format: 'json' })).withUnwritten([UNWRITTEN]);
+
+    expect(render(text.stderr, 0)).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    expect(render(text.stderr, 0)).toContain('\n\n✗ bfloo review could not write comment.md\n');
+    expect(JSON.parse(render(json.stdout, 0))).toEqual({
+      problems: [
+        expect.objectContaining({ kind: 'invalid_acceptances', line: 2 }),
+        expect.objectContaining({ kind: 'invalid_acceptances', line: 6 }),
+        {
+          kind: 'write_failed',
+          message: 'bfloo review could not write comment.md. Check the folder.'
+        }
+      ]
+    });
+  });
+
+  test('keeps the problem as data for git’s own failures too', () => {
+    const { root } = committed({ [FILE]: SOUND });
+
+    const { problem } = refusedBy(read({ root, commit: 'b'.repeat(40) }));
+
+    expect(plain(problem.what)).toStartWith('git could not read bfloo/accepted-dangers.yaml at');
+    expect(problem.commit).toBeUndefined();
   });
 
   test('starts with a blank line after a checklist, none otherwise, and never in JSON', () => {

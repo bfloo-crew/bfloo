@@ -5,6 +5,7 @@ import type { Words } from '@bfloo/words';
 
 import type { ToolOutput } from '../output/error-block.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
+import type { Outcome } from '../output/types.ts';
 
 /** The command a run belongs to, as typed after `bfloo`: what a problem's summary names. */
 export type RunCommand = 'review' | 'gate';
@@ -123,6 +124,7 @@ export type ReplayExpectation =
  * | ------------ | ----------------------------------------------------------------------------- |
  * | `what`       | What failed, short and lowercase: `the migrate command failed at the base commit` |
  * | `standalone` | Left out: `what` follows `bfloo review could not be made: `; `true`: it follows `bfloo review ` |
+ * | `commit`     | The commit `what` is about, as a full hash, which the pull request comment links; left out: none |
  * | `fields`     | Where and why, each a label and a value: `command`, `commit`, `ended`, `why`  |
  * | `output`     | A tool's own output, its last lines shown; left out: none                     |
  * | `next`       | What to do, one sentence, lowercase, which `Next: ` is put before             |
@@ -137,6 +139,12 @@ export interface RunProblem {
    * could not be written. Left out: the run could not be made.
    */
   standalone?: boolean;
+  /**
+   * The commit `what` is about, as a full hash (as of 2026-11-30): the pull request comment of a
+   * review that could not be made links it beside `what`; the terminal's error says it in its
+   * `commit` field. Left out: `what` is about no one commit.
+   */
+  commit?: string;
   /** Where and why, as labelled fields; left out: none. */
   fields?: readonly RunField[];
   /** A tool's own output, as an error shows the end of it; left out: none. */
@@ -150,4 +158,25 @@ export interface RunProblem {
    * `See what a migrate command must do: <link>` (as of 2026-11-23); left out: none.
    */
   see?: ProblemDocs;
+}
+
+/**
+ * A run that could not be made, kept as data beside what it ends with (as of 2026-11-30), so a
+ * command that writes the pull request comment can say the same problem there: `bfloo review`
+ * writes its "could not run" comment from `problem` once it has resolved the two commits.
+ */
+export interface Refused {
+  /** What the run ends with: the problem said as `refusal` says it, exit code 4. */
+  outcome: Outcome;
+  /** The one problem the run could not be made for. */
+  problem: RunProblem;
+  /**
+   * What the run ends with when the files it was asked to write (`--comment`, `--summary`) could
+   * not be, each as a problem of its own (`writeOutput`): `outcome`, and the files said after the
+   * problem, in the form `outcome` is in.
+   *
+   * @param unwritten - The files that could not be written, as `writeOutput` says each.
+   * @returns The outcome, with the files said.
+   */
+  withUnwritten(unwritten: readonly RunProblem[]): Outcome;
 }

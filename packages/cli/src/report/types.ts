@@ -6,7 +6,7 @@ import type { COMMENT_IMAGES } from './constants.ts';
 /**
  * The verdict a banner of the pull request comment shows (as of 2026-11-30): `passed`, `accepted`
  * (a pass that let dangers through), `failed`, and `not-run` (a review that could not be made,
- * which no comment of a review says yet).
+ * which `notRunComment` says: no record has this verdict, so `commentVerdict` never gives it).
  */
 export type CommentVerdict = 'passed' | 'accepted' | 'failed' | 'not-run';
 

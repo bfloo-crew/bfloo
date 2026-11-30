@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { bannerMarkdown } from '../../cli/src/report/comment-images.ts';
 import { ROOT } from './test/checks.ts';
 
 // What a step needs to run: its script, its `if` and the expressions of its `env:`, as written
@@ -34,6 +35,8 @@ interface StepRun {
   outputs: string;
   /** The lines the step appended to $GITHUB_ENV. */
   environment: string;
+  /** The text the step appended to $GITHUB_STEP_SUMMARY. */
+  summary: string;
   /** What the stand-ins were called with, one call per line. */
   calls: string;
 }
@@ -65,6 +68,50 @@ function stepNamed(name: string): Step {
     }
   }
   throw new Error(`action.yml has no step named "${name}"`);
+}
+
+// The names of the action's steps, in order; a step with no name is an empty one
+function stepNames(): string[] {
+  const action: unknown = Bun.YAML.parse(readFileSync(join(ROOT, 'action.yml'), 'utf8'));
+  const steps = isRecord(action) && isRecord(action.runs) ? action.runs.steps : undefined;
+  if (!Array.isArray(steps)) throw new Error('action.yml has no steps');
+  return steps.map((step) => (isRecord(step) && typeof step.name === 'string' ? step.name : ''));
+}
+
+// The `id` of the action's step with this name, which a later step reads its outcome by; none when
+// no step has the name or it has no id
+function stepIdOf(name: string): string | undefined {
+  const action: unknown = Bun.YAML.parse(readFileSync(join(ROOT, 'action.yml'), 'utf8'));
+  const steps = isRecord(action) && isRecord(action.runs) ? action.runs.steps : undefined;
+  if (!Array.isArray(steps)) throw new Error('action.yml has no steps');
+  const found = steps.find((step) => isRecord(step) && step.name === name);
+  return isRecord(found) && typeof found.id === 'string' ? found.id : undefined;
+}
+
+// The step names a script keeps in its `names=(…)` list, in the order it checks them
+function namesSaid(step: Step): string[] {
+  const list = /names=\(([^)]*)\)/u.exec(step.run)?.[1] ?? '';
+  return [...list.matchAll(/"([^"]*)"/gu)].flatMap((match) =>
+    match[1] === undefined ? [] : [match[1]]
+  );
+}
+
+// The names, among those a script says, whose outcome its `outcomes=(…)` list does not read from
+// the step's own id through an `env:` entry, or that have no such entry
+function outcomesNotOwn(step: Step): string[] {
+  const list = /outcomes=\(([^)]*)\)/u.exec(step.run)?.[1] ?? '';
+  const variables = [...list.matchAll(/\$(\w+)/gu)].flatMap((match) =>
+    match[1] === undefined ? [] : [match[1]]
+  );
+  return namesSaid(step).filter((name, index) => {
+    const id = stepIdOf(name);
+    const variable = variables[index];
+    return (
+      id === undefined ||
+      variable === undefined ||
+      step.env?.[variable] !== `\${{ steps.${id}.outcome }}`
+    );
+  });
 }
 
 // A script for a stand-in, written executable into the folder the steps find it in
@@ -155,12 +202,18 @@ function runStep(step: Step, env: Record<string, string>): StepRun {
     stderr: result.stderr.toString(),
     outputs: readFileSync(files.GITHUB_OUTPUT, 'utf8'),
     environment: readFileSync(files.GITHUB_ENV, 'utf8'),
+    summary: readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8'),
     calls: readFileSync(files.STUB_LOG, 'utf8')
   };
 }
 
 // The marker every comment of bfloo starts with
 const MARKER = '<!-- bfloo:review -->';
+
+// The grey banner of a review that could not run, as the Action writes it: its images are read on
+// main, which is where the development build the Action compiles reads its own
+const NOT_RUN_BANNER =
+  '<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>';
 
 describe('Start a throwaway PostgreSQL', () => {
   const step = stepNamed('Start a throwaway PostgreSQL');
@@ -300,19 +353,90 @@ describe('Review the migrations', () => {
     return fileOf(run, 'summary');
   }
 
-  test('writes the reason into the comment when the review could not be made', () => {
+  test('writes the form of a review that could not run when the CLI wrote no comment: the marker, the grey banner, the sentence, the end of the error in a dropdown', () => {
     const run = runStep(step, reviewEnv("echo 'base `deadbeef` names no commit' >&2\nexit 4"));
-    const comment = commentOf(run);
 
     expect(run.exitCode).toBe(0);
     expect(run.outputs).toContain('exit-code=4\n');
-    expect(
-      comment.startsWith(`${MARKER}\n## ⚠️ bfloo review: could not review this pull request\n`)
-    ).toBe(true);
-    expect(comment).toContain('```text\nbase deadbeef names no commit\n```');
-    expect(comment).not.toContain('`deadbeef`');
-    // The error carries its own next step, so the comment adds none
-    expect(comment).not.toContain('**Next:**');
+    expect(commentOf(run)).toBe(
+      [
+        MARKER,
+        NOT_RUN_BANNER,
+        '',
+        '**Could not review:** the Bfloo CLI could not make the review, in the step "Review the migrations" (exit code 4).',
+        '',
+        '<details>',
+        '<summary>The last line it printed</summary>',
+        '',
+        '```text',
+        'base deadbeef names no commit',
+        '```',
+        '',
+        '</details>',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('uses the banner the CLI writes for a review that could not run, as its development build does', () => {
+    expect(NOT_RUN_BANNER).toBe(bannerMarkdown('not-run', '0.0.0-dev'));
+  });
+
+  test.each([
+    ['2', "the Bfloo CLI refused the call or the project's config"],
+    ['3', 'the Bfloo CLI crashed'],
+    ['4', 'the Bfloo CLI could not make the review'],
+    ['9', 'the Bfloo CLI ended without a review']
+  ])('says what exit code %s means in the sentence', (code, words) => {
+    const run = runStep(step, reviewEnv(`echo oops >&2\nexit ${code}`));
+
+    expect(commentOf(run)).toContain(
+      `**Could not review:** ${words}, in the step "Review the migrations" (exit code ${code}).\n`
+    );
+  });
+
+  test('links the run’s log when its address has the shape the CLI links from, and not otherwise', () => {
+    const linked = runStep(step, {
+      ...reviewEnv('echo oops >&2\nexit 2'),
+      RUN_URL: 'https://github.com/acme/shop/actions/runs/42'
+    });
+    const unlinked = runStep(step, {
+      ...reviewEnv('echo oops >&2\nexit 2'),
+      RUN_URL: 'https://ghe_host.example.com/acme/shop/actions/runs/42'
+    });
+
+    expect(commentOf(linked)).toContain(
+      "(exit code 2).\n\n[The run's log](https://github.com/acme/shop/actions/runs/42) has the whole output.\n\n<details>"
+    );
+    expect(commentOf(unlinked)).not.toContain('The run');
+  });
+
+  test('leaves the dropdown out when the CLI printed nothing, and says the lines it keeps when it printed many', () => {
+    const silent = runStep(step, reviewEnv('exit 3'));
+    const loud = runStep(
+      step,
+      reviewEnv('for n in $(seq 1 60); do echo "line $n" >&2; done\nexit 3')
+    );
+
+    expect(commentOf(silent)).not.toContain('<details>');
+    expect(commentOf(loud)).toContain('<summary>The last 40 lines it printed</summary>');
+    expect(commentOf(loud)).toContain('```text\nline 21\n');
+    expect(commentOf(loud)).toContain('\nline 60\n```');
+  });
+
+  test('cuts each line of the error to 500 characters', () => {
+    const run = runStep(step, reviewEnv("printf 'a%0600d\\n' 0 >&2\nexit 3"));
+    const lines = commentOf(run).split('\n');
+    const printed = lines[lines.indexOf('```text') + 1] ?? '';
+
+    expect(printed).toHaveLength(500);
+    expect(printed).toStartWith('a0');
+  });
+
+  test('takes the backticks out of the error, so its text can not end the block', () => {
+    const run = runStep(step, reviewEnv("echo 'run ```x``` now' >&2\nexit 3"));
+
+    expect(commentOf(run)).toContain('```text\nrun x now\n```\n');
   });
 
   test('gives the job summary the same reason when the review could not be made, as it wrote no summary', () => {
@@ -638,6 +762,216 @@ describe('Comment on the pull request', () => {
     const run = runStep(step, commentEnv({ EVENT_NAME: 'push' }));
 
     expect(run.calls).toBe('');
+  });
+
+  test('says it posted, for the last step to read, when the comment was created or updated', () => {
+    const created = runStep(step, commentEnv({ STUB_PAGES: '[]' }));
+    const updated = runStep(
+      step,
+      commentEnv({ STUB_PAGES: `[{"id":5,"body":"${MARKER}\\nold"}]` })
+    );
+
+    expect(created.outputs).toBe('posted=true\n');
+    expect(updated.outputs).toBe('posted=true\n');
+  });
+
+  test('says nothing of posting when GitHub refused the comment, or there was none', () => {
+    const refused = runStep(step, commentEnv({ STUB_PAGES: '[]', STUB_POST: 'denied' }));
+    const none = runStep(step, commentEnv({ COMMENT_FILE: '' }));
+
+    expect(refused.outputs).toBe('');
+    expect(none.outputs).toBe('');
+  });
+
+  test('has an id, which the last step reads its output by', () => {
+    expect(readFileSync(join(ROOT, 'action.yml'), 'utf8')).toContain(
+      '- name: Comment on the pull request\n      id: comment\n'
+    );
+  });
+});
+
+describe('Replace a stale comment', () => {
+  const step = stepNamed('Replace a stale comment');
+
+  // The variables the step declares, for a run whose Build step failed and that left no comment
+  function staleEnv(overrides: Record<string, string> = {}): Record<string, string> {
+    return {
+      GH_TOKEN: 'token',
+      POSTED: '',
+      COMMENT_FILE: '',
+      BUN_VERSION_OUTCOME: 'success',
+      SETUP_BUN_OUTCOME: 'success',
+      BUILD_OUTCOME: 'failure',
+      DATABASE_OUTCOME: 'skipped',
+      REVIEW_OUTCOME: 'skipped',
+      REPOSITORY: 'o/r',
+      PULL_NUMBER: '7',
+      RUN_URL: 'https://github.com/o/r/actions/runs/42',
+      MARKER,
+      ...overrides
+    };
+  }
+
+  // An earlier run's comment, as the pages of the pull request's comments hold it
+  const EARLIER = JSON.stringify([
+    { id: 1, body: 'someone else' },
+    { id: 150, body: `${MARKER}\n${NOT_RUN_BANNER}\n\n**Passed:** nothing risky.` }
+  ]);
+
+  test('runs after a failure, on a pull request of this repository when the comment input is true', () => {
+    expect(step.condition).toContain('always()');
+    expect(step.condition).toContain("inputs.comment == 'true'");
+    expect(step.condition).toContain("github.event_name == 'pull_request'");
+    expect(step.condition).toContain(
+      'github.event.pull_request.head.repo.full_name == github.repository'
+    );
+  });
+
+  test('does not run when the job was cancelled, so a newer run’s comment is left alone', () => {
+    expect(step.condition).toContain('!cancelled()');
+  });
+
+  test('says the steps by the names the action gives them', () => {
+    expect(namesSaid(step)).toEqual([
+      'Read the Bun version bfloo is built with',
+      'Set up Bun',
+      'Build bfloo',
+      'Start a throwaway PostgreSQL',
+      'Review the migrations'
+    ]);
+    expect(stepNames()).toEqual(expect.arrayContaining(namesSaid(step)));
+  });
+
+  test('reads the outcome of each step it says from that step’s own id', () => {
+    expect(outcomesNotOwn(step)).toEqual([]);
+  });
+
+  test('takes every value through env: and writes none into its script', () => {
+    expect(step.run).not.toContain('${{');
+    expect(step.env).toMatchObject({
+      POSTED: '${{ steps.comment.outputs.posted }}',
+      COMMENT_FILE: '${{ steps.review.outputs.comment }}',
+      BUILD_OUTCOME: '${{ steps.build.outcome }}',
+      REVIEW_OUTCOME: '${{ steps.review.outcome }}'
+    });
+  });
+
+  test('comes after the step that comments and before the one that reports the outcome', () => {
+    const names = stepNames();
+
+    expect(names.indexOf('Replace a stale comment')).toBeGreaterThan(
+      names.indexOf('Comment on the pull request')
+    );
+    expect(names.indexOf('Replace a stale comment')).toBe(names.indexOf('Report the outcome') - 1);
+  });
+
+  test('replaces the earlier comment with the form of a review that could not run, naming the step that failed', () => {
+    const run = runStep(step, staleEnv({ STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('gh api --method PATCH repos/o/r/issues/comments/150 --input');
+    expect(run.calls).not.toContain('POST');
+    expect(run.summary).toBe(
+      [
+        MARKER,
+        NOT_RUN_BANNER,
+        '',
+        '**Could not review:** the step "Build bfloo" failed before the review was made.',
+        '',
+        "[The run's log](https://github.com/o/r/actions/runs/42) has the details.",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('posts the comment when the pull request has none of the earlier runs', () => {
+    const run = runStep(step, staleEnv({ STUB_PAGES: '[{"id":1,"body":"other"}]' }));
+
+    expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
+    expect(run.calls).not.toContain('PATCH');
+  });
+
+  test.each([
+    [
+      { BUN_VERSION_OUTCOME: 'failure', BUILD_OUTCOME: 'skipped' },
+      'Read the Bun version bfloo is built with'
+    ],
+    [{ SETUP_BUN_OUTCOME: 'failure', BUILD_OUTCOME: 'skipped' }, 'Set up Bun'],
+    [{ BUILD_OUTCOME: 'failure' }, 'Build bfloo'],
+    [{ BUILD_OUTCOME: 'success', DATABASE_OUTCOME: 'failure' }, 'Start a throwaway PostgreSQL'],
+    [
+      { BUILD_OUTCOME: 'success', DATABASE_OUTCOME: 'success', REVIEW_OUTCOME: 'failure' },
+      'Review the migrations'
+    ]
+  ])('names the step %j that failed: %s', (outcomes, name) => {
+    const run = runStep(step, staleEnv({ ...outcomes, STUB_PAGES: EARLIER }));
+
+    expect(run.summary).toContain(
+      `**Could not review:** the step "${name}" failed before the review was made.`
+    );
+  });
+
+  test('names the first step that failed', () => {
+    const run = runStep(
+      step,
+      staleEnv({ SETUP_BUN_OUTCOME: 'failure', BUILD_OUTCOME: 'failure', STUB_PAGES: EARLIER })
+    );
+
+    expect(run.summary).toContain('the step "Set up Bun" failed');
+  });
+
+  test('says a run that ended some other way', () => {
+    const other = runStep(
+      step,
+      staleEnv({ BUILD_OUTCOME: 'success', DATABASE_OUTCOME: 'success', STUB_PAGES: EARLIER })
+    );
+
+    expect(other.summary).toContain(
+      '**Could not review:** the run ended before the review was made.'
+    );
+  });
+
+  test('leaves the link out when the run’s address is not the shape the CLI links from', () => {
+    const run = runStep(
+      step,
+      staleEnv({ RUN_URL: 'https://ghe_host.example.com/o/r/actions/runs/42', STUB_PAGES: EARLIER })
+    );
+
+    expect(run.summary).not.toContain('The run');
+    expect(run.calls).toContain('PATCH');
+  });
+
+  test('leaves the comment alone when this run posted its own', () => {
+    const run = runStep(step, staleEnv({ POSTED: 'true', STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('');
+    expect(run.summary).toBe('');
+  });
+
+  test('leaves it alone when this run wrote a comment that could not be posted', () => {
+    const file = join(work, 'comment.md');
+    writeFileSync(file, `${MARKER}\nbody\n`);
+
+    const run = runStep(step, staleEnv({ COMMENT_FILE: file, STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('');
+  });
+
+  test('only warns when the comments can not be read, and posts nothing', () => {
+    const run = runStep(step, staleEnv({ STUB_GET: 'denied' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::warning::The Bfloo CLI could not read');
+    expect(run.calls).not.toContain('--method');
+  });
+
+  test('only warns when the comment can not be posted, and does not fail the job', () => {
+    const run = runStep(step, staleEnv({ STUB_PAGES: EARLIER, STUB_POST: 'denied' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::warning::The Bfloo CLI could not post its comment');
   });
 });
 

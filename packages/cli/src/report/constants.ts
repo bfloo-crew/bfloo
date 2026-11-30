@@ -28,6 +28,20 @@ export const COMMENT_MARKER = '<!-- bfloo:review -->';
 export const COMMENT_MAX_CHARS = 60000;
 
 /**
+ * The most characters of one line of a tool's output the comment of a review that could not run
+ * shows (as of 2026-11-30): a longer line is cut, as the Action cuts the lines of the output it
+ * posts (`cut -c 1-500`), so one line of a minified file cannot fill the comment.
+ */
+export const NOT_RUN_LINE_MAX_CHARS = 500;
+
+/**
+ * The most characters of one field's value the comment of a review that could not run shows when
+ * the whole comment would pass `COMMENT_MAX_CHARS` (as of 2026-11-30), as a database that holds a
+ * thousand tables lists every one in its `holds` field.
+ */
+export const NOT_RUN_VALUE_MAX_CHARS = 500;
+
+/**
  * The most bytes the job summary's text may hold (as of 2026-11-30). GitHub restricts what a step
  * adds to the job summary to 1 MiB, 1,048,576 bytes, and above it the step's upload fails with an
  * error annotation, the summary showing nothing of it

@@ -237,12 +237,19 @@ this list: a change that adds, moves or removes a file updates it.
   checked, pure, on top of `pipeline`'s, among them, as of 2026-11-30, `--summary`, the comment's
   text for the job summary, and `--run-url`, which the comment's cut lists link to), `report.ts` (the text of a review, built from the
   `output` and `report` pieces: the verdict, the direction, the counts, the tree, the next step
-  and the footer; and the exit code of its record) and `command.ts` (`bfloo review`: the
-  repository, the throwaway database and the two commits found through `pipeline`, their merge
-  base, where the replay starts, then the replay and the judgment (`diff`, `findings` and the
-  accepted dangers, `pipeline`'s `judge.ts`) and the record (`review`), the files written;
-  the head's name shown is the current branch for a head given as `HEAD`; its checklist on stderr
-  is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28; a folder with
+  and the footer; and the exit code of its record), `not-run.ts` (`notRunOutcome`, as of
+  2026-11-30: a run that could not be made from the moment the two commits are known ends
+  through it, writing `report`'s `comment-not-run.ts` text to `--comment` and `--summary`, no
+  record, and saying a file it could not write after the problem, `Refused.withUnwritten`) and
+  `command.ts` (`bfloo review`: the repository and the two commits found through `pipeline`,
+  their merge base, then the throwaway database's address (as of 2026-11-30, after the commits,
+  so an address that can't be used is said in the comment too, and a ref that names no commit
+  is told before it), where the replay starts, then the replay and the judgment (`diff`,
+  `findings` and the accepted dangers, `pipeline`'s `judge.ts`) and the record (`review`), the
+  files written; the problems from the address on (the database's variable, the accepted
+  dangers' file, the replay, a migrate command that made no tables) end through `notRunOutcome`;
+  the head's name shown is the current branch for a head given as `HEAD`; its checklist on
+  stderr is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28; a folder with
   none is a wrong call, `pipeline`'s `review-schemas.ts`): it checks `--db` and the databases the
   accepted dangers name (as of 2026-11-23, with the option `--db` in `options.ts`) and supplies
   each database's `version`, which `pipeline`'s `review-major.ts` chooses the major from
@@ -379,7 +386,10 @@ this list: a change that adds, moves or removes a file updates it.
   `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
   major is read when it answers; as of 2026-11-25; `RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
-  a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`,
+  a closing `see` link, built where the cause is found, as of 2026-11-21, and, as of 2026-11-30,
+  the `commit` it is about as a full hash, which the pull request comment links; `Refused`, a run
+  that could not be made kept as data beside its outcome, so a review writes its problem in the
+  comment too; `RunCommand`,
   `ReplayNames` and `EnvironmentGiven`, what a gate's commands were given, as of 2026-11-23),
   `replay-problem.ts` (says why a replay
   stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
@@ -387,7 +397,9 @@ this list: a change that adds, moves or removes a file updates it.
   a value; none for a review), the end of its output; `noTablesProblem`, a migrate command
   that made no tables, as of 2026-11-23; and `limitWords`, a time limit in
   minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
-  written as a `--json` message, exit code 4; a blank line first when a checklist was shown),
+  written as a `--json` message, exit code 4; a blank line first when a checklist was shown;
+  `refused` is the same run kept as a `Refused`, with what it ends with when files could not be
+  written, as of 2026-11-30),
   `write.ts` (a file written, or why not, as a problem of its own), `accepted-dangers.ts` (the
   project's accepted dangers read before anything slow runs, as of 2026-11-23: the project's folder
   in the repository, the folder of the config the command read for the gate and the review alike,
@@ -402,7 +414,9 @@ this list: a change that adds, moves or removes a file updates it.
   `replaying.ts` on the major it is given (`expected`: the major and why, the gate's database or
   the default for a review, as of 2026-11-25; it chooses the image: the person's, else the
   table's) or the run ended as one that could not be made (a replay that stopped, or a throwaway
-  on another major than expected), with the checklist finished (it is given the shell bfloo's own
+  on another major than expected), as a `Refused` (the ending and its problem, which `review`'s
+  `notRunOutcome` writes into the comment; as of 2026-11-30, as `noTablesRefusal` and
+  `accepted-dangers.ts`'s `acceptedDangersOf` return it too), with the checklist finished (it is given the shell bfloo's own
   programs run with and the environment the team's commands start from apart, and, for a gate,
   the names it gave as data, which an error that names a command says: `EnvironmentGiven`, in
   `types.ts`; as of 2026-11-23); `noTablesRefusal`, which each command asks once every database is
@@ -543,6 +557,11 @@ this list: a change that adds, moves or removes a file updates it.
   of the record's script, `review/sql-script.ts`'s `recordScript`, under the label of the item
   whose change wrote it, `-- Danger 1`, and the block cut to its first statements, a comment line
   of the script kept with the statement after it),
+  `comment-not-run.ts` (not a part of `commentOf`: the whole comment of a review that could not
+  run, `notRunComment`, from a `RunProblem`'s parts: the marker, the grey banner, "Could not
+  review:" with what failed and the commit it failed at, the compared line, the error's fields
+  as a list, the next step and the end of the output in a dropdown; `bfloo review` writes it
+  once it has found the two commits, and the Action writes the same form for what is before),
   `comment-checked.ts` (the last dropdown, `What was checked`, a part for each count with its
   title and one name a line, the lists of schemas and tables not compared cut to their first
   names) and `comment-run.ts` (its last part, "How it was run": the version and where its major
@@ -995,8 +1014,13 @@ this list: a change that adds, moves or removes a file updates it.
   input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
   `bfloo review` (with `--engine-version` from its `engine-version` input), write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
-  input; a review that could not be made gets the comment headed
-  `## ⚠️ bfloo review: could not review this pull request`, with the error's text in a block),
+  input; a review the CLI wrote no comment for (a wrong call, a config with problems, a crash)
+  gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
+  sentence naming its step, a link to the run and the end of stderr in a dropdown; and the last
+  step before the outcome's, `Replace a stale comment`, which runs after a failure but not when the
+  run was cancelled (a newer run may have posted already), on a pull request of
+  the repository with `comment` true, replaces the earlier comment, or posts one, when this run
+  posted none, naming the step before the review that failed),
   self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
   CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
