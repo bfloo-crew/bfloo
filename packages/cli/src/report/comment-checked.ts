@@ -37,11 +37,16 @@ function counted(count: number, singular: string): string {
 }
 
 // The first names of a list as bullets, each in a code span, then the line that counts the rest
-function namesLines(names: readonly string[], shown: number, runUrl: string | undefined): string[] {
+function namesLines(
+  names: readonly string[],
+  shown: number,
+  runUrl: string | undefined,
+  inSummary: boolean
+): string[] {
   const count = Math.min(shown, names.length);
   return [
     ...names.slice(0, count).map((name) => `- ${inlineCode(name)}`),
-    ...(count < names.length ? [moreLine(names.length - count, runUrl)] : [])
+    ...(count < names.length ? [moreLine(names.length - count, runUrl, inSummary)] : [])
   ];
 }
 
@@ -99,13 +104,16 @@ function referencesLines(record: ReviewRecord): string[] {
  * @param words - What "How it was run" is told beyond the record ({@link RunWords}).
  * @param shown - How many names of the two cut lists to show.
  * @param runUrl - The run's address, which a closing line links to; left out: plain words.
+ * @param inSummary - Whether the text is the job summary's, whose closing lines only count; left
+ * out: the comment's.
  * @returns The lines of the dropdown, ending with a blank line.
  */
 export function checkedFold(
   record: ReviewRecord,
   words: RunWords,
   shown: CheckedShown,
-  runUrl?: string
+  runUrl?: string,
+  inSummary: boolean = false
 ): string[] {
   // 1. The closed line: the schemas compared of all the database has, and the PostgreSQL
   const { compared, notFound, notCompared } = record.schemas;
@@ -117,19 +125,19 @@ export function checkedFold(
       ? []
       : titled(
           `${counted(compared.length, 'schema')} compared`,
-          namesLines(compared, compared.length, undefined)
+          namesLines(compared, compared.length, undefined, inSummary)
         )),
     ...(notFound.length === 0
       ? []
       : titled(
           `${counted(notFound.length, 'schema')} not found`,
-          namesLines(notFound, notFound.length, undefined)
+          namesLines(notFound, notFound.length, undefined, inSummary)
         )),
     ...(notCompared.length === 0
       ? []
       : titled(
           `${counted(notCompared.length, 'schema')} not compared`,
-          namesLines(notCompared, shown.schemas, runUrl)
+          namesLines(notCompared, shown.schemas, runUrl, inSummary)
         )),
     ...referencesLines(record),
     ...(record.leftOut.length === 0
@@ -139,7 +147,7 @@ export function checkedFold(
             .slice(0, shown.tables)
             .map((item) => `- ${tableCode(item)}, ${leftOutWhy(item)}`),
           ...(shown.tables < record.leftOut.length
-            ? [moreLine(record.leftOut.length - shown.tables, runUrl)]
+            ? [moreLine(record.leftOut.length - shown.tables, runUrl, inSummary)]
             : [])
         ])),
     ...titled(

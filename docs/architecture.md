@@ -235,7 +235,7 @@ this list: a change that adds, moves or removes a file updates it.
   address, the variable, the schemas to compare, the plan confirmed), then `report.ts` and
   `command.ts`. `review/` holds `options.ts` (the options
   checked, pure, on top of `pipeline`'s, among them, as of 2026-11-30, `--summary`, the comment's
-  whole text, and `--run-url`, which the comment's cut lists link to), `report.ts` (the text of a review, built from the
+  text for the job summary, and `--run-url`, which the comment's cut lists link to), `report.ts` (the text of a review, built from the
   `output` and `report` pieces: the verdict, the direction, the counts, the tree, the next step
   and the footer; and the exit code of its record) and `command.ts` (`bfloo review`: the
   repository, the throwaway database and the two commits found through `pipeline`, their merge
@@ -533,13 +533,16 @@ this list: a change that adds, moves or removes a file updates it.
   (`commentOf`: the marker first, the banner, the verdict's sentence, the compared line, the
   warning boxes, the groups with what follows the dangers, then below a rule the Equivalent SQL,
   the references not checked and what was checked; cut to `COMMENT_MAX_CHARS` in the order of
-  `COMMENT_CUT_ORDER`, or whole with `CommentExtras.whole` for the job summary), `comment-cut.ts`
+  `COMMENT_CUT_ORDER`, or, with `CommentExtras.summary`, to `SUMMARY_MAX_BYTES` bytes for the job summary, whose cut
+  lists only count), `comment-cut.ts`
   (`cutToFit`: the lists shortened from their end one after another, each only as far as the
   comment needs, until it fits), `comment-more.ts` (the closing line of a cut list, "and N more,
-  in this run's job summary", a link to the run when its address is given), `comment-fold.ts` (a
+  in this run's job summary", a link to the run when its address is given, or only "and N more"
+  in the summary), `comment-fold.ts` (a
   closed dropdown and the escape of its summary), `comment-sql.ts` (the Equivalent SQL: each line
   of the record's script, `review/sql-script.ts`'s `recordScript`, under the label of the item
-  whose change wrote it, `-- Danger 1`, and the block cut to its first statements),
+  whose change wrote it, `-- Danger 1`, and the block cut to its first statements, a comment line
+  of the script kept with the statement after it),
   `comment-checked.ts` (the last dropdown, `What was checked`, a part for each count with its
   title and one name a line, the lists of schemas and tables not compared cut to their first
   names) and `comment-run.ts` (its last part, "How it was run": the version and where its major

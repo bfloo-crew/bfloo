@@ -125,13 +125,16 @@ export function referencesSummary(added: number, unchanged: number): string {
  * @param unchanged - How many references the base already had.
  * @param shown - How many items to show.
  * @param runUrl - The run's address, which the closing line links to; left out: plain words.
+ * @param inSummary - Whether the text is the job summary's, whose closing line only counts; left
+ * out: the comment's.
  * @returns The lines of the dropdown; none for no item.
  */
 export function referencesFold(
   items: readonly string[],
   unchanged: number,
   shown: number,
-  runUrl?: string
+  runUrl?: string,
+  inSummary: boolean = false
 ): string[] {
   // 1. No dropdown when the change adds none
   if (items.length === 0) return [];
@@ -139,7 +142,7 @@ export function referencesFold(
   // 2. The items shown, and the count of the rest
   const count = Math.min(shown, items.length);
   const list = items.slice(0, count).flatMap((item) => item.split('\n'));
-  const more = count < items.length ? [moreLine(items.length - count, runUrl)] : [];
+  const more = count < items.length ? [moreLine(items.length - count, runUrl, inSummary)] : [];
 
   // 3. The dropdown, a blank line before its end
   return foldLines(referencesSummary(items.length, unchanged), [...list, ...more, '']);

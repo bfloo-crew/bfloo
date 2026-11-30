@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { at, recordChangeFor } from '../review/review.fixtures.ts';
 import type { RecordChange, ScriptLine } from '../review/types.ts';
 import type { CommentItem, CommentItems } from './comment-items.ts';
-import { sqlFold, type SqlStatement, sqlStatements } from './comment-sql.ts';
+import { sqlFold, type SqlStatement, sqlStatements, sqlUnitCount } from './comment-sql.ts';
 import type { CommentGroup } from './types.ts';
 
 // The two comment lines every script starts with, as the block has them
@@ -185,6 +185,91 @@ describe('sqlFold', () => {
 
   test('says nothing of more when every statement is shown', () => {
     expect(sqlFold([statement('Danger 1', 'A;')], 5).join('\n')).not.toContain('more statement');
+  });
+
+  describe('a comment line the Bfloo CLI wrote', () => {
+    // What the script says for a change it cannot write as a statement
+    const SAID = '-- PostgreSQL cannot make the table x partitioned in place';
+
+    // A script: a statement, a comment with the statement it explains, and a last statement
+    const script = [
+      statement('Danger 1', 'A;'),
+      statement('Added 1', SAID),
+      statement('Added 1', 'CREATE TABLE x ();'),
+      statement('Added 1', 'B;')
+    ];
+
+    // Whether the block shows the comment line and whether it shows the statement it explains
+    function drawn(statements: SqlStatement[], shown: number): boolean[] {
+      const text = sqlFold(statements, shown).join('\n');
+
+      return [text.includes(SAID), text.includes('CREATE TABLE x ();')];
+    }
+
+    test('is one unit with the statement after it, so the cut never shows one without the other', () => {
+      // 3 units: A; the comment with CREATE TABLE; B
+      expect(sqlUnitCount(script)).toBe(3);
+      expect(drawn(script, 0)).toEqual([false, false]);
+      expect(drawn(script, 1)).toEqual([false, false]);
+      expect(drawn(script, 2)).toEqual([true, true]);
+      expect(drawn(script, 3)).toEqual([true, true]);
+      expect(sqlFold(script, 2).join('\n')).toContain(`${SAID}\nCREATE TABLE x ();`);
+    });
+
+    test('counts only statements in what is left out: the comment line with its statement is one', () => {
+      expect(sqlFold(script, 1).join('\n')).toContain(
+        "\n-- and 2 more statements, in this run's job summary\n```"
+      );
+      expect(sqlFold(script, 2).join('\n')).toContain('-- and 1 more statement, in');
+      expect(sqlFold(script, 2).join('\n')).not.toContain('statements, in');
+    });
+
+    test('stands alone when no statement of its item follows it, and is never counted', () => {
+      const alone = [
+        statement('Danger 1', 'A;'),
+        statement('Added 1', SAID),
+        statement('Warning 1', 'B;')
+      ];
+
+      expect(sqlUnitCount(alone)).toBe(3);
+
+      // Cut after A; the comment line is dropped with B; only B is counted
+      const cut = sqlFold(alone, 1).join('\n');
+
+      expect(cut).not.toContain(SAID);
+      expect(cut).toContain('-- and 1 more statement, in');
+      // Cut after the comment alone: only the B; is counted
+      expect(sqlFold(alone, 2).join('\n')).toContain(`-- Added 1\n${SAID}\n`);
+      expect(sqlFold(alone, 2).join('\n')).toContain('-- and 1 more statement, in');
+    });
+
+    test('says nothing of more when only a comment line is left out', () => {
+      const last = [statement('Danger 1', 'A;'), statement('Added 1', SAID)];
+
+      expect(sqlUnitCount(last)).toBe(2);
+      expect(sqlFold(last, 1).join('\n')).not.toContain('more');
+    });
+
+    test('keeps a run of comment lines with the statement after it', () => {
+      const run = [
+        statement('Added 1', '-- one'),
+        statement('Added 1', '-- two'),
+        statement('Added 1', 'C;')
+      ];
+
+      expect(sqlUnitCount(run)).toBe(1);
+      expect(sqlFold(run, 1).join('\n')).toContain('-- one\n-- two\nC;');
+    });
+  });
+
+  test('ends the cut block with a comment that only counts in the job summary’s text', () => {
+    const lines = sqlFold(
+      [statement('Danger 1', 'A;'), statement('Danger 1', 'B;'), statement('Danger 1', 'C;')],
+      1,
+      true
+    );
+
+    expect(lines.slice(-6, -3)).toEqual(['', '-- and 2 more statements', '```']);
   });
 
   test('fences the block longer than any run of backticks in a statement', () => {

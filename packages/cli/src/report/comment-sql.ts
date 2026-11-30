@@ -2,6 +2,7 @@
 // an order that runs, as one `sql` block in a closed dropdown, each statement under a comment that
 // names the item it belongs to (`-- Danger 1`), so a reader can match a statement to the item above
 
+import { isSqlComment } from '../review/sql-script.ts';
 import type { RecordChange, ScriptLine } from '../review/types.ts';
 import { foldLines } from './comment-fold.ts';
 import { changeKey, type CommentItems } from './comment-items.ts';
@@ -57,27 +58,72 @@ export function sqlStatements(
   });
 }
 
+// The script's lines in units the cut keeps or drops whole: a comment line the
+// Bfloo CLI wrote belongs to the statement that follows it, and stands alone only when no statement
+// of its item follows it
+function sqlUnits(statements: readonly SqlStatement[]): SqlStatement[][] {
+  const units: SqlStatement[][] = [];
+  let pending: SqlStatement[] = [];
+  for (const statement of statements) {
+    // 1. Comments waiting for a statement of another item stand alone
+    if (pending.length > 0 && pending.at(0)?.label !== statement.label) {
+      units.push(pending);
+      pending = [];
+    }
+
+    // 2. A comment waits for its statement; a statement closes the unit it ends
+    pending.push(statement);
+    if (!isSqlComment(statement.sql)) {
+      units.push(pending);
+      pending = [];
+    }
+  }
+  if (pending.length > 0) units.push(pending);
+  return units;
+}
+
+/**
+ * Counts the units of the script the cut keeps or drops whole: each statement with the comment
+ * lines before it, and a comment line no statement of its item follows by itself.
+ *
+ * @param statements - The script's statements with their items (`sqlStatements`).
+ * @returns How many units there are; the `shown` of `sqlFold` counts them.
+ */
+export function sqlUnitCount(statements: readonly SqlStatement[]): number {
+  return sqlUnits(statements).length;
+}
+
 /**
  * Draws the Equivalent SQL: a closed dropdown holding one `sql` block. Its first lines are a SQL
  * comment saying the Bfloo CLI wrote the script from the difference between the two schemas, in
  * an order that runs, and that it is not what the migrations ran. Then each statement, a
  * `-- <Group> N` line before the first of each run of statements of one item, a blank line before
- * each such line, the first included. A script cut to its first statements ends with `-- and 3 more
- * statements, in this run's job summary` (a code block holds no link).
+ * each such line, the first included. A comment line the Bfloo CLI wrote (`-- PostgreSQL cannot
+ * make the table x partitioned in place`) stays with the statement after it, so the cut never
+ * shows one without the other. A script cut to its first units ends with `-- and 3 more
+ * statements, in this run's job summary` (a code block holds no link), or, in the job summary's
+ * own text, `-- and 3 more statements`; only statements are counted, never a comment line.
  *
  * @param statements - The script's statements with their items (`sqlStatements`).
- * @param shown - How many statements to show; the rest are counted.
+ * @param shown - How many units to show (`sqlUnitCount`); the rest are counted.
+ * @param inSummary - Whether the text is the job summary's, whose closing comment only counts;
+ * left out: the comment's.
  * @returns The lines of the dropdown; none when there is no statement.
  */
-export function sqlFold(statements: readonly SqlStatement[], shown: number): string[] {
+export function sqlFold(
+  statements: readonly SqlStatement[],
+  shown: number,
+  inSummary: boolean = false
+): string[] {
   // 1. A comment with no statements has no dropdown
   if (statements.length === 0) return [];
 
-  // 2. The statements shown, a label before the first of each run of one item's
-  const count = Math.min(shown, statements.length);
+  // 2. The units shown, a label before the first of each run of one item's
+  const units = sqlUnits(statements);
+  const count = Math.min(shown, units.length);
   const body: string[] = [];
   let label: string | undefined;
-  for (const statement of statements.slice(0, count)) {
+  for (const statement of units.slice(0, count).flat()) {
     if (statement.label !== label) {
       body.push('', `-- ${statement.label}`);
       label = statement.label;
@@ -85,12 +131,13 @@ export function sqlFold(statements: readonly SqlStatement[], shown: number): str
     body.push(statement.sql);
   }
 
-  // 3. What was cut, counted
-  const left = statements.length - count;
-  const more =
-    left === 0
-      ? []
-      : ['', `-- and ${left} more ${wordFor(left, 'statement')}, in ${JOB_SUMMARY_WORDS}`];
+  // 3. What was cut, the statements counted
+  const left = units
+    .slice(count)
+    .flat()
+    .filter((statement) => !isSqlComment(statement.sql)).length;
+  const where = inSummary ? '' : `, in ${JOB_SUMMARY_WORDS}`;
+  const more = left === 0 ? [] : ['', `-- and ${left} more ${wordFor(left, 'statement')}${where}`];
 
   // 4. The dropdown around the block
   return foldLines('Equivalent SQL', [

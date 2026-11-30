@@ -5,7 +5,8 @@
 // copy, and, below a rule, three closed dropdowns: the Equivalent SQL, the references not checked
 // and what was checked with how the review was run. Its words are the terminal's
 // (`report/review-words.ts`, `finding-parts.ts`, `change-parts.ts`); here every name is in a code
-// span. A comment too long for GitHub is cut from its end (`cutToFit`), the job summary's is whole
+// span. A comment too long for GitHub is cut from its end (`cutToFit`), and the job summary's text
+// the same way to its own, much larger limit
 
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
@@ -19,9 +20,9 @@ import { afterDangersLines, entryTotal } from './comment-dangers.ts';
 import { groupLines } from './comment-groups.ts';
 import { bannerMarkdown } from './comment-images.ts';
 import { type CommentItems, commentItems } from './comment-items.ts';
-import { sqlFold, sqlStatements } from './comment-sql.ts';
+import { sqlFold, sqlStatements, sqlUnitCount } from './comment-sql.ts';
 import { commentVerdict, verdictMarkdown } from './comment-verdict.ts';
-import { COMMENT_MARKER, COMMENT_MAX_CHARS, COMMENT_RULE } from './constants.ts';
+import { COMMENT_MARKER, COMMENT_MAX_CHARS, COMMENT_RULE, SUMMARY_MAX_BYTES } from './constants.ts';
 import type { FooterNotes } from './footer.ts';
 import { referenceItems, referencesFold } from './references-markdown.ts';
 import type { CommentGroup } from './types.ts';
@@ -40,10 +41,11 @@ export interface CommentExtras {
    */
   runUrl?: string;
   /**
-   * Whether the text is whole, never cut to the limit: the job summary's, which holds the whole
-   * text; left out: the comment's, cut to `COMMENT_MAX_CHARS`.
+   * Whether the text is the job summary's: cut to `SUMMARY_MAX_BYTES` bytes, which it seldom needs,
+   * each cut list ending `and 3 more` with no link, as the summary is the fullest text there is;
+   * left out: the comment's, cut to `COMMENT_MAX_CHARS` characters.
    */
-  whole?: boolean;
+  summary?: boolean;
 }
 
 // The folder of the project in the repository, with its trailing slash, read from where the file
@@ -97,6 +99,10 @@ function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
  * address is given. Never cut: the marker, the banner, the sentence, the compared line, the boxes,
  * every group's title with its whole count, the lines for the approver and the next step.
  *
+ * The job summary's text (`extras.summary`) is cut the same way and in the same order to
+ * `SUMMARY_MAX_BYTES` bytes, measured as UTF-8; its cut lists only count (`and 3 more`), with no
+ * link, as it is the fullest text there is. A summary that fits is the whole text.
+ *
  * @param record - The review record. Its `bflooVersion` decides the ref the images are read at.
  * @param accepting - What is told of the project's accepted dangers beyond the record, see
  * {@link Accepting}; its file is a path from the repository's root, which a project in a
@@ -108,8 +114,9 @@ function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
  * @param compared - The names of the pull request's branches and the repository's address, which
  * the compared line and "How it was run" show and link ({@link ComparedNames}); left out: the two
  * commits, as text.
- * @param extras - The script of the changes' SQL, the run's address and whether the text is whole
- * ({@link CommentExtras}); left out: no Equivalent SQL, cut to the limit, plain words.
+ * @param extras - The script of the changes' SQL, the run's address and whether the text is the
+ * job summary's ({@link CommentExtras}); left out: no Equivalent SQL, the comment's cut to its
+ * limit, plain words.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(
@@ -150,7 +157,7 @@ export function commentOf(
 
   // 3. How many items each cut list holds
   const totals: CommentTotals = {
-    sql: statements.length,
+    sql: sqlUnitCount(statements),
     references: items.length,
     schemas: record.schemas.notCompared.length,
     tables: record.leftOut.length,
@@ -163,7 +170,8 @@ export function commentOf(
     entries: entryTotal(accepting)
   };
 
-  // 4. The whole comment for a number of items shown of each cut list
+  // 4. The whole text for a number of items shown of each cut list
+  const inSummary = extras.summary === true;
   const draw = (shown: CommentTotals): string => {
     const lines = [
       ...head,
@@ -171,24 +179,30 @@ export function commentOf(
         groups,
         version,
         shown,
-        afterDangersLines(record, accepting, dangers, shown.entries),
-        extras.runUrl
+        afterDangersLines(record, accepting, dangers, shown.entries, inSummary),
+        extras.runUrl,
+        inSummary
       ),
       COMMENT_RULE,
       '',
-      ...sqlFold(statements, shown.sql),
-      ...referencesFold(items, unchanged, shown.references, extras.runUrl),
+      ...sqlFold(statements, shown.sql, inSummary),
+      ...referencesFold(items, unchanged, shown.references, extras.runUrl, inSummary),
       ...checkedFold(
         record,
         runWords,
         { schemas: shown.schemas, tables: shown.tables },
-        extras.runUrl
+        extras.runUrl,
+        inSummary
       )
     ];
     return `${lines.join('\n').trimEnd()}\n`;
   };
 
-  // 5. Whole, or cut from the end until it fits
-  if (extras.whole === true) return draw(totals);
+  // 5. Whole when it fits, else cut from the end until it does: the comment by characters, the
+  // job summary by the bytes of the file
+  if (inSummary) {
+    const size = (shown: CommentTotals): number => Buffer.byteLength(draw(shown), 'utf8');
+    return draw(cutToFit(totals, size, SUMMARY_MAX_BYTES));
+  }
   return draw(cutToFit(totals, (shown) => draw(shown).length, COMMENT_MAX_CHARS));
 }

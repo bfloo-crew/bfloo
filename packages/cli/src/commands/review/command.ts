@@ -290,7 +290,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
   // The script of the changes' SQL, made once for the comment and the summary
   const script = recordScript(record, judged.snapshots);
-  const commentWith = (whole: boolean): string =>
+  const commentWith = (summary: boolean): string =>
     commentOf(
       record,
       { ...accepting, file: acceptedFile.path },
@@ -303,7 +303,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
       {
         script,
         ...(options.runUrl === undefined ? {} : { runUrl: options.runUrl }),
-        whole
+        summary
       }
     );
   if (options.comment !== undefined) {
@@ -374,8 +374,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * left out). Each command may run `--time-limit` minutes (10 when left out, 35791 at most). The
  * structure after each is compared, the destructive and risky steps found, and the result
  * printed; `--comment` writes the pull request comment's Markdown to a file, cut to fit GitHub's
- * limit (`--run-url` is where its cut lists say the rest is), `--summary` the same text whole and
- * never cut (as of 2026-11-30), and `--record` the review record's JSON (three different files).
+ * limit (`--run-url` is where its cut lists say the rest is), `--summary` the same text for the
+ * job summary, cut only past that summary's own limit (as of 2026-11-30), and `--record` the review record's JSON (three different files).
  *
  * A danger finding that an entry of the project's `bfloo/accepted-dangers.yaml` at the head commit
  * accepts (the same code, the same object and facts, and no `database` or the one `--db` names)

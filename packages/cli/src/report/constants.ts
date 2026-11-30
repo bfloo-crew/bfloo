@@ -28,6 +28,16 @@ export const COMMENT_MARKER = '<!-- bfloo:review -->';
 export const COMMENT_MAX_CHARS = 60000;
 
 /**
+ * The most bytes the job summary's text may hold (as of 2026-11-30). GitHub restricts what a step
+ * adds to the job summary to 1 MiB, 1,048,576 bytes, and above it the step's upload fails with an
+ * error annotation, the summary showing nothing of it
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands, "Adding a
+ * job summary", "Step isolation and limits"). The text is cut to this (`cutToFit`, in the comment's
+ * order), measured in UTF-8 bytes as the file the Action appends is; the rest of the room is slack.
+ */
+export const SUMMARY_MAX_BYTES = 1000000;
+
+/**
  * The most left-out tables the terminal text of `review` and of `gate` lists, the same cut for
  * both though each words its lines its own way; the rest are counted, and all are in the record.
  */

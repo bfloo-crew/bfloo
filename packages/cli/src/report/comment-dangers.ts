@@ -104,14 +104,16 @@ function entriesYaml(
   record: ReviewRecord,
   accepting: Accepting,
   dangers: readonly CommentItem[],
-  shown: number
+  shown: number,
+  inSummary: boolean
 ): string[] {
   const entries = numberedEntries(record, accepting, dangers);
   const cut = entries.length - Math.min(shown, entries.length);
+  const where = inSummary ? '' : `, in ${JOB_SUMMARY_WORDS}`;
   return fileLines(
     [
       ...entries.slice(0, entries.length - cut).flat(),
-      ...(cut === 0 ? [] : [`# and ${cut} more entries, in ${JOB_SUMMARY_WORDS}`])
+      ...(cut === 0 ? [] : [`# and ${cut} more entries${where}`])
     ],
     accepting.newFile
   );
@@ -133,7 +135,8 @@ function entriesYaml(
  *   the entries exactly as the file holds them (two spaces in, `dangers:` first for a new file),
  *   each under a `# Danger N` comment with the number its danger has in the group. They are the
  *   last thing a comment too long is cut of: only the first `shown` are kept then, and the block
- *   ends with `# and 2 more entries, in this run's job summary` (a code block holds no link).
+ *   ends with `# and 2 more entries, in this run's job summary` (a code block holds no link), or,
+ *   in the job summary's own text, `# and 2 more entries`.
  *
  * @param record - The review record.
  * @param accepting - What the run tells of the accepted dangers: the file as the comment names it
@@ -141,13 +144,16 @@ function entriesYaml(
  * @param dangers - The items of the Dangers group, in the order they are numbered; none for a
  * record with no danger.
  * @param shown - How many entries to show; left out: all.
+ * @param inSummary - Whether the text is the job summary's, whose closing comment only counts;
+ * left out: the comment's.
  * @returns The lines; none for a pass with no danger accepted.
  */
 export function afterDangersLines(
   record: ReviewRecord,
   accepting: Accepting,
   dangers: readonly CommentItem[],
-  shown: number = Number.POSITIVE_INFINITY
+  shown: number = Number.POSITIVE_INFINITY,
+  inSummary: boolean = false
 ): string[] {
   // 1. What the approver is to check
   const approver = reviewerLines(record);
@@ -166,7 +172,7 @@ export function afterDangersLines(
     '<details>',
     `<summary>Entries to copy into <code>${htmlText(accepting.file)}</code></summary>`,
     '',
-    ...codeFence(entriesYaml(record, accepting, dangers, shown), 'yaml'),
+    ...codeFence(entriesYaml(record, accepting, dangers, shown, inSummary), 'yaml'),
     '',
     '</details>',
     ''

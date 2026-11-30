@@ -214,6 +214,19 @@ describe('groupLines', () => {
       expect(lines.slice(-2)).toEqual(["- and 3 more, in this run's job summary", '']);
     });
 
+    test('only counts in the job summary’s text, with no link even when the run’s address is given', () => {
+      const lines = groupLines(
+        [five],
+        '0.0.0-dev',
+        { danger: 2 },
+        [],
+        'https://github.com/o/r/actions/runs/7',
+        true
+      );
+
+      expect(lines.slice(-2)).toEqual(['- and 3 more', '']);
+    });
+
     test('links the count to the run when its address is given', () => {
       const lines = groupLines(
         [five],

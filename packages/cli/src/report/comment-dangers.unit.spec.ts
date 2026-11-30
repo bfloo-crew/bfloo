@@ -349,6 +349,15 @@ describe('afterDangersLines', () => {
       expect(block.at(-1)).toBe("  # and 2 more entries, in this run's job summary");
     });
 
+    test('ends the block with a comment that only counts in the job summary’s text', () => {
+      const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+      const { record, accepting } = reviewed(findings, []);
+      const dangers = commentItems(record, accepting).find(({ group }) => group === 'danger');
+      const lines = afterDangersLines(record, accepting, dangers?.items ?? [], 1, true);
+
+      expect(fenced(lines).at(-1)).toBe('  # and 1 more entries');
+    });
+
     test('keeps the next step and the fold when no entry is shown, the block the comment alone', () => {
       const lines = cutTo(0);
 

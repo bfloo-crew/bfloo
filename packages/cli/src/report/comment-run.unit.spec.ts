@@ -84,6 +84,28 @@ describe('runLines', () => {
     ]);
   });
 
+  test('leaves out the digest after a name that already holds the whole of it', () => {
+    const pinned = `postgres:16-alpine@${IMAGE_DIGEST}`;
+    const lines = runLines(
+      recordFor({ image: { name: pinned, digest: IMAGE_DIGEST, from: 'pinned' } }),
+      BARE
+    );
+
+    expect(lines[1]).toBe(`- Image \`${pinned}\`, the image the Bfloo CLI pins`);
+  });
+
+  test('says the digest after a name that has none, or another one', () => {
+    const other = `sha256:${'d'.repeat(64)}`;
+    const lines = runLines(
+      recordFor({ image: { name: `postgres:16@${other}`, digest: IMAGE_DIGEST, from: 'pinned' } }),
+      BARE
+    );
+
+    expect(lines[1]).toBe(
+      `- Image \`postgres:16@${other}\` (\`sha256:cccccccccccc…\`), the image the Bfloo CLI pins`
+    );
+  });
+
   test('leaves out the digest when Docker did not say it', () => {
     const lines = runLines(
       recordFor({ image: { name: 'postgres:16', digest: null, from: 'pinned' } }),

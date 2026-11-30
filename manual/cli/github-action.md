@@ -32,7 +32,8 @@ On each run, in your job:
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary (the comment's whole text, which the comment is cut to fit), and as a JSON
+   the job summary (the comment's whole text, which the comment is cut to fit; the summary is cut
+   only past the 1 MiB GitHub takes from a step), and as a JSON
    record, and fails the job when a finding is a `danger` no entry accepts. The dangers are the steps that lose data or can fail a deploy:
    [Findings](findings.md) lists them all, with the safe way to write each step. Constraint, index
    and partition changes are warnings or notes, never dangers: see [Findings](findings.md).
@@ -43,7 +44,8 @@ On each run, in your job:
 ## What the comment looks like
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes (the
-job summary is the same text whole, which `--summary` writes): a
+job summary is the same text, whole unless it is over the 1 MiB GitHub takes from a step, which
+`--summary` writes): a
 banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
 warning box when the config lists a schema no migration makes or the pull request moves a git
 submodule, the findings and the changes in groups (Dangers, Warnings, Notes, then Removed,
@@ -139,7 +141,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 #### How it was run
 
 - PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
 - Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
 - Bfloo CLI 0.1.0
@@ -148,8 +150,9 @@ ALTER TABLE public.users DROP COLUMN nickname;
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text, whole: a comment that is too long
-for GitHub is cut from its end, each list it cuts ending with the number it leaves out and a link to
+push edits the one comment. The job summary holds the same text, whole (GitHub takes at most 1 MiB from a step: past that
+the summary is cut the same way, each cut list ending `and 12 more` with no link): a comment that
+is too long for GitHub is cut from its end, each list it cuts ending with the number it leaves out and a link to
 the run's job summary, where the rest is
 ([when the comment is too long](review.md#when-the-comment-is-too-long)). The images are read from
 this repository, at the tag of the release the Action runs; where they do not load (a reader who
@@ -231,7 +234,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 #### How it was run
 
 - PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
 - Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
 - Bfloo CLI 0.1.0

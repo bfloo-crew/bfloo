@@ -32,4 +32,9 @@ describe('moreLine', () => {
   test('links the run when its address is known', () => {
     expect(moreLine(1, RUN)).toBe(`- and 1 more, in [this run's job summary](${RUN})`);
   });
+
+  test('only counts in the job summary’s own text, with no words of where and no link', () => {
+    expect(moreLine(12, undefined, true)).toBe('- and 12 more');
+    expect(moreLine(1, RUN, true)).toBe('- and 1 more');
+  });
 });

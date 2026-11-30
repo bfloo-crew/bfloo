@@ -16,6 +16,17 @@ interface OwnedStep extends SqlStep {
 }
 
 /**
+ * Tells whether a line of a script is a `--` comment the Bfloo CLI wrote for what it cannot write
+ * as a statement, not a statement (as of 2026-11-30).
+ *
+ * @param sql - One line of a script.
+ * @returns `true` for a comment line.
+ */
+export function isSqlComment(sql: string): boolean {
+  return sql.startsWith('--');
+}
+
+/**
  * Writes the SQL of changes as one script in an order that runs: every statement of every change
  * sorted by its phase (renames, then what is dropped, then what is made, then what points at what
  * was made), by its rank within the phase (a table before its partitions, a table dropped after
@@ -37,7 +48,7 @@ export function sqlScriptLines(changes: readonly Change[], context: SqlContext):
     changeSteps(change, context)
       .map((one): OwnedStep => ({ ...one, change: place }))
       .filter((one) => {
-        if (one.sql.startsWith('--') && one.phase !== SQL_PHASES.rebuildType) return true;
+        if (isSqlComment(one.sql) && one.phase !== SQL_PHASES.rebuildType) return true;
         if (seen.has(one.sql)) return false;
         seen.add(one.sql);
         return true;

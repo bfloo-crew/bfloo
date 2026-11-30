@@ -29,7 +29,7 @@ bfloo review --base <ref> --migrate <command> [options]
 | `--engine-version` | `<major>`   | `16`                                                            | The PostgreSQL major the review replays on, 15 to 18. [Which one it takes when left out](#which-postgresql-major-it-replays-on).                                                                                                 |
 | `--db`             | `<name>`    |                                                                 | The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply.                                                |
 | `--comment`        | `<file>`    |                                                                 | Writes the pull request comment's Markdown to this file, cut to fit the limit GitHub puts on a comment.                                                                                                                          |
-| `--summary`        | `<file>`    |                                                                 | Writes the same Markdown whole, never cut, to this file: the text for a job's summary.                                                                                                                                           |
+| `--summary`        | `<file>`    |                                                                 | Writes the same Markdown to this file for a job's summary, whole unless it passes GitHub's 1 MiB.                                                                                                                                |
 | `--record`         | `<file>`    |                                                                 | Writes the review record's JSON to this file.                                                                                                                                                                                    |
 | `--head-branch`    | `<name>`    |                                                                 | The pull request's head branch, which the comment names in its compared line, as a link when `--repository-url` is given. With it left out, the comment shows the head's commit.                                                 |
 | `--base-branch`    | `<name>`    |                                                                 | The pull request's base branch, named in the compared line the same way. With it left out, the comment shows the commit where the head branched off the base.                                                                    |
@@ -54,7 +54,8 @@ is dropped); any other text is a wrong call (exit code `2`) that says the value 
 
 `--summary` and `--run-url` only matter for a comment too long for GitHub
 ([when the comment is too long](#when-the-comment-is-too-long)): `--comment` is cut to fit, and
-`--summary` is the same text whole. `--run-url` has the shape `--repository-url` has, and is a
+`--summary` is the same text, cut only when it is over the much larger limit of a job's summary.
+`--run-url` has the shape `--repository-url` has, and is a
 wrong call the same way when it has not (`--run-url must be the run's web address, such as
 https://github.com/owner/repo/actions/runs/1, not '…'`).
 
@@ -214,7 +215,7 @@ came from, even when it was the default.
 When the config gave the image the throwaway was started from, the line says that too, after the
 version, with where each value came from, and says nothing of an image otherwise (`--engine-image`
 or the pinned image). The comment's "How it was run" names the image in every case, with the
-digest Docker reported and who chose it:
+digest Docker reported (left out when the image's name already ends in that digest, as the pinned image's does) and who chose it:
 
 ```text
 Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).
@@ -421,8 +422,10 @@ your schema, and lists them at the end of its report:
 - `--comment` writes the pull request comment as Markdown, cut to fit the limit GitHub puts on a
   comment. The first line is a marker the Bfloo CLI uses to find its comment again. The Bfloo CLI
   does not post the comment: your CI does, or the [GitHub Action](github-action.md) does for you.
-- `--summary` writes the same comment whole, never cut: the text for a job's summary, which holds
-  far more than a comment does. The two files are the same text when the comment is short enough.
+- `--summary` writes the same comment for a job's summary, which holds far more than a comment
+  does: whole unless it is over the 1 MiB GitHub takes from a step, and then cut the same way
+  ([when the comment is too long](#when-the-comment-is-too-long)). The two files are the same text
+  when the comment is short enough.
 - `--record` writes the review record as JSON, the same document `--json` prints, formatted with
   two spaces. It holds the PostgreSQL version the migrations were replayed on, as
   `engine_version` (`16.15`), so a record says which server judged the change, and whether the
@@ -660,7 +663,7 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 #### How it was run
 
 - PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
 - Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
 - Bfloo CLI 0.1.0
@@ -836,7 +839,7 @@ judge it:
 The first line says where the major came from: from the config's `version`, from
 `--engine-version`, the Bfloo CLI's default, or the version of the database you gave in
 `BFLOO_REPLAY_DATABASE_URL`. The second says the image, with the digest Docker reported when it
-said one, and who chose it: the config's `image`, `--engine-image`, or the image the Bfloo CLI
+said one and the image's name does not already end in it, and who chose it: the config's `image`, `--engine-image`, or the image the Bfloo CLI
 pins. For a database you gave, it says `On the database given in BFLOO_REPLAY_DATABASE_URL` (the
 variable in a code span) and, when the config names an image that the database made unused, one
 more line: the image, `not used`, the config's `image` key as the place that names it, the
@@ -863,7 +866,10 @@ ending with the number it leaves out and where the whole text is:
 
 A cut list ends with `- and 12 more, in this run's job summary`, the words a link to the run when
 `--run-url` is given (the [GitHub Action](github-action.md) gives it), plain words without it.
-`--summary` writes the whole text, and a job's summary holds far more than a comment does. The
+`--summary` writes the same text for a job's summary, which holds far more than a comment does:
+GitHub takes at most 1 MiB from a step, so the summary is whole unless it is longer than that
+(1,000,000 bytes, as the file is measured), and then it is cut the same way and in the same order,
+each cut list ending only with `and 12 more`, as the summary is the fullest text there is. The
 record holds every item whatever is cut.
 
 Every name from your database, a table, a column, an index or a type, is in a code span, so a name

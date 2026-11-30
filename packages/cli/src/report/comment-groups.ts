@@ -52,6 +52,8 @@ function itemLines(item: CommentItem, number: number, heading: boolean): string[
  * @param after - The lines to put after the Dangers group.
  * @param runUrl - The run's address, which the closing line of a cut group links to; left out:
  * plain words.
+ * @param inSummary - Whether the text is the job summary's, whose closing lines only count
+ * (`moreLine`); left out: the comment's.
  * @returns The lines, each group ending with a blank line.
  */
 export function groupLines(
@@ -59,7 +61,8 @@ export function groupLines(
   version: string,
   shown: CommentShown,
   after: readonly string[],
-  runUrl?: string
+  runUrl?: string,
+  inSummary: boolean = false
 ): string[] {
   const lines: string[] = [];
   groups.forEach((entry, at) => {
@@ -80,7 +83,9 @@ export function groupLines(
       lines.push(...itemLines(item, index + 1, item.schema !== schema));
       schema = item.schema;
     }
-    if (count < entry.items.length) lines.push(moreLine(entry.items.length - count, runUrl), '');
+    if (count < entry.items.length) {
+      lines.push(moreLine(entry.items.length - count, runUrl, inSummary), '');
+    }
 
     // 3. What follows the dangers
     if (entry.group === 'danger') lines.push(...after);

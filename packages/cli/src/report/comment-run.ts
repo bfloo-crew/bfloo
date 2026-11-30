@@ -52,9 +52,10 @@ function majorSource(from: MajorFrom, record: ReviewRecord, words: RunWords): st
 }
 
 // An image's digest as the line shows it: `sha256:` and the first characters, then an ellipsis; none
-// when Docker did not say
-function digestWords(digest: string | null): string {
-  if (digest === null) return '';
+// when Docker did not say, and none when the image's name already holds the whole digest
+// (`postgres:16@sha256:…`), which the line would say twice
+function digestWords(digest: string | null, name: string): string {
+  if (digest === null || name.includes(`@${digest}`)) return '';
   const [algorithm, hash] = digest.split(':');
   const shown = hash === undefined ? digest : `${algorithm}:${hash.slice(0, DIGEST_SHOWN_CHARS)}`;
   return ` (${inlineCode(`${shown}…`)})`;
@@ -87,7 +88,7 @@ function databaseLines(record: ReviewRecord, words: RunWords): string[] {
   const { image } = record.run;
   if (image !== null) {
     return [
-      `Image ${inlineCode(image.name)}${digestWords(image.digest)}, ${imageSource(image, record, words)}`
+      `Image ${inlineCode(image.name)}${digestWords(image.digest, image.name)}, ${imageSource(image, record, words)}`
     ];
   }
 

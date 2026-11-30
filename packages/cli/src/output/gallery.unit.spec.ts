@@ -541,7 +541,7 @@ describe('the gallery of help', () => {
         "      --engine-version <major>   The PostgreSQL major to replay on, 15 to 18; when left out, the config's, the given database's, else 16",
         '      --db <name>                The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply',
         "      --comment <file>           Write the pull request comment's Markdown to this file, cut to fit GitHub's limit",
-        "      --summary <file>           Write the same Markdown to this file, whole and never cut, for the job's summary",
+        "      --summary <file>           Write the same Markdown to this file for the job's summary, whole unless past GitHub's 1 MiB",
         "      --record <file>            Write the review record's JSON to this file",
         "      --head-branch <name>       The pull request's head branch, which the comment names in its compared line; the head's commit when left out",
         "      --base-branch <name>       The pull request's base branch, which the comment names in its compared line; the base's commit when left out",

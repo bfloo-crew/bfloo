@@ -24,8 +24,14 @@ export function jobSummaryMarkdown(runUrl?: string): string {
  *
  * @param count - How many items were left out.
  * @param runUrl - The run's address (`jobSummaryMarkdown`); left out: plain words.
- * @returns The line, a bullet of a list: `- and 3 more, in this run's job summary`.
+ * @param inSummary - Whether the text is the job summary's own, which is the fullest text there is,
+ * so the line only counts and says no more of where it is (as of 2026-11-30); left out: the
+ * comment's line, which says where.
+ * @returns The line, a bullet of a list: `- and 3 more, in this run's job summary`, or, in the
+ * summary, `- and 3 more`.
  */
-export function moreLine(count: number, runUrl?: string): string {
-  return `- and ${count} more, in ${jobSummaryMarkdown(runUrl)}`;
+export function moreLine(count: number, runUrl?: string, inSummary: boolean = false): string {
+  return inSummary
+    ? `- and ${count} more`
+    : `- and ${count} more, in ${jobSummaryMarkdown(runUrl)}`;
 }

@@ -358,7 +358,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 #### How it was run
 
 - PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea` (`sha256:721873c34ceb…`), the image the Bfloo CLI pins
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in `bfloo/config.yaml`
 - Commits `6987068` and `6791f70`
 - Bfloo CLI 0.1.0

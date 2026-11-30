@@ -226,7 +226,8 @@ runs:
         # the run's job summary) are passed only when they have the shape the CLI links from
         # (`REPOSITORY_URL` in `packages/cli/src/report/constants.ts`), so a host the CLI would
         # refuse (an underscore in its name) leaves the names unlinked and never fails the review
-        # over a link. The comment is cut to GitHub's limit; the summary is the same text whole
+        # over a link. The comment is cut to GitHub's limit; the summary is the same text, cut only
+        # past its own, much larger limit
         url_shape='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$'
         args=(review --migrate "$MIGRATE" --time-limit "$TIME_LIMIT"
           --comment "$out/comment.md" --summary "$out/summary.md" --record "$out/record.json")
@@ -272,8 +273,9 @@ runs:
           cp "$out/comment.md" "$out/summary.md"
         fi
 
-    # The summary the review wrote, the comment's whole text (the comment itself is cut to fit
-    # GitHub's limit), or the fallback text above for a review that could not be made
+    # The summary the review wrote, the comment's text (the comment itself is cut to fit
+    # GitHub's limit, the summary only past its own), or the fallback text above for a review that
+    # could not be made
     - name: Write the job summary
       if: ${{ !cancelled() }}
       shell: bash

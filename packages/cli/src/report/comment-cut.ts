@@ -18,7 +18,8 @@ export type CommentTotals = Record<CommentCut, number>;
  * @param totals - How many items each list holds.
  * @param length - The length of the comment when each list shows the given number of its items,
  * which never shrinks as a list shows more.
- * @param limit - The most characters the comment may have.
+ * @param limit - The most the text may measure, in the unit `length` counts (characters for the
+ * comment, bytes for the job summary).
  * @returns How many items each list shows.
  */
 export function cutToFit(

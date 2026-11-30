@@ -59,7 +59,8 @@ export const REVIEW_OPTIONS: CommandOptions = {
   summary: {
     type: 'string',
     value: 'file',
-    description: "Write the same Markdown to this file, whole and never cut, for the job's summary"
+    description:
+      "Write the same Markdown to this file for the job's summary, whole unless past GitHub's 1 MiB"
   },
   record: {
     type: 'string',
@@ -113,8 +114,8 @@ export interface ReviewOptions extends PipelineOptions {
   /** The file to write the pull request comment to, cut to GitHub's limit; left out for none. */
   comment?: string;
   /**
-   * The file to write the comment's whole text to, never cut (as of 2026-11-30); left out for
-   * none.
+   * The file to write the comment's text to for the job summary, cut only past the summary's own
+   * limit (as of 2026-11-30); left out for none.
    */
   summary?: string;
   /** The file to write the review record to; left out for none. */

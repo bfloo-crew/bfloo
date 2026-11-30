@@ -35,7 +35,7 @@ import {
 import type { RecordReference, ReviewInput, ScriptLine } from '../review/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { commentOf } from './comment.ts';
-import { COMMENT_MAX_CHARS } from './constants.ts';
+import { COMMENT_MAX_CHARS, SUMMARY_MAX_BYTES } from './constants.ts';
 
 // Where a development build's images are read from, which the fixtures' version makes
 const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
@@ -911,7 +911,7 @@ describe('commentOf', () => {
       const { record, script } = withScript(400, {
         references: [referenceOf('id', true)]
       });
-      const whole = commentOf(record, NO_ACCEPTING, {}, {}, { script, whole: true });
+      const whole = commentOf(record, NO_ACCEPTING, {}, {}, { script, summary: true });
       const comment = commentOf(record, NO_ACCEPTING, {}, {}, { script });
       const [, shown] =
         /-- and (\d+) more statements, in this run's job summary\n```/.exec(comment) ?? [];
@@ -1136,7 +1136,7 @@ describe('commentOf', () => {
           referenceOf(`column_with_a_long_name_${n}`, true)
         )
       });
-      const whole = commentOf(record, NO_ACCEPTING, {}, {}, { script, whole: true });
+      const whole = commentOf(record, NO_ACCEPTING, {}, {}, { script, summary: true });
 
       expect(whole.length).toBeGreaterThan(COMMENT_MAX_CHARS);
       expect(moreLines(whole)).toEqual([]);
@@ -1149,9 +1149,70 @@ describe('commentOf', () => {
     test('is the same text whole and cut when it fits', () => {
       const { record, script } = withScript(3);
 
-      expect(commentOf(record, NO_ACCEPTING, {}, {}, { script, whole: true })).toBe(
+      expect(commentOf(record, NO_ACCEPTING, {}, {}, { script, summary: true })).toBe(
         commentOf(record, NO_ACCEPTING, {}, {}, { script })
       );
+    });
+
+    describe('the job summary’s own limit', () => {
+      // A script of twelve statements, each of 90,000 bytes in 45,000 characters, so the text is
+      // over the limit in bytes while its length in characters is far under it
+      const long = Array.from({ length: 12 }, (_, change) => ({
+        sql: `SELECT '${'é'.repeat(45000)}'; -- ${change};`,
+        change: 0
+      }));
+      const record = recordOf({ changes: [added(0)] });
+      const run = 'https://github.com/Bfloo-App/bfloo/actions/runs/42';
+
+      test('cuts a summary over the limit, measured in bytes, and says “and N more” with no link', () => {
+        const summary = commentOf(
+          record,
+          NO_ACCEPTING,
+          {},
+          {},
+          { script: long, runUrl: run, summary: true }
+        );
+
+        expect(summary.length).toBeLessThan(SUMMARY_MAX_BYTES);
+        expect(Buffer.byteLength(summary, 'utf8')).toBeLessThanOrEqual(SUMMARY_MAX_BYTES);
+        expect(summary).toMatch(/\n-- and 1 more statement\n```/);
+        expect(summary).not.toContain('job summary');
+        expect(summary).not.toContain(run);
+      });
+
+      test('cuts the next list in the same order once the SQL is gone, its closing line only counting', () => {
+        // 300 references of 4,000 characters each: over the limit alone
+        const references = Array.from({ length: 300 }, (_, n) =>
+          referenceOf(`${'c'.repeat(4000)}_${n}`, true)
+        );
+        const summary = commentOf(
+          recordOf({ changes: [added(0)], references }),
+          NO_ACCEPTING,
+          {},
+          {},
+          { script: scriptOf(1), summary: true }
+        );
+
+        expect(Buffer.byteLength(summary, 'utf8')).toBeLessThanOrEqual(SUMMARY_MAX_BYTES);
+        expect(summary).toContain('\n-- and 3 more statements\n```');
+        expect(summary).toMatch(/\n- and \d+ more\n/);
+        expect(summary).not.toContain('job summary');
+      });
+
+      test('leaves a summary under the limit whole, the same text with or without the run’s address', () => {
+        const { record: small, script } = withScript(1500, {
+          references: Array.from({ length: 1500 }, (_, n) =>
+            referenceOf(`column_with_a_long_name_${n}`, true)
+          )
+        });
+        const whole = commentOf(small, NO_ACCEPTING, {}, {}, { script, summary: true });
+
+        expect(Buffer.byteLength(whole, 'utf8')).toBeLessThan(SUMMARY_MAX_BYTES);
+        expect(whole).not.toContain('more statements');
+        expect(commentOf(small, NO_ACCEPTING, {}, {}, { script, summary: true, runUrl: run })).toBe(
+          whole
+        );
+      });
     });
 
     test('keeps a small finding after partition findings whose very long bounds are cut', () => {
