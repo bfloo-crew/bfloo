@@ -1458,7 +1458,7 @@ package of its own, as `@bfloo/terminal` did once the spinner was needed by the 
 tooling alike, the colour check moving there with it (2026-10-19). Copied as of 2026-10-20:
 `isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's `lib/utils/mapping.ts`), CI detection (the
 harness, verify's `main.ts`, the terminal's `wantsQuestions`) and the `PG*` scrub (the CLI's
-`main.ts`, the harness's `run.ts`). Reading an error's code was on this list until 2026-11-18,
+`main.ts`, the harness's `runner/environment.ts`). Reading an error's code was on this list until 2026-11-18,
 when a second package came to need it: it is `@bfloo/error-code` now, as the marked words are
 `@bfloo/words`. The connecting code followed the same day (2026-11-18): it is
 `@bfloo/database` now. The test harness still reads an error's code inline in two places
@@ -1596,6 +1596,9 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
   the passes and the files of each, the flags of each pass, the list of waiting suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
+  `runner/environment.ts` (the environment the build and the tests get, with no `PG*`,
+  `GITHUB_ACTIONS` or `GIT_` variable, and the one the script's own git calls get, with no `GIT_`
+  variable),
   `runner/lane-end.ts` (whether a lane's `bun test` ran to its end, from Bun's summary line),
   `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
@@ -1655,7 +1658,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
   throwaway projects), `runner/failure-log.unit.spec.ts` with
   `runner/failure-log.integration.spec.ts`, `runner/failure-json.unit.spec.ts` with
-  `runner/failure-json.integration.spec.ts`, `runner/lane-end.unit.spec.ts`,
+  `runner/failure-json.integration.spec.ts`, `runner/environment.unit.spec.ts`,
+  `runner/lane-end.unit.spec.ts`,
   `runner/versions.unit.spec.ts` with
   `runner/versions.integration.spec.ts`, `postgres-suites.integration.spec.ts` (which suites
   `describePostgres` runs on a server of each major, read from a throwaway spec's report) and

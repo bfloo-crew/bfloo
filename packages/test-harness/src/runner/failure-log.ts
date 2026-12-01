@@ -14,6 +14,7 @@ import { join } from 'node:path';
 
 import { printableLine, withoutEscapes } from '@bfloo/terminal';
 
+import { withoutGitVariables } from './environment.ts';
 import {
   type LaneBlock,
   type LaneResult,
@@ -360,10 +361,15 @@ export function rootOf(folder: string): string {
 }
 
 // What git prints on standard output for arguments, trimmed; none when git fails or isn't there (a
-// run with a PATH of Bun alone), as the log is a help and never changes how the run ends
+// run with a PATH of Bun alone), as the log is a help and never changes how the run ends. Git gets
+// the script's environment without its `GIT_` variables: inside a git hook they would point it at
+// the hook's repository, not the folder's
 function gitSays(folder: string, args: string[]): string | undefined {
   try {
-    const run = Bun.spawnSync(['git', ...args], { cwd: folder });
+    const run = Bun.spawnSync(['git', ...args], {
+      cwd: folder,
+      env: withoutGitVariables(process.env)
+    });
     return run.success ? run.stdout.toString().trim() : undefined;
   } catch {
     return undefined;
