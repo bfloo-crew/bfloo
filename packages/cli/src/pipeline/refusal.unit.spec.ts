@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { asCommand, asName, asPath, asVariable, say } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
-import { refusal } from './refusal.ts';
+import { refusal, refused } from './refusal.ts';
 import type { RunProblem } from './types.ts';
 
 // A failed command's problem, as the replay says one
@@ -358,5 +358,55 @@ describe('refusal, a problem with a page that tells more', () => {
     const outcome = refusal('replay_failed', [SIMPLE], 'text', 'review');
 
     expect(render(outcome.stderr, 0)).not.toContain('See');
+  });
+});
+
+describe('refused', () => {
+  // A file that could not be written, as `writeOutput` says one
+  const UNWRITTEN: RunProblem = {
+    what: say`could not write ${asPath('comment.md')}`,
+    standalone: true,
+    fields: [{ label: 'why', value: ['nothing is at that path'] }],
+    next: say`check that the folder exists.`
+  };
+
+  test('ends as `refusal` ends, and keeps the problem as it was given', () => {
+    const run = refused('replay_failed', FAILED, 'text', 'review', true);
+
+    expect(run.problem).toBe(FAILED);
+    expect(run.outcome).toEqual(refusal('replay_failed', [FAILED], 'text', 'review', true));
+  });
+
+  test('says the files that could not be written after the problem, a blank line between', () => {
+    const outcome = refused('replay_failed', FAILED, 'text', 'review').withUnwritten([UNWRITTEN]);
+    const text = render(outcome.stderr, 0);
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.stdout).toEqual([]);
+    expect(text).toStartWith('✗ bfloo review could not be made: the migrate command failed');
+    expect(text).toContain('\n\n✗ bfloo review could not write comment.md\n');
+  });
+
+  test('says them as write_failed problems after the problem with --json', () => {
+    const outcome = refused('replay_failed', FAILED, 'json', 'review').withUnwritten([UNWRITTEN]);
+    const document: unknown = JSON.parse(render(outcome.stdout, 0));
+
+    expect(outcome.stderr).toEqual([]);
+    expect(document).toEqual({
+      problems: [
+        expect.objectContaining({ kind: 'replay_failed' }),
+        {
+          kind: 'write_failed',
+          message:
+            'bfloo review could not write comment.md. why: nothing is at that path. Check that the folder exists.'
+        }
+      ]
+    });
+  });
+
+  test('says no more than the problem when every file was written', () => {
+    expect(refused('replay_failed', FAILED, 'text', 'review').withUnwritten([])).toEqual(
+      refusal('replay_failed', [FAILED], 'text', 'review')
+    );
   });
 });

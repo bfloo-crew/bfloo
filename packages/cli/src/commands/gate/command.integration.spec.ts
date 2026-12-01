@@ -59,7 +59,7 @@ const FOOTER_LINES = [
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
 ];
 
 // The Schemas block of a gate on a project that lists `public` and whose databases hold no other
@@ -377,6 +377,9 @@ describePostgres("the run's server", () => {
           'functions',
           'triggers',
           'sequences',
+          'domains',
+          'composite_types',
+          'range_types',
           'policies',
           'roles',
           'grants',
@@ -714,6 +717,9 @@ describePostgres("the run's server", () => {
           'functions',
           'triggers',
           'sequences',
+          'domains',
+          'composite_types',
+          'range_types',
           'policies',
           'roles',
           'grants',

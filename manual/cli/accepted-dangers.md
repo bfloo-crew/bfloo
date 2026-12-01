@@ -162,7 +162,7 @@ bfloo review · failed · 1 danger blocks this pull request
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 With `--db main` the note ends `this run checks main`; for `gate`, it names the target's database
@@ -201,7 +201,7 @@ bfloo review · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 `bfloo gate` shows the same, with the target's line, when the commit being deployed holds the
@@ -229,7 +229,7 @@ bfloo gate · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 In the pull request comment, the same danger reads like this, and the comment asks the reviewer to
@@ -311,7 +311,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `1`. What is between the two rules is printed with no bar, as the file holds it, so
@@ -365,7 +365,7 @@ bfloo review · failed · 1 danger blocks this pull request
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 An entry that matches nothing says nothing, except one that names the danger exactly for another
@@ -443,7 +443,7 @@ bfloo review · passed · 1 danger accepted earlier
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The check still passes, in yellow. `gate` words the note for what it knows:

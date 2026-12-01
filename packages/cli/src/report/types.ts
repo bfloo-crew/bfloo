@@ -6,7 +6,7 @@ import type { COMMENT_IMAGES } from './constants.ts';
 /**
  * The verdict a banner of the pull request comment shows (as of 2026-11-30): `passed`, `accepted`
  * (a pass that let dangers through), `failed`, and `not-run` (a review that could not be made,
- * which no comment of a review says yet).
+ * which `notRunComment` says: no record has this verdict, so `commentVerdict` never gives it).
  */
 export type CommentVerdict = 'passed' | 'accepted' | 'failed' | 'not-run';
 
@@ -45,6 +45,12 @@ export interface CommentImage {
   width: number;
   /** The height the comment gives the image, in pixels; the file's own `height` and `viewBox`. */
   height: number;
-  /** The alternative text the comment gives the image, what a reader sees where it can't load. */
+  /** The `<title>` of the file, what the image calls itself to a reader who opens the file. */
+  title: string;
+  /**
+   * The alternative text the comment gives the image, what a reader sees where it can't load:
+   * the verdict in words for a banner, and empty for an icon, which stands before words that say
+   * the same.
+   */
   alt: string;
 }

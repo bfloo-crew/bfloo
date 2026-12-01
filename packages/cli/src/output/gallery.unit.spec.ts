@@ -965,7 +965,7 @@ describe('the gallery', () => {
         '',
         '  Replayed on PostgreSQL 16.11.',
         '  Checked: tables, columns, constraints, indexes and enum types.',
-        '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
+        '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -1144,8 +1144,8 @@ describe('the gallery', () => {
         '',
         '  Replayed on PostgreSQL 16.11.',
         '  Checked: tables, columns, constraints, indexes and enum types.',
-        '  Not checked: views, functions, triggers, sequences, policies, roles, grants',
-        '  and rows.',
+        '  Not checked: views, functions, triggers, sequences, domains, composite types,',
+        '  range types, policies, roles, grants and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -1174,8 +1174,8 @@ describe('the gallery', () => {
         '',
         '  \x1b[2mReplayed on PostgreSQL 16.11.\x1b[22m',
         '  \x1b[2mChecked: tables, columns, constraints, indexes and enum types.\x1b[22m',
-        '  \x1b[2mNot checked: views, functions, triggers, sequences, policies, roles, grants\x1b[22m',
-        '  \x1b[2mand rows.\x1b[22m',
+        '  \x1b[2mNot checked: views, functions, triggers, sequences, domains, composite types,\x1b[22m',
+        '  \x1b[2mrange types, policies, roles, grants and rows.\x1b[22m',
         "  \x1b[2mNot compared: \x1b[22m\x1b[36mdrizzle.__drizzle_migrations\x1b[39m\x1b[2m (Drizzle's own table)\x1b[22m",
         ''
       ].join('\n')

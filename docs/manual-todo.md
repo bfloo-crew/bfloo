@@ -55,8 +55,8 @@ The pages quote the CLI's messages as they are. When these change, the pages tha
 change in the same commit:
 
 - "No Bfloo project here", "Bfloo supports PostgreSQL 15 to 18": the product named as the Bfloo
-  CLI. ("Bfloo could not review this pull request" is now the comment's heading
-  `bfloo review: could not review this pull request`, as of 2026-11-22; "bfloo did not compare
-  these tables" left the comment with its rebuilt last dropdown, as of 2026-11-30.)
+  CLI. ("Bfloo could not review this pull request" is now the comment's sentence "Could not
+  review:", under the grey banner "bfloo review could not run", as of 2026-11-30; "bfloo did not
+  compare these tables" left the comment with its rebuilt last dropdown, as of 2026-11-30.)
 - Derive the accepted dangers page's cases (`MESSAGE_CASES`) from the `say` templates of
   `acceptance/rules.ts` and `schema.ts`, so a new rule with no case fails the spec.

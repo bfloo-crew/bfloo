@@ -265,7 +265,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'gate',
     checklistShown: shown?.shows() === true
   });
-  if (noTables !== undefined) return noTables;
+  if (noTables !== undefined) return noTables.outcome;
 
   // 12. The drift, by name as two databases are told apart, and what the head's migrations do, the
   // dangers the file accepts among them for the target's database; the record's deployed is the

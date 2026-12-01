@@ -8,9 +8,9 @@ import { COULD_NOT_BE_MADE } from '../output/constants.ts';
 import { errorBlock, keptLines } from '../output/error-block.ts';
 import { type JsonProblem, problemsJson } from '../output/json.ts';
 import { urlLink } from '../output/links.ts';
-import type { Line, Outcome } from '../output/types.ts';
+import type { Line, Outcome, Text } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
-import type { RunCommand, RunProblem } from './types.ts';
+import type { Refused, RunCommand, RunProblem } from './types.ts';
 
 // The summary of a problem: `bfloo review could not be made: ` and what failed; for a problem that
 // stands on its own (a file that could not be written), `bfloo review ` and what it says
@@ -75,8 +75,10 @@ function blockOf(problem: RunProblem, command: RunCommand): Line[] {
  * problem, its message the same in one string: the summary and each `label: value` as sentences,
  * the heading and the last lines of the tool's output on lines of their own, then the next step
  * and, when the problem has one, the page that tells more (`see`, as of 2026-11-23). A
- * run that could not be made writes no file; only `write_failed` comes after a run that was made,
- * and after the files that could be written were.
+ * run that could not be made writes no file here: `refusal` only says it. A command that has the
+ * two commits resolved writes the comment of a review that could not run after it
+ * (`notRunOutcome`), and `write_failed` comes after a run that was made, and after the files that
+ * could be written were.
  *
  * @param kind - What kind of problem it is, as a script can branch on.
  * @param problems - What is wrong and what to do about it ({@link RunProblem}).
@@ -99,21 +101,99 @@ export function refusal(
   if (format === 'json') {
     return {
       exitCode: COULD_NOT_BE_MADE,
-      stdout: problemsJson(
-        problems.map((problem) => ({ kind, message: messageOf(problem, command) }))
-      ),
+      stdout: problemsJson(runProblemsJson(kind, problems, command)),
       stderr: []
     };
   }
 
   // 2. A person's: a block for each problem, a blank line between them, and one before the first
   // when a checklist was shown above it
-  const blocks = problems.map((problem) => blockOf(problem, command));
   return {
     exitCode: COULD_NOT_BE_MADE,
     stdout: [],
-    stderr: blocks.flatMap((block, index) =>
-      index === 0 && !afterChecklist ? block : [[], ...block]
-    )
+    stderr: runProblemsText(problems, command, afterChecklist)
+  };
+}
+
+/**
+ * Says each problem of a run as a `--json` problem of its kind: its message the one string
+ * `refusal` writes (as of 2026-11-30). A command that adds problems to a document of its own
+ * (`withUnwritten`) joins these to it.
+ *
+ * @param kind - What kind of problem each is, as a script can branch on.
+ * @param problems - What is wrong and what to do about it ({@link RunProblem}).
+ * @param command - The command that could not be made ({@link RunCommand}).
+ * @returns The problems of the document, in the order given.
+ */
+export function runProblemsJson(
+  kind: JsonProblem['kind'],
+  problems: readonly RunProblem[],
+  command: RunCommand
+): JsonProblem[] {
+  return problems.map((problem) => ({ kind, message: messageOf(problem, command) }));
+}
+
+/**
+ * Says each problem of a run as an error block on stderr, a blank line between them
+ * (as of 2026-11-30).
+ *
+ * @param problems - What is wrong and what to do about it ({@link RunProblem}).
+ * @param command - The command that could not be made ({@link RunCommand}).
+ * @param separated - `true` when something is on stderr before the first block, a checklist or
+ * another error, so a blank line sets it apart; `false`: the first block is the first thing.
+ * @returns The lines of the blocks.
+ */
+export function runProblemsText(
+  problems: readonly RunProblem[],
+  command: RunCommand,
+  separated: boolean
+): Text {
+  return problems.flatMap((problem, index) => {
+    const block = blockOf(problem, command);
+    return index === 0 && !separated ? block : [[], ...block];
+  });
+}
+
+/**
+ * Says that the run could not be made, as `refusal` does, and keeps the problem as data
+ * (as of 2026-11-30) so the command can write it in the pull request comment too.
+ *
+ * @param kind - What kind of problem it is, as a script can branch on.
+ * @param problem - What is wrong and what to do about it ({@link RunProblem}).
+ * @param format - `text` for a person, `json` when the command was given `--json`.
+ * @param command - The command that could not be made ({@link RunCommand}).
+ * @param afterChecklist - `true` when the run's checklist was shown on stderr before this.
+ * @returns The outcome `refusal` makes, the problem, and what the run ends with when files could
+ * not be written (`Refused.withUnwritten`): the problem, then each file as a `write_failed`
+ * problem.
+ */
+export function refused(
+  kind: JsonProblem['kind'],
+  problem: RunProblem,
+  format: Format,
+  command: RunCommand,
+  afterChecklist = false
+): Refused {
+  return {
+    outcome: refusal(kind, [problem], format, command, afterChecklist),
+    problem,
+    withUnwritten: (unwritten) =>
+      format === 'json'
+        ? {
+            exitCode: COULD_NOT_BE_MADE,
+            stdout: problemsJson([
+              ...runProblemsJson(kind, [problem], command),
+              ...runProblemsJson('write_failed', unwritten, command)
+            ]),
+            stderr: []
+          }
+        : {
+            exitCode: COULD_NOT_BE_MADE,
+            stdout: [],
+            stderr: [
+              ...runProblemsText([problem], command, afterChecklist),
+              ...runProblemsText(unwritten, command, true)
+            ]
+          }
   };
 }

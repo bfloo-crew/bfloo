@@ -1,6 +1,6 @@
 // `bannerMarkdown` and `iconMarkdown`: the banner of each verdict as one `<picture>` with a narrow
 // file and a wide one, each at the size and with the alternative text of the table of images, and
-// a small icon that stands in a line of text
+// a small icon that stands in a line of text, which has none (the words beside it say the same)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -56,15 +56,31 @@ describe('bannerMarkdown', () => {
 });
 
 describe('iconMarkdown', () => {
-  test('writes the compared icon centred on its line, with its words', () => {
+  test('writes the compared icon centred on its line and with no alternative text', () => {
     expect(iconMarkdown('compared.svg', '0.0.0-dev')).toBe(
-      `<picture><img src="${ROOT}/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture>`
+      `<picture><img src="${ROOT}/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture>`
     );
   });
 
-  test('writes a group’s title icon at its own size, with the group’s word', () => {
+  test('writes a group’s title icon at its own size, with no alternative text', () => {
     expect(iconMarkdown('danger-title.svg', '0.1.0')).toBe(
-      '<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture>'
+      '<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture>'
     );
   });
+});
+
+describe('the alternative text of COMMENT_IMAGES', () => {
+  test.each(COMMENT_IMAGES.filter((image) => image.file.startsWith('banner-')))(
+    'is the verdict in words for $file, the one thing a banner says',
+    (image) => {
+      expect<string>(image.alt).toBe(image.title);
+    }
+  );
+
+  test.each(COMMENT_IMAGES.filter((image) => !image.file.startsWith('banner-')))(
+    'is empty for $file, an icon that stands before words that say the same',
+    (image) => {
+      expect(image.alt).toBe('');
+    }
+  );
 });

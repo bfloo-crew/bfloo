@@ -113,9 +113,9 @@ a line that says which PostgreSQL the migrations were replayed on (`Replayed on 
 16.15.`, in full as the server names it, which the record holds as `engine_version`), and its
 record holds both lists as `checked` and `not_checked`, whatever its outcome:
 `Checked: tables, columns, constraints, indexes and enum types.` and
-`Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.` A change to
-a view, a function, a trigger, a sequence, a row-security policy, a role, a grant or a row is
-neither drift nor a finding
+`Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.` A change to
+a view, a function, a trigger, a sequence, a domain, a composite type, a range type, a
+row-security policy, a role, a grant or a row is neither drift nor a finding
 ([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)).
 
 The footer's groups are a blank line apart, with no title over any, in this order: the line of the
@@ -281,7 +281,7 @@ bfloo gate · blocked · 1 danger is not accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `1`. The gate sees `nick` dropped, because `nick` is what the commit deployed has,
@@ -320,7 +320,7 @@ bfloo gate · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`.
@@ -366,7 +366,7 @@ bfloo gate · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`. An entry that is earlier (the commit deployed holds it) reads `(accepted
@@ -944,6 +944,9 @@ here for reading:
     "functions",
     "triggers",
     "sequences",
+    "domains",
+    "composite_types",
+    "range_types",
     "policies",
     "roles",
     "grants",
@@ -1023,7 +1026,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 
   Wrote the record to gate.json.
 ```
@@ -1097,7 +1100,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The line ends with the head's name and its short hash. The gate reads the commit, so commit the
@@ -1131,7 +1134,7 @@ bfloo gate · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`.
@@ -1164,7 +1167,7 @@ bfloo gate · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`.
@@ -1197,7 +1200,7 @@ bfloo gate · passed · 1 danger accepted earlier
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `0`.
@@ -1241,7 +1244,7 @@ bfloo gate · blocked · production has drifted from what main deploys
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 The exit code is `1`. The text lists the first 20 differences and counts the rest; the record holds

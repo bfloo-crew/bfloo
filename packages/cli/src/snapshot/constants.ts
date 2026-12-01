@@ -29,17 +29,24 @@ export const SNAPSHOT_CHECKED: readonly SnapshotScopeItem[] = [
 ];
 
 /**
- * What a snapshot does not read (as of 2026-11-28), in the order a report says it: no query of
- * the snapshot reads the definition of a view, a function, a trigger, a sequence, a row-security
- * policy, a role, a grant or a row (a function or a sequence is read only as the name of what a
- * reference points at). A migration that changes only these produces no finding, so a pass says
- * nothing of them. Shaped as `SNAPSHOT_CHECKED`, for what is not covered.
+ * What a snapshot does not read (as of 2026-11-30), in the order a report says it: no query of
+ * the snapshot reads the definition of a view, a function, a trigger, a sequence, a domain, a
+ * composite type, a range type, a row-security policy, a role, a grant or a row (a function, a
+ * sequence or a domain is read only as the name of what a reference points at: a domain is
+ * followed only to name what a column's type refers to, and its own default and checks are not
+ * read). `ENUMS` is the one query of a type's definition (`typtype = 'e'`), so the other kinds
+ * of user-defined type (`typtype` `d`, `c` and `r`) are left out. A migration that changes only
+ * these produces no finding, so a pass says nothing of them. Shaped as `SNAPSHOT_CHECKED`, for
+ * what is not covered.
  */
 export const SNAPSHOT_NOT_CHECKED: readonly SnapshotScopeItem[] = [
   { word: 'views', name: 'views' },
   { word: 'functions', name: 'functions' },
   { word: 'triggers', name: 'triggers' },
   { word: 'sequences', name: 'sequences' },
+  { word: 'domains', name: 'domains' },
+  { word: 'composite types', name: 'composite_types' },
+  { word: 'range types', name: 'range_types' },
   { word: 'policies', name: 'policies' },
   { word: 'roles', name: 'roles' },
   { word: 'grants', name: 'grants' },

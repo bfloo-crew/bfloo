@@ -231,7 +231,7 @@ describe('checkedKindsWords', () => {
 describe('notCheckedWords', () => {
   test('lists what a snapshot does not read, as a sentence lists things', () => {
     expect(plain(notCheckedWords())).toBe(
-      'Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+      'Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
     );
   });
 

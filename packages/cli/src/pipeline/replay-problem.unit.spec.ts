@@ -54,6 +54,19 @@ describe('replayProblemOf: a command that failed', () => {
     expect(plain(problem.next)).toBe('run the command in a clean checkout of main to see why.');
   });
 
+  test('keeps the commit the command failed at, as the full hash, for the pull request comment', () => {
+    expect(replayProblemOf(failed(), NAMES).commit).toBe(
+      'ea37cc3aabbccddeeff00112233445566778899a'
+    );
+    expect(replayProblemOf(failed({ at: 'head', ref: 'b'.repeat(40) }), NAMES).commit).toBe(
+      'b'.repeat(40)
+    );
+  });
+
+  test('keeps no commit for a problem that is about none', () => {
+    expect(replayProblemOf({ found: 'no_git' }, NAMES).commit).toBeUndefined();
+  });
+
   test('marks the command as a command, and the commit’s name for the next step as a name', () => {
     const problem = replayProblemOf(failed(), NAMES);
 

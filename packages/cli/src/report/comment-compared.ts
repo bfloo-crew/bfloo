@@ -4,7 +4,6 @@
 
 import { shortCommit } from '../lib/git.ts';
 import { inlineCode } from '../review/inline-code.ts';
-import type { ReviewRecord } from '../review/types.ts';
 import { iconMarkdown } from './comment-images.ts';
 import { REPOSITORY_URL } from './constants.ts';
 
@@ -95,13 +94,14 @@ function sideMarkdown(
  * characters (the base's is the merge base, where the head branched off), and a link to GitHub
  * when the repository's address is given: to the branch, or to the whole commit.
  *
- * @param record - The review record, whose revisions hold the two commits.
+ * @param record - The review record, or any value whose `head` and `base` hold the two commits
+ * (a review that could not run has no record, as of 2026-11-30).
  * @param names - The branches and the repository's address, ({@link ComparedNames}).
  * @param version - The CLI's version, which decides the ref the icon is read at.
  * @returns The line.
  */
 export function comparedMarkdown(
-  record: Pick<ReviewRecord, 'head' | 'base'>,
+  record: { head: { commit: string }; base: { commit: string } },
   names: ComparedNames,
   version: string
 ): string {

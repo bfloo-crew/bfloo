@@ -16,7 +16,7 @@ const RECORD = recordOf({
 
 // The compared icon a development build writes
 const ICON =
-  '<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture>';
+  '<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture>';
 
 // The repository the links are to
 const REPOSITORY = 'https://github.com/Bfloo-App/bfloo';
