@@ -28,7 +28,7 @@ What each command needs besides the binary:
 | `bfloo review`, `gate`      | git, with the project's repository checked out                              |
 | `bfloo review`, `gate`      | Docker, unless `BFLOO_REPLAY_DATABASE_URL` points at a throwaway one        |
 | `bfloo ping`, `gate`        | a PostgreSQL 15 to 18 database to connect to (the target), reachable by you |
-| building the Bfloo CLI      | Bun 1.4.4, the version the repository pins                                  |
+| building the Bfloo CLI      | Bun 1.4.5, the version the repository pins                                  |
 
 The binary itself needs no Node, Bun or other runtime. Your own migration command needs whatever
 your project needs.
@@ -157,9 +157,9 @@ anywhere; at most it made the folder itself, which you can remove too.
 
 ## Build from source
 
-You need access to the repository's source, and Bun 1.4.4.
+You need access to the repository's source, and Bun 1.4.5.
 
-1. Install [Bun](https://bun.sh) 1.4.4. Check the version:
+1. Install [Bun](https://bun.sh) 1.4.5. Check the version:
 
    ```bash
    bun --version
