@@ -141,6 +141,7 @@ const KEYS = [
   'schemas',
   'sentence',
   'severity',
+  'sql',
   'submodules',
   'submodules_moved',
   'table',

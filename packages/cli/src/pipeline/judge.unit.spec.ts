@@ -34,6 +34,7 @@ const USERS: SnapshotTable = {
   name: 'users',
   kind: 'table',
   partitionOf: null,
+  partitionKey: null,
   columns: [
     {
       attnum: 1,

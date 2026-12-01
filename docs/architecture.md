@@ -408,8 +408,9 @@ this list: a change that adds, moves or removes a file updates it.
   the schemas compared), so the gate reads its target first (as of 2026-11-28); and `judge`, pure,
   the two snapshots compared as one database, the findings, the accepted dangers matched to them
   through `acceptance` (the gate asks for a match by the final type of a type change, as data
-  given to `judge`; as of 2026-11-23), each snapshot's left-out tables and the server's version,
-  which each command builds its record from. What differs stays in the command: the gate reaching
+  given to `judge`; as of 2026-11-23), each snapshot's left-out tables, the two snapshots
+  themselves (`Judged.snapshots`, which the SQL of each change is written from) and the server's
+  version, which each command builds its record from. What differs stays in the command: the gate reaching
   its target first and reading it after the replay, and its drift; the review's merge base,
   comment and files; the accepted dangers are read in the command, as each reads them at another
   moment of its checklist.
@@ -724,7 +725,9 @@ this list: a change that adds, moves or removes a file updates it.
   (`partitionOf`, with the partition's bounds as PostgreSQL prints them), so a diff tells a
   partition attached, detached or with other bounds, not the copies that became a table's own or
   the other way (as of 2026-11-13). A partition whose `DETACH PARTITION ... CONCURRENTLY` is half
-  done (`inhdetachpending`) counts as detached. It sits after `@bfloo/database`'s
+  done (`inhdetachpending`) counts as detached. A partitioned table also carries the key it is
+  split by (`partitionKey`, `pg_get_partkeydef`), which the SQL of a table added needs (as of
+  2026-11-30). It sits after `@bfloo/database`'s
   connection in the flow: `replay` reads one after the base and one after the head, and the gate
   reads its target's, through `commands/gate/target.ts`.
 - **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
@@ -888,7 +891,8 @@ this list: a change that adds, moves or removes a file updates it.
   2026-11-23: it draws no text, imports no `output`, `report` or `@bfloo/terminal`, so a program
   that only builds and reads records, such as the delivery worker later, can take it whole), in
   the order the work flows: `constants.ts` (the record's format version, the severities that fail
-  the check, the longest definition a sentence shows, `FINDINGS_DOCS`, the findings page's URL),
+  the check, the longest definition a sentence shows, `FINDINGS_DOCS`, the findings page's URL,
+  the phases the SQL of the changes runs in and the line a change that cannot be written gets),
   `finding-docs.ts` (`findingDocs`: a finding's
   link, the page and its code as the anchor), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the database checked, the
@@ -926,8 +930,26 @@ this list: a change that adds, moves or removes a file updates it.
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
   danger findings the file accepts and those `--accept-danger` lets through, each saying which, and
   its own outcome, `blocked` or `passed`; the records only gained fields, so their format version
-  stays 1). It sits after `findings` in the flow: replay the migrations, read a snapshot,
-  compare, tell the risky steps, then record the run; the comment is rendered from the record by
+  stays 1). The equivalent SQL of each change (as of 2026-11-30), which the Bfloo CLI writes
+  itself as it never sees the migrations' statements, is made by `change-sql.ts` (`changeSql`: the
+  statements of one change, each piece with the phase it runs in, `SQL_PHASES` of `constants.ts`;
+  `inRunningOrder`), one file for each kind of object, `table-sql.ts` (tables and partitions),
+  `column-sql.ts` (columns), `constraint-sql.ts` (constraints and indexes) and `enum-sql.ts` (enum
+  types, with the type made again for a label dropped or the labels reordered), with
+  `column-definition.ts` (a column as `CREATE TABLE` and `ADD COLUMN` write it, `serial` for what
+  `serial` makes), `table-order.ts` (a table after its parent, a table dropped after what depends on
+  it), `sql-steps.ts` (a step, the comment line for what cannot be written, the lookups in the later
+  snapshot, the PostgreSQL major of the replay) and `sql-names.ts` with `sql-keywords.ts` (a name as
+  `quote_ident` quotes it, with a list held against `pg_get_keywords()` on 15 to 18); `record.ts`
+  gives each change of the record, and each change of a finding, its `sql`, written from the two
+  snapshots the run diffed (`ReviewInput.snapshots`, which `pipeline/judge.ts` gives), and
+  `sql-script.ts` (`sqlScript`) puts the statements of many changes in the order that runs, which
+  the diff's order, by table and name, does not always (a foreign key dropped after the table it
+  points at); `review/change-sql.integration.spec.ts` runs the SQL of every kind on 15 to 18 and
+  finds the head's snapshot (`docs/testing/integration.md`). `sql.fixtures.ts` (test only) builds
+  the tables, enum types and contexts of the SQL specs. It sits after `findings` in the flow:
+  replay the migrations, read a snapshot, compare, tell the risky steps, then record the run; the
+  comment is rendered from the record by
   `report/comment.ts` (as of 2026-11-22; before that `review/comment.ts`), and the changes' and
   drift's words and parts, the marks of the terminal and the left-out tables' words, which were
   here until 2026-11-23, are in `report`. `review.fixtures.ts` (test only) builds changes,

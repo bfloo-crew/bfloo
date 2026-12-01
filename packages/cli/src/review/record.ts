@@ -1,18 +1,23 @@
 // The review record built from a run's inputs: counts, the merged left-out list and the outcome
 
+import type { Change } from '../diff/types.ts';
 import type { Finding } from '../findings/types.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import { byBytes } from '../snapshot/order.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { changeSql } from './change-sql.ts';
 import { FAILING_SEVERITIES, FORMAT_VERSION } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
+import { majorOf } from './sql-steps.ts';
 import type {
   FileAcceptance,
+  RecordChange,
   RecordCounts,
   RecordFinding,
   ReviewInput,
-  ReviewRecord
+  ReviewRecord,
+  SqlContext
 } from './types.ts';
 
 // A left-out table as one key: its place, why, and the extension or tool named
@@ -33,18 +38,25 @@ function mergedLeftOut(base: SnapshotLeftOut[], head: SnapshotLeftOut[]): Snapsh
   );
 }
 
+// A change with the SQL that makes it, written from the two snapshots it comes from
+function recordChangeOf(change: Change, context: SqlContext): RecordChange {
+  return { ...change, sql: changeSql(change, context) };
+}
+
 // A finding with the sentence a person reads, the link to its section of the findings page and how
 // it was accepted: the one place the sentence of a finding is made, for the record, the comment
 // and the gate's text. The entry that accepts it is found among the input's by the finding's
 // identity: the run's findings are the very objects `matchDangers` was given, and a finding has no
-// key of its own that two findings never share
+// key of its own that two findings never share. Its changes carry their SQL as the record's do
 function recordFindingOf(
   finding: Finding,
-  acceptances: readonly FileAcceptance[] | undefined
+  acceptances: readonly FileAcceptance[] | undefined,
+  context: SqlContext
 ): RecordFinding {
   const match = acceptances?.find((one) => one.finding === finding);
   return {
     ...finding,
+    changes: finding.changes.map((change) => recordChangeOf(change, context)),
     sentence: findingSentence(finding),
     docs: findingDocs(finding.code),
     accepted: match === undefined ? null : { by: 'file', match: match.match, entry: match.entry }
@@ -71,7 +83,8 @@ export function countsOf(findings: readonly RecordFinding[]): RecordCounts {
  * Builds the record of one run: the pull request's two sides, the database it checked and the
  * PostgreSQL version it was replayed on (`engineVersion`, as of 2026-11-23), whether the
  * repository has git submodules the replay did not check out (`submodules`, as of 2026-11-23),
- * how the run was made (`run`, as of 2026-11-30), every change as given, every finding with its
+ * how the run was made (`run`, as of 2026-11-30), every change as given with the SQL that makes it
+ * (`sql`, as of 2026-11-30, written from the two snapshots), every finding with its
  * sentence, its link and how it was accepted (the entry of the file that accepts it, with whether
  * the entry is new), the schemas compared and not and the
  * references into the ones not (as of 2026-11-28), what the snapshots left out, what a
@@ -80,20 +93,23 @@ export function countsOf(findings: readonly RecordFinding[]): RecordCounts {
  * every finding, accepted or not; the outcome is `failed` only for a finding that fails the check
  * and is not accepted.
  *
- * @param input - The run's version, revisions, changes, findings, accepted dangers, database,
- * how it was made and left-out lists.
+ * @param input - The run's version, revisions, changes and the two snapshots they were diffed
+ * from, findings, accepted dangers, database, how it was made and left-out lists.
  * @returns The record, plain data that survives `JSON.stringify` and `JSON.parse` unchanged.
  */
 export function reviewRecordOf(input: ReviewInput): ReviewRecord {
-  // 1. The findings as the record holds them, each with how the file accepts it, if it does
-  const findings = input.findings.map((found) => recordFindingOf(found, input.accepted));
+  // 1. What the SQL of each change is written from: the snapshots and the server's major
+  const context: SqlContext = { ...input.snapshots, major: majorOf(input.engineVersion) };
 
-  // 2. The outcome: failed when a finding of a severity that fails the check is not accepted
+  // 2. The findings as the record holds them, each with how the file accepts it, if it does
+  const findings = input.findings.map((found) => recordFindingOf(found, input.accepted, context));
+
+  // 3. The outcome: failed when a finding of a severity that fails the check is not accepted
   const failed = findings.some(
     (found) => FAILING_SEVERITIES.includes(found.severity) && found.accepted === null
   );
 
-  // 3. The record
+  // 4. The record, each change with its SQL
   return {
     formatVersion: FORMAT_VERSION,
     bflooVersion: input.version,
@@ -105,7 +121,7 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     run: input.run,
     schemas: input.schemas,
     references: input.references,
-    changes: input.changes,
+    changes: input.changes.map((change) => recordChangeOf(change, context)),
     findings,
     leftOut: mergedLeftOut(input.baseLeftOut, input.headLeftOut),
     checked: SNAPSHOT_CHECKED.map((item) => item.name),

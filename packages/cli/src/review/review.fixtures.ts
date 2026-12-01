@@ -15,17 +15,25 @@ import type {
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
-import type { SnapshotColumn, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
+import type {
+  Snapshot,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex
+} from '../snapshot/types.ts';
+import { changeSql } from './change-sql.ts';
 import { gateRecordOf } from './gate-record.ts';
 import { reviewRecordOf } from './record.ts';
 import type {
   GateInput,
   GateRecord,
+  RecordChange,
   RecordRun,
   RecordSchemas,
   ReviewInput,
   ReviewRecord,
-  ReviewRevision
+  ReviewRevision,
+  RunSnapshots
 } from './types.ts';
 
 /** Makes a table, in `public` unless another schema is given. */
@@ -553,6 +561,27 @@ export const STARTED_RUN: RecordRun = {
   submodulesMoved: []
 };
 
+/** Makes a snapshot of no table, enum type or schema (as of 2026-11-30). */
+export function emptySnapshot(): Snapshot {
+  return { tables: [], enums: [], leftOut: [], schemas: [], references: [] };
+}
+
+/**
+ * Makes the two snapshots of a run that changed nothing the fixtures' changes name (as of
+ * 2026-11-30): a change's SQL that needs a table or a type of the snapshots is then a comment line.
+ */
+export function emptySnapshots(): RunSnapshots {
+  return { before: emptySnapshot(), after: emptySnapshot() };
+}
+
+/**
+ * Makes a change as the fixture records hold it: with the SQL written from `emptySnapshots` for
+ * the PostgreSQL major of `REPLAYED_VERSION` (as of 2026-11-30).
+ */
+export function recordChangeFor(change: Change): RecordChange {
+  return { ...change, sql: changeSql(change, { ...emptySnapshots(), major: 16 }) };
+}
+
 /** Makes a revision of a pull request. */
 export function revision(ref: string, commit: string): ReviewRevision {
   return { ref, commit };
@@ -570,6 +599,7 @@ export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
     schemas: { ...PUBLIC_ONLY },
     references: [],
     changes: [],
+    snapshots: emptySnapshots(),
     findings: [],
     baseLeftOut: [],
     headLeftOut: [],
@@ -593,6 +623,7 @@ export function recordOf(parts: Partial<ReviewInput> = {}): ReviewRecord {
     schemas: { ...PUBLIC_ONLY },
     references: [],
     changes: [],
+    snapshots: emptySnapshots(),
     findings: [],
     baseLeftOut: [],
     headLeftOut: [],

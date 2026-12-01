@@ -11,8 +11,56 @@ import type {
   ReferenceKind,
   ReferenceReferrer,
   ReferenceTarget,
+  Snapshot,
   SnapshotLeftOut
 } from '../snapshot/types.ts';
+
+/**
+ * A change as a record holds it (as of 2026-11-30): the diff's change and its `sql`, the
+ * statements that make it, each ending with `;`, one to a line (`changeSql`). A line that begins
+ * with `--` is a comment: a change the Bfloo CLI cannot write as SQL says so there.
+ */
+export type RecordChange = Change & {
+  /** The statements that make the change, joined by a newline. */
+  sql: string;
+};
+
+/**
+ * The two snapshots a run's changes were diffed from, one database before the head's migrations
+ * and after them (as of 2026-11-30). The record keeps neither: it writes the SQL of each change
+ * with them.
+ */
+export interface RunSnapshots {
+  /** The snapshot the changes start from. */
+  before: Snapshot;
+  /** The snapshot the changes lead to. */
+  after: Snapshot;
+}
+
+/**
+ * What the writer of a change's SQL reads besides the change (`changeSql`, as of 2026-11-30): the
+ * two snapshots the changes come from, which hold what a change alone does not (a new table's
+ * columns, a column's type when only its collation changed, the columns of an enum type), and the
+ * PostgreSQL major the replay ran on, as a few statements differ between majors.
+ */
+export interface SqlContext extends RunSnapshots {
+  /** The PostgreSQL major the snapshots were read on (`16`). */
+  major: number;
+}
+
+/**
+ * One piece of a change's SQL (as of 2026-11-30): a statement ending with `;`, or a `--` comment
+ * line, and the phase it runs in (`SQL_PHASES`) and, within a phase, its rank (a table before the
+ * partitions of it, a table dropped after the tables that point at it).
+ */
+export interface SqlStep {
+  /** The phase the statement runs in, one of the values of `SQL_PHASES`. */
+  phase: number;
+  /** The order within the phase, lowest first. */
+  rank: number;
+  /** The statement or the comment line. */
+  sql: string;
+}
 
 /** One side of a pull request: the ref as given and the commit it was at. */
 export interface ReviewRevision {
@@ -37,14 +85,21 @@ export interface FindingWords {
   docs: string;
 }
 
+// A kind of finding without its `changes`, which a record's finding holds with their SQL; made for
+// each kind of the union in turn, so the kinds stay apart
+type WithoutChanges<T> = T extends unknown ? Omit<T, 'changes'> : never;
+
 /**
  * A finding as a record holds it: the finding, its `sentence` and `docs`, and `accepted`: how the
  * run let it through, or `null` when it did not (as of 2026-11-23). Every text reads it from here.
+ * Its changes are the record's, each with its `sql` (as of 2026-11-30).
  */
-export type RecordFinding = Finding &
+export type RecordFinding = WithoutChanges<Finding> &
   FindingWords & {
     /** How the finding was accepted; `null` when it was not. */
     accepted: AcceptedWay | null;
+    /** The changes it takes in, each with the SQL that makes it. */
+    changes: RecordChange[];
   };
 
 /**
@@ -244,6 +299,11 @@ export interface ReviewInput {
   references: RecordReference[];
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
+  /**
+   * The two snapshots `changes` were diffed from, which the SQL of a change is written with
+   * (`changeSql`, as of 2026-11-30); the record keeps neither.
+   */
+  snapshots: RunSnapshots;
   /** The findings of those changes, from `findingsOf`. */
   findings: Finding[];
   /** The tables the base snapshot left out. */
@@ -357,8 +417,13 @@ export interface ReviewRecord {
    * `format_version` stays 1: a field added.
    */
   references: RecordReference[];
-  /** Every change between the two snapshots, in the diff's order. */
-  changes: Change[];
+  /**
+   * Every change between the two snapshots, in the diff's order, each with the `sql` that makes
+   * it (as of 2026-11-30). The diff's order is the order the statements of one table read best
+   * in; the order that runs, which puts a foreign key's drop before the drop of the table it
+   * points at, is `sqlScript`'s.
+   */
+  changes: RecordChange[];
   /**
    * The destructive and risky steps among them, in the changes' order, each with its `sentence`
    * and `docs` link, and `accepted`: how it was let through (`by`, with how the entry matched

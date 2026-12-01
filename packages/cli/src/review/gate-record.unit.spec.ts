@@ -8,7 +8,13 @@ import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
-import { CHANGES, FINDINGS, gateRecordWith, STARTED_RUN } from './review.fixtures.ts';
+import {
+  CHANGES,
+  FINDINGS,
+  gateRecordWith,
+  recordChangeFor,
+  STARTED_RUN
+} from './review.fixtures.ts';
 import type { RecordFinding, RecordRun } from './types.ts';
 
 // The entry of the file that accepts a danger in these specs
@@ -19,6 +25,7 @@ const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.',
 function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null): RecordFinding {
   return {
     ...finding,
+    changes: finding.changes.map(recordChangeFor),
     sentence: findingSentence(finding),
     docs: findingDocs(finding.code),
     accepted

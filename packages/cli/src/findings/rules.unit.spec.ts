@@ -1707,6 +1707,7 @@ describe('findingsOf', () => {
             name: 'users',
             kind: 'table',
             partitionOf: null,
+            partitionKey: null,
             columns: [column('id')],
             constraints: [
               constraintWith('FOREIGN KEY (id) REFERENCES public.parent(id)', {
