@@ -73,6 +73,7 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // own name
 const DROPPED: ReplayedOn = {
   engineVersion: '16.11',
+  image: null,
   before: ranWith({
     tables: [USERS],
     enums: [],
@@ -112,6 +113,7 @@ function narrowedId(): ReplayedOn {
   const bigint = USERS.columns.map((column) => ({ ...column, type: 'bigint', typeOid: 20 }));
   return {
     engineVersion: '16.11',
+    image: null,
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
     after: ranWith(snapshotOf([USERS], []))
   };
@@ -131,6 +133,7 @@ describe('judge', () => {
     // The same table (same id) under another name
     const renamed: ReplayedOn = {
       engineVersion: '16.11',
+      image: null,
       before: DROPPED.before,
       after: ranWith({
         tables: [{ ...USERS, name: 'people' }],

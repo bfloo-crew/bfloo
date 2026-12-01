@@ -21,6 +21,7 @@ import { reviewRecordOf } from './record.ts';
 import type {
   GateInput,
   GateRecord,
+  RecordRun,
   RecordSchemas,
   ReviewInput,
   ReviewRecord,
@@ -533,7 +534,23 @@ export const REPLAYED_VERSION = '16.11';
 export const PUBLIC_ONLY: RecordSchemas = {
   compared: ['public'],
   notCompared: [],
-  inNoDatabase: []
+  notFound: []
+};
+
+/**
+ * The digest the fixture records say Docker reported for the throwaway's image (as of 2026-11-30).
+ */
+export const IMAGE_DIGEST = `sha256:${'c'.repeat(64)}`;
+
+/**
+ * How the fixture records' runs were made: the default major, the pinned image started with its
+ * digest, and no submodule moved (as of 2026-11-30).
+ */
+export const STARTED_RUN: RecordRun = {
+  majorFrom: 'default',
+  image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
+  database: 'started',
+  submodulesMoved: []
 };
 
 /** Makes a revision of a pull request. */
@@ -549,6 +566,7 @@ export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
     head: revision('feat/x', 'b'.repeat(40)),
     engineVersion: REPLAYED_VERSION,
     submodules: false,
+    run: { ...STARTED_RUN },
     schemas: { ...PUBLIC_ONLY },
     references: [],
     changes: [],
@@ -571,6 +589,7 @@ export function recordOf(parts: Partial<ReviewInput> = {}): ReviewRecord {
     head: revision('feat/x', 'b'.repeat(40)),
     engineVersion: REPLAYED_VERSION,
     submodules: false,
+    run: { ...STARTED_RUN },
     schemas: { ...PUBLIC_ONLY },
     references: [],
     changes: [],

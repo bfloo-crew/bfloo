@@ -133,18 +133,71 @@ export interface RecordCounts extends Record<FindingSeverity, number> {
 /**
  * The schemas a run compared and the ones it did not (as of 2026-11-28), each a list of names
  * (never an object keyed by a name). Made by `schemasOf` from the config's list and the schemas
- * the snapshots the run read have.
+ * the snapshots the run read have. The config's list is `compared` and `notFound` together.
  */
 export interface RecordSchemas {
-  /** The schemas the config lists for the run's database, in the config's order. */
+  /**
+   * The schemas the config lists for the run's database that some database the run read has, in
+   * the config's order (as of 2026-11-30).
+   */
   compared: string[];
   /**
-   * Every schema the databases the run read have, empty ones included, less the compared ones, in
+   * Every schema the databases the run read have, empty ones included, less the listed ones, in
    * byte order. PostgreSQL's own and bfloo's are never in it.
    */
   notCompared: string[];
-  /** The listed schemas that none of the databases the run read has, in the config's order. */
-  inNoDatabase: string[];
+  /**
+   * The listed schemas that none of the databases the run read has, in the config's order (named
+   * `inNoDatabase` before 2026-11-30).
+   */
+  notFound: string[];
+}
+
+/**
+ * Where the PostgreSQL major a run replayed on came from (as of 2026-11-30): `default` (nothing
+ * named one), `config` (the `version` of the databases the run replays), `option`
+ * (`--engine-version`), or `database` (the database's own major: the one given in
+ * `BFLOO_REPLAY_DATABASE_URL`, or the target's, which a gate's throwaway always runs).
+ */
+export type MajorFrom = 'default' | 'config' | 'option' | 'database';
+
+/**
+ * Who chose the image the throwaway was started from (as of 2026-11-30): `pinned` (the pinned image
+ * of the major), `config` (the `image` of the databases the run replays) or `option`
+ * (`--engine-image`).
+ */
+export type ImageFrom = 'pinned' | 'config' | 'option';
+
+/** The image a run started its throwaway database from (as of 2026-11-30). */
+export interface RecordImage {
+  /** The image as it was given to Docker, such as `postgres:16`. */
+  name: string;
+  /**
+   * The `sha256:…` Docker reported for the started container's image once it was up; `null` when
+   * Docker did not say.
+   */
+  digest: string | null;
+  /** Who chose the image. */
+  from: ImageFrom;
+}
+
+/**
+ * How a run was made, as the facts a reader needs to judge the result (as of 2026-11-30): every
+ * field is always present.
+ */
+export interface RecordRun {
+  /** Where the PostgreSQL major came from. */
+  majorFrom: MajorFrom;
+  /** The image the throwaway was started from; `null` when the database was given. */
+  image: RecordImage | null;
+  /** `started` when bfloo started the throwaway database with Docker, `given` when it was given. */
+  database: 'started' | 'given';
+  /**
+   * The paths of the git submodules whose commit differs between the base and the head (the two
+   * commits' trees: entries of mode 160000), in byte order; empty when none. The record's
+   * `submodules` says only whether a `.gitmodules` file is there.
+   */
+  submodulesMoved: string[];
 }
 
 /**
@@ -183,6 +236,8 @@ export interface ReviewInput {
    * check submodules out, ran no migration inside one (as of 2026-11-23).
    */
   submodules: boolean;
+  /** How the run was made: the major's source, the image, the database and the submodules moved. */
+  run: RecordRun;
   /** The schemas the run compared and did not (`schemasOf`). */
   schemas: RecordSchemas;
   /** The head's references into schemas not compared (`recordReferencesOf`), in the snapshot's order. */
@@ -283,9 +338,16 @@ export interface ReviewRecord {
    */
   submodules: boolean;
   /**
-   * The schemas the run compared (the config's list for the run's database), the ones the databases
-   * it read have and it did not compare, and the listed ones none of them has (as of 2026-11-28).
-   * `format_version` stays 1: a field added.
+   * How the run was made (as of 2026-11-30): where the PostgreSQL major came from, the image the
+   * throwaway was started from and its digest, whether the database was started or given, and
+   * the submodules whose commit moved between the base and the head. `format_version` stays 1: a
+   * field added.
+   */
+  run: RecordRun;
+  /**
+   * The schemas the run compared (the config's listed schemas some database has), the ones the
+   * databases it read have and it did not compare, and the listed ones none of them has (as of
+   * 2026-11-28; `not_found`, as of 2026-11-30). `format_version` stays 1: a field added.
    */
   schemas: RecordSchemas;
   /**

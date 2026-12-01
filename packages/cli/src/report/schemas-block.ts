@@ -9,6 +9,7 @@ import { columnLine } from '../output/layout.ts';
 import { asDim, asDimTogether, asTogether, mark } from '../output/spans.ts';
 import type { Line, Span } from '../output/types.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
+import { listedOf } from '../review/schemas.ts';
 import type { RecordSchemas } from '../review/types.ts';
 import { comparedLabel, inNoDatabaseLabel, notComparedLabel } from './scope-words.ts';
 
@@ -22,20 +23,20 @@ const ROW_INDENT = 2;
 // name after them, so a wrapped line starts with the dot
 const SEPARATOR = '·';
 
-// A compared schema's name as a row shows it: plain, and, when the config lists it but no database
+// A listed schema's name as a row shows it: plain, and, when the config lists it but no database
 // has it, followed by the warning mark and its words, which wrapping keeps together with the mark
-function comparedName(name: string, inNoDatabase: readonly string[]): Span[] {
-  return inNoDatabase.includes(name)
+function comparedName(name: string, notFound: readonly string[]): Span[] {
+  return notFound.includes(name)
     ? [name, ' ', mark('warn'), asTogether(` ${inNoDatabaseLabel()}`)]
     : [name];
 }
 
-// The compared schemas in the config's order, joined by dots, then the config's path in
-// parentheses after three spaces
+// The listed schemas, the ones a database has in the config's order and then the ones none has,
+// joined by dots, then the config's path in parentheses after three spaces
 function comparedValue(schemas: RecordSchemas): Line {
-  const names = schemas.compared.flatMap((name, index) => [
+  const names = listedOf(schemas).flatMap((name, index) => [
     ...(index === 0 ? [] : [' ', asTogether(`${SEPARATOR} `)]),
-    ...comparedName(name, schemas.inNoDatabase)
+    ...comparedName(name, schemas.notFound)
   ]);
   return [...names, ' '.repeat(COLUMN_GAP), asDim('('), asPath(CONFIG_FILE), asDim(')')];
 }
@@ -50,13 +51,13 @@ function notComparedValue(names: readonly string[]): Line {
 
 /**
  * The Schemas block of a report: the heading `Schemas`, then a row for the schemas compared
- * (`✓ compared (2)`, the names in the config's order and `(bfloo/config.yaml)` after them) and a
- * row for the ones not compared (`– not compared (8)`, dim, in byte order). Names are joined by
- * ` · `; a list that does not fit is wrapped whole, each continuation line starting with its dot
- * under the first name, never cut to "and N more". The two labels share one width, so the names
- * start in one column. A row with no schema is left out. A compared schema that none of the
- * databases has is marked on its row (`pubic ⚠ in no database`); its line under the block is
- * `schemaTypoLines`'s.
+ * (`✓ compared (2)`, the names in the config's order, those in no database last, and
+ * `(bfloo/config.yaml)` after them) and a row for the ones not compared (`– not compared (8)`,
+ * dim, in byte order). Names are joined by ` · `; a list that does not fit is wrapped whole, each
+ * continuation line starting with its dot under the first name, never cut to "and N more". The
+ * two labels share one width, so the names start in one column. A row with no schema is left
+ * out. A listed schema that none of the databases has (`notFound`) is marked on its row
+ * (`pubic ⚠ in no database`); its line under the block is `schemaTypoLines`'s.
  *
  * @param schemas - The schemas the run compared and did not ({@link RecordSchemas}).
  * @returns The lines, none when the run has no schema to name.
@@ -64,9 +65,10 @@ function notComparedValue(names: readonly string[]): Line {
 export function schemasLines(schemas: RecordSchemas): Line[] {
   // 1. Each row's label, its mark and its words, and the width the rows' labels share: the indent,
   // the widest mark and label, and the gap
-  const hasCompared = schemas.compared.length > 0;
+  const listed = listedOf(schemas);
+  const hasCompared = listed.length > 0;
   const hasOthers = schemas.notCompared.length > 0;
-  const comparedWords = comparedLabel(schemas.compared.length);
+  const comparedWords = comparedLabel(listed.length);
   const othersWords = notComparedLabel(schemas.notCompared.length);
   const widest = Math.max(
     hasCompared ? comparedWords.length : 0,

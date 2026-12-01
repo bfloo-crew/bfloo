@@ -17,16 +17,16 @@ const CONFIG_LINK = `[Every config option](${CONFIG_DOCS})`;
  * none of the databases: check its spelling. ``), a blank line between two, then the link to the
  * config's page once. They are the words of the terminal's lines (`schemaTypoLines`).
  *
- * @param inNoDatabase - The listed schemas that no database has (`RecordSchemas.inNoDatabase`).
+ * @param notFound - The listed schemas that no database has (`RecordSchemas.notFound`).
  * @returns The lines of source, wrapped; none when every listed schema is in a database.
  */
-export function schemaTypoMarkdown(inNoDatabase: readonly string[]): string[] {
+export function schemaTypoMarkdown(notFound: readonly string[]): string[] {
   // 1. Nothing to say when every listed schema is somewhere
-  if (inNoDatabase.length === 0) return [];
+  if (notFound.length === 0) return [];
 
   // 2. A warning for each, then the link, each a paragraph of its own
   const paragraphs = [
-    ...inNoDatabase.map((name) => `${COMMENT_MARKS.warn} ${markdownWords(schemaTypoWords(name))}`),
+    ...notFound.map((name) => `${COMMENT_MARKS.warn} ${markdownWords(schemaTypoWords(name))}`),
     CONFIG_LINK
   ];
   return paragraphs.flatMap((text, index) => [

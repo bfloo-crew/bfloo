@@ -119,7 +119,8 @@ export function gateMajorNoteWords(note: GateMajorNote): Words {
 
 /**
  * The label of the schemas a run compared, before its names: `compared (2)`. The terminal's row
- * puts its mark before it (as of 2026-11-28).
+ * puts its mark before it (as of 2026-11-28). The count is of the listed schemas, those in no
+ * database among them, as the texts show them all.
  *
  * @param count - How many schemas.
  * @returns The label, plain text.
@@ -139,7 +140,8 @@ export function notComparedLabel(count: number): string {
 }
 
 /**
- * What a report says beside a compared schema that none of the databases has: `in no database`.
+ * What a report says beside a listed schema that none of the databases has (the record's
+ * `notFound`): `in no database`.
  *
  * @returns The words, plain text.
  */

@@ -2251,6 +2251,115 @@ describe('findingsOf', () => {
 
       expect(codes(changes)).toEqual(['column-replaced', 'index-removed']);
     });
+
+    describe('the finding of the drop holds the changes made with it (as of 2026-11-30)', () => {
+      test('an index on the dropped column is among the changes of column-dropped', () => {
+        const dropped = droppedColumn(2);
+        const index = indexRemoved([2]);
+
+        const [found] = findingsOf([dropped, index]);
+
+        expect(found?.code).toBe('column-dropped');
+        expect(found?.changes).toEqual([dropped, index]);
+      });
+
+      test('keeps the diff’s order, whichever of the drop and its removals comes first', () => {
+        const dropped = droppedColumn(2);
+        const index = indexRemoved([1], [2]);
+        const check: Change = {
+          type: 'constraint-removed',
+          table: at('users'),
+          constraint: constraintWith('CHECK', { columns: [2] })
+        };
+
+        const [found] = findingsOf([index, dropped, check]);
+
+        expect(found?.changes).toEqual([index, dropped, check]);
+      });
+
+      test('a foreign key of another table to a dropped table is among the changes of table-dropped', () => {
+        const dropped: Change = { type: 'table-removed', table: at('teams'), tableKind: 'table' };
+        const key = foreignKeyRemoved([1], at('teams'), [1], at('orders'));
+
+        const [found] = findingsOf([dropped, key]);
+
+        expect(found?.code).toBe('table-dropped');
+        expect(found?.changes).toEqual([dropped, key]);
+      });
+
+      test('a foreign key to a dropped column of another table is among the changes of column-dropped', () => {
+        const dropped = droppedColumn(4, at('teams'));
+        const key = foreignKeyRemoved([1], at('teams'), [4], at('orders'));
+
+        const [found] = findingsOf([dropped, key]);
+
+        expect(found?.code).toBe('column-dropped');
+        expect(found?.changes).toEqual([dropped, key]);
+      });
+
+      test('gives a foreign key to the drop of a column of its own table before the one it points at', () => {
+        const own = droppedColumn(2);
+        const pointed = droppedColumn(4, at('teams'));
+        const key = foreignKeyRemoved([2], at('teams'), [4]);
+
+        const found = findingsOf([own, pointed, key]);
+
+        expect(found.map((one) => one.changes)).toEqual([[own, key], [pointed]]);
+      });
+
+      test('gives a foreign key to the drop of a column of its own table before a dropped table it points at', () => {
+        const own = droppedColumn(2);
+        const teams: Change = { type: 'table-removed', table: at('teams'), tableKind: 'table' };
+        const key = foreignKeyRemoved([2], at('teams'), [4]);
+
+        const found = findingsOf([own, teams, key]);
+
+        expect(found.map((one) => one.changes)).toEqual([[own, key], [teams]]);
+      });
+
+      test('gives an index over two dropped columns only to the first column dropped', () => {
+        const first = droppedColumn(2);
+        const second = droppedColumn(3);
+        const index = indexRemoved([2, 3]);
+
+        const found = findingsOf([first, second, index]);
+
+        expect(found.map((one) => one.changes)).toEqual([[first, index], [second]]);
+      });
+
+      test('gives each removal to its own drop when the diff has two', () => {
+        const first = droppedColumn(2);
+        const second = droppedColumn(3);
+        const onFirst = indexRemoved([2]);
+        const onSecond = indexRemoved([3]);
+
+        const found = findingsOf([first, second, onSecond, onFirst]);
+
+        expect(found.map((one) => one.changes)).toEqual([
+          [first, onFirst],
+          [second, onSecond]
+        ]);
+      });
+
+      test('leaves a removal no drop explains to its own finding', () => {
+        const dropped = droppedColumn(2);
+        const unrelated = indexRemoved([3]);
+
+        const found = findingsOf([dropped, unrelated]);
+
+        expect(found.map((one) => one.changes)).toEqual([[dropped], [unrelated]]);
+      });
+
+      test('keeps the two changes of a replaced column, whose removals are told apart', () => {
+        const dropped = droppedColumn(2);
+        const again = readded(2);
+        const index = indexRemoved([2]);
+
+        const found = findingsOf([dropped, again, index]);
+
+        expect(found.map((one) => one.changes)).toEqual([[dropped, again], [index]]);
+      });
+    });
   });
 
   test('constraint, index and column findings keep the changes order', () => {

@@ -371,7 +371,13 @@ describePostgres("the run's server", () => {
         database: null,
         engine_version: await versionOf(connection),
         submodules: false,
-        schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+        run: {
+          major_from: 'database',
+          image: null,
+          database: 'given',
+          submodules_moved: []
+        },
+        schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
         changes: written.changes,
         findings: [],
@@ -472,7 +478,13 @@ describePostgres("the run's server", () => {
         database: null,
         engine_version: MASKED_VERSION,
         submodules: false,
-        schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+        run: {
+          major_from: 'database',
+          image: null,
+          database: 'given',
+          submodules_moved: []
+        },
+        schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
         changes: printed.changes,
         findings: printed.findings,
@@ -1079,12 +1091,19 @@ describePostgres(
           'not_checked',
           'outcome',
           'references',
+          'run',
           'schemas',
           'submodules'
         ]);
         expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toBe(
           await versionOf(connection)
         );
+        expect(JSON.parse(readFileSync(record, 'utf8')).run).toEqual({
+          major_from: 'option',
+          image: null,
+          database: 'given',
+          submodules_moved: []
+        });
       });
 
       test('refuses a server of another major than --engine-version names, before any command runs', async () => {
@@ -1117,6 +1136,34 @@ describePostgres(
         expect(outcome.stdout).toContain(
           `\n  Replayed on PostgreSQL ${MASKED_VERSION} (bfloo/config.yaml).\n`
         );
+      });
+
+      test('writes the config as where the major came from in the record’s run (as of 2026-11-30)', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS, 'bfloo/config.yaml': configOf(connection.major) },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+        expect(JSON.parse(outcome.stdout).run).toEqual({
+          major_from: 'config',
+          image: null,
+          database: 'given',
+          submodules_moved: []
+        });
+      });
+
+      test('lists in the record’s run the git submodules whose commit moved between the base and the head', async () => {
+        const { connection } = await freshDatabase();
+        const repo = addingATable();
+        git(repo, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor/lib`);
+        git(repo, 'commit', '-q', '-m', 'adds a submodule');
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+        expect(JSON.parse(outcome.stdout).run.submodules_moved).toEqual(['vendor/lib']);
       });
 
       test('refuses a server of another major than the config says, naming the config and its page', async () => {
@@ -3656,7 +3703,7 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'unused', 'vault'],
-        in_no_database: []
+        not_found: []
       });
     });
 
@@ -3676,7 +3723,7 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['app', 'public'],
         not_compared: [],
-        in_no_database: []
+        not_found: []
       });
       expect(JSON.parse(outcome.stdout).changes).toMatchObject([
         { type: 'table-added', table: { namespace: 'app', name: 'posts' } }
@@ -3758,7 +3805,10 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--json'), repo, shellOf(connection));
 
-      expect(JSON.parse(outcome.stdout).schemas).toMatchObject({ compared: ['public', 'app'] });
+      expect(JSON.parse(outcome.stdout).schemas).toMatchObject({
+        compared: ['public'],
+        not_found: ['app']
+      });
     });
 
     test('replays the one database --db names, whatever the other lists', async () => {
@@ -3849,7 +3899,7 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['Billing', 'a"b', 'my.schema x'],
         not_compared: ['public'],
-        in_no_database: []
+        not_found: []
       });
     });
 
@@ -3872,9 +3922,9 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
-        compared: ['public', 'pubic'],
+        compared: ['public'],
         not_compared: [],
-        in_no_database: ['pubic']
+        not_found: ['pubic']
       });
     });
 
@@ -4019,7 +4069,7 @@ describePostgres(
       expect(record.schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'extensions'],
-        in_no_database: []
+        not_found: []
       });
       expect(record.references).toEqual(PLATFORM_REFERENCES);
     });

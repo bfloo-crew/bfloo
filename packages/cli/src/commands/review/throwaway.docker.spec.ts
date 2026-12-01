@@ -2,7 +2,9 @@
 // migrator standing in for the team's tool: it starts a throwaway PostgreSQL from the image given,
 // reviews a pull request that adds a table on it, and removes it, also when the migrate command
 // fails; the address and password it made appear in nothing printed or written; an address in the
-// variable starts no container; its progress shows the start, then the replay (none with --json);
+// variable starts no container; the record's `run` says the image it started with the digest docker
+// gives it, or a database given (as of 2026-11-30); its progress shows the start, then the replay
+// (none with --json);
 // and with no docker (also when the variable is set but empty), the problem names both ways out,
 // in text and as JSON
 
@@ -163,6 +165,53 @@ describePostgres('bfloo review with no database address', () => {
   );
 
   test(
+    'writes in the record the image it started, who chose it and the digest docker gives it (as of 2026-11-30)',
+    async () => {
+      const { shell } = shellWith();
+
+      const outcome = await review(
+        ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE, '--json'],
+        addingATable(),
+        shell
+      );
+      // The repository digest, which is the one after the `@` of the pinned name
+      const pinnedDigest = PINNED_IMAGE.slice(PINNED_IMAGE.lastIndexOf('@') + 1);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).run).toEqual({
+        major_from: 'default',
+        image: { name: PINNED_IMAGE, digest: pinnedDigest, from: 'option' },
+        database: 'started',
+        submodules_moved: []
+      });
+      expect(pinnedDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    },
+    START
+  );
+
+  test(
+    'says the pinned image of the default major when nothing chose one, with its digest',
+    async () => {
+      const { shell } = shellWith();
+
+      const outcome = await review(['--migrate', MIGRATE, '--json'], addingATable(), shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).run).toEqual({
+        major_from: 'default',
+        image: {
+          name: POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR],
+          digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          from: 'pinned'
+        },
+        database: 'started',
+        submodules_moved: []
+      });
+    },
+    START
+  );
+
+  test(
     'gives docker the image asked for and the password in no argument of the container',
     async () => {
       const { files, shell } = shellWith();
@@ -267,9 +316,15 @@ describePostgres('bfloo review with no database address', () => {
       BFLOO_REPLAY_DATABASE_URL: `postgresql://${connection.user}:${encodeURIComponent(connection.password)}@${connection.host}:${connection.port}/${connection.database}`
     });
 
-    const outcome = await review(['--migrate', MIGRATE], addingATable(), shell);
+    const outcome = await review(['--migrate', MIGRATE, '--json'], addingATable(), shell);
 
     expect(outcome.exitCode).toBe(0);
+    expect(JSON.parse(outcome.stdout).run).toEqual({
+      major_from: 'database',
+      image: null,
+      database: 'given',
+      submodules_moved: []
+    });
     expect(textOf(files.SEEN)).toBe('');
   });
 

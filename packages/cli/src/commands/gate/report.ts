@@ -237,7 +237,7 @@ export function renderGate(
   return assembled(verdict, [
     direction(record, headName),
     schemasLines(record.schemas),
-    schemaTypoLines(record.schemas.inNoDatabase),
+    schemaTypoLines(record.schemas.notFound),
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),

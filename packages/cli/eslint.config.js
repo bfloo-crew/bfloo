@@ -63,7 +63,8 @@ export default [
       // the entries it matches to those findings; `manual` for the link of the error a migrate
       // command that made no tables ends with (as of 2026-11-23); `config` for the link to every
       // config option (its constants.ts), which a refusal of a major the config chose ends with
-      // (as of 2026-11-25)
+      // (as of 2026-11-25); `review` for the record's types (`RecordRun`, `RecordImage`), which the
+      // facts of how a run was made are given in (as of 2026-11-30)
       pipeline: [
         'program',
         'manual',
@@ -72,6 +73,7 @@ export default [
         'replay',
         'diff',
         'findings',
+        'review',
         'project',
         'acceptance',
         'output',
