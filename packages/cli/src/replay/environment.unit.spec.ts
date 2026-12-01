@@ -131,6 +131,17 @@ describe('secretsOf', () => {
     ]);
   });
 
+  test('lists the password percent-encoded too, where it differs, as an address holds it', () => {
+    const base = inputWith({ url: 'postgresql://x' });
+    const settings = { ...base.settings, password: 'p@ss word' };
+
+    expect(secretsOf({ ...base, settings })).toEqual([
+      'postgresql://x',
+      'p@ss word',
+      'p%40ss%20word'
+    ]);
+  });
+
   test.each([
     // A short password is listed too: `blankOut` hides it only where it stands alone
     { password: 'abc', secrets: ['postgresql://x', 'abc'] },
@@ -172,6 +183,17 @@ describe('blankOut', () => {
     { text: 'a!x', secrets: ['a!'], blanked: '***x' },
     { text: 'end . here', secrets: ['.'], blanked: 'end *** here' },
     { text: 'a.b', secrets: ['.'], blanked: 'a.b' },
+    // The password of an address no one listed, whatever tool printed it
+    {
+      text: 'dialing postgres://app:s3cret@other.example.com:5432/app failed',
+      secrets: ['abcd'],
+      blanked: 'dialing postgres://app:***@other.example.com:5432/app failed'
+    },
+    {
+      text: 'dialing postgres://app:s3cret@other.example.com:5432/app failed',
+      secrets: [],
+      blanked: 'dialing postgres://app:***@other.example.com:5432/app failed'
+    },
     {
       text: 'connecting to postgresql://u:p@localhost/d: permission denied',
       secrets: ['postgresql://u:p@localhost/d', 'p'],

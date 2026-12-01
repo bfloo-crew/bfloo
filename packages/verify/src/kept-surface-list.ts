@@ -90,11 +90,19 @@ const SHARED_FIELDS = [
   'references[].target.name',
   'references[].target.name[]',
   'references[].target.schema',
+  'run',
+  'run.database',
+  'run.image',
+  'run.image.digest',
+  'run.image.from',
+  'run.image.name',
+  'run.major_from',
+  'run.submodules_moved',
   'schemas',
   'schemas.compared',
   'schemas.compared[]',
-  'schemas.in_no_database',
   'schemas.not_compared',
+  'schemas.not_found',
   'submodules'
 ];
 

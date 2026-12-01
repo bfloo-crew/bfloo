@@ -10,7 +10,7 @@ import { checklistOf } from '../../pipeline/checklist.ts';
 import { noneListedProblem } from '../../pipeline/compared-schemas.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { judge, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
-import { refusal } from '../../pipeline/refusal.ts';
+import { refusal, refused } from '../../pipeline/refusal.ts';
 import {
   branchPointOf,
   commitsOf,
@@ -29,8 +29,9 @@ import {
   databaseSchemasOf,
   needsConfig
 } from '../../pipeline/review-schemas.ts';
+import { runOf } from '../../pipeline/run-facts.ts';
 import { hasSubmodules } from '../../pipeline/submodules.ts';
-import type { RunProblem } from '../../pipeline/types.ts';
+import type { Refused, RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
@@ -46,6 +47,8 @@ import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
 import { recordReferencesOf } from '../../review/references.ts';
 import { schemasOf } from '../../review/schemas.ts';
+import { recordScript } from '../../review/sql-script.ts';
+import { notRunOutcome } from './not-run.ts';
 import { optionsOf, REVIEW_OPTIONS } from './options.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
@@ -107,10 +110,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // What the footer adds: where the major came from, and, only when the config gave the image, the
-  // image it started the throwaway from, or, for a database given, a note that it was not used
+  // image it started the throwaway from, or, for a database given, a note that it was not used;
+  // the variable that gives a database, which the comment names where one was given
   const source = majorSourceWords(major.expected);
   const fromConfig = image.found === 'config' ? image : undefined;
   const notes: FooterNotes = {
+    variable: DATABASE_VARIABLE,
     ...(source === undefined ? {} : { source }),
     ...(fromConfig === undefined || given ? {} : { image: fromConfig.image }),
     ...(fromConfig === undefined || !given
@@ -140,14 +145,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
   const { root } = repository;
 
-  // 6. The throwaway database's address, from its variable, as the config's `url` connections are
-  // made: its TLS rules apply. With no address, bfloo starts a database itself in step 9
-  const throwaway = throwawayOf(shell, cwd);
-  if ('problem' in throwaway) {
-    return refusal('no_database', [throwaway.problem], format, 'review');
-  }
-
-  // 7. The commit each side names, then the merge base of the two: the review starts where the
+  // 6. The commit each side names, then the merge base of the two: the review starts where the
   // head branched off the base, so a base that moved on since adds none of its migrations to the
   // head's replay
   const commits = commitsOf(
@@ -165,6 +163,24 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
   const { mergeBase } = branch;
 
+  // From here the two commits are known, so a run that could not be made is also said in the
+  // comment and the summary asked for, as a review that could not run (`notRunOutcome`)
+  const notRun = (ending: Refused): Outcome =>
+    notRunOutcome({
+      refused: ending,
+      options,
+      cwd,
+      commits: { base: mergeBase, head: commits.headCommit }
+    });
+
+  // 7. The throwaway database's address, from its variable, as the config's `url` connections are
+  // made: its TLS rules apply. With no address, bfloo starts a database itself in step 9. It is
+  // read after the commits, so an address that can't be used is said in the comment too
+  const throwaway = throwawayOf(shell, cwd);
+  if ('problem' in throwaway) {
+    return notRun(refused('no_database', throwaway.problem, format, 'review'));
+  }
+
   // 8. The accepted dangers, read from the head commit and checked before the throwaway database
   // starts or a migration runs, so a file with problems is told in seconds; its entries are matched
   // to the findings in step 12
@@ -180,7 +196,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     databases
   });
   if ('outcome' in acceptedFile) {
-    return acceptedFile.outcome;
+    return notRun(acceptedFile);
   }
 
   // 9. The migrations replayed from the merge base on the database given or started, a checklist
@@ -205,7 +221,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     format,
     command: 'review'
   });
-  if ('outcome' in replayed) return replayed.outcome;
+  if ('outcome' in replayed) return notRun(replayed);
   await shown?.finish();
 
   // 10. The schemas the run compared and did not, from the schemas the base and the head have. A
@@ -215,7 +231,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     replayed.before.snapshot.schemas,
     replayed.after.snapshot.schemas
   ]);
-  if (compared.inNoDatabase.length === compared.compared.length) {
+  if (compared.compared.length === 0) {
     const none = noneListedProblem(schemas);
     const wrong = wrongCall(
       [
@@ -246,12 +262,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'review',
     checklistShown: shown?.shows() === true
   });
-  if (noTables !== undefined) return noTables;
+  if (noTables !== undefined) return notRun(noTables);
 
   // 12. What the head's migrations did, judged, the dangers the file accepts among them, and the
   // record made of it. The record's base keeps the ref as typed and holds the merge base's commit,
-  // and says whether either commit has git submodules, which the replay did not check out. The
-  // entries to paste name the database only when `--db` did
+  // and says whether either commit has git submodules, which the replay did not check out, and how
+  // the run was made (`runOf`). The entries to paste name the database only when `--db` did
   const { accepting, ...judged } = judge({
     replayed,
     file: acceptedFile,
@@ -265,6 +281,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
     submodules: hasSubmodules(root, [mergeBase, commits.headCommit], shell),
+    run: runOf({
+      expected: major.expected,
+      replayed,
+      root,
+      base: mergeBase,
+      head: commits.headCommit,
+      shell
+    }),
     schemas: compared,
     references: recordReferencesOf(
       replayed.after.snapshot.references,
@@ -276,12 +300,29 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 13. The files asked for, only now that there is something to write; each is tried, and one that
   // can't be written is a problem naming its path, beside the files that were
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
+  // The script of the changes' SQL, made once for the comment and the summary
+  const script = recordScript(record, judged.snapshots);
+  const commentWith = (summary: boolean): string =>
+    commentOf(
+      record,
+      { ...accepting, file: acceptedFile.path },
+      notes,
+      {
+        ...(options.headBranch === undefined ? {} : { headBranch: options.headBranch }),
+        ...(options.baseBranch === undefined ? {} : { baseBranch: options.baseBranch }),
+        ...(options.repositoryUrl === undefined ? {} : { repositoryUrl: options.repositoryUrl })
+      },
+      {
+        script,
+        ...(options.runUrl === undefined ? {} : { runUrl: options.runUrl }),
+        summary
+      }
+    );
   if (options.comment !== undefined) {
-    wanted.push({
-      kind: 'comment',
-      path: options.comment,
-      text: commentOf(record, headName, { ...accepting, file: acceptedFile.path }, notes)
-    });
+    wanted.push({ kind: 'comment', path: options.comment, text: commentWith(false) });
+  }
+  if (options.summary !== undefined) {
+    wanted.push({ kind: 'summary', path: options.summary, text: commentWith(true) });
   }
   if (options.record !== undefined) {
     wanted.push({
@@ -344,8 +385,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * never changed. The team's tool is given the address in `--url-variable` (`DATABASE_URL` when
  * left out). Each command may run `--time-limit` minutes (10 when left out, 35791 at most). The
  * structure after each is compared, the destructive and risky steps found, and the result
- * printed; `--comment` writes the pull request comment's Markdown to a file and `--record` the
- * review record's JSON (two different files).
+ * printed; `--comment` writes the pull request comment's Markdown to a file, cut to fit GitHub's
+ * limit (`--run-url` is where its cut lists say the rest is), `--summary` the same text for the
+ * job summary, cut only past that summary's own limit (as of 2026-11-30), and `--record` the review record's JSON (three different files).
  *
  * A danger finding that an entry of the project's `bfloo/accepted-dangers.yaml` at the head commit
  * accepts (the same code, the same object and facts, and no `database` or the one `--db` names)
@@ -363,9 +405,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * no `--engine-version` is given, their `image` names different images and no `--engine-image`
  * is given, their `schemas` name different schemas, there is no config, or
  * none of the schemas listed is in the databases the replay made (as of 2026-11-28), `--db` is no
- * name by the config's rule or names a database it doesn't cover, `--comment` and `--record` are
- * one file, or the project's config has problems or can't be read (said as every command says it,
- * with its problems and the link to the config's page, before anything starts; as of 2026-11-27);
+ * name by the config's rule or names a database it doesn't cover, two of `--comment`,
+ * `--summary` and `--record` are one file, `--repository-url` or `--run-url` is no web address of
+ * the shape the comment links from, or the project's config has problems or can't be read (said
+ * as every command says it, with its problems and the link to the config's page, before anything
+ * starts; as of 2026-11-27);
  * 4 when the review could not be made: no git repository, the database's variable
  * unusable, or unset with Docker not installed or not running or an image that can't be started,
  * a ref that names no commit or two with no commit in common, a `bfloo/accepted-dangers.yaml` at
@@ -381,6 +425,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * can't be written (after the review is printed and the other file written; with `--json`, the
  * problem is printed instead of the record). A pipeline thus tells a migration that is dangerous
  * (1) from a tool that could not check it (4).
+ *
+ * A run that could not be made from the moment it has resolved the two commits (the database's
+ * variable, the accepted dangers' file, the replay: the install or migrate command failing, a
+ * migrate command that made no tables, Docker or the throwaway, the database given, a time limit)
+ * also writes the comment of a review that could not run to `--comment` and, the same text, to
+ * `--summary` (`notRunOutcome`, as of 2026-11-30), and no record; a run that failed before (a
+ * wrong call, a config with problems, no repository, an unknown ref) writes none, and the Action
+ * writes its own (`action.yml`).
  *
  * The project's config is needed (as of 2026-11-28): each database of it lists the `schemas` the
  * review compares, which every snapshot of the replay reads, and the emptiness check counts the

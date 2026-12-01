@@ -1,10 +1,22 @@
-// `tableText`, `tableCode` and `columnCode`: `public` left off, other schemas shown, and a name
-// with a dot quoted so it is not taken for a schema
+// `identifierText`, `tableText`, `tableCode` and `columnCode`: `public` left off, other schemas
+// shown, and a name with a dot quoted so it is not taken for a schema
 
 import { describe, expect, test } from 'bun:test';
 
-import { columnCode, enumCode, tableCode, tableText } from './names.ts';
+import { columnCode, enumCode, identifierText, tableCode, tableText } from './names.ts';
 import { at, enumAt } from './review.fixtures.ts';
+
+describe('identifierText', () => {
+  test('leaves a name with no dot as it is, a table’s own name without its schema', () => {
+    expect(identifierText('users')).toBe('users');
+    expect(identifierText('Mixed Case_1')).toBe('Mixed Case_1');
+  });
+
+  test('quotes a name with a dot and doubles a quote inside it', () => {
+    expect(identifierText('audit.events')).toBe('"audit.events"');
+    expect(identifierText('x.y"z')).toBe('"x.y""z"');
+  });
+});
 
 describe('names', () => {
   test('leaves public off a table and shows any other schema', () => {

@@ -540,8 +540,13 @@ describe('the gallery of help', () => {
         "      --engine-image <image>     The throwaway PostgreSQL's image; the config's image, else the pinned postgres image of the major the replay needs, when left out",
         "      --engine-version <major>   The PostgreSQL major to replay on, 15 to 18; when left out, the config's, the given database's, else 16",
         '      --db <name>                The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply',
-        "      --comment <file>           Write the pull request comment's Markdown to this file",
+        "      --comment <file>           Write the pull request comment's Markdown to this file, cut to fit GitHub's limit",
+        "      --summary <file>           Write the same Markdown to this file for the job's summary, whole unless past GitHub's 1 MiB",
         "      --record <file>            Write the review record's JSON to this file",
+        "      --head-branch <name>       The pull request's head branch, which the comment names in its compared line; the head's commit when left out",
+        "      --base-branch <name>       The pull request's base branch, which the comment names in its compared line; the base's commit when left out",
+        "      --repository-url <url>     The repository's address, such as https://github.com/owner/repo, which the comment's compared line links to; no link when left out",
+        "      --run-url <url>            The address of this run, such as https://github.com/owner/repo/actions/runs/1, which the comment's cut lists link to as the run's job summary; plain words when left out",
         '      --json                     Print it as JSON, for scripts and agents',
         '  -h, --help                     Show this help',
         '',
@@ -960,7 +965,7 @@ describe('the gallery', () => {
         '',
         '  Replayed on PostgreSQL 16.11.',
         '  Checked: tables, columns, constraints, indexes and enum types.',
-        '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
+        '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -1139,8 +1144,8 @@ describe('the gallery', () => {
         '',
         '  Replayed on PostgreSQL 16.11.',
         '  Checked: tables, columns, constraints, indexes and enum types.',
-        '  Not checked: views, functions, triggers, sequences, policies, roles, grants',
-        '  and rows.',
+        '  Not checked: views, functions, triggers, sequences, domains, composite types,',
+        '  range types, policies, roles, grants and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -1169,8 +1174,8 @@ describe('the gallery', () => {
         '',
         '  \x1b[2mReplayed on PostgreSQL 16.11.\x1b[22m',
         '  \x1b[2mChecked: tables, columns, constraints, indexes and enum types.\x1b[22m',
-        '  \x1b[2mNot checked: views, functions, triggers, sequences, policies, roles, grants\x1b[22m',
-        '  \x1b[2mand rows.\x1b[22m',
+        '  \x1b[2mNot checked: views, functions, triggers, sequences, domains, composite types,\x1b[22m',
+        '  \x1b[2mrange types, policies, roles, grants and rows.\x1b[22m',
         "  \x1b[2mNot compared: \x1b[22m\x1b[36mdrizzle.__drizzle_migrations\x1b[39m\x1b[2m (Drizzle's own table)\x1b[22m",
         ''
       ].join('\n')

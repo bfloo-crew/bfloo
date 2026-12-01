@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { ServerFacts } from '@bfloo/database/connection/session';
+import { plain } from '@bfloo/words';
 
 import { entryFor } from '../acceptance/match.fixtures.ts';
 import { render } from '../output/terminal.ts';
@@ -25,7 +26,7 @@ import { POSTGRES_IMAGES } from './constants.ts';
 import { judge, madeNoTables, noTablesRefusal, replayOrRefuse } from './judge.ts';
 import type { ReplayedOn, ServerReader } from './replaying.ts';
 import { throwawayOf } from './repository.ts';
-import type { ExpectedMajor } from './types.ts';
+import type { ExpectedMajor, Refused } from './types.ts';
 
 // The table `public.users`, with one column, as the database holds it before the head's migrations
 const USERS: SnapshotTable = {
@@ -34,6 +35,7 @@ const USERS: SnapshotTable = {
   name: 'users',
   kind: 'table',
   partitionOf: null,
+  partitionKey: null,
   columns: [
     {
       attnum: 1,
@@ -73,6 +75,7 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // own name
 const DROPPED: ReplayedOn = {
   engineVersion: '16.11',
+  image: null,
   before: ranWith({
     tables: [USERS],
     enums: [],
@@ -112,6 +115,7 @@ function narrowedId(): ReplayedOn {
   const bigint = USERS.columns.map((column) => ({ ...column, type: 'bigint', typeOid: 20 }));
   return {
     engineVersion: '16.11',
+    image: null,
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
     after: ranWith(snapshotOf([USERS], []))
   };
@@ -131,6 +135,7 @@ describe('judge', () => {
     // The same table (same id) under another name
     const renamed: ReplayedOn = {
       engineVersion: '16.11',
+      image: null,
       before: DROPPED.before,
       after: ranWith({
         tables: [{ ...USERS, name: 'people' }],
@@ -234,14 +239,23 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
   };
 };
 
-// What the run ends with when the replay can't start; a replay that did start is a bug of the spec
+// The run's ending and its problem when the replay can't start; a replay that did start is a bug of
+// the spec
+async function refusedRun(
+  format: 'text' | 'json',
+  shown: ReturnType<typeof checklistOf>
+): Promise<Refused> {
+  const result = await replayOrRefuse(input(format, shown));
+  if (!('outcome' in result)) throw new Error('the replay should have stopped');
+  return result;
+}
+
+// What the run ends with when the replay can't start
 async function refused(
   format: 'text' | 'json',
   shown: ReturnType<typeof checklistOf>
 ): Promise<Outcome> {
-  const result = await replayOrRefuse(input(format, shown));
-  if (!('outcome' in result)) throw new Error('the replay should have stopped');
-  return result.outcome;
+  return (await refusedRun(format, shown)).outcome;
 }
 
 describe('replayOrRefuse', () => {
@@ -258,6 +272,13 @@ describe('replayOrRefuse', () => {
 
     expect(outcome.exitCode).toBe(4);
     expect(outcome.stdout.join('\n')).toContain('"kind":"replay_failed"');
+  });
+
+  test('keeps the problem it said as data, for the comment of a review that could not run', async () => {
+    const { problem } = await refusedRun('text', undefined);
+
+    expect(plain(problem.what)).toBe('the throwaway database could not be read');
+    expect(problem.fields?.map(({ label }) => label)).toEqual(['why']);
   });
 
   test('finishes the checklist as the last thing it does for a run it ends', async () => {
@@ -421,12 +442,13 @@ describe('madeNoTables', () => {
 });
 
 describe('noTablesRefusal', () => {
-  // What the refusal says for a replay with the tables given at the head and none at the base
-  function refusalFor(
+  // What the refusal is for a replay with the tables given at the head and none at the base, the
+  // problem kept as data beside the outcome
+  function refusedFor(
     after: SnapshotTable[],
     format: 'text' | 'json' = 'text',
     checklistShown = false
-  ): Outcome | undefined {
+  ): Refused | undefined {
     return noTablesRefusal({
       replayed: { before: ranWith(snapshotOf([], [])), after: ranWith(snapshotOf(after, [])) },
       schemas: ['public'],
@@ -439,6 +461,23 @@ describe('noTablesRefusal', () => {
       checklistShown
     });
   }
+
+  // What the refusal says for the same replay, as the run ends with it
+  function refusalFor(
+    after: SnapshotTable[],
+    format: 'text' | 'json' = 'text',
+    checklistShown = false
+  ): Outcome | undefined {
+    return refusedFor(after, format, checklistShown)?.outcome;
+  }
+
+  test('keeps the problem as data, with the command and no one commit, for the comment', () => {
+    const problem = refusedFor([])?.problem;
+
+    expect(plain(problem?.what ?? [])).toBe('the migrate command made no tables');
+    expect(problem?.commit).toBeUndefined();
+    expect(problem?.fields?.map(({ label }) => label)).toEqual(['command', 'commits', 'ended']);
+  });
 
   test('gives nothing when the replay made a table in the schemas compared', () => {
     expect(refusalFor([USERS])).toBeUndefined();

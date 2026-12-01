@@ -41,10 +41,16 @@ export interface FooterNotes {
   /**
    * The image the config names that the run did not use, as it replayed on the database given in
    * `BFLOO_REPLAY_DATABASE_URL` (as of 2026-11-28). The footer ends with its line, after
-   * `after`'s (`imageNotUsedLine`), and the pull request comment says it after its scope line
-   * (`imageNotUsedMarkdown`).
+   * `after`'s (`imageNotUsedLine`), and the pull request comment says it in "How it was run"
+   * (`runLines`, as of 2026-11-30).
    */
   imageNotUsed?: ImageNotUsedNote;
+  /**
+   * The variable that gives the replay a database (`BFLOO_REPLAY_DATABASE_URL`), which the pull
+   * request comment's "How it was run" names where the version or the database came from it (as of
+   * 2026-11-30); left out: the words say `the database given` alone.
+   */
+  variable?: string;
 }
 
 /**

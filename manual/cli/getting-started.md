@@ -239,7 +239,7 @@ dangers:
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
@@ -281,32 +281,26 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 ````text
 <!-- bfloo:review -->
-## ❌ bfloo review: failed: 1 danger blocks this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
-`main` 6791f70 → `drop-nickname` 6987068
+**Failed:** 1 danger blocks this pull request.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared `6987068` with `6791f70`
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
-_Schemas not compared (1): `drizzle`_
+#### Changes to `public` schema
 
-| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
-| ------- | ---------- | ----------- | -------- |
-| 1       | 1          | 0           | 0        |
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
-### `users`
-
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
-
-**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
+<details>
+<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
 
 ```yaml
 dangers:
+  # Danger 1
   - code: column-dropped
     schema: public
     table: users
@@ -314,17 +308,74 @@ dangers:
     reason: <why it is safe>
 ```
 
-[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
+</details>
 
-...
+---
+
+<details>
+<summary>Equivalent SQL</summary>
+
+```sql
+-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.
+-- These are not the statements the migrations ran.
+
+-- Danger 1
+ALTER TABLE public.users DROP COLUMN nickname;
+```
+
+</details>
+
+<details>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+
+#### 1 schema compared
+
+- `public`
+
+#### 1 schema not compared
+
+- `drizzle`
+
+#### Checked
+
+- tables
+- columns
+- constraints
+- indexes
+- enum types
+
+#### Not checked
+
+- views
+- functions
+- triggers
+- sequences
+- domains
+- composite types
+- range types
+- policies
+- roles
+- grants
+- rows
+
+#### How it was run
+
+- PostgreSQL 16.15, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- Schemas compared, from `schemas` in `bfloo/config.yaml`
+- Commits `6987068` and `6791f70`
+- Bfloo CLI 0.1.0
+
+</details>
 ````
 
-On GitHub it shows as a heading, the schemas compared and those not, a table of counts, a line in
-italics that says what was checked and what was not, and one list of findings under each table, so
-the dangers are the first thing a reviewer sees. Below them, when there are references into schemas
-not compared, a folded section lists the ones the pull request adds (with only unchanged
-references, a single italic line says so); then a folded section lists every change and, when the
-review left tables out of the comparison, a second one, `Tables not compared`, lists them.
+On GitHub it shows as a banner and a sentence that say the verdict, a line of what was compared
+(the two commits, as no branch was named), and the findings numbered in groups, so the dangers are
+the first thing a reviewer sees; under them the entry to copy is folded away. Below a rule come
+three dropdowns, closed until opened: the SQL of the change, the Bfloo CLI's own, written from the
+two schemas (`public`, and `drizzle`, which the config does not list, is not compared); the
+references into schemas not compared, when the change adds any; and what was checked, which names
+the schemas, the tables left out, what was and was not checked, and how the review was run.
 [`bfloo review`](review.md#the-pull-request-comment) describes each part.
 
 `record.json` is the same review for programs. Its start and end:
@@ -344,10 +395,20 @@ review left tables out of the comparison, a second one, `Tables not compared`, l
   "database": null,
   "engine_version": "16.15",
   "submodules": false,
+  "run": {
+    "major_from": "default",
+    "image": {
+      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "from": "pinned"
+    },
+    "database": "started",
+    "submodules_moved": []
+  },
   "schemas": {
     "compared": ["public"],
     "not_compared": ["drizzle"],
-    "in_no_database": []
+    "not_found": []
   },
   "references": [],
   "changes": [
@@ -369,6 +430,9 @@ review left tables out of the comparison, a second one, `Tables not compared`, l
     "functions",
     "triggers",
     "sequences",
+    "domains",
+    "composite_types",
+    "range_types",
     "policies",
     "roles",
     "grants",
@@ -490,7 +554,7 @@ dangers:
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 It exits with code `1`: the deploy is blocked. `✓ no drift` says the database holds exactly what
@@ -525,7 +589,7 @@ bfloo gate · passed · 1 danger accepted
   Replayed on PostgreSQL 16.15.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 It exits with code `0`: the deploy may go on.

@@ -181,7 +181,8 @@ export function noTablesProblem(input: {
  * nothing of it (as of 2026-11-23).
  * @param pooler - The transaction pooler the throwaway's address is, when it is one bfloo
  * recognises (`poolerOf`); left out: none, or a replay that did not run on a given address.
- * @returns The problem: for a command, its line, commit and end, the field `printed: nothing`
+ * @returns The problem: for a command, its line, commit (also as the problem's `commit`, the full
+ * hash, as of 2026-11-30) and end, the field `printed: nothing`
  * when it printed nothing, what it had (`environment`, a gate's only), and the last lines of its
  * output (`LINES_SHOWN`). For a failed migrate command on a pooler, its next step also says that
  * many migrate commands need a direct address (not for the install command, nor for a command
@@ -209,6 +210,7 @@ export function replayProblemOf(
       const lines = printed.every((line) => line.trim() === '') ? [] : printed;
       return {
         what: say`the ${problem.step} command failed at the ${word} commit`,
+        commit: problem.ref,
         fields: [
           { label: 'command', value: [asCommand(problem.command)] },
           { label: 'commit', value: [short === name ? short : `${short} (${name})`] },

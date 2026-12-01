@@ -29,6 +29,8 @@ import type { ReviewRecord } from '../../review/types.ts';
 export interface WrittenFiles {
   /** The pull request comment's Markdown, when `--comment` named a file. */
   comment?: string;
+  /** The comment's whole text, when `--summary` named a file (as of 2026-11-30). */
+  summary?: string;
   /** The review record's JSON, when `--record` named a file. */
   record?: string;
 }
@@ -79,6 +81,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
     ...(written.comment === undefined
       ? []
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
+    ...(written.summary === undefined
+      ? []
+      : [say`Wrote the summary to ${asPath(written.summary)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
   return reportFooter(
@@ -130,15 +135,15 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   as a tree for each schema they point into outside the dim, and how many more are
  *   unchanged); the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted); what was
  *   checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.` and
- *   `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`, as of
- *   2026-11-23); and where the files were written.
+ *   `Not checked: views, functions, triggers, sequences, domains, composite types, range types,
+ *   policies, roles, grants and rows.`, as of 2026-11-30); and where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of; one that failed is red, whatever else was accepted.
  *
- * No Markdown shows: a name is bold. The words the pull request comment shares (the verdict's
- * sentence, the next step, the note under the direction) are in `report/review-words.ts`; a
- * finding's words for the tree are `findingParts`'s.
+ * No Markdown shows: a name is bold. The words of the verdict's sentence, the next step and the
+ * note under the direction are in `report/review-words.ts`; a finding's words for the tree are
+ * `findingParts`'s.
  *
  * @param record - The review record (its base is the merge base of the ref it names and the head).
  * @param written - The files that were written.
@@ -171,7 +176,7 @@ export function renderReview(
       note: branchNote(headName, record.base.ref)
     }),
     schemasLines(record.schemas),
-    schemaTypoLines(record.schemas.inNoDatabase),
+    schemaTypoLines(record.schemas.notFound),
     [recordCounts(record)],
     listing(record, accepting),
     uncommittedNote(accepting, 'review', headName, record.head.commit),

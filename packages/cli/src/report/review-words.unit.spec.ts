@@ -1,5 +1,5 @@
 // `verdictSentence`, `acceptedWords`, `acceptedTally`, `earlierNoteWords`, `acceptDangerWords`,
-// `deployWords`, `nextWords`, `nearMissWords`, `skippedWords`, `uncommittedWords` and
+// `deployWords`, `nearMissWords`, `skippedWords`, `uncommittedWords` and
 // `branchNote`: what a review says in words, once, for both of its texts
 
 import { describe, expect, test } from 'bun:test';
@@ -7,7 +7,6 @@ import { describe, expect, test } from 'bun:test';
 import { asCommand, asKey, asName, asPath, plain } from '@bfloo/words';
 
 import type { Finding } from '../findings/types.ts';
-import { inlineCode } from '../review/inline-code.ts';
 import { CHANGES, FINDINGS, gateRecordWith, recordOf } from '../review/review.fixtures.ts';
 import type { FileAcceptance, GateRecord } from '../review/types.ts';
 import {
@@ -18,7 +17,6 @@ import {
   deployWords,
   earlierNoteWords,
   nearMissWords,
-  nextWords,
   skippedWords,
   uncommittedWords,
   verdictSentence
@@ -399,65 +397,6 @@ describe('uncommittedWords', () => {
   });
 });
 
-describe('nextWords', () => {
-  test('tells a failed review to fix the danger or accept it by adding to the file', () => {
-    expect(nextWords(recordOf({ findings: [FINDINGS['column-dropped']] }))).toEqual([
-      'fix the danger, or accept it: add this entry to ',
-      asPath('bfloo/accepted-dangers.yaml'),
-      '.'
-    ]);
-  });
-
-  test('puts the dangers and the pronoun in the plural for several', () => {
-    expect(
-      plain(
-        nextWords(
-          recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']] })
-        ) ?? []
-      )
-    ).toBe('fix the dangers, or accept them: add these entries to bfloo/accepted-dangers.yaml.');
-  });
-
-  test('counts only the dangers no entry accepts', () => {
-    const record = recordOf({
-      findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
-      accepted: accepting([FINDINGS['column-dropped']])
-    });
-
-    expect(plain(nextWords(record) ?? [])).toBe(
-      'fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.'
-    );
-  });
-
-  test('names the file as it is told to', () => {
-    expect(
-      plain(
-        nextWords(
-          recordOf({ findings: [FINDINGS['column-dropped']] }),
-          'apps/api/bfloo/accepted-dangers.yaml'
-        ) ?? []
-      )
-    ).toBe('fix the danger, or accept it: add this entry to apps/api/bfloo/accepted-dangers.yaml.');
-  });
-
-  test('says to create the file when it is told the head commit has none', () => {
-    expect(
-      plain(
-        nextWords(
-          recordOf({ findings: [FINDINGS['column-dropped']] }),
-          'bfloo/accepted-dangers.yaml',
-          true
-        ) ?? []
-      )
-    ).toBe('fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.');
-  });
-
-  test('has nothing to say after a pass', () => {
-    expect(nextWords(recordOf({ findings: [FINDINGS['table-renamed']] }))).toBeUndefined();
-    expect(nextWords(recordOf())).toBeUndefined();
-  });
-});
-
 describe('nearMissWords', () => {
   test('says where the entry is, what it wrote and what the finding has', () => {
     const words = nearMissWords('bfloo/accepted-dangers.yaml:5', 'nikname', 'nickname');
@@ -484,9 +423,5 @@ describe('nearMissWords', () => {
 describe('branchNote', () => {
   test('says the head branched off the base, plain for the terminal', () => {
     expect(branchNote('drop-nickname', 'main')).toBe('from where drop-nickname branched off main');
-  });
-
-  test('marks each name as it is told to, for the comment', () => {
-    expect(branchNote('a`b', 'main', inlineCode)).toBe('from where ``a`b`` branched off `main`');
   });
 });

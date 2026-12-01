@@ -46,6 +46,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   - the WSL workflow (`.github/workflows/wsl.yml`): its triggers and `paths` filter, its runners,
     no secret, the WSL 2 proof and the exact version (`wsl-workflow.integration.spec.ts`, in
     `packages/verify`);
+  - the pull request comment's images: the files in `assets/comment/` against the CLI's table of
+    them (`COMMENT_IMAGES`), in both directions and in size, and each file against the rules of an
+    image GitHub serves to every reader (`comment-images.integration.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the

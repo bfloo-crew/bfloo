@@ -2062,7 +2062,12 @@ describePostgres(
           );
 
           expect(changes).toEqual([
-            { type: 'table-added', table: { namespace: 'public', name: 'p2' }, tableKind: 'table' }
+            {
+              type: 'table-added',
+              table: { namespace: 'public', name: 'p2' },
+              tableKind: 'table',
+              parent: P
+            }
           ]);
         });
 
@@ -2116,7 +2121,9 @@ describePostgres(
               'CREATE TABLE tgt2 PARTITION OF tgt FOR VALUES FROM (10) TO (20)'
             );
 
-            expect(changes).toEqual([{ type: 'table-added', table: TGT2, tableKind: 'table' }]);
+            expect(changes).toEqual([
+              { type: 'table-added', table: TGT2, tableKind: 'table', parent: TGT }
+            ]);
           });
 
           test('tells a partition of the target detached, and no key removed on the source', async () => {
@@ -2158,7 +2165,7 @@ describePostgres(
                 table: { namespace: 'public', name: 'src' },
                 constraint: expect.objectContaining({ name: 'src_t_fkey', kind: 'foreign-key' })
               },
-              { type: 'table-removed', table: TGT1, tableKind: 'table' }
+              { type: 'table-removed', table: TGT1, tableKind: 'table', parent: TGT }
             ]);
           });
 

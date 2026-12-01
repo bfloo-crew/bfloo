@@ -5,23 +5,23 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { asCommand, asName, asPath, say } from '@bfloo/words';
+import { asCommand, asPath, say } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { earlierLines } from '../acceptance/earlier.ts';
 import { acceptedDangersPath, loadAcceptances } from '../acceptance/load.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
-import { commitOf, differsFromCommit, shortCommit } from '../lib/git.ts';
-import { COULD_NOT_BE_MADE } from '../output/constants.ts';
+import { commitOf, differsFromCommit } from '../lib/git.ts';
+import { COULD_NOT_BE_MADE, SHOWN_PROBLEMS } from '../output/constants.ts';
 import { fileProblemsJson, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
 import { shownPath } from '../project/find.ts';
 import { folderInRepository } from '../project/in-repository.ts';
-import { refusal } from './refusal.ts';
+import { refused, runProblemsJson, runProblemsText } from './refusal.ts';
 import { noGitProblem } from './repository.ts';
-import type { RunCommand } from './types.ts';
+import type { Refused, RunCommand, RunProblem } from './types.ts';
 
 /** The project's file of accepted dangers: where it is, and the entries it holds. */
 export interface AcceptedFile {
@@ -55,6 +55,68 @@ export interface AcceptedFile {
 // folder reached through a link is the same folder
 function shownFile(root: string, cwd: string, path: string): string {
   return shownPath(realpathSync(cwd), join(realpathSync(root), path));
+}
+
+// The problems of a file as `renderProblems` takes them (this area may not import `lib/problems.ts`)
+type FileProblems = Parameters<typeof renderProblems>[1];
+
+// A file's problems as the one problem of the run the pull request comment says (as of
+// 2026-11-30): the file, how many problems it has and the head commit, each problem's line and
+// message as a field (the first `SHOWN_PROBLEMS`, the rest counted), and what to do. The terminal
+// has its own numbered list of them (`renderProblems`)
+function fileProblemOf(path: string, commit: string, problems: FileProblems): RunProblem {
+  const more = problems.length - SHOWN_PROBLEMS;
+  return {
+    what: say`${asPath(path)} has ${String(problems.length)} ${problems.length === 1 ? 'problem' : 'problems'} at the head commit`,
+    commit,
+    fields: [
+      ...problems.slice(0, SHOWN_PROBLEMS).map(({ line, message }) => ({
+        label: `line ${line}`,
+        value: message
+      })),
+      ...(more > 0 ? [{ label: 'other problems', value: [String(more)] }] : [])
+    ],
+    next: say`put ${problems.length === 1 ? 'it' : 'them'} right in ${asPath(path)}, then push again.`,
+    see: ACCEPTED_DANGERS_PROBLEM_DOCS
+  };
+}
+
+// A file with problems as the run ends with it: the numbered list of its problems, or with
+// `--json` a problem for each, and, when files could not be written, those said after them
+function fileRefused(input: {
+  path: string;
+  shown: string;
+  commit: string;
+  problems: FileProblems;
+  format: Format;
+  command: RunCommand;
+  afterChecklist: boolean;
+}): Refused {
+  const { shown, problems, format, command, afterChecklist } = input;
+  const said = (unwritten: readonly RunProblem[]): Outcome =>
+    format === 'json'
+      ? {
+          exitCode: COULD_NOT_BE_MADE,
+          stdout: problemsJson([
+            ...fileProblemsJson('invalid_acceptances', shown, problems),
+            ...runProblemsJson('write_failed', unwritten, command)
+          ]),
+          stderr: []
+        }
+      : {
+          exitCode: COULD_NOT_BE_MADE,
+          stdout: [],
+          stderr: [
+            ...(afterChecklist ? [[]] : []),
+            ...renderProblems(shown, problems, ACCEPTED_DANGERS_PROBLEM_DOCS),
+            ...runProblemsText(unwritten, command, true)
+          ]
+        };
+  return {
+    outcome: said([]),
+    problem: fileProblemOf(input.path, input.commit, problems),
+    withUnwritten: said
+  };
 }
 
 // The lines of the head's entries that the base's file already holds. Only the head's file is
@@ -123,7 +185,8 @@ function hasUncommittedChanges(
  * @param input.command - The command that is running.
  * @param input.afterChecklist - `true` when the run's checklist was shown on stderr before this.
  * @returns The file: its entries (none when there is no file) and where it is (or would be), as
- * the record and the person are told it; or what the run ends with.
+ * the record and the person are told it; or what the run ends with, with its problem as data
+ * (`Refused`, as of 2026-11-30; a file's problems are one problem there, its lines as fields).
  */
 export function acceptedDangersOf(input: {
   root: string;
@@ -136,7 +199,7 @@ export function acceptedDangersOf(input: {
   format: Format;
   command: RunCommand;
   afterChecklist?: boolean;
-}): AcceptedFile | { outcome: Outcome } {
+}): AcceptedFile | Refused {
   // 1. The project's folder in the repository: a project outside it has no file to read
   const { root, cwd, command, format, afterChecklist = false } = input;
   const folder = folderInRepository(root, input.project);
@@ -182,46 +245,30 @@ export function acceptedDangersOf(input: {
         shown
       };
     case 'no_git':
-      return {
-        outcome: refusal('no_repository', [noGitProblem()], format, command, afterChecklist)
-      };
+      return refused('no_repository', noGitProblem(), format, command, afterChecklist);
     case 'unreadable':
-      return {
-        outcome: refusal(
-          'no_repository',
-          [
-            {
-              what: say`git could not read ${asPath(loaded.path)} at ${asName(shortCommit(input.commit))}`,
-              fields: [{ label: 'why', value: [loaded.message] }],
-              next: say`check that the repository is whole, then run ${asCommand(`bfloo ${command}`)} again.`
-            }
-          ],
-          format,
-          command,
-          afterChecklist
-        )
-      };
-    case 'problems': {
+      return refused(
+        'no_repository',
+        {
+          what: say`git could not read ${asPath(loaded.path)} at the head commit`,
+          commit: input.commit,
+          fields: [{ label: 'why', value: [loaded.message] }],
+          next: say`check that the repository is whole, then run ${asCommand(`bfloo ${command}`)} again.`
+        },
+        format,
+        command,
+        afterChecklist
+      );
+    case 'problems':
       // 3. The file's problems, its path as a person is shown it from where bfloo runs
-      return {
-        outcome:
-          format === 'json'
-            ? {
-                exitCode: COULD_NOT_BE_MADE,
-                stdout: problemsJson(
-                  fileProblemsJson('invalid_acceptances', shown, loaded.problems)
-                ),
-                stderr: []
-              }
-            : {
-                exitCode: COULD_NOT_BE_MADE,
-                stdout: [],
-                stderr: [
-                  ...(afterChecklist ? [[]] : []),
-                  ...renderProblems(shown, loaded.problems, ACCEPTED_DANGERS_PROBLEM_DOCS)
-                ]
-              }
-      };
-    }
+      return fileRefused({
+        path,
+        shown,
+        commit: input.commit,
+        problems: loaded.problems,
+        format,
+        command,
+        afterChecklist
+      });
   }
 }

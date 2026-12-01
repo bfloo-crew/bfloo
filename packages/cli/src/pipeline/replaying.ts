@@ -9,6 +9,7 @@ import type { Settings } from '@bfloo/database/connection/settings';
 
 import { replayMigrations } from '../replay/replay.ts';
 import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types.ts';
+import type { ImageFrom, RecordImage } from '../review/types.ts';
 import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
 import { type PoolerName, poolerOf } from './pooler-address.ts';
@@ -32,13 +33,22 @@ export type LockTaker = typeof takeLock;
 /** What says which transaction pooler an address is, as `poolerOf` does; a spec gives a fake. */
 export type PoolerRecogniser = (address: { host: string; port: number }) => PoolerName | undefined;
 
-/** What a replay gives: the database after each commit, and the PostgreSQL version it ran on. */
+/**
+ * What a replay gives: the database after each commit, the PostgreSQL version it ran on and the
+ * image it was started from.
+ */
 export interface ReplayedOn extends Replayed {
   /**
    * The throwaway server's version as it names it, such as `16.11` (`ServerFacts.version`), read
    * before the team's commands ran (as of 2026-11-23).
    */
   engineVersion: string;
+  /**
+   * The image bfloo started the throwaway from, who chose it and the digest Docker reported for
+   * the started container's image; `null` when the database was given, as nothing was started
+   * (as of 2026-11-30).
+   */
+  image: RecordImage | null;
 }
 
 /**
@@ -139,7 +149,8 @@ function migratingAt(name: string): StepWords {
  * own machine's.
  * @param lockWith - What takes the lock on a given database, `takeLock`; a spec that gives a
  * made-up address gives a fake.
- * @returns The database after each commit and the PostgreSQL version it ran on; or why the replay
+ * @returns The database after each commit, the PostgreSQL version it ran on and the image it was
+ * started from (`image`, `null` for a database given; as of 2026-11-30); or why the replay
  * stopped, a throwaway on another major than expected (`throwawayVersionProblem`), or a
  * given one another run holds the lock of (`lockedProblem`) or whose lock could not be taken
  * (`lockFailedProblem`), said as `no_database`; or a lock lost, said as `replay_failed`.
@@ -147,7 +158,7 @@ function migratingAt(name: string): StepWords {
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
   throwaway: { url: string; settings: Settings } | { start: true },
-  on: { image: string; from?: 'option' | 'config' | 'pinned'; expected: ReplayExpectation },
+  on: { image: string; from?: ImageFrom; expected: ReplayExpectation },
   shown: Checklist | undefined,
   names: ReplayNames,
   readVersion: ServerReader = readServer,
@@ -191,6 +202,8 @@ export async function replayShown(
   // TODO(review): wire a signal from main.ts through Context to replayMigrations, so an interrupt
   // stops the running command and removes the checkouts (as of 2026-11-12)
   const running: { end?: (failed: boolean) => void } = {};
+  // Where the started image came from, the pinned one when no option or config named another
+  const imageFrom = on.from ?? 'pinned';
   const begin = (at: Side) => {
     running.end?.(false);
     const words = migratingAt(at === 'base' ? names.base : names.head);
@@ -248,7 +261,7 @@ export async function replayShown(
       database.settings,
       started === undefined
         ? { found: 'given' }
-        : { found: 'started', image: on.image, from: on.from ?? 'pinned' },
+        : { found: 'started', image: on.image, from: imageFrom },
       major.expected
     );
     if (wrongMajor !== undefined) {
@@ -311,5 +324,10 @@ export async function replayShown(
           started === undefined ? recognise(database.settings) : undefined
         )
       }
-    : { ...replayed, engineVersion };
+    : {
+        ...replayed,
+        engineVersion,
+        image:
+          started === undefined ? null : { name: on.image, digest: started.digest, from: imageFrom }
+      };
 }

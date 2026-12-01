@@ -6,7 +6,9 @@
 // reader says the version), and `replayOrRefuse` doing the same for a real PostgreSQL 18 image
 // given with `--engine-image` while 16 is expected, before any migration runs, and `replayShown`
 // keeping the plain words of a started throwaway whose read gets no answer in time (no lock is
-// taken on it, so no pool to blame). Each test removes the containers it started.
+// taken on it, so no pool to blame), and the digest of the started container's image (`digest`,
+// and `imageDigestOf` with a fake docker; as of 2026-11-30). Each test removes the containers it
+// started.
 // A second part runs with a fake docker program and no daemon, for the failures a real docker
 // does not give on demand: a start that prints nothing or times out, a port never named, a server
 // that never answers, a list that fails, and the cleanup after each. A start that timed out is
@@ -36,7 +38,7 @@ import {
 import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from './constants.ts';
 import { replayOrRefuse } from './judge.ts';
 import { replayShown } from './replaying.ts';
-import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
+import { imageDigestOf, type StartedThrowaway, startThrowaway } from './throwaway.ts';
 import type { RunProblem } from './types.ts';
 
 // The time a test that starts a container may take, which Docker's start and PostgreSQL's setup
@@ -370,6 +372,19 @@ describePostgres('startThrowaway', () => {
   );
 
   test(
+    'reports the repository digest of the image it started, the one in its pinned name (as of 2026-11-30)',
+    async () => {
+      const started = await startedOn(dockerShell(), PINNED_IMAGE);
+      await started.remove();
+
+      // The digest after the `@` of the pinned name, which a registry names the image by
+      expect(started.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(started.digest).toBe(PINNED_IMAGE.slice(PINNED_IMAGE.lastIndexOf('@') + 1));
+    },
+    START
+  );
+
+  test(
     'publishes the port on 127.0.0.1 alone, as docker bound it, and leaves no volume',
     async () => {
       const started = await startedOn(dockerShell(), PINNED_IMAGE);
@@ -571,5 +586,67 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     expect(password).toMatch(/^[0-9a-f]{48}$/);
     expect(run).toContain('--env POSTGRES_PASSWORD ');
     expect(docker.calls().filter((call) => call.includes(password))).toEqual([]);
+  });
+});
+
+describe('imageDigestOf, with a fake docker and no daemon (as of 2026-11-30)', () => {
+  // A digest of 64 hexadecimal digits
+  const DIGEST = `sha256:${'ab12'.repeat(16)}`;
+
+  // A fake docker that names the container's image `img1` and answers the image's inspect with
+  // the given text
+  const imageSaying = (said: string) =>
+    fakeDocker(`case "$1" in inspect) echo img1;; image) echo '${said}';; esac`);
+
+  test("says the first repo digest docker lists for the container's image", async () => {
+    const other = `sha256:${'cd34'.repeat(16)}`;
+    const docker = imageSaying(`["postgres@${DIGEST}","mirror/postgres@${other}"]`);
+
+    const digest = await imageDigestOf('cid1', docker.shell);
+
+    expect(digest).toBe(DIGEST);
+    expect(docker.calls()).toEqual([
+      'inspect --format {{.Image}} cid1',
+      'image inspect --format {{json .RepoDigests}} img1'
+    ]);
+  });
+
+  test.each([
+    { answer: 'nothing', said: '' },
+    { answer: 'an empty list, as an image built locally has', said: '[]' },
+    { answer: 'null', said: 'null' },
+    { answer: 'text that is no JSON', said: 'sha256:abc' },
+    { answer: 'an object', said: `{"a":"postgres@${DIGEST}"}` },
+    { answer: 'a list of numbers', said: '[1]' },
+    { answer: 'a digest cut short', said: '["postgres@sha256:abc"]' },
+    { answer: 'a digest with a digit too many', said: `["postgres@${DIGEST}0"]` },
+    { answer: 'a digest in capitals', said: `["postgres@${DIGEST.toUpperCase()}"]` },
+    { answer: 'a template that found no value', said: '<no value>' }
+  ])('says null for an answer of $answer, which lists no digest', async ({ said }) => {
+    const docker = imageSaying(said);
+
+    expect(await imageDigestOf('cid1', docker.shell)).toBeNull();
+  });
+
+  test('says null when docker fails, or says a digest and fails', async () => {
+    const noContainer = fakeDocker(
+      'case "$1" in inspect) echo "no such container" >&2; exit 1;; esac'
+    );
+    const noImage = fakeDocker(
+      'case "$1" in inspect) echo img1;; image) echo "no such image" >&2; exit 1;; esac'
+    );
+    const failingAfter = fakeDocker(
+      `case "$1" in inspect) echo img1;; image) echo '["p@${DIGEST}"]'; exit 1;; esac`
+    );
+    const noImageId = fakeDocker('case "$1" in inspect) echo;; esac');
+
+    expect(await imageDigestOf('cid1', noContainer.shell)).toBeNull();
+    expect(await imageDigestOf('cid1', noImage.shell)).toBeNull();
+    expect(await imageDigestOf('cid1', failingAfter.shell)).toBeNull();
+    expect(await imageDigestOf('cid1', noImageId.shell)).toBeNull();
+  });
+
+  test('says null when there is no docker', async () => {
+    expect(await imageDigestOf('cid1', { PATH: tempFolder() })).toBeNull();
   });
 });

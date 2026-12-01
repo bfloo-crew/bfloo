@@ -11,8 +11,68 @@ import type {
   ReferenceKind,
   ReferenceReferrer,
   ReferenceTarget,
+  Snapshot,
   SnapshotLeftOut
 } from '../snapshot/types.ts';
+
+/**
+ * A change as a record holds it (as of 2026-11-30): the diff's change and its `sql`, the
+ * statements that make it, each ending with `;`, one to a line (`changeSql`). A line that begins
+ * with `--` is a comment: a change the Bfloo CLI cannot write as SQL says so there.
+ */
+export type RecordChange = Change & {
+  /** The statements that make the change, joined by a newline. */
+  sql: string;
+};
+
+/**
+ * The two snapshots a run's changes were diffed from, one database before the head's migrations
+ * and after them (as of 2026-11-30). The record keeps neither: it writes the SQL of each change
+ * with them.
+ */
+export interface RunSnapshots {
+  /** The snapshot the changes start from. */
+  before: Snapshot;
+  /** The snapshot the changes lead to. */
+  after: Snapshot;
+}
+
+/**
+ * What the writer of a change's SQL reads besides the change (`changeSql`, as of 2026-11-30): the
+ * two snapshots the changes come from, which hold what a change alone does not (a new table's
+ * columns, a column's type when only its collation changed, the columns of an enum type), and the
+ * PostgreSQL major the replay ran on, as a few statements differ between majors.
+ */
+export interface SqlContext extends RunSnapshots {
+  /** The PostgreSQL major the snapshots were read on (`16`). */
+  major: number;
+}
+
+/**
+ * One piece of a change's SQL (as of 2026-11-30): a statement ending with `;`, or a `--` comment
+ * line, and the phase it runs in (`SQL_PHASES`) and, within a phase, its rank (a table before the
+ * partitions of it, a table dropped after the tables that point at it).
+ */
+export interface SqlStep {
+  /** The phase the statement runs in, one of the values of `SQL_PHASES`. */
+  phase: number;
+  /** The order within the phase, lowest first. */
+  rank: number;
+  /** The statement or the comment line. */
+  sql: string;
+}
+
+/**
+ * One line of a script of many changes' SQL (as of 2026-11-30), in the order the script runs: the
+ * statement or the `--` comment, and which change wrote it, so a text can say what each statement
+ * is for.
+ */
+export interface ScriptLine {
+  /** The statement ending with `;`, or the `--` comment line. */
+  sql: string;
+  /** The place, in the list of changes the script was made from, of the change that wrote it. */
+  change: number;
+}
 
 /** One side of a pull request: the ref as given and the commit it was at. */
 export interface ReviewRevision {
@@ -37,14 +97,21 @@ export interface FindingWords {
   docs: string;
 }
 
+// A kind of finding without its `changes`, which a record's finding holds with their SQL; made for
+// each kind of the union in turn, so the kinds stay apart
+type WithoutChanges<T> = T extends unknown ? Omit<T, 'changes'> : never;
+
 /**
  * A finding as a record holds it: the finding, its `sentence` and `docs`, and `accepted`: how the
  * run let it through, or `null` when it did not (as of 2026-11-23). Every text reads it from here.
+ * Its changes are the record's, each with its `sql` (as of 2026-11-30).
  */
-export type RecordFinding = Finding &
+export type RecordFinding = WithoutChanges<Finding> &
   FindingWords & {
     /** How the finding was accepted; `null` when it was not. */
     accepted: AcceptedWay | null;
+    /** The changes it takes in, each with the SQL that makes it. */
+    changes: RecordChange[];
   };
 
 /**
@@ -133,18 +200,71 @@ export interface RecordCounts extends Record<FindingSeverity, number> {
 /**
  * The schemas a run compared and the ones it did not (as of 2026-11-28), each a list of names
  * (never an object keyed by a name). Made by `schemasOf` from the config's list and the schemas
- * the snapshots the run read have.
+ * the snapshots the run read have. The config's list is `compared` and `notFound` together.
  */
 export interface RecordSchemas {
-  /** The schemas the config lists for the run's database, in the config's order. */
+  /**
+   * The schemas the config lists for the run's database that some database the run read has, in
+   * the config's order (as of 2026-11-30).
+   */
   compared: string[];
   /**
-   * Every schema the databases the run read have, empty ones included, less the compared ones, in
+   * Every schema the databases the run read have, empty ones included, less the listed ones, in
    * byte order. PostgreSQL's own and bfloo's are never in it.
    */
   notCompared: string[];
-  /** The listed schemas that none of the databases the run read has, in the config's order. */
-  inNoDatabase: string[];
+  /**
+   * The listed schemas that none of the databases the run read has, in the config's order (named
+   * `inNoDatabase` before 2026-11-30).
+   */
+  notFound: string[];
+}
+
+/**
+ * Where the PostgreSQL major a run replayed on came from (as of 2026-11-30): `default` (nothing
+ * named one), `config` (the `version` of the databases the run replays), `option`
+ * (`--engine-version`), or `database` (the database's own major: the one given in
+ * `BFLOO_REPLAY_DATABASE_URL`, or the target's, which a gate's throwaway always runs).
+ */
+export type MajorFrom = 'default' | 'config' | 'option' | 'database';
+
+/**
+ * Who chose the image the throwaway was started from (as of 2026-11-30): `pinned` (the pinned image
+ * of the major), `config` (the `image` of the databases the run replays) or `option`
+ * (`--engine-image`).
+ */
+export type ImageFrom = 'pinned' | 'config' | 'option';
+
+/** The image a run started its throwaway database from (as of 2026-11-30). */
+export interface RecordImage {
+  /** The image as it was given to Docker, such as `postgres:16`. */
+  name: string;
+  /**
+   * The `sha256:…` Docker reported for the started container's image once it was up; `null` when
+   * Docker did not say.
+   */
+  digest: string | null;
+  /** Who chose the image. */
+  from: ImageFrom;
+}
+
+/**
+ * How a run was made, as the facts a reader needs to judge the result (as of 2026-11-30): every
+ * field is always present.
+ */
+export interface RecordRun {
+  /** Where the PostgreSQL major came from. */
+  majorFrom: MajorFrom;
+  /** The image the throwaway was started from; `null` when the database was given. */
+  image: RecordImage | null;
+  /** `started` when bfloo started the throwaway database with Docker, `given` when it was given. */
+  database: 'started' | 'given';
+  /**
+   * The paths of the git submodules whose commit differs between the base and the head (the two
+   * commits' trees: entries of mode 160000), in byte order; empty when none. The record's
+   * `submodules` says only whether a `.gitmodules` file is there.
+   */
+  submodulesMoved: string[];
 }
 
 /**
@@ -183,12 +303,19 @@ export interface ReviewInput {
    * check submodules out, ran no migration inside one (as of 2026-11-23).
    */
   submodules: boolean;
+  /** How the run was made: the major's source, the image, the database and the submodules moved. */
+  run: RecordRun;
   /** The schemas the run compared and did not (`schemasOf`). */
   schemas: RecordSchemas;
   /** The head's references into schemas not compared (`recordReferencesOf`), in the snapshot's order. */
   references: RecordReference[];
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
+  /**
+   * The two snapshots `changes` were diffed from, which the SQL of a change is written with
+   * (`changeSql`, as of 2026-11-30); the record keeps neither.
+   */
+  snapshots: RunSnapshots;
   /** The findings of those changes, from `findingsOf`. */
   findings: Finding[];
   /** The tables the base snapshot left out. */
@@ -283,9 +410,16 @@ export interface ReviewRecord {
    */
   submodules: boolean;
   /**
-   * The schemas the run compared (the config's list for the run's database), the ones the databases
-   * it read have and it did not compare, and the listed ones none of them has (as of 2026-11-28).
-   * `format_version` stays 1: a field added.
+   * How the run was made (as of 2026-11-30): where the PostgreSQL major came from, the image the
+   * throwaway was started from and its digest, whether the database was started or given, and
+   * the submodules whose commit moved between the base and the head. `format_version` stays 1: a
+   * field added.
+   */
+  run: RecordRun;
+  /**
+   * The schemas the run compared (the config's listed schemas some database has), the ones the
+   * databases it read have and it did not compare, and the listed ones none of them has (as of
+   * 2026-11-28; `not_found`, as of 2026-11-30). `format_version` stays 1: a field added.
    */
   schemas: RecordSchemas;
   /**
@@ -295,8 +429,13 @@ export interface ReviewRecord {
    * `format_version` stays 1: a field added.
    */
   references: RecordReference[];
-  /** Every change between the two snapshots, in the diff's order. */
-  changes: Change[];
+  /**
+   * Every change between the two snapshots, in the diff's order, each with the `sql` that makes
+   * it (as of 2026-11-30). The diff's order is the order the statements of one table read best
+   * in; the order that runs, which puts a foreign key's drop before the drop of the table it
+   * points at, is `sqlScript`'s.
+   */
+  changes: RecordChange[];
   /**
    * The destructive and risky steps among them, in the changes' order, each with its `sentence`
    * and `docs` link, and `accepted`: how it was let through (`by`, with how the entry matched

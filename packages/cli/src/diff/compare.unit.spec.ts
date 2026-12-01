@@ -55,7 +55,14 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
 // A table in `public` with the given columns, no parent and no constraints, indexes or clones,
 // unless the test says otherwise
 function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
-  const plain = { oid, namespace: 'public', name, kind: 'table', partitionOf: null } as const;
+  const plain = {
+    oid,
+    namespace: 'public',
+    name,
+    kind: 'table',
+    partitionOf: null,
+    partitionKey: null
+  } as const;
   return {
     ...plain,
     columns,
@@ -471,6 +478,59 @@ describe('diffSnapshots on partitions', () => {
   const P = { namespace: 'public', name: 'p' };
   const Q = { namespace: 'public', name: 'q' };
   const PART = { namespace: 'public', name: 'part' };
+
+  describe('a partition added or removed', () => {
+    test('names the parent a partition added belongs to, as the later snapshot names it', () => {
+      const changes = diffSnapshots(snapshot(), snapshot(part(parent(1, 'p'))), {
+        sameDatabase: true
+      });
+
+      expect(changes).toEqual([
+        { type: 'table-added', table: PART, tableKind: 'table', parent: P }
+      ]);
+    });
+
+    test('names the parent a partition removed belonged to, as the earlier snapshot names it', () => {
+      const changes = diffSnapshots(snapshot(part(parent(1, 'p'))), snapshot(), {
+        sameDatabase: true
+      });
+
+      expect(changes).toEqual([
+        { type: 'table-removed', table: PART, tableKind: 'table', parent: P }
+      ]);
+    });
+
+    test('names the parent when the snapshots come from two databases, matched by name', () => {
+      const added = diffSnapshots(snapshot(), snapshot(part(parent(9, 'q'))), {
+        sameDatabase: false
+      });
+
+      expect(added).toEqual([{ type: 'table-added', table: PART, tableKind: 'table', parent: Q }]);
+    });
+
+    test('names the parent of a partition that is a partitioned table itself, its kind kept', () => {
+      const changes = diffSnapshots(
+        snapshot(),
+        snapshot(part(parent(1, 'p'), { kind: 'partitioned' })),
+        {
+          sameDatabase: true
+        }
+      );
+
+      expect(changes).toEqual([
+        { type: 'table-added', table: PART, tableKind: 'partitioned', parent: P }
+      ]);
+    });
+
+    test('has no parent field for a table that is no partition', () => {
+      const added = diffSnapshots(snapshot(), snapshot(part(null)), { sameDatabase: true });
+      const removed = diffSnapshots(snapshot(part(null)), snapshot(), { sameDatabase: true });
+
+      expect(added).toEqual([{ type: 'table-added', table: PART, tableKind: 'table' }]);
+      expect(removed).toEqual([{ type: 'table-removed', table: PART, tableKind: 'table' }]);
+      expect(added[0]).not.toHaveProperty('parent');
+    });
+  });
 
   describe('in one database', () => {
     const same = { sameDatabase: true };

@@ -1,10 +1,11 @@
-// What a report says about what the run checked and what it did not, once, for both of its texts:
-// the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`), the sentence
-// that says which PostgreSQL the replay ran on and where its major came from, the warning of a
-// repository with git submodules, the note of a config key a gate did not follow and the words of
-// the schemas a run compared and did not and the headings of the references not checked. The
-// terminal's footer (`report/footer.ts`) and the pull request comment (`report/comment.ts`) both
-// take them from here (as of 2026-11-23)
+// What a report says about what the run checked and what it did not, for the terminal's texts of
+// `bfloo review` and `bfloo gate`: the two sentences, told from the snapshot's two lists
+// (`snapshot/constants.ts`), the sentence that says which PostgreSQL the replay ran on and where
+// its major came from, the warning of a repository with git submodules, the note of a config key a
+// gate did not follow and the words of the schemas a run compared and did not and the headings of
+// the references not checked. The terminal's footer (`report/footer.ts`) takes them from here (as
+// of 2026-11-23); the pull request comment words them in its own parts (`comment-checked.ts`,
+// `comment-run.ts`, as of 2026-11-30)
 
 import { asName, asPath, asTyped, asVariable, joinedWords, say, type Words } from '@bfloo/words';
 
@@ -28,11 +29,21 @@ export function checkedWords(): Words {
 }
 
 /**
+ * The kinds of things a snapshot reads, listed as a sentence does and with no label, which a
+ * verdict says what it speaks for with (as of 2026-11-30).
+ *
+ * @returns The words, with no stop: `tables, columns, constraints, indexes and enum types`.
+ */
+export function checkedKindsWords(): Words {
+  return wordsOf(SNAPSHOT_CHECKED);
+}
+
+/**
  * What the run did not check: the kinds of things a snapshot does not read, listed as a sentence
  * does. A pass speaks only for what was checked, and this is what it leaves unsaid.
  *
  * @returns The words, ended with a stop: `Not checked: views, functions, triggers, sequences,
- * policies, roles, grants and rows.`
+ * domains, composite types, range types, policies, roles, grants and rows.`
  */
 export function notCheckedWords(): Words {
   return say`Not checked: ${wordsOf(SNAPSHOT_NOT_CHECKED)}.`;
@@ -119,7 +130,8 @@ export function gateMajorNoteWords(note: GateMajorNote): Words {
 
 /**
  * The label of the schemas a run compared, before its names: `compared (2)`. The terminal's row
- * puts its mark before it (as of 2026-11-28).
+ * puts its mark before it (as of 2026-11-28). The count is of the listed schemas, those in no
+ * database among them, as the texts show them all.
  *
  * @param count - How many schemas.
  * @returns The label, plain text.
@@ -139,7 +151,8 @@ export function notComparedLabel(count: number): string {
 }
 
 /**
- * What a report says beside a compared schema that none of the databases has: `in no database`.
+ * What a report says beside a listed schema that none of the databases has (the record's
+ * `notFound`): `in no database`.
  *
  * @returns The words, plain text.
  */
@@ -193,8 +206,9 @@ export function reviewReferencesWords(added: number, unchanged: number): Words {
 /**
  * What a report says of a repository that has git submodules: the replay checks out the base and
  * the head as worktrees, which leave a submodule's folder empty, so a migration inside one is not
- * run and the pass does not speak for it. The terminal's footer puts the warning mark before it,
- * the comment's italic line its own; both say these words (as of 2026-11-23).
+ * run and the pass does not speak for it. The terminal's footer puts the warning mark before it
+ * (as of 2026-11-23); the pull request comment says it as a line of `Not checked` and a warning
+ * box for the submodules a pull request moves (as of 2026-11-30).
  *
  * @returns The words, with no stop and no mark: `this repository has git submodules; the replay
  * does not check them out, so migrations inside one are not run`.

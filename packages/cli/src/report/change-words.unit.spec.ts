@@ -310,6 +310,7 @@ describe('changeLine', () => {
           name: 'pet',
           kind: 'table',
           partitionOf: null,
+          partitionKey: null,
           columns: [column('clinic_id')],
           constraints: [
             constraint('fk', 'FOREIGN KEY (clinic_id) REFERENCES public.clinic(id)', {
@@ -355,6 +356,7 @@ describe('changeLine', () => {
           name: 'pet',
           kind: 'table',
           partitionOf: null,
+          partitionKey: null,
           columns: [column('a')],
           constraints,
           indexes,

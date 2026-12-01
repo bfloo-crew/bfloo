@@ -1,6 +1,7 @@
 // What git says of a file: whether its folder is in a repository, whether the file is tracked, and
 // which rule ignores it, if any; and of commits: the one a ref names, and where two branched
-// apart, a file's text at a commit (`showFile`, as of 2026-11-23), and how a commit is shown to a
+// apart, a file's text at a commit (`showFile`, as of 2026-11-23), the submodules a commit's tree
+// holds (`submodulesAt`, as of 2026-11-30), and how a commit is shown to a
 // person (`shortCommit`). git is run as a program, as the person has it installed, through
 // `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
 // `node:child_process`
@@ -320,6 +321,43 @@ export function showFile(
   return shown.status === 0
     ? { found: 'file', text: shown.stdout }
     : { found: 'unreadable', message: firstLine(shown.stderr) };
+}
+
+// What `git ls-tree -r -z` prints for a submodule: its mode, `commit`, the commit's hash, a tab and
+// the path, which the NUL after it ends
+const SUBMODULE_ENTRY = /^160000 commit ([0-9a-f]+)\t(.*)$/s;
+
+/**
+ * Lists the git submodules a commit's tree holds, as the tree holds them: the entries of mode
+ * 160000 at any depth, with the commit each one is at. Whatever the working folder or
+ * `.gitmodules` says is not read.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param commit - The commit's full hash, or a ref git reads as a commit. One that starts with `-`
+ * is read as no commit, as git would read it as an option.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The commit each submodule is at, by its path from the repository's root, written with
+ * `/`; empty for a tree with none; `undefined` when git can't say: no git, or no such commit.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function submodulesAt(
+  folder: string,
+  commit: string,
+  env: Readonly<Record<string, string | undefined>>
+): Map<string, string> | undefined {
+  // 1. The tree listed whole, its entries ended by a NUL so that no path is quoted; a commit read
+  // as an option names nothing
+  if (commit.startsWith('-')) return undefined;
+  const listed = runGit(folder, ['ls-tree', '-r', '-z', commit], env);
+  if (listed === undefined || listed.status !== 0) return undefined;
+
+  // 2. The entries of a submodule: its path and the commit it is at
+  const found = new Map<string, string>();
+  for (const entry of listed.stdout.split('\0')) {
+    const matched = SUBMODULE_ENTRY.exec(entry);
+    if (matched?.[1] !== undefined && matched[2] !== undefined) found.set(matched[2], matched[1]);
+  }
+  return found;
 }
 
 /**

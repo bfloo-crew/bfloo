@@ -77,6 +77,17 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   the file `$WHERE` names; each test then looks for what the replay left behind (those folders and
   their temporary folder, worktrees git still lists), and a refusal test shows nothing ran by that
   file not existing. Each problem the replay gives is compared whole.
+- **The SQL of each change** (`review/change-sql.integration.spec.ts`, as of 2026-11-30): the
+  Bfloo CLI writes the equivalent SQL of a change itself, so the proof is PostgreSQL's. A case is a
+  base schema and the head's changes as SQL, on PostgreSQL 15 to 18 (`versions: 'every'`; the
+  statements of PostgreSQL 18 only, `from: 18`). The head's changes are made for real and both
+  snapshots read; the diff's changes must be the kinds the case lists; the SQL written for them
+  (`sqlScript`) is run on a fresh copy of the base, a statement at a time; and the copy's snapshot
+  must equal the head's, by `diffSnapshots` of two databases with nothing found. The cases are
+  grouped (enum types, tables and partitions, columns, constraints and indexes, and the two the
+  gate reads from two databases), many kinds to a group, so the suite makes a handful of
+  databases, and between them they hold all 29 kinds. A kind PostgreSQL cannot change in place
+  (a table between plain and partitioned) is checked as the comment line it gets.
 
 - **The throwaway database bfloo starts with Docker** (`lib/docker.ts` and `pipeline/throwaway.ts`,
   as of 2026-11-12): the specs run in `describePostgres`, so they need Docker as every PostgreSQL
