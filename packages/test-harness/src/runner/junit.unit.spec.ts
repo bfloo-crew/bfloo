@@ -9,6 +9,7 @@ import {
   CRASH,
   FILTERED,
   HOOKS,
+  IN_CI,
   PASSING,
   UNREADABLE
 } from './junit.fixtures.ts';
@@ -218,6 +219,25 @@ describe('readJunit, over real reports', () => {
     ]);
   });
 
+  test("tells the failures of a CI job's report, leaving the job's address and the commit aside", () => {
+    const report = reportOf(IN_CI);
+
+    expect(report.files).toEqual(['first.spec.ts', 'second.spec.ts']);
+    expect(report.counts).toEqual({ tests: 3, failures: 1, skipped: 0 });
+    expect(report.failed).toEqual([
+      {
+        file: 'first.spec.ts',
+        line: 5,
+        describes: ['outer'],
+        name: 'fails',
+        type: 'AssertionError',
+        message: 'expect(received).toBe(expected)\n\nExpected: 2\nReceived: 1\n',
+        text: 'AssertionError: expect(received).toBe(expected)\n\nExpected: 2\nReceived: 1\n\n      at first.spec.ts:5:35\n',
+        place: { file: 'first.spec.ts', line: 5, column: 35 }
+      }
+    ]);
+  });
+
   test('tells no failure of a report where every test passed', () => {
     expect(reportOf(PASSING)).toEqual({
       files: ['ok.spec.ts'],
@@ -320,6 +340,43 @@ describe('readJunit, refusing what it does not know', () => {
     );
     expect(problemOf(madeUp('<testcase name="t" file="a.spec.ts"><system-out/></testcase>'))).toBe(
       '<testcase> holds <system-out>, which the reader does not know'
+    );
+  });
+
+  test("refuses properties anywhere but first in a file's suite, and any but a named value", () => {
+    const counts = { tests: 1, failures: 0, skipped: 0 };
+    const property = '<property name="commit" value="abc" />';
+    const testcase = '<testcase name="t" file="a.spec.ts"/>';
+
+    expect(
+      problemOf(
+        madeUp(
+          `<testsuite name="d" file="a.spec.ts"><properties>${property}</properties>${testcase}</testsuite>`
+        )
+      )
+    ).toBe('<testsuite> holds <properties>, which the reader does not know');
+    expect(problemOf(madeUp(`${testcase}<properties>${property}</properties>`))).toBe(
+      'the suite of a.spec.ts holds <properties> after its tests'
+    );
+    expect(problemOf(madeUp(`<properties>${property}</properties><properties/>${testcase}`))).toBe(
+      'the suite of a.spec.ts holds <properties> after its tests'
+    );
+    expect(problemOf(madeUp(`<properties><other/></properties>${testcase}`))).toBe(
+      '<properties> holds <other>, which the reader does not know'
+    );
+    expect(problemOf(madeUp(`<properties><property value="abc"/></properties>${testcase}`))).toBe(
+      "a <property> has no 'name'"
+    );
+    expect(problemOf(madeUp(`<properties><property name="ci"/></properties>${testcase}`))).toBe(
+      "a <property> has no 'value'"
+    );
+    expect(
+      problemOf(
+        madeUp(`<properties><property name="ci" value="x">y</property></properties>${testcase}`)
+      )
+    ).toBe('<property> holds text it should not: "y"');
+    expect(reportOf(madeUp(`<properties>${property}</properties>${testcase}`)).counts).toEqual(
+      counts
     );
   });
 

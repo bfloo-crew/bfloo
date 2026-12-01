@@ -432,7 +432,11 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   each file that ran a test, each test with its file, line and describes, and each failure's whole
   text, where it happened (its first stack frame, which may be a helper's file) included.
   `runner/junit.ts` reads it with Bun's own XML parser and refuses, as a `{ problem }`, whatever it
-  does not know (an element, a count that differs from the root's, a file in two suites); and
+  does not know (an element, a count that differs from the root's, a file in two suites); the
+  `<properties>` Bun opens each file's suite with when the run has a CI job's or a commit's
+  variables (`GITHUB_SHA`, which every GitHub Actions job has, and other CIs' commit and job
+  address variables, which `runner/junit.ts` lists), the job's address and the commit,
+  it checks and leaves aside (as of 2026-12-01); and
   `runner/lane-result.ts` makes one **result** for the lane of the report, the lane's exit code,
   its files and its console. What it says, by rule (as of 2026-11-28, Bun 1.4.4):
   - **The failed tests**, each once under its own file, with its place: the error's first frame

@@ -228,10 +228,42 @@ function readCase(testcase: XmlNode, file: string, describes: string[], found: F
   }
 }
 
-// Reads the cases and the describes of a suite, which holds only those; the describes' names make
-// the path of each case, outermost first
+// Checks the properties Bun opens a file's suite with when the run has a CI's or a commit's
+// variables (`GITHUB_SHA`, which every GitHub Actions job has, `GIT_SHA`, `CI_COMMIT_SHA`,
+// `CI_JOB_URL`, GitHub's run variables; as of 2026-12-01, Bun 1.4.4): the job's address and the
+// commit, which say nothing of the tests, so only their shape is checked, each a `<property>` with
+// a name and a value and nothing inside
+function checkProperties(properties: XmlNode): void {
+  for (const property of elementsOf(properties, ['property'])) {
+    requiredText(property, 'name');
+    if (property.attributes.value === undefined) {
+      refuse("a <property> has no 'value'");
+    }
+    elementsOf(property, []);
+  }
+}
+
+// Reads the cases and the describes of a suite, which holds only those, but for a file's own suite
+// (no describe above it), which may open with Bun's properties; the describes' names make the path
+// of each case, outermost first
 function readSuite(suite: XmlNode, file: string, describes: string[], found: Found): void {
-  for (const child of elementsOf(suite, ['testsuite', 'testcase'])) {
+  // 1. The elements the suite may hold: properties only in a file's own suite
+  const isFile = describes.length === 0;
+  const elements = elementsOf(
+    suite,
+    isFile ? ['properties', 'testsuite', 'testcase'] : ['testsuite', 'testcase']
+  );
+
+  // 2. Each in turn: properties, once and first, checked and left aside; a case kept; a describe
+  // read under its name
+  for (const [index, child] of elements.entries()) {
+    if (child.name === 'properties') {
+      if (index > 0) {
+        refuse(`the suite of ${file} holds <properties> after its tests`);
+      }
+      checkProperties(child);
+      continue;
+    }
     if (child.name === 'testcase') {
       readCase(child, file, describes, found);
       continue;
@@ -289,14 +321,16 @@ function readRoot(root: XmlNode): JunitReport {
  * file that ran at least one test and holds each failure under the file it happened in; it does
  * not list a file that failed to load, or one that registers no test, and a lane that a test ended
  * by exiting writes none at all, so what is absent from a report is not known to have passed (as
- * of 2026-11-28, Bun 1.4.4).
+ * of 2026-11-28, Bun 1.4.4). The properties a file's suite opens with in a CI job, the job's
+ * address and the commit (as of 2026-12-01), are checked and left aside.
  *
  * **Refused**, with a `problem` that says why: text that is not XML (a raw U+FFFE in a test's name
  * makes a whole report so, as of 2026-11-28, Bun 1.4.4), a root that is not `testsuites`, an
  * element or text the reader does not know, a test case without a name or a file, a case under
- * another file's suite, two suites for
- * one file, a case with more than one result, a failure without a type, and counts on the root that
- * differ from the cases'.
+ * another file's suite, two suites for one file, a case with more than one result, a failure
+ * without a type, and counts on the root that differ from the cases'. Properties are refused
+ * anywhere but first in a file's own suite, and when they hold anything but a property with a name
+ * and a value.
  *
  * @param text - The report's text.
  * @returns The `report`, or the `problem` in words.

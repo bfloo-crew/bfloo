@@ -1,7 +1,8 @@
 // Test only: reports Bun 1.4.4 wrote with `--reporter=junit`, one for each case the reader of
 // runner/junit.ts has to know, for its spec (runner/junit.unit.spec.ts). Each was written by a real
 // `bun test --isolate --timeout=2000` over a few one-test specs with `expect.hasAssertions()` before
-// each test (as of 2026-11-28, Bun 1.4.4); only the machine's name was made neutral (`host`)
+// each test (as of 2026-11-28, Bun 1.4.4; the CI job's report on 2026-12-01); only the machine's
+// name was made neutral (`host`), and, in the CI job's report, GitHub's variables
 
 /**
  * The report of one file with every kind of failed test in it, and a passing, a skipped and a todo
@@ -191,6 +192,37 @@ export const PASSING = `<?xml version="1.0" encoding="UTF-8"?>
 <testsuites name="bun test" tests="1" assertions="1" failures="0" skipped="0" time="0.002637">
   <testsuite name="ok.spec.ts" file="ok.spec.ts" tests="1" assertions="1" failures="0" skipped="0" time="0.000164" hostname="host">
     <testcase name="fine" classname="" time="0.000031" file="ok.spec.ts" line="3" assertions="1" />
+  </testsuite>
+</testsuites>
+`;
+
+/**
+ * The report of a run in a CI job, two files, one with a failure in a describe: with GitHub's
+ * variables set (`GITHUB_SHA`, which a job always has, and `GITHUB_RUN_ID`, `GITHUB_SERVER_URL` and
+ * `GITHUB_REPOSITORY`), Bun opens each file's suite, and only a file's, with the job's address and
+ * the commit as `<properties>`. Written with those variables made neutral (`owner/repo`, run 1, a
+ * made-up commit). Its root says 3 tests and 1 failure.
+ */
+export const IN_CI = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="3" assertions="3" failures="1" skipped="0" time="0.005109">
+  <testsuite name="first.spec.ts" file="first.spec.ts" tests="2" assertions="2" failures="1" skipped="0" time="0.000976" hostname="host">
+    <properties>
+      <property name="ci" value="https://github.com/owner/repo/actions/runs/1" />
+      <property name="commit" value="0123456789abcdef0123456789abcdef01234567" />
+    </properties>
+    <testsuite name="outer" file="first.spec.ts" line="3" tests="2" assertions="2" failures="1" skipped="0" time="0" hostname="host">
+      <testcase name="passes" classname="outer" time="0.000022" file="first.spec.ts" line="4" assertions="1" />
+      <testcase name="fails" classname="outer" time="0.000097" file="first.spec.ts" line="5" assertions="1">
+        <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: 2&#10;Received: 1&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: 2&#10;Received: 1&#10;&#10;      at first.spec.ts:5:35&#10;</failure>
+      </testcase>
+    </testsuite>
+  </testsuite>
+  <testsuite name="second.spec.ts" file="second.spec.ts" tests="1" assertions="1" failures="0" skipped="0" time="0.000112" hostname="host">
+    <properties>
+      <property name="ci" value="https://github.com/owner/repo/actions/runs/1" />
+      <property name="commit" value="0123456789abcdef0123456789abcdef01234567" />
+    </properties>
+    <testcase name="passes" classname="" time="0.000007" file="second.spec.ts" line="3" assertions="1" />
   </testsuite>
 </testsuites>
 `;
