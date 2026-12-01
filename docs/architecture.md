@@ -53,7 +53,8 @@ src/
 ├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
-│                    are put together, and what a text tells of the dangers a file accepts
+│                    are put together, what a text tells of the dangers a file accepts, and the
+│                    comment's images (their table, and the address one is read from)
 ├── pipeline/        what `bfloo review` and `bfloo gate` share: options, repository, throwaway
 │                    database (given, or started with Docker), commits, the accepted dangers
 │                    read, the replay and its checklist, the judgment of its changes, refusals,
@@ -173,9 +174,22 @@ and write nothing otherwise.
 `packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
 (`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
-Action). `packages/eslint-config` is the lint every package starts from (`base.ts`, and the guides it
-holds: `areas.ts`, `entry-points.ts`, `test-only.ts`), and `packages/typescript-config` the two
-tsconfig bases every package extends (`tsconfig.base.json`, `tsconfig.node.json`).
+Action), and `comment-images.integration.spec.ts` (as of 2026-11-30), which holds the files of
+`assets/comment/` to the CLI's table of the comment's images (`COMMENT_IMAGES` of `report`): every
+row a file, every file a row, each file's size the row's, and each file an image whose title is the
+row's alternative text and that holds no script, `foreignObject` or reference to anything outside
+it.
+
+The folder `assets/comment/`, at the repository's root, holds the SVG files the pull request
+comment shows (the banners, the group titles' icons and the small icons). They are served from the
+repository, not written into the comment, so the comment holds only an address: it links each at
+the tag of the release that wrote it (`commentImageUrl`), and GitHub serves the files to every
+reader of a pull request, which is why the spec above holds them to no script and no external
+reference.
+
+`packages/eslint-config` is the lint every package starts from (`base.ts`, and the guides it holds:
+`areas.ts`, `entry-points.ts`, `test-only.ts`), and `packages/typescript-config` the two tsconfig
+bases every package extends (`tsconfig.base.json`, `tsconfig.node.json`).
 
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
@@ -483,6 +497,14 @@ this list: a change that adds, moves or removes a file updates it.
   labels of the schemas compared, the words of a typo and the headings of the references not
   checked, the image the config gave after the version (`replayedWords`' third argument) and
   `imageNotUsedWords`, with its `ImageNotUsedNote`) and
+  `types.ts` (as of 2026-11-30: `CommentImage`, one image of the comment: its file, size and
+  alternative text), `COMMENT_IMAGES` in `constants.ts` (the table of every image of the comment,
+  the files of `assets/comment/` at the repository's root: a banner for each outcome in a wide
+  and a narrow file, an icon for each group's title and a small icon for each severity, each
+  change type and the comparison), and `comment-image-url.ts` (`commentImageUrl`, the address an
+  image is read from: GitHub's raw address at the tag of the CLI's own release, `v<version>`, so a
+  comment an old release wrote never changes when the images do, and on `main` for a development
+  build; nothing in the comment uses them yet, as of 2026-11-30),
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
