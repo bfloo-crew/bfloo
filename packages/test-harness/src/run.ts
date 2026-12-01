@@ -25,7 +25,8 @@
 //    for TLS; in CI, the run fails instead;
 // 4. each pass runs `bun test` in lanes, each spec file in a fresh process state, a time limit of
 //    20 seconds a test, no `.env` file read, no libpq `PG*` variable, no `GITHUB_ACTIONS` (with it
-//    Bun prints a form of its own), and the harness's setup. It lists the files itself and passes
+//    Bun prints a form of its own), no `GIT_` variable (a git hook's would point the specs'
+//    repositories at its own), and the harness's setup. It lists the files itself and passes
 //    them as explicit paths. The quick lane comes first: every
 //    file that starts no container of its own, run together by worker processes (one per core, or
 //    BFLOO_TEST_WORKERS), with a stand-in `docker` first on the PATH that fails any spec running
@@ -98,7 +99,6 @@ import {
   BINARY_VARIABLE,
   CONTAINER_LANE,
   COUNT_ONLY_VARIABLE,
-  HARNESS_VARIABLE,
   imagesFrom,
   laneLineOf,
   laneOfPass,
@@ -134,6 +134,7 @@ import {
   waitUntilReady
 } from './runner/container.ts';
 import { type DockerGuard, makeDockerGuard, withFirstOnPath } from './runner/docker-guard.ts';
+import { testEnvironment } from './runner/environment.ts';
 import { writeFailuresJson } from './runner/failure-json.ts';
 import {
   commitOf,
@@ -311,20 +312,8 @@ const folder = process.cwd();
 // before it builds, pulls, starts a container or runs a test
 const countOnly = process.env[COUNT_ONLY_VARIABLE] === '1';
 
-// The environment the build and the tests get: this script's, marked as the harness's. libpq's PG*
-// variables are left out: pg reads PGSSLMODE, PGPASSWORD and the rest for any option a connection
-// isn't given, so a developer's own would change how the specs reach the server. So is GitHub's
-// GITHUB_ACTIONS: with it, Bun prints a form of its own (`::group::` headers, an `::error`
-// annotation repeating each error, `::endgroup::`), where verify and the failure log expect the
-// same output on every machine (as of 2026-11-27)
-const env: Record<string, string | undefined> = {
-  ...Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.startsWith('PG') && name !== 'GITHUB_ACTIONS'
-    )
-  ),
-  [HARNESS_VARIABLE]: '1'
-};
+// The environment the build and the tests get: this script's, as `testEnvironment` makes it
+const env = testEnvironment(process.env);
 
 // 0. What the run is asked to do, checked before anything starts: how many workers the quick lane
 // gets, which PostgreSQL majors it takes, which spec files the person's filters select, the lane

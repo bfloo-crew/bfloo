@@ -210,10 +210,12 @@ bun run verify types lint -q                        # only those checks, only th
 ```
 
 A package's `test` script is the harness's test script, never a bare `bun test`: it gives each
-spec file a fresh process state and keeps `.env` files, libpq's `PG*` variables and GitHub's
-`GITHUB_ACTIONS` out (with it Bun prints `::group::` and `::error` lines of its own, so the output
-is the same on every machine); in a package whose specs need them, it also builds the binary once
-and starts PostgreSQL once, before the first spec file
+spec file a fresh process state and keeps out `.env` files, libpq's `PG*` variables, GitHub's
+`GITHUB_ACTIONS` (with it Bun prints `::group::` and `::error` lines of its own, so the output is
+the same on every machine) and every `GIT_` variable (a git hook, such as the pre-push hook that
+runs `bun run verify`, exports `GIT_DIR` and its kin, which would send a spec's own temporary
+repository to the hook's; as of 2026-12-01); in a package whose specs need them, it also builds
+the binary once and starts PostgreSQL once, before the first spec file
 ([integration.md](integration.md#where-tests-live-and-run)). A bare `bun test` skips all of that;
 the PostgreSQL and binary specs notice and fail with one message saying so. `bun run verify` holds
 the rule (as of 2026-11-27): the Tests check fails before it counts or runs anything when a package
@@ -400,7 +402,9 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   for `verify` to read (below). The newest 20 runs stay, a log and its JSON together; older ones
   are removed. A JSON whose log is gone (it could not be written, or someone removed it) is a run
   of its own, kept or removed by its age by the same count, as is a log with no JSON. Only files
-  named as a run's are looked at. Outside a repository the folder is the package's own.
+  named as a run's are looked at. Outside a repository the folder is the package's own. The script
+  asks git for the root without its `GIT_` variables, so inside a git hook, which exports
+  `GIT_DIR`, the folder is still the repository root's, not the package's.
 - **The JSON of the failures.** `.test-failures/<the log's name, with .json>`, written for a failed
   run only, as the log is, and written apart from it: one that cannot be written is said, with
   why, and the other is still written and still noted in the progress file. It is plain JSON (every

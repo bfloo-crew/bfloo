@@ -38,10 +38,11 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
 - `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
 - `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
   harness's script (which the harness runs from its source, as it can't depend on itself), never a
-  bare `bun test`: it keeps `.env` files, libpq's `PG*` variables and GitHub's `GITHUB_ACTIONS`
-  (which makes Bun print a form of its own) out, runs each spec file in a fresh process state with
-  the harness's setup, in two lanes (the quick lane: every file that
-  starts no container of its own, together in worker processes, one per core or
+  bare `bun test`: it keeps `.env` files, libpq's `PG*` variables, GitHub's `GITHUB_ACTIONS`
+  (which makes Bun print a form of its own) and every `GIT_` variable (a git hook's `GIT_DIR`
+  would send a spec's own repository to the hook's) out, runs each spec file in a fresh process
+  state with the harness's setup, in two lanes (the quick lane: every file that starts no
+  container of its own, together in worker processes, one per core or
   `BFLOO_TEST_WORKERS`; `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major) picks the PostgreSQL
   majors; then the container lane: the `*.docker.spec.ts` files, one at a time; a
   stand-in `docker` first on the quick lane's `PATH` fails a spec that runs docker, saying to
