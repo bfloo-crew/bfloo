@@ -6,7 +6,7 @@ on every save. This page is how to write one here: what belongs in it, how to sh
 keep out. The other kinds of test, the question each answers, and which promises deserve a test
 (the refusals each command owes included) are in [the overview](README.md#what-we-test-and-why).
 
-Tests run on `bun test` (Bun 1.4.4 as of 2026-11-02), whose API is close to Vitest's and Jest's
+Tests run on `bun test` (Bun 1.4.5 as of 2026-12-01), whose API is close to Vitest's and Jest's
 but not the same: where it differs, this page says what to do instead.
 
 ## What a unit test may touch
