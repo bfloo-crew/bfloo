@@ -1,0 +1,186 @@
+# Proves the route a Windows user takes: the Linux binary, installed with install.sh inside WSL 2.
+# The `build` job makes the linux-x64 binary the way release.yml does (the pinned Bun of the
+# release table, its zip checked against the table's sha256), lays it out as a release's address
+# does (<folder>/<tag>/<file>, with SHA256SUMS and install.sh) and hands the folder over; the `wsl`
+# job, on GitHub's Windows runner, sets up WSL 2 with Ubuntu 24.04, runs install.sh there from that
+# folder (`file://`, as release.yml's verify jobs do) and runs the binary it installed. GitHub does
+# not document nested virtualisation for that runner, so each run is the proof (as of 2026-11-30).
+# The manual says Windows runs inside WSL 2 only because this has passed.
+#
+# Runs when what the route is made of changes (the install script, the release table and the
+# lister the build reads it through, the build script and its options; not the Bun pin in
+# package.json or the lockfile) or this file, and on demand: not on every pull request, as a Windows
+# minute costs more than a Linux one while the repository is private (as of 2026-11-30). It is its
+# own workflow because a path filter is per workflow, and ci.yml is one job on purpose. It reads
+# the repository and nothing else: no secret, no write permission, no release.
+name: WSL
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - install.sh
+      - packages/verify/src/release-targets.ts
+      - packages/verify/src/release-targets-list.ts
+      - packages/cli/scripts/**
+      - .github/workflows/wsl.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wsl-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version the binary prints, and the tag of the folder it is installed from: a release's tag
+  # is `v` and then the version, and install.sh accepts exactly the shape of one
+  VERSION: 0.0.0
+  TAG: v0.0.0
+
+jobs:
+  build:
+    name: Build the linux-x64 binary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # The only platform a Windows user needs, named here and not copied from the table: the
+      # table's own row is read below
+      PLATFORM: linux-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same Bun the repository pins (package.json), which runs the scripts of verify
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true # it would restore a Bun from a cache; this workflow restores none
+
+      - name: Install exactly what bun.lock says
+        env:
+          HUSKY: '0' # no git hooks on a runner
+        run: bun ci
+
+      # Bun's own zip for the platform, checked against the table's sha256 before it is opened.
+      # The binary is built on that Bun and not on the runner's, as the release's is
+      - name: Build the binary
+        run: |
+          set -euo pipefail
+          # 1. The platform's row of the release table, which must be there exactly once
+          bun packages/verify/src/release-targets-list.ts > "$RUNNER_TEMP/targets.tsv"
+          line=$(awk -F '\t' -v platform="$PLATFORM" '$1 == platform' "$RUNNER_TEMP/targets.tsv")
+          if [ "$(printf '%s\n' "$line" | grep -c .)" != 1 ]; then
+            echo "::error::The release table must have one row for $PLATFORM."
+            exit 1
+          fi
+          IFS=$'\t' read -r platform asset zip_url zip_sha256 folder target glibc <<< "$line"
+
+          # 2. The zip, its checksum, and the Bun executable inside it
+          mkdir -p "$RUNNER_TEMP/bun"
+          zip="$RUNNER_TEMP/bun/$platform.zip"
+          curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSL -o "$zip" "$zip_url"
+          echo "$zip_sha256  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/bun/$platform"
+          chmod +x "$RUNNER_TEMP/bun/$platform/$folder/bun"
+
+          # 3. The CLI compiled for the platform, with the version stamped into it
+          bun packages/cli/scripts/build.ts --version "$VERSION" --target "$target" \
+            --compile-executable-path "$RUNNER_TEMP/bun/$platform/$folder/bun" \
+            --outfile dist/bfloo
+
+          # 4. The release's layout: the archive holding the one file `bfloo`, install.sh, and
+          # SHA256SUMS over both, in a folder named for the tag
+          mkdir -p "feed/$TAG"
+          tar --owner=0 --group=0 --numeric-owner -czf "feed/$TAG/$asset" -C dist bfloo
+          if [ "$(tar -tzf "feed/$TAG/$asset")" != 'bfloo' ]; then
+            echo "::error::$asset must hold the one file bfloo."
+            exit 1
+          fi
+          cp install.sh "feed/$TAG/install.sh"
+          (cd "feed/$TAG" && sha256sum "$asset" install.sh > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Keep the folder for the Windows job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-feed
+          path: feed/
+          if-no-files-found: error
+          overwrite: true # a re-run of the whole run uploads the name again
+          retention-days: 1
+
+  wsl:
+    name: Install inside WSL 2
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    # It reads nothing of the repository: the artifact is its only input
+    permissions: {}
+    steps:
+      - name: Get the folder the build made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wsl-feed
+          path: ${{ runner.temp }}/feed
+
+      # Vampire/setup-wsl v7.2.0 (tagged 2026-10-14), pinned by its commit. It installs the
+      # distribution and writes the `wsl-bash` shell the steps below run in. curl is asked for
+      # because install.sh needs it, and the image need not have it
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: curl
+
+      # The distribution's version as WSL lists it, which must be 2, and the kernel's name, which
+      # WSL 2 gives as `...microsoft-standard-WSL2` and WSL 1 does not. The listing may come as
+      # UTF-16 (a NUL after each character) when WSL ignores WSL_UTF8, so NULs are stripped
+      - name: It is WSL 2
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = '1'
+          $listing = wsl -l -v | ForEach-Object { $_ -replace "`0", '' }
+          Write-Output $listing
+          $row = ($listing | Select-String 'Ubuntu-24.04') -join ''
+          if ($row -notmatch '\s2\s*$') { throw "Ubuntu-24.04 is not a WSL 2 distribution: $row" }
+          $kernel = (wsl --distribution Ubuntu-24.04 uname -r) -join ''
+          Write-Output "uname -r: $kernel"
+          if ($kernel -notmatch 'microsoft-standard-WSL2') { throw "The kernel is not WSL 2's: $kernel" }
+
+      # FEED is the folder as Windows has it; `/p` in WSLENV hands it to WSL as the path WSL sees
+      # it (/mnt/d/...), and TAG goes through as it is
+      - name: Install with install.sh, as a Windows user does
+        shell: wsl-bash {0}
+        env:
+          FEED: ${{ runner.temp }}\feed
+          WSLENV: FEED/p:TAG
+        run: |
+          # 1. The folder is one of the Windows drives, where the artifact was put
+          case "$FEED" in
+            /mnt/?/*) ;;
+            *)
+              echo "::error::The folder is '$FEED', which is not a path of a Windows drive."
+              exit 1
+              ;;
+          esac
+          ls -l "$FEED/$TAG"
+
+          # 2. The script of the release's folder, which downloads the archive from the same
+          # folder, checks it against SHA256SUMS and puts the binary in place
+          BFLOO_INSTALL_BASE_URL="file://$FEED" BFLOO_INSTALL_DIR="$HOME/bfloo-bin" \
+            sh "$FEED/$TAG/install.sh" --version "$TAG"
+
+      # An exact comparison: the version the binary was stamped with, and nothing more
+      - name: The binary prints its version and its help
+        shell: wsl-bash {0}
+        env:
+          WSLENV: VERSION
+        run: |
+          if [ "$("$HOME/bfloo-bin/bfloo" --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi
+          "$HOME/bfloo-bin/bfloo" --help > /dev/null

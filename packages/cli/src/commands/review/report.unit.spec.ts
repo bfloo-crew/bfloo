@@ -52,7 +52,7 @@ const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
 ];
 
 // The line after the findings, which says where each is told
@@ -241,7 +241,7 @@ describe('renderReview: the Schemas block', () => {
       schemas: {
         compared: ['public', 'app'],
         notCompared: ['auth', 'extensions', 'vault'],
-        inNoDatabase: []
+        notFound: []
       }
     });
 
@@ -259,7 +259,7 @@ describe('renderReview: the Schemas block', () => {
 
   test('marks a typo on its row, says it under the block with the link, and leaves the verdict and the counts', () => {
     const record = recordOf({
-      schemas: { compared: ['public', 'pubic'], notCompared: ['app'], inNoDatabase: ['pubic'] }
+      schemas: { compared: ['public'], notCompared: ['app'], notFound: ['pubic'] }
     });
 
     expect(linesOf(record).slice(0, 13)).toEqual([
@@ -969,15 +969,16 @@ describe('renderReview: the footer', () => {
   test('wraps the lines under themselves on a terminal 40 columns wide', () => {
     const lines = render(renderReview(recordOf(), {}), 0, 40).split('\n');
 
-    expect(lines.slice(-9)).toEqual([
+    expect(lines.slice(-10)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
       '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',
-      '  triggers, sequences, policies, roles,',
-      '  grants and rows.',
+      '  triggers, sequences, domains,',
+      '  composite types, range types,',
+      '  policies, roles, grants and rows.',
       ''
     ]);
   });
@@ -1010,6 +1011,27 @@ describe('renderReview: the footer', () => {
     );
     expect(shown(recordOf(), { record: 'record.json' })).toEndWith(
       ['', '  Wrote the record to record.json.', ''].join('\n')
+    );
+    expect(shown(recordOf(), { summary: 'out/summary.md' })).toEndWith(
+      ['', '  Wrote the summary to out/summary.md.', ''].join('\n')
+    );
+  });
+
+  test('says the three files in the order of the options: comment, summary, record', () => {
+    expect(
+      shown(recordOf(), {
+        comment: 'out/comment.md',
+        summary: 'out/summary.md',
+        record: 'record.json'
+      })
+    ).toEndWith(
+      [
+        '',
+        '  Wrote the comment to out/comment.md.',
+        '  Wrote the summary to out/summary.md.',
+        '  Wrote the record to record.json.',
+        ''
+      ].join('\n')
     );
   });
 

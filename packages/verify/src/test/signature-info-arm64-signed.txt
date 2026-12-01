@@ -1,0 +1,45 @@
+- path: signed-arm64
+  file_size: 88418112
+  file_sha256: 8ada9182896efd776500d69a4ee93a7aa3a854cc751c6618dac6621b032393fd
+  entity:
+    mach_o:
+      macho_linkedit_start_offset: 87457792 / 0x5368000
+      macho_signature_start_offset: 87726912 / 0x53a9b40
+      macho_signature_end_offset: 88412510 / 0x545115e
+      macho_linkedit_end_offset: 88418112 / 0x5452740
+      macho_end_offset: 88418112 / 0x5452740
+      linkedit_signature_start_offset: 269120 / 0x41b40
+      linkedit_signature_end_offset: 954718 / 0xe915e
+      linkedit_bytes_after_signature: 5602 / 0x15e2
+      signature:
+        superblob_length: 685598 / 0xa761e
+        blob_count: 3
+        blobs:
+        - slot: CodeDirectory (0)
+          magic: fade0c02
+          length: 685542
+          sha1: abfd585f6421d6d6427cae6b9d6e1b706e6274ae
+          sha256: 1fd1d1170acf17f89f312839a2a03abccc3bad809af85661b2bd1ee5447d972f
+        - slot: RequirementSet (2)
+          magic: fade0c01
+          length: 12
+          sha1: 3a75f6db058529148e14dd7ea1b4729cc09ec973
+          sha256: 987920904eab650e75788c054aa0b0524e6a80bfc71aa32df8d237a61743f986
+        - slot: CMS Signature (65536)
+          magic: fade0b01
+          length: 8
+          sha1: 2a7254313aa41796079bb0e9d0f044345f69f98b
+          sha256: e6c83bc98a10348492c7d4d2378a54572ef29e1a5692ccd02b5e29f4b762d6a0
+        code_directory:
+          version: '0x20400'
+          flags: CodeSignatureFlags(ADHOC)
+          identifier: com.bfloo.cli
+          digest_type: sha256
+          platform: 0
+          signed_entity_size: 87726912
+          executable_segment_flags: ExecutableSegmentFlags(MAIN_BINARY)
+          code_digests_count: 21418
+          slot_digests:
+          - 'Info (1): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'RequirementSet (2): 987920904eab650e75788c054aa0b0524e6a80bfc71aa32df8d237a61743f986'
+        cms: null

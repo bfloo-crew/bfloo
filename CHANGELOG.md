@@ -1,0 +1,29 @@
+# Changelog
+
+What changed in each release of the Bfloo CLI. There is one section for each version, newest first,
+headed `## <version> - <YYYY-MM-DD>`. A section says what the release adds, changes and removes, in
+words a user can read. A name that [the manual says a `0.x` release keeps](manual/cli/versioning.md)
+(an exit code, an input or output of the GitHub Action, a field of the JSON record) is never removed
+or renamed without a line here saying so. A release candidate has no section of its own: it uses
+the section of the version it is a candidate for. The release commit adds the date to the heading.
+
+## 0.1.0
+
+The first release of the Bfloo CLI, which reviews the database migrations of a pull request.
+
+- Five commands: `init` writes a project's `bfloo/config.yaml`, `env` shows where its variables
+  come from, `ping` checks that its databases can be reached, `review` replays a pull request's
+  migrations on a throwaway PostgreSQL and says which steps destroy data or make a busy table wait,
+  and `gate` blocks a deploy whose target has drifted from the commit deployed to it, or a danger
+  nothing accepts. Each prints text, or with `--json` a JSON document.
+- A GitHub Action, `Bfloo-App/bfloo`, that runs `bfloo review` on every pull request and comments
+  the result: the verdict, the changes grouped by kind with the SQL that makes each, and what was
+  and was not checked.
+- PostgreSQL 15, 16, 17 and 18.
+- Binaries for macOS (Apple silicon and Intel) and Linux (x86-64 and 64-bit ARM), and for Windows
+  inside WSL 2.
+- An install script, `install.sh`, that checks a download against the release's `SHA256SUMS` and
+  installs a given release with `--version`.
+- What the `0.x` releases keep, on
+  [one page of the manual](https://github.com/Bfloo-App/bfloo/blob/v0.1.0/manual/cli/versioning.md):
+  the exit codes, the Action's inputs and outputs and the fields of the JSON record.

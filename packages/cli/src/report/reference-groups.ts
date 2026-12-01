@@ -1,7 +1,8 @@
-// The references into schemas not compared, grouped as both texts show them (as of 2026-11-28): a
-// group for each schema they point into, the target's name split into parts as a tree, each part
-// holding the references onto it. The terminal's tree (`references-lines.ts`) and the pull request
-// comment's list (`references-markdown.ts`) are both drawn from these groups, so they never differ
+// The references into schemas not compared, grouped as the terminal shows them (as of 2026-11-28):
+// a group for each schema they point into, the target's name split into parts as a tree, each part
+// holding the references onto it. The terminal's tree (`references-lines.ts`) is drawn from these
+// groups; the pull request comment groups by the whole name of what is referred to
+// (`references-markdown.ts`, as of 2026-11-30) and orders the referrers as the tree does
 
 import type { RecordReference } from '../review/types.ts';
 import { REFERENCE_KINDS } from '../snapshot/constants.ts';
@@ -63,9 +64,16 @@ export function kindOf({ kind, from }: RecordReference): { words: string; name: 
   return { words: row.words, name: row.named ? from.name : null };
 }
 
-// Two references by what is drawn for them: the referrer's name, then the kind's words, then the
-// name that follows them, each in byte order, so the same references are drawn the same way
-function compareReferences(left: RecordReference, right: RecordReference): number {
+/**
+ * Orders two references by what is drawn for them: the referrer's name, then the kind's words,
+ * then the name that follows them, each in byte order, so the same references are drawn the same
+ * way (the terminal's tree and the comment's dropdown both sort with it).
+ *
+ * @param left - One reference.
+ * @param right - The other.
+ * @returns A negative number when `left` is drawn first, a positive when `right` is, else zero.
+ */
+export function compareReferences(left: RecordReference, right: RecordReference): number {
   const one = kindOf(left);
   const other = kindOf(right);
   return (

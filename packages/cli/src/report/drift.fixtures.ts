@@ -18,6 +18,7 @@ export function withConstraints(...constraints: SnapshotConstraint[]): Snapshot 
     name: 't',
     kind: 'table',
     partitionOf: null,
+    partitionKey: null,
     columns: [column('a')],
     constraints,
     indexes: [],

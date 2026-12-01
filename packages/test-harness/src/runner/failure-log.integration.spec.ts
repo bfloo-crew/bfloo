@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 
 import { createRepo, git } from '../git.ts';
+import { runProcess } from '../process.ts';
 import { tempFolder } from '../temp-folder.ts';
 import {
   commitOf,
@@ -241,6 +242,33 @@ describe('commitOf', () => {
 
   test('says unknown outside a repository', () => {
     expect(commitOf(tempFolder())).toBe('unknown, not a git repository');
+  });
+});
+
+describe('commitOf and rootOf, inside a git hook', () => {
+  test("answer of the folder asked about when the script's environment has a GIT_DIR of another repository", async () => {
+    // 1. A repository with a commit, a folder inside it, and another repository, the hook's
+    const repo = createRepo('asked');
+    git(repo, 'commit', '--allow-empty', '--message', 'first', '--no-gpg-sign');
+    mkdirSync(join(repo, 'packages', 'x'), { recursive: true });
+    const hook = createRepo('hook');
+
+    // 2. A child process that asks, started with the variable a hook exports: a child inherits the
+    // environment Bun started with, not later changes to `process.env` (Bun 1.4.4, as of
+    // 2026-12-01), so the variable is given at its start
+    const script =
+      `import { commitOf, rootOf } from ${JSON.stringify(join(import.meta.dirname, 'failure-log.ts'))};\n` +
+      `console.log(JSON.stringify([commitOf(${JSON.stringify(repo)}), rootOf(${JSON.stringify(join(repo, 'packages', 'x'))})]));\n`;
+    const run = await runProcess([process.execPath, '-e', script], {
+      cwd: tempFolder(),
+      env: { PATH: process.env.PATH ?? '', GIT_DIR: join(hook, '.git') }
+    });
+
+    // 3. The commit and the root are the asked folder's
+    expect(JSON.parse(run.stdout)).toEqual([
+      `${git(repo, 'rev-parse', '--short', 'HEAD').trim()}, clean`,
+      repo
+    ]);
   });
 });
 

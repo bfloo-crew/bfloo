@@ -19,6 +19,9 @@ const CATALOGS_NOT_READ: Record<string, readonly string[]> = {
   functions: ['pg_proc'],
   triggers: ['pg_trigger'],
   sequences: ['pg_sequence', 'pg_sequences'],
+  domains: ['typdefaultbin', 'typnotnull'],
+  composite_types: ["typtype = 'c'"],
+  range_types: ['pg_range', "typtype = 'r'"],
   policies: ['pg_policy', 'pg_policies'],
   roles: ['pg_roles', 'pg_authid', 'pg_auth_members'],
   grants: ['pg_default_acl', 'aclexplode', 'relacl'],
@@ -41,12 +44,15 @@ describe('what a snapshot reads and does not read', () => {
     ]);
   });
 
-  test('names the eight kinds of things it does not read, with their machine names', () => {
+  test('names the eleven kinds of things it does not read, with their machine names', () => {
     expect(SNAPSHOT_NOT_CHECKED.map((item) => item.name)).toEqual([
       'views',
       'functions',
       'triggers',
       'sequences',
+      'domains',
+      'composite_types',
+      'range_types',
       'policies',
       'roles',
       'grants',

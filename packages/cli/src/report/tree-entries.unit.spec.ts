@@ -8,7 +8,14 @@ import { asKey, asName, asPath } from '@bfloo/words';
 
 import type { Finding } from '../findings/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
-import { at, CHANGES, FINDINGS, found, foundEnum } from '../review/review.fixtures.ts';
+import {
+  at,
+  CHANGES,
+  FINDINGS,
+  found,
+  foundEnum,
+  recordChangeFor
+} from '../review/review.fixtures.ts';
 import type { AcceptedEntry, AcceptedWay, RecordFinding } from '../review/types.ts';
 import {
   changeEntries,
@@ -20,7 +27,13 @@ import {
 // A finding as a record holds it: with the words a person reads and the link, which these rows
 // do not use, and how it was accepted (not, unless said)
 function recordFinding(finding: Finding, accepted: AcceptedWay | null = null): RecordFinding {
-  return { ...finding, sentence: '', docs: '', accepted };
+  return {
+    ...finding,
+    changes: finding.changes.map(recordChangeFor),
+    sentence: '',
+    docs: '',
+    accepted
+  };
 }
 
 // The entry of the file that accepts a danger in these specs: new unless said

@@ -53,16 +53,16 @@ export function imageNotUsedLine(note: ImageNotUsedNote): Line {
  * bfloo/config.yaml but in none of the databases: check its spelling.`), then the link to the
  * config's page once, under them. They are outside the counts and leave the verdict as it is.
  *
- * @param inNoDatabase - The listed schemas that no database has (`RecordSchemas.inNoDatabase`).
+ * @param notFound - The listed schemas that no database has (`RecordSchemas.notFound`).
  * @returns The lines; none when every listed schema is in a database.
  */
-export function schemaTypoLines(inNoDatabase: readonly string[]): Line[] {
+export function schemaTypoLines(notFound: readonly string[]): Line[] {
   // 1. Nothing to say when every listed schema is somewhere
-  if (inNoDatabase.length === 0) return [];
+  if (notFound.length === 0) return [];
 
   // 2. A warning for each, then the link to the page that tells the config under them
   return [
-    ...inNoDatabase.map((name) => hung([mark('warn'), ' '], schemaTypoWords(name))),
+    ...notFound.map((name) => hung([mark('warn'), ' '], schemaTypoWords(name))),
     [' '.repeat(LINK_INDENT), urlLink(CONFIG_DOCS)]
   ];
 }

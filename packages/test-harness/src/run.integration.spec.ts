@@ -6,7 +6,8 @@
 // report each lane is asked for, its flags refused and its folder removed; and what the log says of
 // each lane's result (runner/lane-result.ts): failed tests, files that failed to load, files with
 // no tests, a lane with no report and one with a refused report; and the JSON of the run's failures
-// written beside the log (runner/failure-json.ts), with its progress line. No spec here
+// written beside the log (runner/failure-json.ts), with its progress line; and the environment the
+// tests get (no `GITHUB_ACTIONS`, no `GIT_` variable of a git hook). No spec here
 // starts a container, so it runs in the quick lane; the script's other behaviour is in
 // run.docker.spec.ts
 
@@ -590,6 +591,60 @@ describe("the test script, run with GitHub's GITHUB_ACTIONS in its environment",
       expect(output).toContain('breaks here');
       expect(output.match(/::(group|error|endgroup)/g)).toBeNull();
       expect(theLog(folder).match(/::(group|error|endgroup)/g)).toBeNull();
+    },
+    SLOW
+  );
+});
+
+// A spec that fails unless git, run in the project's folder, finds the project's own repository:
+// the project's folder with `.git`, whatever repository the script's environment pointed at
+const OWN_REPOSITORY_SPEC =
+  "import { expect, test } from 'bun:test';\n" +
+  "test('git finds the folder\\'s own repository', () => {\n" +
+  "  const run = Bun.spawnSync(['git', 'rev-parse', '--absolute-git-dir'], { cwd: process.cwd() });\n" +
+  "  expect(run.stdout.toString().trim()).toBe(process.cwd() + '/.git');\n" +
+  '});\n';
+
+// A spec that fails unless no `GIT_` variable reaches the tests
+const NO_GIT_VARIABLES_SPEC =
+  "import { expect, test } from 'bun:test';\n" +
+  "test('no GIT_ variable is set', () => {\n" +
+  "  expect(Object.keys(process.env).filter((name) => name.startsWith('GIT_'))).toEqual([]);\n" +
+  '});\n';
+
+describe("the test script, run inside a git hook, with git's variables in its environment", () => {
+  test(
+    "keeps them out of the tests, so a spec's git finds the folder's own repository",
+    async () => {
+      // 1. A project that is a repository, and another repository the hook's variables name
+      const folder = project({ 'src/a.unit.spec.ts': OWN_REPOSITORY_SPEC });
+      git(folder, 'init', '--quiet');
+      const hook = createRepo('hook');
+
+      // 2. The script run with the variables a hook exports, of the other repository
+      const run = await testScript(folder, [], {
+        GIT_DIR: join(hook, '.git'),
+        GIT_WORK_TREE: hook,
+        GIT_INDEX_FILE: join(hook, '.git', 'index')
+      });
+
+      expect(run.exitCode).toBe(0);
+    },
+    SLOW
+  );
+
+  test(
+    'keeps every GIT_ variable out of the tests, those that locate no repository too',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': NO_GIT_VARIABLES_SPEC });
+
+      const run = await testScript(folder, [], {
+        GIT_DIR: join(folder, '.git'),
+        GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z',
+        GIT_CONFIG_PARAMETERS: "'commit.gpgsign=false'"
+      });
+
+      expect(run.exitCode).toBe(0);
     },
     SLOW
   );

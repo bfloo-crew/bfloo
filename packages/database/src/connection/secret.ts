@@ -30,6 +30,15 @@ function patternOf(secret: string): string {
   return `${before}${escaped}${after}`;
 }
 
+// The mark that stands in the place of a secret
+const MASK = '***';
+
+// The password of anything shaped like a connection address, `scheme://user:password@`: the
+// scheme, the user (which may be empty) and its colon are kept, then the password up to the `@`,
+// which no space or `@` may be in. Held to the address's own shape, so a time (`12:30`) or a
+// port (`host:5432/db`) is not taken for one
+const URI_PASSWORD = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s@]+(?=@)/gu;
+
 /**
  * Hides secrets in text, each replaced by `***`: a secret of {@link LONG_SECRET} characters or
  * more wherever it appears; a shorter one only where it stands alone, with no letter or digit
@@ -43,6 +52,10 @@ function patternOf(secret: string): string {
  * password is given as written and, where an address holds it, percent-encoded
  * (`encodeURIComponent`): the caller lists both.
  *
+ * Whatever secrets are listed, the password of any address in the text is hidden too, as a tool
+ * may print the address of a database bfloo was not given: `scheme://user:password@host` becomes
+ * `scheme://user:***@host` (as of 2026-11-30).
+ *
  * @param text - The text, such as a library's message or a command's output.
  * @param secrets - What to hide.
  * @returns The text with each secret replaced by `***`; the same text when none is in it.
@@ -52,10 +65,13 @@ export function hideSecrets(text: string, secrets: readonly string[]): string {
   const present = [...new Set(secrets.filter((secret) => secret !== ''))].sort(
     (first, second) => second.length - first.length
   );
-  if (present.length === 0) {
-    return text;
-  }
 
   // 2. One pass over the text, any of them
-  return text.replace(new RegExp(present.map(patternOf).join('|'), 'gu'), '***');
+  const hidden =
+    present.length === 0
+      ? text
+      : text.replace(new RegExp(present.map(patternOf).join('|'), 'gu'), MASK);
+
+  // 3. The password of any address left, which is none of the secrets listed
+  return hidden.replace(URI_PASSWORD, `$1${MASK}`);
 }

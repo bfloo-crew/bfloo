@@ -83,7 +83,8 @@ review compares the base and the head on one database, so it can use them.
 A snapshot does not read:
 
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
-- Views, functions, triggers, sequences, row-security policies, roles and grants.
+- Views, functions, triggers, sequences, domains, composite types, range types, row-security
+  policies, roles and grants.
 - Schemas the config does not list, and all that is in them, so a platform's own schemas never
   show as a change or as drift. The snapshot knows their names, which the report's `Schemas` block
   lists as not compared and the record as `not_compared`
@@ -98,7 +99,8 @@ nothing of it. A review that finds nothing says so only for what was checked
 line apart and in this order: the line that names the PostgreSQL the migrations were replayed on,
 the references not checked (when there are any), a line for each table left out (when there are
 any), and the two dim lines `Checked:` and `Not checked:`. The pull request comment has the two
-lists in one line in italics under the counts, the version as its last sentence. The record holds
+lists as the parts `Checked` and `Not checked` of its last dropdown, `What was checked`, one kind a
+line, and the version in that dropdown's closed line and in `How it was run`. The record holds
 them as `checked` and `not_checked`, each a list of names that do not change
 ([JSON output](json.md)), with the version as `engine_version`. A report that has no references
 and leaves no table out ends:
@@ -107,7 +109,7 @@ and leaves no table out ends:
 Replayed on PostgreSQL 16.15.
 
 Checked: tables, columns, constraints, indexes and enum types.
-Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
 ```
 
 ### References into schemas not compared

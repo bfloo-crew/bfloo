@@ -315,7 +315,7 @@ const MIGRATION_BY_IDS = [
   },
   { type: 'table-removed', table: AUDIT_ENTRIES, tableKind: 'table' },
   { type: 'table-added', table: AUDIT_ENTRIES, tableKind: 'partitioned' },
-  { type: 'table-added', table: AUDIT_ENTRIES_2026, tableKind: 'table' },
+  { type: 'table-added', table: AUDIT_ENTRIES_2026, tableKind: 'table', parent: AUDIT_ENTRIES },
   { type: 'table-removed', table: DELIVERY_NOTES, tableKind: 'table' },
   {
     type: 'column-changed',
@@ -524,7 +524,7 @@ const MIGRATION_BY_IDS = [
   },
   { type: 'partition-attached', table: SCANS_2026_09, parent: SCANS, bound: SCANS_2026_09_BOUND },
   { type: 'partition-detached', table: SCANS_2026_11, parent: SCANS },
-  { type: 'table-added', table: SCANS_2026_12, tableKind: 'table' },
+  { type: 'table-added', table: SCANS_2026_12, tableKind: 'table', parent: SCANS },
   { type: 'table-added', table: SERVICE_AREAS, tableKind: 'table' },
   {
     type: 'column-changed',
@@ -874,7 +874,7 @@ const MIGRATION_BY_NAME = [
     }),
     fields: ['definition']
   },
-  { type: 'table-added', table: AUDIT_ENTRIES_2026, tableKind: 'table' },
+  { type: 'table-added', table: AUDIT_ENTRIES_2026, tableKind: 'table', parent: AUDIT_ENTRIES },
   { type: 'table-removed', table: CUSTOMERS, tableKind: 'table' },
   { type: 'table-removed', table: DELIVERY_NOTES, tableKind: 'table' },
   {
@@ -1160,7 +1160,7 @@ const MIGRATION_BY_NAME = [
   },
   { type: 'partition-attached', table: SCANS_2026_09, parent: SCANS, bound: SCANS_2026_09_BOUND },
   { type: 'partition-detached', table: SCANS_2026_11, parent: SCANS },
-  { type: 'table-added', table: SCANS_2026_12, tableKind: 'table' },
+  { type: 'table-added', table: SCANS_2026_12, tableKind: 'table', parent: SCANS },
   { type: 'table-added', table: SERVICE_AREAS, tableKind: 'table' },
   {
     type: 'column-changed',

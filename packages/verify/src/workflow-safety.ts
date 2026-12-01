@@ -4,7 +4,8 @@
 // it. The pin keeps a moved tag from turning an action into someone else's code; the script rule
 // is GitHub's guidance on script injection (a branch name or an input becomes shell). The rules
 // are pure, judging a parsed file and its text; its unit and integration specs hold them to
-// examples and to the repository's own files
+// examples and to the repository's own files. The release workflow has rules of its own
+// (release-workflow.ts), on top of these
 
 // A step's `uses:` that is pinned: owner/repo (with an optional path), `@`, and a 40-character
 // lowercase hexadecimal commit hash
@@ -22,6 +23,9 @@ const VERSION_COMMENT = /#\s*v\d/;
 // branch's name), and a step's output (which may derive from any). None may sit inside a script
 const UNTRUSTED_EXPRESSION =
   /\$\{\{\s*(?:inputs\.|github\.event|github\.head_ref|github\.ref_name|github\.ref\b|steps\.)/;
+
+// A workflow file's name, in either of the two spellings GitHub reads
+const WORKFLOW_NAME = /\.ya?ml$/;
 
 // Whether a value is an object or an array: something with entries to look inside
 function isContainer(value: unknown): value is object {
@@ -87,4 +91,28 @@ export function workflowProblems(parsed: unknown, text: string): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * Picks the workflow files out of a folder's file names: GitHub reads a workflow spelled `.yml`
+ * or `.yaml`, so the safety rules must be held over both.
+ *
+ * @param names - The file names in `.github/workflows`.
+ * @returns The names that are workflows, in the order given.
+ */
+export function workflowFileNames(names: readonly string[]): string[] {
+  return names.filter((name) => WORKFLOW_NAME.test(name));
+}
+
+/**
+ * Checks that every workflow is spelled `.yml`, the one spelling this repository uses, so a
+ * discovery by name never has to guess and a rule cannot miss a file for its spelling.
+ *
+ * @param names - The file names in `.github/workflows`.
+ * @returns One problem for each name ending in `.yaml`; none when every workflow is `.yml`.
+ */
+export function workflowNameProblems(names: readonly string[]): string[] {
+  return workflowFileNames(names)
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => `${name} is spelled .yaml: this repository spells a workflow .yml`);
 }

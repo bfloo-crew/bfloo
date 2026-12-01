@@ -7,10 +7,16 @@ import { inlineCode } from './inline-code.ts';
 // The schema `public.` is left off a name: a team writes `users`, not `public.users`
 const DEFAULT_NAMESPACE = 'public';
 
-// A schema, table or column name as a person writes it in SQL where it holds a dot: in double
-// quotes, inner quotes doubled, so `"audit.events"` is told from `audit.events`. Any other name is
-// left as it is.
-function identifierText(part: string): string {
+/**
+ * Writes a schema, table or column name as a person writes it in SQL where it holds a dot: in
+ * double quotes, inner quotes doubled, so `"audit.events"` is told from `audit.events`. Any other
+ * name is left as it is. The comment's items, which name a table without its schema (as of
+ * 2026-11-30), write the table's own name with it.
+ *
+ * @param part - The name.
+ * @returns The plain text, not yet in a code span.
+ */
+export function identifierText(part: string): string {
   return part.includes('.') ? `"${part.replaceAll('"', '""')}"` : part;
 }
 

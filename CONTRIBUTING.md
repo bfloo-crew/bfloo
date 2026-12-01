@@ -111,8 +111,9 @@ tree of its own in `~/.cache/bfloo-dev` and never in a folder it runs, and keeps
 used (about 440 MB at most). What it prints of its own goes to stderr, only when it builds, and
 only on a terminal; stdout, the exit codes, Ctrl+C and piped input are `bfloo`'s own, because the
 installed script replaces itself with the binary. When it cannot run the CLI it says why and exits
-125, never one of the CLI's own 0 to 4. Every build says `0.0.0-dev` for `--version`, so `which`
-is how you tell them apart.
+125, never one of the CLI's own 0 to 4. Every build it makes says `0.0.0-dev` for
+`--version`, as it stamps no version (only `scripts/build.ts --version` does, for a release),
+so `which` is how you tell them apart.
 
 The installed command is a copy of the launcher, bundled: checking out another branch never
 breaks it. After pulling a change to `bfloo-dev` itself, `bun run dev-cli install` again;

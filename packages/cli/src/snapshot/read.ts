@@ -268,6 +268,7 @@ export async function readSnapshotIn(
       name: row.name,
       kind: row.relkind === 'p' ? 'partitioned' : 'table',
       partitionOf: parentOf(row),
+      partitionKey: row.partition_key,
       columns: byTable.get(oid) ?? [],
       constraints: constraintsByTable.get(oid) ?? [],
       indexes: indexesByTable.get(oid) ?? [],

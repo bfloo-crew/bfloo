@@ -19,6 +19,9 @@ lists different schemas for its databases does too, unless the `database` input 
 On each run, in your job:
 
 1. It builds the Bfloo CLI from the Action's own code (the version you name in `uses:`).
+   When you name a release's tag (`uses: Bfloo-App/bfloo@v0.1.0`) the Bfloo CLI it builds is that
+   release's version, which "How it was run" in the comment names and which the comment's images
+   are read at; for a branch or a commit it is a development build.
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
    the review replays on (16 unless the config or the `engine-version` input says another),
    reachable from the runner only, with a password made for the run, and removes it when the review
@@ -32,8 +35,9 @@ On each run, in your job:
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary, and as a JSON record, and fails the job when a finding is a `danger` no entry
-   accepts. The dangers are the steps that lose data or can fail a deploy:
+   the job summary (the comment's whole text, which the comment is cut to fit; the summary is cut
+   only past the 1 MiB GitHub takes from a step), and as a JSON
+   record, and fails the job when a finding is a `danger` no entry accepts. The dangers are the steps that lose data or can fail a deploy:
    [Findings](findings.md) lists them all, with the safe way to write each step. Constraint, index
    and partition changes are warnings or notes, never dangers: see [Findings](findings.md).
 
@@ -42,43 +46,47 @@ On each run, in your job:
 
 ## What the comment looks like
 
-The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
-verdict as a heading, the two sides compared, the schemas compared and the ones not, the counts as
-a table, a line in italics saying what was checked and what was not and which PostgreSQL the
-migrations were replayed on, the findings under the table each is about, what to do next with the
-entry to paste, and, when the pull request adds references into schemas not compared, those in a
-folded block ([References not checked](review.md#references-not-checked)), then every change in a
-folded block and, when tables were left out of the comparison, `Tables not compared` in another.
-For a pull request that drops a column:
+The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes (the
+job summary is the same text, whole unless it is over the 1 MiB GitHub takes from a step, which
+`--summary` writes): a
+banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
+warning box when the config lists a schema no migration makes or the pull request moves a git
+submodule, the findings and the changes in groups (Dangers, Warnings, Notes, then Removed,
+Changed and Added), each numbered and under the schema it is in, what to do next with the entries
+to copy folded away, and below a rule three closed dropdowns: the Equivalent SQL of every change,
+in an order that runs; when the pull request adds references into schemas not compared, those,
+grouped by what they refer to ([References not checked](review.md#references-not-checked)); and
+"What was checked", which says what was and was not compared, how many references and which tables
+were left out, what a pass speaks for and how the review was run (the PostgreSQL, the image, the
+two commits and the Bfloo CLI's version). The Action gives the Bfloo CLI the pull request's head
+and base branch names and the repository's address (`--head-branch`, `--base-branch` and
+`--repository-url`), which the compared line names and links; the address only when it is a plain
+`http` or `https` address, and the head branch only when it is in your repository, so the line
+never links a page that is not there (it shows the head's commit then). For a pull request that
+drops a column:
 
 ````text
 <!-- bfloo:review -->
-## ❌ bfloo review: failed: 1 danger blocks this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
-`main` c0606e7 → `drop-nickname` a07a26e
+**Failed:** 1 danger blocks this pull request.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
-_Schemas not compared (1): `drizzle`_
+#### Changes to `public` schema
 
-| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
-| ------- | ---------- | ----------- | -------- |
-| 1       | 1          | 0           | 0        |
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
-### `users`
-
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
-
-**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
+<details>
+<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
 
 ```yaml
 dangers:
+  # Danger 1
   - code: column-dropped
     schema: public
     table: users
@@ -86,70 +94,164 @@ dangers:
     reason: <why it is safe>
 ```
 
-[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
+</details>
+
+---
 
 <details>
-<summary>All changes (1)</summary>
+<summary>Equivalent SQL</summary>
 
-### `users`
+```sql
+-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.
+-- These are not the statements the migrations ran.
 
-- `-` **`nickname`**: column removed
+-- Danger 1
+ALTER TABLE public.users DROP COLUMN nickname;
+```
+
+</details>
+
+<details>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+
+#### 1 schema compared
+
+- `public`
+
+#### 1 schema not compared
+
+- `drizzle`
+
+#### Checked
+
+- tables
+- columns
+- constraints
+- indexes
+- enum types
+
+#### Not checked
+
+- views
+- functions
+- triggers
+- sequences
+- domains
+- composite types
+- range types
+- policies
+- roles
+- grants
+- rows
+
+#### How it was run
+
+- PostgreSQL 16.15, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
+- Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
+- Bfloo CLI 0.1.0
 
 </details>
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text.
+push edits the one comment. The job summary holds the same text, whole (GitHub takes at most 1 MiB from a step: past that
+the summary is cut the same way, each cut list ending `and 12 more` with no link): a comment that
+is too long for GitHub is cut from its end, each list it cuts ending with the number it leaves out and a link to
+the run's job summary, where the rest is
+([when the comment is too long](review.md#when-the-comment-is-too-long)). The images are read from
+this repository, at the tag of the release the Action runs; where they do not load (a reader who
+cannot see this repository), the sentence under the banner says the verdict in words.
 
 A pull request can accept a danger itself, by adding an entry to `bfloo/accepted-dangers.yaml`, and
 the entry above is what to add. The Action reads the file as the pull request's head commit holds
 it, so a pull request that adds the entry passes, the check green and the `outcome` output
 `passed`, and the comment shows each accepted danger with the entry's file, its line and its
 reason, for whoever reviews the pull request to approve. An entry that the file at the merge base
-already holds is not new: its bullet says `accepted earlier in`, the line about what this pull
-request accepts counts only the new entries (and is left out when there is none), and a line of its
-own says how many dangers are accepted by an entry from before the pull request, so the reviewer
-checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
+already holds is not new: its line says `Accepted earlier, by an entry from before this pull
+request`, the sentence under the banner says so too, the line about what this pull request accepts
+counts only the new entries (and is left out when there is none), and a line of its own says how
+many dangers are accepted by an entry from before the pull request, so the reviewer checks that
+the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
 
-```text
+````text
 <!-- bfloo:review -->
-## ⚠️ bfloo review: passed: 1 danger accepted
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted.svg" width="720" height="48" alt="bfloo review passed with dangers accepted"></picture>
 
-`main` c0606e7 → `drop-nickname` 84f4dfd
+**Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger, 1 accepted
 
-_Schemas not compared (1): `drizzle`_
+#### Changes to `public` schema
 
-| Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
-| ------- | -------------- | ----------- | -------- |
-| 1       | 1 (1 accepted) | 0           | 0        |
-
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
-
-### `users`
-
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
-  accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the
-  archive first.”
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+   - Accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the archive first.”
 
 **This pull request accepts 1 danger.** Approve it only if each reason holds.
 
+---
+
 <details>
-<summary>All changes (1)</summary>
+<summary>Equivalent SQL</summary>
 
-### `users`
+```sql
+-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.
+-- These are not the statements the migrations ran.
 
-- `-` **`nickname`**: column removed
-
-</details>
+-- Danger 1
+ALTER TABLE public.users DROP COLUMN nickname;
 ```
 
-The heading's mark is `⚠️`, not `✅`, as a pass someone should know the cost of. A reason is text a
+</details>
+
+<details>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+
+#### 1 schema compared
+
+- `public`
+
+#### 1 schema not compared
+
+- `drizzle`
+
+#### Checked
+
+- tables
+- columns
+- constraints
+- indexes
+- enum types
+
+#### Not checked
+
+- views
+- functions
+- triggers
+- sequences
+- domains
+- composite types
+- range types
+- policies
+- roles
+- grants
+- rows
+
+#### How it was run
+
+- PostgreSQL 16.15, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
+- Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
+- Bfloo CLI 0.1.0
+
+</details>
+````
+
+The banner is amber with an exclamation mark, not the green tick of a pass, as a pass someone should know the cost of. A reason is text a
 person wrote, so the comment shows it literally: it can't add a heading, a link or a mention (an
 `@name` is kept in a code span, so it pings no one). A danger that no entry accepts still fails the
 check, and the comment gives its entry to paste. For a project with several databases, the
@@ -157,22 +259,52 @@ check, and the comment gives its entry to paste. For a project with several data
 accept a danger. [Accepted dangers](accepted-dangers.md) tells the file in full, and how to make
 GitHub's review approve it.
 
-When the review could not be made, the comment is this instead, with what the Bfloo CLI printed in
-a block (here a `--base` that names no commit):
+When the review could not run, the comment is this instead: a grey banner, a sentence that says
+what failed and at which commit, what was compared, the facts of the failure, the next step, and
+the end of what the command printed in a closed dropdown (here a migrate command that failed at
+the head):
 
 ````text
 <!-- bfloo:review -->
-## ⚠️ bfloo review: could not review this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
+
+**Could not review:** the migrate command failed at the head commit, [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256).
+
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+
+- Command: `npx prisma migrate deploy`
+- Ended: exit code 1
+
+**Next:** run the command in a clean checkout of `f1e6839` to see why.
+
+<details>
+<summary>The last 2 lines it printed</summary>
 
 ```text
-✗ bfloo review could not be made: 'nope' names no commit here
-
-  ref      nope
-  option   --base
-
-  Next: git branch -a lists the branches, git log the commits.
+Error: P3009 migrate found failed migrations in the target database
+Migration `20261130_drop_nickname` failed to apply cleanly
 ```
+
+</details>
 ````
+
+The Bfloo CLI writes this itself from the moment it has found the two commits, for whatever stops
+the review after that: the install or migrate command failing or running past its time limit, a
+migrate command that makes no tables, Docker or the throwaway database, the database you gave, a
+`bfloo/accepted-dangers.yaml` that breaks a rule. The list holds what the error says (the command
+and how it ended, why, the image, the database's address with its password blanked), the next
+step is the error's own, and the dropdown holds the last lines the command printed, the
+password of the database and of any address in them replaced with `***`. The job summary holds the
+same text.
+
+For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
+Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
+starting the throwaway database) the Action writes the same form itself: the grey banner, a
+sentence that names the step that failed, a link to the run's log and, when the Bfloo CLI printed
+something, the last 40 lines of it in the dropdown, with the password of any address of the form
+`scheme://user:password@` replaced with `***`. In the case of a step before the review there is
+nothing to print, so there is no dropdown. The banner is read at the tag of the release the Action
+is used at (`uses: Bfloo-App/bfloo@v0.1.0`), and on `main` when it is used at a branch or a commit.
 
 The Bfloo CLI sees only the database's structure at the merge base and at the head, so a migration
 done in two steps is told as one change: see
@@ -188,7 +320,7 @@ rows.
 Name the major in the workflow:
 
 ```yaml
-- uses: Bfloo-App/bfloo@<commit hash> # the commit you pin
+- uses: Bfloo-App/bfloo@v0.1.0
   with:
     migrate: npx prisma migrate deploy
     install: npm ci
@@ -219,7 +351,7 @@ jobs:
           fetch-depth: 0 # the base commit's history is needed
           persist-credentials: false
 
-      - uses: Bfloo-App/bfloo@<commit hash> # the commit you pin
+      - uses: Bfloo-App/bfloo@v0.1.0
         id: bfloo
         with:
           migrate: npx prisma migrate deploy
@@ -227,15 +359,20 @@ jobs:
 ```
 
 Prisma reads `DATABASE_URL`, the Action's default `url-variable`. A tool that reads another
-variable names it in `url-variable`. Pin the Action as you pin any other: by the full commit hash,
-with a note of what it is in a comment.
+variable names it in `url-variable`. For a migrate command that is not Prisma's, or a Prisma 8
+project, see [the migrate command](migrate-command.md).
 
-> **Note:** Nothing is released yet, and the repository is private (see [Install](install.md)).
-> The line `uses: Bfloo-App/bfloo@<commit hash>` works only in a workflow that GitHub lets read the
-> repository, and there is no version to pin, only a commit.
+## Pinning the Action
 
-For a migrate command that is not Prisma's, or a Prisma 8 project, see
-[the migrate command](migrate-command.md).
+Pin the Action to a release's tag, `uses: Bfloo-App/bfloo@v0.1.0`. A release's tag never moves, so
+a pinned tag is as safe as a commit. The full hash of a commit works too, with a note of what it is
+in a comment (`uses: Bfloo-App/bfloo@<commit hash> # v0.1.0`). There is no moving tag such as `@v0`:
+what `0.x` keeps can change in a `0.x.0` release, so each release is named whole
+([what each version keeps](versioning.md)).
+
+The Action builds the Bfloo CLI from its own checkout, so the version in `uses:` is the code that
+runs. The `bfloo` binary a release ships is a separate thing (see [Install](install.md)); the Action
+does not download it.
 
 ## Making it a required check
 
@@ -250,10 +387,16 @@ fetched, a time limit passed, a database that could not be reached). The job end
 code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
 apart too: a migration with a danger nothing accepts ends with code 1 and `failed`; a review that could not be made
 ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
-For a problem, the comment's heading reads "bfloo review: could not review this pull request" and
-it shows the last lines of what the Bfloo CLI said, which end with its next step; it replaces the
-comment an earlier run left, so a stale "passed" never stays beside a red check. The whole message
-is in the log of the "Review the migrations" step.
+For a problem, the comment's banner is grey and reads "bfloo review could not run", its sentence
+starts "Could not review:", and it shows the next step or the last lines of what the Bfloo CLI
+said, which end with its next step. It replaces the comment an earlier run left, so a stale
+"passed" never stays beside a red check, and that holds for a step before the review that fails
+too (setting up Bun, building the Bfloo CLI, starting the throwaway database): a last step of the
+Action, which runs after a failure, replaces the earlier comment, or posts one when there is none,
+if this run left none. It does so on a pull request of the repository with `comment` left `true`,
+and not for a fork's pull request, whose token cannot write, nor for a run that was cancelled (a
+newer run, with `cancel-in-progress`, may already have posted its own). The whole message is in the log of the
+"Review the migrations" step.
 
 The Action can be used more than once in a job (two migration tools, two folders): each use gets
 its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the
@@ -264,7 +407,9 @@ database you provide yourself through that variable is left alone.
 
 A pull request from a fork gets a token that cannot write, so the Action posts no comment. It
 still runs, writes the review in the job summary, and fails the job on a danger nothing accepts. Nothing else
-changes, but note that the fork's migrations are code that runs in your job (see below).
+changes, but note that the fork's migrations are code that runs in your job (see below), and that the
+summary's compared line shows the head's commit, as a link to it, where it would name your own
+head branch.
 
 ## Inputs
 
@@ -359,4 +504,5 @@ What your migrate command must do is on [its own page](migrate-command.md).
   database.
 - [Findings](findings.md), every finding the comment can hold.
 - [Exit codes](exit-codes.md) and [JSON output](json.md).
+- [What each version keeps](versioning.md), and how to pin the Action.
 - [How it works](how-it-works.md).

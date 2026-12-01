@@ -3,7 +3,8 @@
 // `commitOf`: the commit a ref names; `mergeBaseOf`: where one commit branched off another;
 // `isShallow`: whether a clone lacks history; `currentBranchOf`: the branch `HEAD` is on; and
 // `showFile`: a file's text at a commit, and its absence told from a failure; and
-// `differsFromCommit`: whether a file of the working folder differs from a commit's
+// `differsFromCommit`: whether a file of the working folder differs from a commit's; and
+// `submodulesAt`: the submodules a commit's tree holds (as of 2026-11-30)
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,7 +20,8 @@ import {
   gitRoot,
   isShallow,
   mergeBaseOf,
-  showFile
+  showFile,
+  submodulesAt
 } from './git.ts';
 
 // A repository whose files hold these texts, by their paths from its root
@@ -503,5 +505,56 @@ describe('differsFromCommit', () => {
     const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
 
     expect(differsFromCommit(repo, commit, PATH, { PATH: tempFolder() })).toBeUndefined();
+  });
+});
+
+describe('submodulesAt', () => {
+  // A repository with a file, a submodule's gitlink at each path given (the commit of one digit),
+  // all committed: the repository and the commit
+  function withSubmodules(at: Readonly<Record<string, string>>) {
+    const repo = repoWith({ 'a.txt': 'a\n' });
+    git(repo, 'add', '-A');
+    for (const [path, digit] of Object.entries(at)) {
+      git(repo, 'update-index', '--add', '--cacheinfo', `160000,${digit.repeat(40)},${path}`);
+    }
+    git(repo, 'commit', '-q', '-m', 'one');
+    return { repo, commit: commitOf(repo, 'main', gitEnvironment()) ?? '' };
+  }
+
+  test('maps each submodule of the tree, at any depth, to the commit it is at', () => {
+    const { repo, commit } = withSubmodules({ lib: '1', 'deep/er/vendor': '2' });
+
+    const found = submodulesAt(repo, commit, gitEnvironment());
+
+    expect([...(found ?? [])]).toEqual([
+      ['deep/er/vendor', '2'.repeat(40)],
+      ['lib', '1'.repeat(40)]
+    ]);
+  });
+
+  test('keeps a path with a quote, a space or a non-ASCII letter as it is', () => {
+    const { repo, commit } = withSubmodules({ 'my "lib" ü': '3' });
+
+    expect(submodulesAt(repo, commit, gitEnvironment())?.get('my "lib" ü')).toBe('3'.repeat(40));
+  });
+
+  test('gives an empty map for a tree with none, whatever files it holds', () => {
+    const { repo, commit } = withSubmodules({});
+
+    expect(submodulesAt(repo, commit, gitEnvironment())?.size).toBe(0);
+  });
+
+  test('gives nothing outside a repository, for a commit it lacks or reads as an option', () => {
+    const { repo } = withSubmodules({ lib: '1' });
+
+    expect(submodulesAt(tempFolder(), 'a'.repeat(40), gitEnvironment())).toBeUndefined();
+    expect(submodulesAt(repo, 'a'.repeat(40), gitEnvironment())).toBeUndefined();
+    expect(submodulesAt(repo, '--all', gitEnvironment())).toBeUndefined();
+  });
+
+  test('gives nothing when git is not on the PATH', () => {
+    const { repo, commit } = withSubmodules({ lib: '1' });
+
+    expect(submodulesAt(repo, commit, { PATH: tempFolder() })).toBeUndefined();
   });
 });

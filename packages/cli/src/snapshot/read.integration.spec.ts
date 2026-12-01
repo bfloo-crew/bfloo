@@ -315,6 +315,7 @@ describePostgres(
           name: 'kinds',
           kind: 'table',
           partitionOf: null,
+          partitionKey: null,
           columns: [
             column(1, 'a', 'integer'),
             column(2, 'b', 'bigint'),
@@ -1430,6 +1431,24 @@ describePostgres(
             'FOR VALUES WITH (modulus 4, remainder 0)',
             'DEFAULT'
           ]);
+        });
+
+        test('reads how a partitioned table is split as PostgreSQL prints it, and none for any other', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE TABLE by_range (id int, at date) PARTITION BY RANGE (id, at);
+          CREATE TABLE by_list (k text) PARTITION BY LIST (lower(k));
+          CREATE TABLE by_hash (id int) PARTITION BY HASH (id);
+          CREATE TABLE by_hash_1 PARTITION OF by_hash FOR VALUES WITH (MODULUS 4, REMAINDER 0)
+            PARTITION BY LIST (id);
+          CREATE TABLE plain (id int)`);
+
+          const snapshot = await snapshotOf(connection);
+
+          expect(
+            ['by_range', 'by_list', 'by_hash', 'by_hash_1', 'plain'].map(
+              (name) => tableNamed(snapshot, name).partitionKey
+            )
+          ).toEqual(['RANGE (id, at)', 'LIST (lower(k))', 'HASH (id)', 'LIST (id)', null]);
         });
 
         test('prints the bounds of a range of dates as under the defaults, whatever the database’s DateStyle', async () => {

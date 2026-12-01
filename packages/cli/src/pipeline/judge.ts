@@ -11,17 +11,23 @@ import { diffSnapshots } from '../diff/compare.ts';
 import type { Change } from '../diff/types.ts';
 import { findingsOf } from '../findings/rules.ts';
 import type { Finding } from '../findings/types.ts';
-import type { Outcome } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
 import type { Replayed } from '../replay/types.ts';
+import type { RunSnapshots } from '../review/types.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import type { Checklist } from './checklist.ts';
 import { replayImageOf } from './expected-major.ts';
 import type { PipelineOptions } from './options.ts';
-import { refusal } from './refusal.ts';
+import { refused } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
 import { type LockTaker, type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
-import type { EnvironmentGiven, ReplayExpectation, ReplayNames, RunCommand } from './types.ts';
+import type {
+  EnvironmentGiven,
+  Refused,
+  ReplayExpectation,
+  ReplayNames,
+  RunCommand
+} from './types.ts';
 
 // How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
 // from it because `pipeline` may not import `review`, where `MatchKind` is declared (the table in
@@ -34,6 +40,8 @@ export interface Judged extends Acceptance {
   engineVersion: string;
   /** What the head's migrations changed, from the database after the base to after the head. */
   changes: Change[];
+  /** The two snapshots the changes were diffed from, which the record writes their SQL with. */
+  snapshots: RunSnapshots;
   /** The destructive and risky steps among them. */
   findings: Finding[];
   /** The tables the snapshot at the base leaves out. */
@@ -90,8 +98,8 @@ export function madeNoTables(replayed: Replayed, schemas: readonly string[]): bo
  * @param input.format - `text` for a person, `json` when the command was given `--json`.
  * @param input.command - The command that is running.
  * @param input.checklistShown - Whether a checklist was shown, so the error follows a blank line.
- * @returns The refusal, said in the form asked for; or `undefined` when the replay made tables in
- * the schemas compared.
+ * @returns The refusal, said in the form asked for, with its problem as data (`Refused`, as of
+ * 2026-11-30); or `undefined` when the replay made tables in the schemas compared.
  */
 export function noTablesRefusal(input: {
   replayed: Replayed;
@@ -104,7 +112,7 @@ export function noTablesRefusal(input: {
   format: Format;
   command: RunCommand;
   checklistShown: boolean;
-}): Outcome | undefined {
+}): Refused | undefined {
   // Tables were made: nothing to refuse
   if (!madeNoTables(input.replayed, input.schemas)) return undefined;
 
@@ -117,7 +125,7 @@ export function noTablesRefusal(input: {
     ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable }),
     ...(input.given === undefined ? {} : { given: input.given })
   });
-  return refusal('replay_failed', [problem], input.format, input.command, input.checklistShown);
+  return refused('replay_failed', problem, input.format, input.command, input.checklistShown);
 }
 
 /**
@@ -161,7 +169,8 @@ export function noTablesRefusal(input: {
  * of `@bfloo/database` when left out); a spec that gives a made-up address gives a fake.
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
  * ends with: a run that could not be made, said in the form asked for, as a replay that stopped or
- * a throwaway on another PostgreSQL major than expected. A migrate command that made no tables is
+ * a throwaway on another PostgreSQL major than expected, with its problem as data (`Refused`, as
+ * of 2026-11-30). A migrate command that made no tables is
  * not judged here: the command does it once every database is read (`noTablesRefusal`).
  */
 export async function replayOrRefuse(input: {
@@ -185,7 +194,7 @@ export async function replayOrRefuse(input: {
   command: RunCommand;
   readVersion?: ServerReader;
   takeLock?: LockTaker;
-}): Promise<ReplayedOn | { outcome: Outcome }> {
+}): Promise<ReplayedOn | Refused> {
   // 1. The migrations replayed from the start commit, each step a line of the checklist; the
   // replay's `base` is the end it starts from, whichever command named it
   const { options, shown } = input;
@@ -229,15 +238,13 @@ export async function replayOrRefuse(input: {
   // 2. A replay that stopped ends the run, the checklist finished first
   if ('problem' in replayed) {
     await shown?.finish();
-    return {
-      outcome: refusal(
-        replayed.kind,
-        [replayed.problem],
-        input.format,
-        input.command,
-        shown?.shows() === true
-      )
-    };
+    return refused(
+      replayed.kind,
+      replayed.problem,
+      input.format,
+      input.command,
+      shown?.shows() === true
+    );
   }
 
   // 3. A replay that made tables or not is judged by the command once every database is read
@@ -259,8 +266,9 @@ export async function replayOrRefuse(input: {
  * @param input.matching - How entries are matched to findings (`matchDangers`): `exact` for a
  * review, `final_type` for the gate, whose net change from the commit deployed to the head may
  * span several pull requests; left out: `exact`.
- * @returns The PostgreSQL version the replay ran on, the changes, the findings, what was accepted,
- * the tables each snapshot leaves out and what the texts add (`acceptingOf`).
+ * @returns The PostgreSQL version the replay ran on, the changes and the two snapshots they were
+ * diffed from (which the record writes the SQL of each change with), the findings, what was
+ * accepted, the tables each snapshot leaves out and what the texts add (`acceptingOf`).
  */
 export function judge(input: {
   replayed: ReplayedOn;
@@ -285,6 +293,7 @@ export function judge(input: {
   return {
     engineVersion: input.replayed.engineVersion,
     changes,
+    snapshots: { before: before.snapshot, after: after.snapshot },
     findings,
     ...acceptance,
     baseLeftOut: before.snapshot.leftOut,

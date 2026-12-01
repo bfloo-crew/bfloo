@@ -63,7 +63,8 @@ export default [
       // the entries it matches to those findings; `manual` for the link of the error a migrate
       // command that made no tables ends with (as of 2026-11-23); `config` for the link to every
       // config option (its constants.ts), which a refusal of a major the config chose ends with
-      // (as of 2026-11-25)
+      // (as of 2026-11-25); `review` for the record's types (`RecordRun`, `RecordImage`), which the
+      // facts of how a run was made are given in (as of 2026-11-30)
       pipeline: [
         'program',
         'manual',
@@ -72,6 +73,7 @@ export default [
         'replay',
         'diff',
         'findings',
+        'review',
         'project',
         'acceptance',
         'output',
@@ -142,8 +144,8 @@ export default [
     // Every module a runtime import may name, with the areas that may; one not listed is refused
     modules: {
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions;
-      // `report` for `displayWidth`, which lines up the pull request comment's table in its source
-      // as the emoji in its headings are drawn (as of 2026-11-22)
+      // `report` for `displayWidth`, which sizes the rule above and below the entries to paste in
+      // the terminal to the widest entry as it is drawn (as of 2026-11-30)
       // `pipeline` and `replay` for `withoutEscapes`, which takes a tool's colour codes out of
       // the output they keep and say, so a secret is blanked whole and a line of codes alone is no
       // output (as of 2026-11-22)
@@ -174,7 +176,7 @@ export default [
       'node:child_process': ['lib/git.ts', 'lib/docker.ts', 'lib/command.ts'],
       // The password of the throwaway database bfloo starts, made at random
       'node:crypto': ['pipeline'],
-      // The files `bfloo review` and `bfloo gate` write (--comment, --record) are the commands' own,
+      // The files `bfloo review` and `bfloo gate` write (--comment, --summary, --record) are the commands' own,
       // written through `pipeline`, which also reads a `.git` file that may point nowhere
       // (`pipeline/repository.ts`, as of 2026-11-22)
       'node:fs': ['project', 'variables', 'lib/worktree.ts', 'commands', 'pipeline'],

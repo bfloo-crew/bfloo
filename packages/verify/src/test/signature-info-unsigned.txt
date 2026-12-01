@@ -1,0 +1,14 @@
+- path: unsigned-arm64
+  file_size: 87726912
+  file_sha256: eddfe5ddb7a117016fa69058b050e0654bef1209d46a6ac0a042fac68409ca62
+  entity:
+    mach_o:
+      macho_linkedit_start_offset: null
+      macho_signature_start_offset: null
+      macho_signature_end_offset: null
+      macho_linkedit_end_offset: null
+      macho_end_offset: 87726912 / 0x53a9b40
+      linkedit_signature_start_offset: null
+      linkedit_signature_end_offset: null
+      linkedit_bytes_after_signature: null
+      signature: null

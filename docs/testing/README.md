@@ -21,16 +21,31 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   run as a process: arguments, a folder and an environment in; an exit code, stdout and stderr out.
   [How to write one](integration.md#binary-tests).
 - **Smoke tests** ask: **does what we ship start on the machines it ships to?** A released binary,
-  installed the way a user installs it, on each system it's built for. None exist yet: they come
-  with the first release (as of 2026-10-17). [What they will be](smoke.md).
+  installed the way a user installs it, on each system it's built for. They are jobs of the release
+  workflow (`verify` on each platform's runner before publishing, `verify-install` from the real
+  address after it) and the WSL workflow; no release has been published yet, so none has run on
+  one (as of 2026-11-30). [What they are](smoke.md).
 - **Drift checks** ask: **do two things that must agree still agree?** They test no behaviour; they
   keep a second source of truth in step with the first, and name what is out of step:
   - the Bun version against `packageManager`, and the lockfile against every `package.json`
     (`bun run verify`);
   - the credential check run over every file in the repository, so the repository passes its own
     rule (`no-secrets.integration.spec.ts`);
-  - every GitHub Actions file against the workflow-safety rules
-    (`workflow-safety.integration.spec.ts`);
+  - the install script's platforms against the release table (`install.integration.spec.ts`, in
+    `packages/verify`: every platform of `release-targets.ts` is one the script can choose, and
+    the script names no asset the table lacks);
+  - the three readers of a release's version against one table of texts, each marked a tag or not
+    (`release-tag.integration.spec.ts`, in `packages/verify`: `parseReleaseTag`, the build script's
+    check of `--version` and the install script's `valid_tag`, which is run with no download,
+    each take and refuse the same texts);
+  - every GitHub Actions file, found by its name in either spelling (a `.yaml` workflow is refused),
+    against the workflow-safety rules (`workflow-safety.integration.spec.ts`);
+  - the release workflow against its own rules, and the verify matrix against the release table
+    (`release-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
+    examples by `release-workflow.unit.spec.ts`);
+  - the WSL workflow (`.github/workflows/wsl.yml`): its triggers and `paths` filter, its runners,
+    no secret, the WSL 2 proof and the exact version (`wsl-workflow.integration.spec.ts`, in
+    `packages/verify`);
   - the pull request comment's images: the files in `assets/comment/` against the CLI's table of
     them (`COMMENT_IMAGES`), in both directions and in size, and each file against the rules of an
     image GitHub serves to every reader (`comment-images.integration.spec.ts`);
@@ -38,9 +53,18 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
     exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding
-    codes, and every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
+    codes, every page's links, anchors and headings (`manual.integration.spec.ts` in
+    `packages/verify`), and the install page's two checksum commands, run as written against a
+    made-up release (`install-docs.integration.spec.ts`, in `packages/verify`);
+  - what `manual/cli/versioning.md` says a `0.x` release keeps: the exit codes, the Action's inputs
+    and outputs and the JSON record's fields, as a committed list against the code (the CLI's
+    constants, `action.yml`, records the CLI's code builds), where a name the list has and the code
+    lacks needs the changelog's words for it, and the Action page's input and output tables against
+    `action.yml` (`kept-surface.integration.spec.ts`, in `packages/verify`).
     A check that reads the CLI's code lives in the CLI's package; one that reads only committed
-    files lives in `packages/verify`.
+    files lives in `packages/verify`. The kept-surface check is the exception: it reads the CLI's
+    constants and builds its records, but also the changelog and `action.yml`, which only this
+    package reads together.
 
   Others join when what they guard exists: the editors' JSON Schema against the config's zod
   schema, and the config reference against the schema. The file `bfloo init` writes is held to
@@ -213,10 +237,12 @@ bun run verify types lint -q                        # only those checks, only th
 ```
 
 A package's `test` script is the harness's test script, never a bare `bun test`: it gives each
-spec file a fresh process state and keeps `.env` files, libpq's `PG*` variables and GitHub's
-`GITHUB_ACTIONS` out (with it Bun prints `::group::` and `::error` lines of its own, so the output
-is the same on every machine); in a package whose specs need them, it also builds the binary once
-and starts PostgreSQL once, before the first spec file
+spec file a fresh process state and keeps out `.env` files, libpq's `PG*` variables, GitHub's
+`GITHUB_ACTIONS` (with it Bun prints `::group::` and `::error` lines of its own, so the output is
+the same on every machine) and every `GIT_` variable (a git hook, such as the pre-push hook that
+runs `bun run verify`, exports `GIT_DIR` and its kin, which would send a spec's own temporary
+repository to the hook's; as of 2026-12-01); in a package whose specs need them, it also builds
+the binary once and starts PostgreSQL once, before the first spec file
 ([integration.md](integration.md#where-tests-live-and-run)). A bare `bun test` skips all of that;
 the PostgreSQL and binary specs notice and fail with one message saying so. `bun run verify` holds
 the rule (as of 2026-11-27): the Tests check fails before it counts or runs anything when a package
@@ -403,7 +429,9 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   for `verify` to read (below). The newest 20 runs stay, a log and its JSON together; older ones
   are removed. A JSON whose log is gone (it could not be written, or someone removed it) is a run
   of its own, kept or removed by its age by the same count, as is a log with no JSON. Only files
-  named as a run's are looked at. Outside a repository the folder is the package's own.
+  named as a run's are looked at. Outside a repository the folder is the package's own. The script
+  asks git for the root without its `GIT_` variables, so inside a git hook, which exports
+  `GIT_DIR`, the folder is still the repository root's, not the package's.
 - **The JSON of the failures.** `.test-failures/<the log's name, with .json>`, written for a failed
   run only, as the log is, and written apart from it: one that cannot be written is said, with
   why, and the other is still written and still noted in the progress file. It is plain JSON (every
@@ -527,8 +555,9 @@ the day it is found.
 - **On every pull request**, CI runs `bun run verify` with Docker and openssl, and every
   PostgreSQL spec runs: in CI, a missing Docker or openssl fails the run instead of skipping.
 - **Nothing is cached**: every run runs every test.
-- **Once there are releases**, a smoke of each released binary joins these
-  ([smoke.md](smoke.md)).
+- **On a release tag**, the release workflow's `verify` jobs run each platform's binary before it is
+  published, and `verify-install` the published one ([smoke.md](smoke.md)); a pull request that
+  changes the install route also runs the WSL workflow.
 
 ## What well tested means
 

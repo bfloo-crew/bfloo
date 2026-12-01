@@ -88,9 +88,11 @@ Every spec file runs with the test harness's setup (`@bfloo/test-harness`):
   its own limit as its last argument;
 - **no `.env` files:** `bun test` would read the folder's `.env` and `.env.test` into
   `process.env` by itself; the script turns that off;
-- **no `PG*` or `GITHUB_ACTIONS` variable:** libpq's variables would change how a connection is
-  made, and with GitHub's `GITHUB_ACTIONS` Bun prints `::group::` and `::error` lines of its own;
-  the script leaves both out, so a spec that needs one sets its own;
+- **no `PG*`, `GITHUB_ACTIONS` or `GIT_` variable:** libpq's variables would change how a
+  connection is made, with GitHub's `GITHUB_ACTIONS` Bun prints `::group::` and `::error` lines
+  of its own, and a git hook's `GIT_DIR` and its kin (the pre-push hook runs `bun run verify`, as
+  of 2026-12-01) would point a spec's own temporary repository at the hook's; the script leaves
+  all of them out, so a spec that needs one sets its own;
 - **a test that runs no `expect` fails**, so a test can't pass by asserting nothing;
 - **every spy is restored and every double's calls cleared after each test**
   ([Nothing carries over](#nothing-carries-over)).
@@ -420,7 +422,8 @@ writes `process.env` or calls `process.chdir`: lint refuses both in a spec.
 
 A command's result is what it prints and the code it exits with. Both come back as values from
 the code that decides them, and only a program's entry point writes them out: the CLI's `main.ts`,
-or a script run on its own, such as `packages/verify`'s `main.ts` and `release-age-check.ts`.
+or a script run on its own, such as `packages/verify`'s `main.ts`, `release-age-check.ts`,
+`glibc-check.ts`, `signature-check.ts`, `release-notes-write.ts` and `release-targets-list.ts`.
 
 - **Text is rendered, then printed.** A function returns the report as a string (how many colours, and
   the width, passed in as facts); the entry point writes it. A unit test compares the string. In Bun,

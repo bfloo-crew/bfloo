@@ -287,7 +287,7 @@ names every one it finds, in the `holds` line of the error (the whole error is o
 - **A name no database has.** Which schemas a run compared, which the databases it read have and it
   did not compare, and which listed ones none of them has, is in the record's `schemas`
   ([JSON output](json.md#the-schemas-a-run-compared)): a name misspelt, or a schema your
-  migrations never make, shows there as one listed that is in no database. A run in which none of
+  migrations never make, shows there in `not_found`. A run in which none of
   the listed schemas is in any database it read is refused after the migrations ran (exit code `2`
   for `review`, `4` for `gate`), quoting the names written:
 
@@ -371,7 +371,7 @@ schemas, roles and extensions of Supabase's own image, say
 - **A database you give.** The key is for a throwaway the Bfloo CLI starts. With a database in
   `BFLOO_REPLAY_DATABASE_URL`, no image is started, so the key is not used, and the last line of
   the text report's footer says so, ending with the link to this page (the review's pull request
-  comment carries the line too, after its line of what was checked, with `ℹ️` for the mark):
+  comment says it in `How it was run`, as a line `Image … not used` under the database given):
 
   ```text
   • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md

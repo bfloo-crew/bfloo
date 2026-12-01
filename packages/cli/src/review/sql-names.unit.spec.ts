@@ -1,0 +1,64 @@
+// `quoteIdent`, `qualified` and `literal`: a name quoted as PostgreSQL's `quote_ident` quotes it, a
+// table or type with its schema, and a string as a literal
+
+import { describe, expect, test } from 'bun:test';
+
+import { literal, qualified, quoteIdent } from './sql-names.ts';
+
+describe('quoteIdent', () => {
+  test('leaves a name of lower-case letters, digits and underscores as it is', () => {
+    expect(quoteIdent('orders')).toBe('orders');
+    expect(quoteIdent('_orders_2')).toBe('_orders_2');
+  });
+
+  test('quotes a name with a capital letter, a space or a dash', () => {
+    expect(quoteIdent('Orders')).toBe('"Orders"');
+    expect(quoteIdent('line items')).toBe('"line items"');
+    expect(quoteIdent('line-items')).toBe('"line-items"');
+  });
+
+  test('quotes a name that starts with a digit', () => {
+    expect(quoteIdent('2fa')).toBe('"2fa"');
+  });
+
+  test('quotes a name with a letter outside ASCII', () => {
+    expect(quoteIdent('café')).toBe('"café"');
+  });
+
+  test('doubles a double quote inside the name', () => {
+    expect(quoteIdent('say "hi"')).toBe('"say ""hi"""');
+  });
+
+  test('quotes a reserved word and a word that is a type or function name', () => {
+    expect(quoteIdent('user')).toBe('"user"');
+    expect(quoteIdent('order')).toBe('"order"');
+    expect(quoteIdent('left')).toBe('"left"');
+    expect(quoteIdent('integer')).toBe('"integer"');
+  });
+
+  test('leaves a word PostgreSQL allows as a name', () => {
+    expect(quoteIdent('name')).toBe('name');
+    expect(quoteIdent('status')).toBe('status');
+    expect(quoteIdent('value')).toBe('value');
+  });
+});
+
+describe('qualified', () => {
+  test('writes the schema, a dot and the name', () => {
+    expect(qualified({ namespace: 'public', name: 'orders' })).toBe('public.orders');
+  });
+
+  test('quotes each part on its own', () => {
+    expect(qualified({ namespace: 'Sales', name: 'order' })).toBe('"Sales"."order"');
+  });
+});
+
+describe('literal', () => {
+  test('puts the text in single quotes', () => {
+    expect(literal('open')).toBe("'open'");
+  });
+
+  test('doubles a single quote inside the text', () => {
+    expect(literal("won't")).toBe("'won''t'");
+  });
+});

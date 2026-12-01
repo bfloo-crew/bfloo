@@ -15,7 +15,9 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `test-harness`: what every package's tests run with, the playground script, and `bfloo-dev`, which
   runs the CLI of any branch or folder.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks
-  (`.husky/checks`) and the workflow-safety rules.
+  (`.husky/checks`) and the workflow-safety rules, the table of the release's platforms, the
+  glibc check of a Linux binary, the signature check of a macOS binary, the release workflow's
+  rules and the list of what a `0.x` release keeps.
 
 The commands are `init`, `env`, `ping`, `review` and `gate`, each as text or, with `--json`, as
 JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Action is the root
@@ -23,7 +25,9 @@ JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Act
 
 More to read: `docs/architecture.md` (how the code is laid out, each area's files), `docs/testing/`
 (the tests), `docs/doc-comments.md`, `manual/cli/` (what a user sees, changed in the same commit as
-anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
+anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off), `docs/releasing.md`
+(how a maintainer makes a release), `CHANGELOG.md` (what each release changed, which a release's
+notes are made from).
 
 ## Commands
 
@@ -38,10 +42,11 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
 - `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
 - `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
   harness's script (which the harness runs from its source, as it can't depend on itself), never a
-  bare `bun test`: it keeps `.env` files, libpq's `PG*` variables and GitHub's `GITHUB_ACTIONS`
-  (which makes Bun print a form of its own) out, runs each spec file in a fresh process state with
-  the harness's setup, in two lanes (the quick lane: every file that
-  starts no container of its own, together in worker processes, one per core or
+  bare `bun test`: it keeps `.env` files, libpq's `PG*` variables, GitHub's `GITHUB_ACTIONS`
+  (which makes Bun print a form of its own) and every `GIT_` variable (a git hook's `GIT_DIR`
+  would send a spec's own repository to the hook's) out, runs each spec file in a fresh process
+  state with the harness's setup, in two lanes (the quick lane: every file that starts no
+  container of its own, together in worker processes, one per core or
   `BFLOO_TEST_WORKERS`; `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major) picks the PostgreSQL
   majors; then the container lane: the `*.docker.spec.ts` files, one at a time; a
   stand-in `docker` first on the quick lane's `PATH` fails a spec that runs docker, saying to
@@ -146,9 +151,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
 - The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
   `how-it-works.md`, a page for each command (`init.md`, `env.md`, `ping.md`, `review.md`,
-  `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md` and
-  `migrate-command.md`. Every page is for users, not contributors: `docs/` is for the people who
-  work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
+  `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md`,
+  `migrate-command.md` and `versioning.md` (what a `0.x` release keeps). Every page is for users,
+  not contributors: `docs/` is for the people who work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
   JSON field, a finding, the config, the Action) changes its page in the same commit. A page says
   what is true today and holds no plan or TODO: what the manual is planned to gain is listed in
   `docs/manual-todo.md`, and an item leaves it in the commit that does it. Every CLI
@@ -159,7 +164,14 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   (`review/findings-docs.unit.spec.ts`), what a snapshot reads and does not read against the
   snapshot's two lists (`report/scope-docs.unit.spec.ts`), the config page's Databases section
   against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
-  page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`).
+  page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`), and the
+  install page's hand-check commands run against a made-up release
+  (`packages/verify`, `install-docs.integration.spec.ts`). What `versioning.md` says a `0.x`
+  release keeps (the exit codes, the Action's inputs and outputs, the JSON record's fields) is a
+  committed list, `packages/verify/src/kept-surface-list.ts`, which
+  `kept-surface.integration.spec.ts` holds to the code: a name the code adds goes on the list, and a name the list has that the code
+  lacks needs the words "removed" or "renamed" with that name in a code span in the newest section
+  of `CHANGELOG.md`, the one file a release's notes are made from.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only
@@ -211,7 +223,15 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's
   bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
   The CLI's binary test holds both halves. The script also removes the full copy of the binary
-  each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
+  each compile leaves behind, wherever the binary goes (oven-sh/bun#14020, open as of
+  2026-10-16). It takes `--version <x.y.z>` (or `x.y.z-rc.N`), which stamps a release's version
+  into the binary (`BFLOO_VERSION`, read in `program/version.ts`; a build without it prints
+  `0.0.0-dev`), `--outfile <path>`, where the binary is written in place of `dist/bfloo`, and for
+  another platform `--target <bun-os-arch>` with `--compile-executable-path <path>`, the pinned Bun
+  executable it is built on (an executable is never given without a target, and a release gives
+  both, since a target alone builds on the running Bun or downloads a runtime); a compile that fails ends the script
+  with its exit code and leaves no file at the outfile. `packages/verify/src/release-targets.ts`
+  is the one table of the release's platforms and the Bun version they are pinned to.
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
 - TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and

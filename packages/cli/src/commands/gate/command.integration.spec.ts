@@ -59,7 +59,7 @@ const FOOTER_LINES = [
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
 ];
 
 // The Schemas block of a gate on a project that lists `public` and whose databases hold no other
@@ -353,7 +353,13 @@ describePostgres("the run's server", () => {
         database: 'main',
         engine_version: await versionOf(throwaway.connection),
         submodules: false,
-        schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+        run: {
+          major_from: 'database',
+          image: null,
+          database: 'given',
+          submodules_moved: []
+        },
+        schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
         changes: written.changes,
         findings: [],
@@ -371,6 +377,9 @@ describePostgres("the run's server", () => {
           'functions',
           'triggers',
           'sequences',
+          'domains',
+          'composite_types',
+          'range_types',
           'policies',
           'roles',
           'grants',
@@ -691,7 +700,13 @@ describePostgres("the run's server", () => {
         database: 'main',
         engine_version: MASKED_VERSION,
         submodules: false,
-        schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+        run: {
+          major_from: 'database',
+          image: null,
+          database: 'given',
+          submodules_moved: []
+        },
+        schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
         changes: printed.changes,
         findings: printed.findings,
@@ -702,6 +717,9 @@ describePostgres("the run's server", () => {
           'functions',
           'triggers',
           'sequences',
+          'domains',
+          'composite_types',
+          'range_types',
           'policies',
           'roles',
           'grants',
@@ -1635,9 +1653,22 @@ describePostgres(
           'not_checked',
           'outcome',
           'references',
+          'run',
           'schemas',
           'submodules'
         ]);
+      });
+
+      test('says in the record’s run that the major comes from the target’s database (as of 2026-11-30)', async () => {
+        const { repo, shell } = await addingATable();
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(JSON.parse(outcome.stdout).run).toMatchObject({
+          major_from: 'database',
+          image: null,
+          database: 'given'
+        });
       });
 
       test('refuses --engine-version as an unknown option, as the database decides', async () => {
@@ -1874,6 +1905,20 @@ describePostgres("the run's server", () => {
       );
       expect(outcome.stdout.split('git submodules')).toHaveLength(2);
       expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(true);
+    });
+
+    test('lists in the record’s run the git submodules whose commit moved between the base and the head', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      const record = join(tempFolder(), 'record.json');
+      git(repo, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor/lib`);
+      git(repo, 'commit', '-q', '-m', 'adds a submodule');
+
+      await gate(argsOf('--record', record), repo, shell);
+
+      expect(JSON.parse(readFileSync(record, 'utf8')).run.submodules_moved).toEqual(['vendor/lib']);
     });
 
     test('says nothing of submodules for a repository with none, and records false', async () => {
@@ -2937,7 +2982,7 @@ describePostgres("the run's server", () => {
       expect(record.schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'vault'],
-        in_no_database: []
+        not_found: []
       });
     });
 
@@ -2956,7 +3001,7 @@ describePostgres("the run's server", () => {
       expect(record.schemas).toEqual({
         compared: ['public', 'app'],
         not_compared: [],
-        in_no_database: []
+        not_found: []
       });
     });
 

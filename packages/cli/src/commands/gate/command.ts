@@ -18,8 +18,9 @@ import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { judge, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import { runOf } from '../../pipeline/run-facts.ts';
 import { hasSubmodules } from '../../pipeline/submodules.ts';
-import type { RunProblem } from '../../pipeline/types.ts';
+import type { ReplayExpectation, RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
@@ -190,13 +191,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     targetVariables: target.variables,
     ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
   });
+  const expected: ReplayExpectation = {
+    major: checked.major,
+    because: { found: 'database', environment: options.environment }
+  };
   const replayed = await replayOrRefuse({
     options: fromConfig === undefined ? options : { ...options, engineImage: fromConfig },
     imageFromConfig: fromConfig !== undefined,
-    expected: {
-      major: checked.major,
-      because: { found: 'database', environment: options.environment }
-    },
+    expected,
     schemas,
     repo: root,
     startCommit: commits.startCommit,
@@ -236,7 +238,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     replayed.after.snapshot.schemas,
     read.snapshot.schemas
   ]);
-  if (compared.inNoDatabase.length === compared.compared.length) {
+  if (compared.compared.length === 0) {
     const none = noneListedProblem(schemas);
     return refusal(
       'config',
@@ -263,7 +265,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'gate',
     checklistShown: shown?.shows() === true
   });
-  if (noTables !== undefined) return noTables;
+  if (noTables !== undefined) return noTables.outcome;
 
   // 12. The drift, by name as two databases are told apart, and what the head's migrations do, the
   // dangers the file accepts among them for the target's database; the record's deployed is the
@@ -284,6 +286,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
     submodules: hasSubmodules(root, [commits.startCommit, commits.headCommit], shell),
+    run: runOf({
+      expected,
+      replayed,
+      root,
+      base: commits.startCommit,
+      head: commits.headCommit,
+      shell
+    }),
     schemas: compared,
     references: recordReferencesOf(replayed.after.snapshot.references),
     database: target.database,

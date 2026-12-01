@@ -1,5 +1,5 @@
 // `comparedLabel`, `notComparedLabel`, `inNoDatabaseLabel`, `schemaTypoWords`,
-// `gateReferencesWords`, `reviewReferencesWords`, `checkedWords`,
+// `gateReferencesWords`, `reviewReferencesWords`, `checkedWords`, `checkedKindsWords`,
 // `notCheckedWords`, `replayedWords`, `submodulesWords`, `imageNotUsedWords` and
 // `gateMajorNoteWords`: the sentences that say what a report checked and what it did not, told
 // from the snapshot's two lists, which PostgreSQL it ran on and where its major came from, that
@@ -11,6 +11,7 @@ import { asCommand, asName, asPath, plain, say } from '@bfloo/words';
 
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import {
+  checkedKindsWords,
   checkedWords,
   comparedLabel,
   gateMajorNoteWords,
@@ -217,10 +218,20 @@ describe('submodulesWords', () => {
   });
 });
 
+describe('checkedKindsWords', () => {
+  test('lists what a snapshot reads with no label and no stop, for the verdict’s sentence', () => {
+    expect(plain(checkedKindsWords())).toBe('tables, columns, constraints, indexes and enum types');
+  });
+
+  test('is what checkedWords says after its label', () => {
+    expect(plain(checkedWords())).toBe(`Checked: ${plain(checkedKindsWords())}.`);
+  });
+});
+
 describe('notCheckedWords', () => {
   test('lists what a snapshot does not read, as a sentence lists things', () => {
     expect(plain(notCheckedWords())).toBe(
-      'Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+      'Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
     );
   });
 

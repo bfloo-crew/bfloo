@@ -8,8 +8,14 @@ import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
-import { CHANGES, FINDINGS, gateRecordWith } from './review.fixtures.ts';
-import type { RecordFinding } from './types.ts';
+import {
+  CHANGES,
+  FINDINGS,
+  gateRecordWith,
+  recordChangeFor,
+  STARTED_RUN
+} from './review.fixtures.ts';
+import type { RecordFinding, RecordRun } from './types.ts';
 
 // The entry of the file that accepts a danger in these specs
 const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true };
@@ -19,6 +25,7 @@ const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.',
 function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null): RecordFinding {
   return {
     ...finding,
+    changes: finding.changes.map(recordChangeFor),
     sentence: findingSentence(finding),
     docs: findingDocs(finding.code),
     accepted
@@ -27,9 +34,21 @@ function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null)
 
 describe('gateRecordOf', () => {
   test('holds the schemas the run compared and did not, as the run gave them', () => {
-    const schemas = { compared: ['public'], notCompared: ['auth', 'vault'], inNoDatabase: [] };
+    const schemas = { compared: ['public'], notCompared: ['auth', 'vault'], notFound: [] };
 
     expect(gateRecordWith({ schemas }).schemas).toEqual(schemas);
+  });
+
+  test('holds how the run was made, as the run gave it', () => {
+    const run: RecordRun = {
+      majorFrom: 'database',
+      image: { name: 'postgres:17', digest: null, from: 'config' },
+      database: 'started',
+      submodulesMoved: ['vendor/lib']
+    };
+
+    expect(gateRecordWith({ run }).run).toEqual(run);
+    expect(gateRecordWith().run).toEqual(STARTED_RUN);
   });
 
   test('holds the references it was given, each with `added` null, as the run gave them', () => {
@@ -68,7 +87,8 @@ describe('gateRecordOf', () => {
       database: null,
       engineVersion: '16.11',
       submodules: false,
-      schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] },
+      run: STARTED_RUN,
+      schemas: { compared: ['public'], notCompared: [], notFound: [] },
       references: [],
       changes: [],
       findings: [],
@@ -79,6 +99,9 @@ describe('gateRecordOf', () => {
         'functions',
         'triggers',
         'sequences',
+        'domains',
+        'composite_types',
+        'range_types',
         'policies',
         'roles',
         'grants',

@@ -120,6 +120,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bfloo/terminal": "workspace:*",
+        "yaml": "catalog:",
       },
       "devDependencies": {
         "@bfloo/test-harness": "workspace:*",
