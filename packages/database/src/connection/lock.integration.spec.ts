@@ -2,11 +2,11 @@
 // transaction differ from one major to the next): the first taker of a key gets the lock,
 // a second is told it is taken until the first releases, another key and another database are
 // never in the way, the lock is a transaction's that no snapshot of its own and no idle limit of
-// the server touches, a lock dies with its connection and its holder hears it go, however it
-// went, and a release is no loss; and a database that can't be reached, a statement that is cut
-// and a setting the server refuses are said in words; and a held lock answers whether it is
-// still held, even when the network dropped its connection without a word, and is let go without
-// waiting for it
+// the server touches and that holds nothing else, a lock dies with its connection and its holder
+// hears it go, however it went, and a release is no loss; and a database that can't be reached, a
+// statement that is cut and a setting the server refuses are said in words; and a held lock
+// answers whether it is still held, even when the network dropped its connection without a word,
+// and is let go without waiting for it
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { Client } from 'pg';
@@ -144,25 +144,39 @@ async function holdPastEach(
   return results;
 }
 
-// For each limit, one at a time: the database's limit set to 20 milliseconds, and the lock taken
-// over a link of 30 milliseconds each way (a round trip three times the limit), then given back;
-// what each take gave, `lock` or `no lock`
+// The limits that end an idle transaction, in the order of their names, each with how short it is
+// set and how long a link the lock is taken over waits each way, a round trip three times the
+// limit. `idle_in_transaction_session_timeout` counts only while the transaction waits for the
+// client, so it holds at any speed of the server. `transaction_timeout` counts the server's own
+// work too, from the moment the take's query arrives, which a busy CI runner once made longer than
+// 20 milliseconds (2026-12-01), so its limit leaves that work far more room than it needs, and a
+// take that waited for a round trip would still outlast it
+const SLOW_LINKS = [
+  { limit: 'idle_in_transaction_session_timeout', limitMillis: 20, linkMillis: 30 },
+  { limit: 'transaction_timeout', limitMillis: 200, linkMillis: 300 }
+];
+
+// For each limit, one at a time: the database's limit set short, and the lock taken over a slow
+// link, then given back; what each take gave: `lock`, `taken`, or the reason it gave none
 async function takeOverSlowLink(
   connection: DatabaseConnection,
   sql: Client,
-  limits: string[]
+  links: typeof SLOW_LINKS
 ): Promise<{ limit: string; gave: string }[]> {
-  const relay = await cuttingRelay(connection, undefined, 30);
-  const settings = { ...settingsOf(connection), host: relay.host, port: relay.port };
   const results = [];
-  for (const limit of limits) {
-    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '20ms'`);
-    const taken = await takeLock(settings, KEY);
+  for (const { limit, limitMillis, linkMillis } of links) {
+    const relay = await cuttingRelay(connection, undefined, linkMillis);
+    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '${limitMillis}ms'`);
+    const taken = await takeLock(
+      { ...settingsOf(connection), host: relay.host, port: relay.port },
+      KEY
+    );
     if ('lock' in taken) {
       await taken.lock.release();
     }
     await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
-    results.push({ limit, gave: 'lock' in taken ? 'lock' : 'no lock' });
+    const gave = 'lock' in taken ? 'lock' : 'taken' in taken ? 'taken' : reasonOf(taken);
+    results.push({ limit, gave });
   }
   return results;
 }
@@ -406,11 +420,31 @@ describePostgres(
           'SELECT name FROM pg_settings WHERE name = ANY($1) ORDER BY name',
           [IDLE_TRANSACTION_SETTINGS]
         );
-        const limits = rows.map((row) => row.name);
+        const links = SLOW_LINKS.filter((link) => rows.some((row) => row.name === link.limit));
 
-        const results = await takeOverSlowLink(connection, sql, limits);
+        const results = await takeOverSlowLink(connection, sql, links);
 
-        expect(results).toEqual(limits.map((limit) => ({ limit, gave: 'lock' })));
+        // Every limit the server has is taken over a link of its own, and the lock is held for each
+        expect(links.map((link) => link.limit)).toEqual(rows.map((row) => row.name));
+        expect(results).toEqual(links.map(({ limit }) => ({ limit, gave: 'lock' })));
+      });
+
+      test('holds nothing besides the advisory lock but its own transaction id', async () => {
+        const { connection, sql } = await freshDatabase();
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+
+        const { rows } = await sql.query<{ locktype: string; mode: string }>(
+          `SELECT locktype, mode FROM pg_locks WHERE pid = (
+             SELECT pid FROM pg_stat_activity
+             WHERE datname = current_database() AND application_name = 'bfloo'
+           ) ORDER BY locktype`
+        );
+        await lock.release();
+
+        expect(rows).toEqual([
+          { locktype: 'advisory', mode: 'ExclusiveLock' },
+          { locktype: 'virtualxid', mode: 'ExclusiveLock' }
+        ]);
       });
 
       test('is turned off for every setting of the server that could end an idle transaction', async () => {

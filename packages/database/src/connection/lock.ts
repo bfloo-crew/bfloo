@@ -120,20 +120,25 @@ function heldOf(answer: unknown): boolean {
  * a snapshot would keep `CREATE INDEX CONCURRENTLY` in the same database waiting (measured on
  * PostgreSQL 15 to 18, 2026-11-28), and the team's own migrations run there. Its statements take
  * no parameters, as a statement that does leaves its snapshot held until the next one. Besides the
- * advisory lock it holds only an `AccessShareLock` on the `pg_settings` view and its own virtual
- * transaction id, which no migration waits on (measured on PostgreSQL 15 to 18, 2026-11-28).
+ * advisory lock it holds only its own virtual transaction id, and, once {@link HeldLock.holds} has
+ * asked, share locks on `pg_locks` and `pg_database`, none of which a migration waits on (measured
+ * on PostgreSQL 15 to 18, 2026-12-01).
  *
  * A transaction left open and idle is what a server may end, so the transaction turns off, for
  * itself alone (`set_config` local to it), the settings that would, in the same query that begins
  * it, so no round trip goes by with a limit armed:
  * `idle_in_transaction_session_timeout` and, from PostgreSQL 17, `transaction_timeout`
  * (`IDLE_TRANSACTION_SETTINGS`; the second does not exist before 17, so only the settings the
- * server has are set). `idle_session_timeout`, `statement_timeout` and `lock_timeout` don't touch
- * an idle transaction. A setting the server refuses ends the try as a refusal with its reason,
- * never as a lock taken; they are settings any role may change, and the one way found to refuse
- * them is a role that may not call `set_config` (2026-11-28). A pooler's own limit (PgBouncer's
- * `idle_transaction_timeout`) is the pooler's, not a setting to turn off here, and ends the lock:
- * {@link HeldLock.lost} says so.
+ * server has are set). `transaction_timeout` counts from the moment the server starts the
+ * transaction, as the query arrives and before any statement of it runs, so no client can turn it
+ * off sooner: a limit shorter than the server's own work up to the `set_config` (the query parsed,
+ * the transaction begun, the names looked up, far less than any round trip) ends the try as a
+ * problem, never as a lock. `idle_session_timeout`, `statement_timeout` and `lock_timeout` don't
+ * touch an idle transaction. A setting the server refuses ends the try as a refusal with its
+ * reason, never as a lock taken; they are settings any role may change, and the one way found to
+ * refuse them is a role that may not call `set_config` (2026-11-28). A pooler's own limit
+ * (PgBouncer's `idle_transaction_timeout`) is the pooler's, not a setting to turn off here, and
+ * ends the lock: {@link HeldLock.lost} says so.
  *
  * The connection sits idle while the program works, so it asks for TCP keep-alive probes; even so,
  * a connection the network drops loses the lock, as the server frees it when the connection
@@ -196,10 +201,15 @@ export async function takeLock(
   let locked: boolean | undefined;
   try {
     // The transaction (read committed whatever the server defaults to), the idle limits the
-    // server has (off for this transaction alone) and the lock (tried for, never waited for)
+    // server has (off for this transaction alone; `current_setting` gives null for one it lacks)
+    // and the lock (tried for, never waited for). The limits are named, not read from
+    // `pg_settings`: the transaction's limit counts the server's own work from the moment the
+    // query arrives, and a new session reading that view takes more than twice as long to reach
+    // the `set_config` (PostgreSQL 17, measured on 2026-12-01)
     const answer: unknown = await client.query(
       `BEGIN ISOLATION LEVEL READ COMMITTED;
-       SELECT set_config(name, '0', true) FROM pg_settings WHERE name IN (${names});
+       SELECT set_config(name, '0', true) FROM unnest(ARRAY[${names}]) AS name
+         WHERE current_setting(name, true) IS NOT NULL;
        SELECT pg_try_advisory_xact_lock((${key})::bigint) AS locked`
     );
     locked = lockedOf(answer);

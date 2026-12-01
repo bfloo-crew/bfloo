@@ -1539,9 +1539,11 @@ needs.
   and a transaction pooler keeps it on one server connection (run through PgBouncer in transaction
   mode by the CLI package's `*.docker.spec.ts` files that start a pooler, not through Supabase's or
   Neon's); the transaction is read committed and turns off the settings that end an idle one, in the
-  one simple query that begins it, so it holds no snapshot and no idle limit of the server ends it,
-  and holds besides the advisory lock only a share lock on `pg_settings` and its own virtual
-  transaction id, which no migration waits on; the holder hears the lock lost through
+  one simple query that begins it, so it holds no snapshot and no idle limit of the server ends
+  it (the settings are named, not read from `pg_settings`, as `transaction_timeout` counts the
+  server's own work from the moment the query arrives), and holds besides the advisory lock only
+  its own virtual transaction id, and share locks of its own checks, which no migration waits on;
+  the holder hears the lock lost through
   `HeldLock.lost`, which the replay reads, and asks the server whether it is still held through
   `HeldLock.holds` (one simple query on the lock's own connection, `pg_locks` showing this backend
   holding the advisory lock of the key, which gives up after `HOLD_CHECK_LIMIT_MILLIS`), a release

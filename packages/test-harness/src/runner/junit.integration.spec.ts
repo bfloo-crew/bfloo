@@ -1,7 +1,8 @@
 // The reader of Bun's JUnit report (runner/junit.ts) over a report this Bun writes, on a throwaway
 // project: a failing test, a nested describe, a failed `beforeAll`, a skipped test, a todo, a file
-// that registers no test and one that fails to load. It ties the reader to the Bun that runs the
-// harness: a Bun whose report changes shape fails here, not in a run that reads it
+// that registers no test and one that fails to load, and a run with a CI job's variables. It ties
+// the reader to the Bun that runs the harness: a Bun whose report changes shape fails here, not in
+// a run that reads it
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -31,6 +32,16 @@ const HOOK_SPEC =
   "  beforeAll(() => { throw new Error('hook'); });\n" +
   "  test('never runs', () => { expect(1).toBe(1); });\n" +
   '});\n';
+
+// GitHub's variables as a test lane in a GitHub Actions job has them, made neutral: the commit,
+// which every job has, and the run's, from which Bun writes the job's address; `GITHUB_ACTIONS`,
+// which the harness takes out, changes nothing in the report
+const GITHUB_JOB = {
+  GITHUB_SHA: '0123456789abcdef0123456789abcdef01234567',
+  GITHUB_RUN_ID: '1',
+  GITHUB_SERVER_URL: 'https://github.com',
+  GITHUB_REPOSITORY: 'owner/repo'
+};
 
 // Reads the report at a path, which must be readable: the test fails with the reader's reason when
 // it is not
@@ -116,6 +127,32 @@ describe('readJunit, over a report Bun wrote on a throwaway project', () => {
         place: 'mixed.spec.ts:5'
       }
     ]);
+  });
+
+  test('tells the failures of a run in a GitHub Actions job, whose report holds the commit', async () => {
+    const folder = project({ 'mixed.spec.ts': MIXED_SPEC });
+    const report = join(tempFolder(), 'report.xml');
+
+    const run = await runProcess(
+      [
+        process.execPath,
+        'test',
+        '--reporter=junit',
+        `--reporter-outfile=${report}`,
+        './mixed.spec.ts'
+      ],
+      { cwd: folder, env: GITHUB_JOB }
+    );
+    const read = reportAt(report);
+    const written = readFileSync(report, 'utf8');
+
+    // Bun wrote the job's own facts in the report, and the reader still tells every failure
+    expect(run.exitCode).toBe(1);
+    expect(written).toContain(
+      '<property name="ci" value="https://github.com/owner/repo/actions/runs/1" />'
+    );
+    expect(written).toContain(`<property name="commit" value="${GITHUB_JOB.GITHUB_SHA}" />`);
+    expect(summariesOf(read).map(({ name }) => name)).toEqual(['breaks', 'breaks inside']);
   });
 
   test('reads a report of a run where every test passed', async () => {
