@@ -95,6 +95,38 @@ describe('findingWords', () => {
     ).toBe('Table **`candles`** dropped: its data is lost.');
   });
 
+  test('tells a partition dropped as a partition of its parent, from the removal the finding takes in', () => {
+    const removal: Change = {
+      type: 'table-removed',
+      table: at('ticks_2026_10'),
+      tableKind: 'table',
+      parent: at('ticks')
+    };
+
+    expect(
+      sentenceOf(found('table-dropped', 'danger', null, { kind: 'table' }, at('ticks_2026_10')), [
+        removal
+      ])
+    ).toBe('Partition **`ticks_2026_10`** of `ticks` dropped: its data is lost.');
+  });
+
+  test('tells a table dropped as a table when the removal it takes in has no parent, or is another table’s', () => {
+    const plain: Change = { type: 'table-removed', table: at('users'), tableKind: 'table' };
+    const other: Change = {
+      type: 'table-removed',
+      table: at('ticks_2026_10'),
+      tableKind: 'table',
+      parent: at('ticks')
+    };
+
+    expect(sentenceOf(FINDINGS['table-dropped'], [plain])).toBe(
+      'Table **`users`** dropped: its data is lost.'
+    );
+    expect(sentenceOf(FINDINGS['table-dropped'], [other])).toBe(
+      'Table **`users`** dropped: its data is lost.'
+    );
+  });
+
   test('tells a table renamed from its earlier name', () => {
     expect(sentenceOf(FINDINGS['table-renamed'])).toBe(
       'Table **`people`** renamed from `users`: code that still uses the old name fails.'
@@ -363,6 +395,55 @@ describe('changeWords', () => {
       sentence: 'Partitioned table **`events`** removed.',
       group: 'removed'
     });
+  });
+
+  test('tells a partition added or removed as a partition of its parent, in the parent’s schema or another', () => {
+    const added = changeWords(
+      recordChangeFor({
+        type: 'table-added',
+        table: at('ticks_2026_11'),
+        tableKind: 'table',
+        parent: at('ticks')
+      })
+    );
+    const removed = changeWords(
+      recordChangeFor({
+        type: 'table-removed',
+        table: at('ticks_2026_10'),
+        tableKind: 'table',
+        parent: at('ticks', 'market')
+      })
+    );
+
+    expect(added).toEqual({
+      schema: 'public',
+      sentence: 'Partition **`ticks_2026_11`** of `ticks` added.',
+      group: 'added'
+    });
+    expect(removed).toEqual({
+      schema: 'public',
+      sentence: 'Partition **`ticks_2026_10`** of `market.ticks` removed.',
+      group: 'removed'
+    });
+  });
+
+  test('tells a partition that is partitioned itself as a partition too, never as a table', () => {
+    const { sentence } = changeWords(
+      recordChangeFor({
+        type: 'table-added',
+        table: at('ticks_2026'),
+        tableKind: 'partitioned',
+        parent: at('ticks')
+      })
+    );
+
+    expect(sentence).toBe('Partition **`ticks_2026`** of `ticks` added.');
+  });
+
+  test('tells a table that is no partition as a table, whatever the change’s other fields', () => {
+    expect(changeWords(recordChangeFor(CHANGES['table-added'])).sentence).toBe(
+      'Table **`users`** added.'
+    );
   });
 
   test('tells a column added with its traits and no schema', () => {

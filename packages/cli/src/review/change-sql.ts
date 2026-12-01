@@ -117,10 +117,11 @@ export function changeSteps(change: Change, context: SqlContext): SqlStep[] {
 /**
  * Orders steps as they run: by phase, then by rank, and in the order they were written otherwise.
  *
+ * @typeParam T - The kind of step: a step, or a step with more fields, which are kept.
  * @param steps - The steps of one change or of many.
  * @returns A new list, in running order.
  */
-export function inRunningOrder(steps: readonly SqlStep[]): SqlStep[] {
+export function inRunningOrder<T extends SqlStep>(steps: readonly T[]): T[] {
   return [...steps].sort((a, b) => a.phase - b.phase || a.rank - b.rank);
 }
 

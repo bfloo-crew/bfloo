@@ -371,7 +371,7 @@ schemas, roles and extensions of Supabase's own image, say
 - **A database you give.** The key is for a throwaway the Bfloo CLI starts. With a database in
   `BFLOO_REPLAY_DATABASE_URL`, no image is started, so the key is not used, and the last line of
   the text report's footer says so, ending with the link to this page (the review's pull request
-  comment carries the line too, after its line of what was checked, with `ℹ️` for the mark):
+  comment says it in `How it was run`, as a line `Image … not used` under the database given):
 
   ```text
   • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md

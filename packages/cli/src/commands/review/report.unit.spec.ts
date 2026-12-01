@@ -1011,6 +1011,27 @@ describe('renderReview: the footer', () => {
     expect(shown(recordOf(), { record: 'record.json' })).toEndWith(
       ['', '  Wrote the record to record.json.', ''].join('\n')
     );
+    expect(shown(recordOf(), { summary: 'out/summary.md' })).toEndWith(
+      ['', '  Wrote the summary to out/summary.md.', ''].join('\n')
+    );
+  });
+
+  test('says the three files in the order of the options: comment, summary, record', () => {
+    expect(
+      shown(recordOf(), {
+        comment: 'out/comment.md',
+        summary: 'out/summary.md',
+        record: 'record.json'
+      })
+    ).toEndWith(
+      [
+        '',
+        '  Wrote the comment to out/comment.md.',
+        '  Wrote the summary to out/summary.md.',
+        '  Wrote the record to record.json.',
+        ''
+      ].join('\n')
+    );
   });
 
   test('says the references the change adds and the ones unchanged, with a tree of the added ones', () => {

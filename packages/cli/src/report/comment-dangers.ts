@@ -8,7 +8,9 @@ import { dangerKeysOf } from '../acceptance/finding-keys.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { ReviewRecord } from '../review/types.ts';
 import { fileLines } from './accepting.ts';
+import { htmlText } from './comment-fold.ts';
 import type { CommentItem } from './comment-items.ts';
+import { JOB_SUMMARY_WORDS } from './constants.ts';
 import { codeFence } from './markdown-words.ts';
 import { howMany } from './plural.ts';
 import { acceptedTally } from './review-words.ts';
@@ -40,11 +42,6 @@ function nextLine(blocking: number, file: string, newFile: boolean, hasEntries: 
   return `**Next:** ${fix}, or accept ${one ? 'it' : 'them'} ${how} ([how to accept a danger](${ACCEPTED_DANGERS_DOCS})).`;
 }
 
-// Text made safe to sit in HTML: the three characters a tag is made of
-function htmlText(text: string): string {
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-}
-
 // The entries `Accepting.entries` holds, one block of lines for each entry: a list item starts at
 // its `- ` line and goes on in the lines indented under it
 function entryBlocks(entries: readonly string[]): string[][] {
@@ -57,15 +54,15 @@ function entryBlocks(entries: readonly string[]): string[][] {
   return blocks;
 }
 
-// The entries to copy as the lines of the yaml block, each under a `# Danger N` comment with the
-// number of its danger in the Dangers group, in the order of the numbers. The entries are in the
-// findings' order, one for each danger no entry accepts that the file can name (`entryLines`), so
-// each is paired with its finding by that order
-function entriesYaml(
+// The entries to copy, each as its lines under a `# Danger N` comment with the number of its danger
+// in the Dangers group, in the order of the numbers. The entries are in the findings' order, one
+// for each danger no entry accepts that the file can name (`entryLines`), so each is paired with
+// its finding by that order
+function numberedEntries(
   record: ReviewRecord,
   accepting: Accepting,
   dangers: readonly CommentItem[]
-): string[] {
+): string[][] {
   // 1. The dangers that have an entry, in the findings' order, and the entries as blocks
   const named = record.findings.filter(
     (finding) => finding.accepted === null && dangerKeysOf(finding) !== undefined
@@ -85,9 +82,39 @@ function entriesYaml(
   });
   numbered.sort((a, b) => a.number - b.number);
 
-  // 3. The lines, each entry under its comment, and the file's first line for a new file
+  // 3. Each entry under its comment
+  return numbered.map(({ number, block }) => [`# Danger ${number}`, ...block]);
+}
+
+/**
+ * Counts the entries to copy, the ones `afterDangersLines` folds away, which a comment too long is
+ * cut to fewer of.
+ *
+ * @param accepting - What the run tells of the accepted dangers.
+ * @returns How many entries there are; none when every danger is accepted.
+ */
+export function entryTotal(accepting: Accepting): number {
+  return entryBlocks(accepting.entries).length;
+}
+
+// The entries to copy as the lines of the yaml block: the first `shown` entries each under its
+// number, then, when some are left out, a comment that counts them, as the file holds them (two
+// spaces in, `dangers:` first for a new file)
+function entriesYaml(
+  record: ReviewRecord,
+  accepting: Accepting,
+  dangers: readonly CommentItem[],
+  shown: number,
+  inSummary: boolean
+): string[] {
+  const entries = numberedEntries(record, accepting, dangers);
+  const cut = entries.length - Math.min(shown, entries.length);
+  const where = inSummary ? '' : `, in ${JOB_SUMMARY_WORDS}`;
   return fileLines(
-    numbered.flatMap(({ number, block }) => [`# Danger ${number}`, ...block]),
+    [
+      ...entries.slice(0, entries.length - cut).flat(),
+      ...(cut === 0 ? [] : [`# and ${cut} more entries${where}`])
+    ],
     accepting.newFile
   );
 }
@@ -106,19 +133,27 @@ function entriesYaml(
  *   `**Next:** fix the dangers.`);
  * - and, folded away, `Entries to copy into bfloo/accepted-dangers.yaml`: one `yaml` block of
  *   the entries exactly as the file holds them (two spaces in, `dangers:` first for a new file),
- *   each under a `# Danger N` comment with the number its danger has in the group. Never cut.
+ *   each under a `# Danger N` comment with the number its danger has in the group. They are the
+ *   last thing a comment too long is cut of: only the first `shown` are kept then, and the block
+ *   ends with `# and 2 more entries, in this run's job summary` (a code block holds no link), or,
+ *   in the job summary's own text, `# and 2 more entries`.
  *
  * @param record - The review record.
  * @param accepting - What the run tells of the accepted dangers: the file as the comment names it
  * (its path from the repository's root), the entries to copy and whether the file is new.
  * @param dangers - The items of the Dangers group, in the order they are numbered; none for a
  * record with no danger.
+ * @param shown - How many entries to show; left out: all.
+ * @param inSummary - Whether the text is the job summary's, whose closing comment only counts;
+ * left out: the comment's.
  * @returns The lines; none for a pass with no danger accepted.
  */
 export function afterDangersLines(
   record: ReviewRecord,
   accepting: Accepting,
-  dangers: readonly CommentItem[]
+  dangers: readonly CommentItem[],
+  shown: number = Number.POSITIVE_INFINITY,
+  inSummary: boolean = false
 ): string[] {
   // 1. What the approver is to check
   const approver = reviewerLines(record);
@@ -137,7 +172,7 @@ export function afterDangersLines(
     '<details>',
     `<summary>Entries to copy into <code>${htmlText(accepting.file)}</code></summary>`,
     '',
-    ...codeFence(entriesYaml(record, accepting, dangers), 'yaml'),
+    ...codeFence(entriesYaml(record, accepting, dangers, shown, inSummary), 'yaml'),
     '',
     '</details>',
     ''

@@ -495,8 +495,8 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 
 | `type`                    | Means                                                                                  |
 | ------------------------- | -------------------------------------------------------------------------------------- |
-| `table-added`             | A table the head has and the base lacks                                                |
-| `table-removed`           | A table the base has and the head lacks                                                |
+| `table-added`             | A table the head has and the base lacks; a partition has its `parent`                  |
+| `table-removed`           | A table the base has and the head lacks; a partition has its `parent`                  |
 | `table-renamed`           | A table kept under another name in the same schema                                     |
 | `table-moved`             | A table kept in another schema, maybe renamed too                                      |
 | `table-kind-changed`      | A table plain on one side and partitioned on the other                                 |
@@ -524,6 +524,11 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 | `enum-label-removed`      | A label taken out of an enum type                                                      |
 | `enum-label-renamed`      | A label kept under another name                                                        |
 | `enum-labels-reordered`   | An enum type whose labels are the same in another order                                |
+
+A `table-added` or `table-removed` that is a partition has a `parent`, the partitioned table it
+belongs to, as `{ "namespace": "public", "name": "ticks" }`: by its name in the head for a table
+added and in the base for a table removed. A table that is no partition has no `parent` field. The
+comment names such a change a partition (``Partition **`ticks_2026_11`** of `ticks` added.``).
 
 > **Note:** The kinds are named in the record, but the full shape of each change is not a promise
 > yet. A change's fields (the column object above, a constraint's `before` and `after`, the ids

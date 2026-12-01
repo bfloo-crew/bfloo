@@ -54,9 +54,9 @@ and the item leaves this list.
 The pages quote the CLI's messages as they are. When these change, the pages that quote them
 change in the same commit:
 
-- "No Bfloo project here", "Bfloo supports PostgreSQL 15 to 18", "bfloo did not compare these tables":
-  the product named as the Bfloo CLI. ("Bfloo could not review this pull request" is now the
-  comment's heading `bfloo review: could not review this pull request`, as of 2026-11-22.)
-- The left-out line that puts a list of tools in one code span.
+- "No Bfloo project here", "Bfloo supports PostgreSQL 15 to 18": the product named as the Bfloo
+  CLI. ("Bfloo could not review this pull request" is now the comment's heading
+  `bfloo review: could not review this pull request`, as of 2026-11-22; "bfloo did not compare
+  these tables" left the comment with its rebuilt last dropdown, as of 2026-11-30.)
 - Derive the accepted dangers page's cases (`MESSAGE_CASES`) from the `say` templates of
   `acceptance/rules.ts` and `schema.ts`, so a new rule with no case fails the spec.

@@ -1,18 +1,17 @@
 // `commentOf`: the marker first and the banner under it, the verdict's sentence, the compared line,
-// the warning boxes, the groups of items and what follows the dangers, then, below a rule, the
-// schemas, what was checked and the collapsed blocks; the size limit and hostile names that must
-// not break the comment. Each part's own words are held by the specs of its module
-// (`comment-verdict`, `comment-compared`, `comment-boxes`, `comment-items`, `comment-groups`,
-// `comment-dangers`)
+// the warning boxes, the groups of items and what follows the dangers, then, below a rule, the three
+// closed dropdowns (the Equivalent SQL, the references not checked, what was checked and how it
+// was run); the cut to GitHub's limit in the settled order, the whole text for the job summary and
+// hostile names that must not break the comment. Each part's own words are held by the specs of its
+// module (`comment-verdict`, `comment-compared`, `comment-boxes`, `comment-items`, `comment-groups`,
+// `comment-dangers`, `comment-sql`, `references-markdown`, `comment-checked`, `comment-run`,
+// `comment-cut`)
 
 import { describe, expect, test } from 'bun:test';
-
-import { asCommand, asPath, asVariable, say } from '@bfloo/words';
 
 import { acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
-import { CONFIG_DOCS } from '../config/constants.ts';
 import type { Change } from '../diff/types.ts';
 import type { Finding } from '../findings/types.ts';
 import { FINDINGS_DOCS } from '../review/constants.ts';
@@ -33,10 +32,10 @@ import {
   revision,
   STARTED_RUN
 } from '../review/review.fixtures.ts';
-import type { RecordReference } from '../review/types.ts';
+import type { RecordReference, ReviewInput, ScriptLine } from '../review/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { commentOf } from './comment.ts';
-import { COMMENT_MAX_CHARS, COMMENT_WRAP_WIDTH } from './constants.ts';
+import { COMMENT_MAX_CHARS, SUMMARY_MAX_BYTES } from './constants.ts';
 
 // Where a development build's images are read from, which the fixtures' version makes
 const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
@@ -68,8 +67,9 @@ function structural(comment: string): string[] {
 }
 
 // The comment's own lines, the only ones that may start with a tag, heading, mention or alert: the
-// marker, the pictures, the titles, a schema's heading with its name in a code span, the alerts,
-// and the blocks' own tags
+// marker, the pictures, the titles, a schema's heading with its name in a code span, the alerts, the
+// dropdowns' tags and summaries (which hold counts and the server's version alone), and the titles
+// of the parts of "What was checked"
 const OWN_LINES = [
   /^<!-- bfloo:review -->$/,
   /^<picture>/,
@@ -78,15 +78,15 @@ const OWN_LINES = [
   /^> \[!WARNING\]$/,
   /^> (Schema `|This pull request moves|- `)/,
   /^<details>$/,
-  /^<summary>Tables not compared \(\d+\)<\/summary>$/,
-  /^<\/details>$/
+  /^<\/details>$/,
+  /^<summary>Entries to copy into <code>[^<>&]*<\/code><\/summary>$/,
+  /^<summary>Equivalent SQL<\/summary>$/,
+  /^<summary>\d+ new references? into schemas not compared(, \d+ more unchanged)?<\/summary>$/,
+  /^<summary>What was checked: \d+ of \d+ schemas?, on PostgreSQL [\d.]+<\/summary>$/,
+  /^#### \d+ (schemas?|tables?) (compared|not compared|not found)$/,
+  /^#### \d+ references? into schemas not compared$/,
+  /^#### (Checked|Not checked|How it was run)$/
 ];
-
-// A comment with each wrapped line joined into the one line it is on the page: a line that starts
-// with two spaces continues the line before it
-function flat(comment: string): string {
-  return comment.replace(/\n {2}(?=\S)/g, ' ');
-}
 
 // A finding with its table, schema, column and every text fact replaced by the given text
 function hostileFinding(finding: Finding, text: string): Finding {
@@ -119,17 +119,6 @@ function hostileFinding(finding: Finding, text: string): Finding {
 // A table bfloo left out as its own, for a record that has one left out
 const OWN_TABLE: SnapshotLeftOut = { namespace: 'bfloo', name: 'runs', why: 'bfloo' };
 
-// The comment's line of the schemas compared, for the fixtures' record: it compared `public` and
-// saw no other schema
-const SCHEMAS = '**Schemas compared (1):** `public` _(bfloo/config.yaml)_';
-
-// The comment's lines of what the replay did and did not read, on PostgreSQL 16.11 (the
-// fixtures'), wrapped at `COMMENT_WRAP_WIDTH`
-const SCOPE = [
-  '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-  'triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.11._'
-];
-
 // The names the compared line is told of a pull request from `step-2` into `main`, with the link
 const NAMES = {
   headBranch: 'step-2',
@@ -142,6 +131,50 @@ const BASE = revision('main', '3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719');
 
 // The head of that pull request
 const HEAD = revision('step-2', 'f1e68391e4e1faeadc5401d6904163e463d49256');
+
+// The link to the config's file at the head commit, which "How it was run" names
+const CONFIG_LINK = `[\`bfloo/config.yaml\`](https://github.com/Bfloo-App/bfloo/blob/${HEAD.commit}/bfloo/config.yaml)`;
+
+// The two commits "How it was run" names, as the pull request above gives them
+const COMMITS = `Commits [\`f1e6839\`](https://github.com/Bfloo-App/bfloo/commit/${HEAD.commit}), the tip of \`step-2\`, and [\`3fddeb1\`](https://github.com/Bfloo-App/bfloo/commit/${BASE.commit}), where it branched off \`main\``;
+
+// The comment lines every Equivalent SQL starts its block with
+const SQL_NOTE = [
+  '-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.',
+  '-- These are not the statements the migrations ran.'
+];
+
+// The parts of "What was checked" after the schemas, for a record of the fixtures: what was and was
+// not checked, and how the review was run, told with the pull request above
+const CHECKED_AND_RUN = [
+  '#### Checked',
+  '',
+  '- tables',
+  '- columns',
+  '- constraints',
+  '- indexes',
+  '- enum types',
+  '',
+  '#### Not checked',
+  '',
+  '- views',
+  '- functions',
+  '- triggers',
+  '- sequences',
+  '- policies',
+  '- roles',
+  '- grants',
+  '- rows',
+  '',
+  '#### How it was run',
+  '',
+  "- PostgreSQL 16.11, the Bfloo CLI's default",
+  '- Image `postgres:16` (`sha256:cccccccccccc…`), the image the Bfloo CLI pins',
+  `- Schemas compared, from \`schemas\` in ${CONFIG_LINK}`,
+  `- ${COMMITS}`,
+  '- Bfloo CLI 0.0.0-dev',
+  ''
+];
 
 // A reference into a schema not compared
 function referenceOf(columnName: string, added: boolean | null): RecordReference {
@@ -158,6 +191,41 @@ function referenceOf(columnName: string, added: boolean | null): RecordReference
   };
 }
 
+// A change that adds a table with the given number in its name
+function added(n: number): Change {
+  return { type: 'table-added', table: at(`table_number_${n}`), tableKind: 'table' };
+}
+
+// A change that renames a table, a plain change of the Changed group
+function renamed(n: number): Change {
+  return { type: 'table-renamed', before: at(`before_${n}`), after: at(`after_${n}`) };
+}
+
+// A change that removes a table, a plain change of the Removed group
+function removed(n: number): Change {
+  return { type: 'table-removed', table: at(`gone_number_${n}`), tableKind: 'table' };
+}
+
+// The script of the first `count` changes, three statements each, as long as a real table's are
+function scriptOf(count: number): ScriptLine[] {
+  return Array.from({ length: count }, (_, change) =>
+    ['one', 'two', 'three'].map((word) => ({
+      sql: `ALTER TABLE public.table_number_${change} ADD COLUMN ${word}_column_with_a_name text NOT NULL DEFAULT '';`,
+      change
+    }))
+  ).flat();
+}
+
+// The lines of a comment that are a list's closing line, "and N more, in this run's job summary"
+function moreLines(comment: string): string[] {
+  return comment.split('\n').filter((line) => /^- and \d+ more, in /.test(line));
+}
+
+// The number of the first closing line's count, 0 when there is none
+function leftOutOf(line: string | undefined): number {
+  return Number(/^- and (\d+) more/.exec(line ?? '')?.[1] ?? 0);
+}
+
 describe('commentOf', () => {
   test('starts with the marker on its own first line, the banner under it, and ends with one newline', () => {
     const comment = commentOf(recordOf());
@@ -169,15 +237,23 @@ describe('commentOf', () => {
     expect(comment.endsWith('\n\n')).toBe(false);
   });
 
-  test('draws a failed review whole: the banner, the sentence, what was compared, the boxes, the groups, the next step and the rest', () => {
+  test('draws a failed review whole: the banner, the sentence, what was compared, the boxes, the groups, the next step and the three dropdowns', () => {
+    const dropped: Change = {
+      type: 'column-removed',
+      table: at('orders', 'trading'),
+      column: column('note', 'text')
+    };
     const findings = [
-      found(
-        'column-dropped',
-        'danger',
-        'note',
-        { type: 'text', virtual: false },
-        at('orders', 'trading')
-      ),
+      {
+        ...found(
+          'column-dropped',
+          'danger',
+          'note',
+          { type: 'text', virtual: false },
+          at('orders', 'trading')
+        ),
+        changes: [dropped]
+      },
       foundEnum('enum-label-removed', 'danger', { label: 'new' }, enumAt('order_status', 'ref')),
       found('table-dropped', 'danger', null, { kind: 'table' }, at('candles', 'market')),
       found(
@@ -219,16 +295,36 @@ describe('commentOf', () => {
       findings,
       accepted,
       changes: [
+        dropped,
         { type: 'table-added', table: at('positions', 'trading'), tableKind: 'table' },
         {
           type: 'column-added',
           table: at('trades', 'market'),
           column: column('maker_side', 'ref.side')
         }
+      ],
+      references: [
+        {
+          target: { schema: 'auth', name: ['accounts', 'id'] },
+          from: {
+            schema: 'trading',
+            table: 'positions',
+            columns: ['account_id'],
+            name: 'positions_account_id_fkey'
+          },
+          kind: 'foreign_key',
+          added: true
+        },
+        referenceOf('owner_id', false)
       ]
     });
+    const script: ScriptLine[] = [
+      { sql: 'ALTER TABLE trading.orders DROP COLUMN note;', change: 0 },
+      { sql: 'ALTER TABLE market.trades ADD COLUMN maker_side ref.side;', change: 2 },
+      { sql: 'CREATE TABLE trading.positions (instrument_id integer PRIMARY KEY);', change: 1 }
+    ];
 
-    expect(commentOf(record, accepting, {}, NAMES)).toBe(
+    expect(commentOf(record, accepting, {}, NAMES, { script })).toBe(
       [
         '<!-- bfloo:review -->',
         banner('failed', 'bfloo review failed'),
@@ -310,30 +406,72 @@ describe('commentOf', () => {
         '',
         '---',
         '',
-        '**Schemas compared (4):** `ref` · `market` · `trading` · `pubic` ⚠️ _in no',
-        'database_ _(bfloo/config.yaml)_',
+        '<details>',
+        '<summary>Equivalent SQL</summary>',
         '',
-        "⚠️ '`pubic`' is in `bfloo/config.yaml` but in none of the databases: check its spelling.",
+        '```sql',
+        ...SQL_NOTE,
         '',
-        `[Every config option](${CONFIG_DOCS})`,
+        '-- Danger 3',
+        'ALTER TABLE trading.orders DROP COLUMN note;',
         '',
-        ...SCOPE,
+        '-- Added 1',
+        'ALTER TABLE market.trades ADD COLUMN maker_side ref.side;',
+        '',
+        '-- Added 2',
+        'CREATE TABLE trading.positions (instrument_id integer PRIMARY KEY);',
+        '```',
+        '',
+        '</details>',
+        '',
+        '<details>',
+        '<summary>1 new reference into schemas not compared, 1 more unchanged</summary>',
+        '',
+        '- **`auth.accounts.id`**',
+        '  - foreign key `positions_account_id_fkey` on column `trading.positions.account_id`',
+        '',
+        '</details>',
+        '',
+        '<details>',
+        '<summary>What was checked: 3 of 3 schemas, on PostgreSQL 16.11</summary>',
+        '',
+        '#### 3 schemas compared',
+        '',
+        '- `ref`',
+        '- `market`',
+        '- `trading`',
+        '',
+        '#### 1 schema not found',
+        '',
+        '- `pubic`',
+        '',
+        '#### 2 references into schemas not compared',
+        '',
+        '- 1 new in this change, listed in the dropdown above',
+        '- 1 unchanged',
+        '',
+        ...CHECKED_AND_RUN,
+        '</details>',
         ''
       ].join('\n')
     );
   });
 
-  test('draws a pass with a change and no finding whole', () => {
+  test('draws a pass with a change and no finding whole, the SQL under the change’s item', () => {
     const record = recordOf({ base: BASE, head: HEAD, changes: [CHANGES['table-added']] });
+    const script: ScriptLine[] = [{ sql: 'CREATE TABLE public.users (id integer);', change: 0 }];
 
-    expect(commentOf(record, NO_ACCEPTING, {}, { headBranch: 'step-2', baseBranch: 'main' })).toBe(
+    expect(commentOf(record, NO_ACCEPTING, {}, NAMES, { script })).toBe(
       [
         '<!-- bfloo:review -->',
         banner('passed', 'bfloo review passed'),
         '',
         '**Passed:** nothing destructive or risky found in tables, columns, constraints, indexes and enum types.',
         '',
-        compared('`step-2`', '`main`'),
+        compared(
+          '[`step-2`](https://github.com/Bfloo-App/bfloo/tree/step-2)',
+          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+        ),
         '',
         title('added', 'Added', '1 Added'),
         '',
@@ -343,29 +481,56 @@ describe('commentOf', () => {
         '',
         '---',
         '',
-        SCHEMAS,
+        '<details>',
+        '<summary>Equivalent SQL</summary>',
         '',
-        ...SCOPE,
+        '```sql',
+        ...SQL_NOTE,
+        '',
+        '-- Added 1',
+        'CREATE TABLE public.users (id integer);',
+        '```',
+        '',
+        '</details>',
+        '',
+        '<details>',
+        '<summary>What was checked: 1 of 1 schema, on PostgreSQL 16.11</summary>',
+        '',
+        '#### 1 schema compared',
+        '',
+        '- `public`',
+        '',
+        ...CHECKED_AND_RUN,
+        '</details>',
         ''
       ].join('\n')
     );
   });
 
-  test('draws a pass that changes nothing without a group or a rule between', () => {
-    expect(commentOf(recordOf({ base: BASE, head: HEAD }))).toBe(
+  test('draws a pass that changes nothing with no group and no SQL, and the last dropdown kept', () => {
+    expect(commentOf(recordOf({ base: BASE, head: HEAD }), NO_ACCEPTING, {}, NAMES)).toBe(
       [
         '<!-- bfloo:review -->',
         banner('passed', 'bfloo review passed'),
         '',
         '**Passed:** no change to the tables, columns, constraints, indexes and enum types compared.',
         '',
-        compared('`f1e6839`', '`3fddeb1`'),
+        compared(
+          '[`step-2`](https://github.com/Bfloo-App/bfloo/tree/step-2)',
+          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+        ),
         '',
         '---',
         '',
-        SCHEMAS,
+        '<details>',
+        '<summary>What was checked: 1 of 1 schema, on PostgreSQL 16.11</summary>',
         '',
-        ...SCOPE,
+        '#### 1 schema compared',
+        '',
+        '- `public`',
+        '',
+        ...CHECKED_AND_RUN,
+        '</details>',
         ''
       ].join('\n')
     );
@@ -383,33 +548,28 @@ describe('commentOf', () => {
       findings
     });
     const record = recordOf({ base: BASE, head: HEAD, findings, accepted });
+    const lines = commentOf(record, accepting).split('\n');
 
-    expect(commentOf(record, accepting)).toBe(
-      [
-        '<!-- bfloo:review -->',
-        banner('accepted', 'bfloo review passed with dangers accepted'),
-        '',
-        '**Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.',
-        '',
-        compared('`f1e6839`', '`3fddeb1`'),
-        '',
-        title('danger', 'Danger', '1 Danger, 1 accepted'),
-        '',
-        '#### Changes to `public` schema',
-        '',
-        `1. Column **\`users.nickname\`** dropped: its data is lost. ${chip('column-dropped')}`,
-        '   - Accepted in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release.”',
-        '',
-        '**This pull request accepts 1 danger.** Approve it only if each reason holds.',
-        '',
-        '---',
-        '',
-        SCHEMAS,
-        '',
-        ...SCOPE,
-        ''
-      ].join('\n')
-    );
+    expect(lines.slice(0, 18)).toEqual([
+      '<!-- bfloo:review -->',
+      banner('accepted', 'bfloo review passed with dangers accepted'),
+      '',
+      '**Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.',
+      '',
+      compared('`f1e6839`', '`3fddeb1`'),
+      '',
+      title('danger', 'Danger', '1 Danger, 1 accepted'),
+      '',
+      '#### Changes to `public` schema',
+      '',
+      `1. Column **\`users.nickname\`** dropped: its data is lost. ${chip('column-dropped')}`,
+      '   - Accepted in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release.”',
+      '',
+      '**This pull request accepts 1 danger.** Approve it only if each reason holds.',
+      '',
+      '---',
+      ''
+    ]);
   });
 
   describe('the top', () => {
@@ -454,7 +614,7 @@ describe('commentOf', () => {
 
       expect(comment).not.toContain('| Changes');
       expect(comment).not.toContain('\n## ');
-      expect(comment).not.toContain('branched off');
+      expect(comment).not.toContain('branched off the base');
       expect(comment).not.toContain('No schema changes.');
     });
   });
@@ -532,109 +692,155 @@ describe('commentOf', () => {
     });
   });
 
-  describe('what was checked', () => {
-    test('is one italic line under the rule, wrapped as the comment is', () => {
-      const lines = commentOf(recordOf({ changes: [CHANGES['table-added']] })).split('\n');
-      const rule = lines.lastIndexOf('---');
-
-      expect(lines.slice(rule, rule + 6)).toEqual(['---', '', SCHEMAS, '', ...SCOPE]);
-      expect(SCOPE.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
-    });
-
-    test('reads as the one line the page draws, joined as Markdown joins a wrapped paragraph', () => {
-      expect(SCOPE.join(' ')).toBe(
-        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions, triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.11._'
+  describe('the folds at the end', () => {
+    test('follow the groups after one rule, in this order: the SQL, the references, what was checked', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [FINDINGS['column-dropped']],
+          changes: [CHANGES['table-added']],
+          references: [referenceOf('id', true)]
+        }),
+        NO_ACCEPTING,
+        {},
+        {},
+        { script: [{ sql: 'CREATE TABLE public.users (id integer);', change: 0 }] }
       );
+      const rule = comment.lastIndexOf('\n---\n');
+
+      expect(comment.indexOf('1 Danger')).toBeLessThan(rule);
+      expect(rule).toBeLessThan(comment.indexOf('<summary>Equivalent SQL</summary>'));
+      expect(comment.indexOf('<summary>Equivalent SQL</summary>')).toBeLessThan(
+        comment.indexOf('<summary>1 new reference')
+      );
+      expect(comment.indexOf('<summary>1 new reference')).toBeLessThan(
+        comment.indexOf('<summary>What was checked')
+      );
+      expect(
+        comment
+          .split('\n---\n')
+          .at(-1)
+          ?.split('\n')
+          .filter((line) => line === '<details>')
+      ).toHaveLength(3);
     });
 
-    test('ends with the PostgreSQL version as the server named it, the record’s own', () => {
+    test('are all closed', () => {
+      const comment = commentOf(
+        recordOf({ changes: [CHANGES['table-added']], references: [referenceOf('id', true)] }),
+        NO_ACCEPTING,
+        {},
+        {},
+        { script: [{ sql: 'CREATE TABLE public.users (id integer);', change: 0 }] }
+      );
+
+      expect(comment).not.toContain('<details open');
+    });
+
+    test('leave out the SQL when there is no script, or no change an item shows', () => {
+      expect(commentOf(recordOf({ changes: [CHANGES['table-added']] }))).not.toContain(
+        'Equivalent SQL'
+      );
+      expect(commentOf(recordOf())).not.toContain('Equivalent SQL');
+    });
+
+    test('leave out the references when the change adds none, the count kept in what was checked', () => {
+      const comment = commentOf(recordOf({ references: [referenceOf('id', false)] }));
+
+      expect(comment).not.toContain('<summary>1 new');
+      expect(comment).toContain('#### 1 reference into schemas not compared');
+      expect(comment).toContain('- none new in this change');
+      expect(comment).toContain('- 1 unchanged');
+    });
+
+    test('say no word of references when the record has none', () => {
+      expect(commentOf(recordOf())).not.toContain('references');
+    });
+
+    test('say the version as the server named it, the record’s own', () => {
       const comment = commentOf(recordOf({ engineVersion: '16.4' }));
 
-      expect(comment).toContain(' Replayed on PostgreSQL 16.4._\n');
+      expect(comment).toContain(
+        '<summary>What was checked: 1 of 1 schema, on PostgreSQL 16.4</summary>'
+      );
+      expect(comment).toContain("- PostgreSQL 16.4, the Bfloo CLI's default");
       expect(comment).not.toContain('16.11');
     });
 
-    test('has no word of submodules for a repository with none', () => {
-      expect(commentOf(recordOf())).not.toContain('submodules');
-    });
-
-    test('says under it, in italics, that git submodules are not checked out, once', () => {
+    test('say that git submodules are not checked out, once, as the last line of what was not checked', () => {
       const comment = commentOf(recordOf({ submodules: true }));
-      const lines = comment.split('\n');
-      const scope = lines.indexOf(SCOPE[0] ?? '');
-      const warning = lines.slice(scope + SCOPE.length + 1, scope + SCOPE.length + 3);
 
-      expect(lines.slice(scope, scope + SCOPE.length + 1)).toEqual([...SCOPE, '']);
-      expect(warning.join(' ')).toBe(
-        '_⚠️ this repository has git submodules; the replay does not check them out, so migrations inside one are not run_'
+      expect(comment).toContain(
+        '- rows\n- migrations inside a git submodule: the replay does not check submodules out\n'
       );
-      expect(warning.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
-      expect(comment.split('git submodules')).toHaveLength(2);
+      expect(comment.split('git submodule').length - 1).toBe(1);
     });
 
-    test('says where the major came from after the version, when the run says it', () => {
-      const comment = commentOf(recordOf({ engineVersion: '17.4' }), undefined, {
-        source: say`(${asCommand('--engine-version')})`
-      });
+    test('say no word of submodules for a repository with none', () => {
+      expect(commentOf(recordOf())).not.toContain('submodule');
+    });
 
-      // The line is wrapped, so the sentence may break at any of its spaces
-      expect(comment.replaceAll('\n', ' ')).toContain(
-        ' Replayed on PostgreSQL 17.4 (--engine-version)._ '
+    test('say where the version and the image came from when the config chose them', () => {
+      const comment = commentOf(
+        recordOf({
+          engineVersion: '17.12',
+          head: HEAD,
+          run: {
+            ...STARTED_RUN,
+            majorFrom: 'config',
+            image: { name: 'supabase/postgres:17.12.0.002', digest: null, from: 'config' }
+          }
+        }),
+        NO_ACCEPTING,
+        {},
+        { repositoryUrl: 'https://github.com/Bfloo-App/bfloo' }
+      );
+
+      expect(comment).toContain(`- PostgreSQL 17.12, from \`version\` in ${CONFIG_LINK}`);
+      expect(comment).toContain(
+        `- Image \`supabase/postgres:17.12.0.002\`, from \`image\` in ${CONFIG_LINK}`
       );
     });
 
-    test('says the image the config gave, in the footer’s words, after the version', () => {
-      const comment = commentOf(recordOf({ engineVersion: '17.12' }), undefined, {
-        source: say`(${asPath('bfloo/config.yaml')})`,
-        image: 'supabase/postgres:17.12.0.002'
-      });
-
-      expect(comment.replace(/\n(?=\S)/g, ' ').replaceAll('\n', ' ')).toContain(
-        'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
-      );
-    });
-
-    test('says the note of an unused image after the scope line, with the link', () => {
-      const comment = commentOf(recordOf({ engineVersion: '17.12' }), undefined, {
-        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`,
-        imageNotUsed: {
-          image: 'supabase/postgres:17.12.0.002',
-          databases: ['main'],
-          variable: 'BFLOO_REPLAY_DATABASE_URL'
+    test('say a database that was given, and the image the config names that it made unused', () => {
+      const comment = commentOf(
+        recordOf({
+          engineVersion: '17.12',
+          run: { ...STARTED_RUN, majorFrom: 'database', image: null, database: 'given' }
+        }),
+        NO_ACCEPTING,
+        {
+          variable: 'BFLOO_REPLAY_DATABASE_URL',
+          imageNotUsed: {
+            image: 'supabase/postgres:17.12.0.002',
+            databases: ['main'],
+            variable: 'BFLOO_REPLAY_DATABASE_URL'
+          }
         }
-      });
-      const paragraphs = comment
-        .trimEnd()
-        .split('\n\n')
-        .map((paragraph) => paragraph.replaceAll('\n', ' '));
-      const scope = paragraphs.findIndex((paragraph) => paragraph.startsWith('_Checked:'));
+      );
 
-      expect(paragraphs[scope + 1]).toBe(
-        `ℹ️ \`bfloo/config.yaml\` names the image \`supabase/postgres:17.12.0.002\` for \`main\`; the run used the database given in \`BFLOO_REPLAY_DATABASE_URL\`, so the image was not used. [Every config option](${CONFIG_DOCS})`
+      expect(comment).toContain(
+        '- PostgreSQL 17.12, the version of the database given in `BFLOO_REPLAY_DATABASE_URL`'
+      );
+      expect(comment).toContain('- On the database given in `BFLOO_REPLAY_DATABASE_URL`');
+      expect(comment).toContain(
+        '- Image `supabase/postgres:17.12.0.002` not used: `image` in `bfloo/config.yaml` names it for `main`, but a database was given'
       );
     });
 
-    test('says no such note when the run has none', () => {
-      const comment = commentOf(recordOf(), undefined, { image: 'supabase/postgres:17.12.0.002' });
+    test('link the config of a project in a folder at its path from the repository’s root', () => {
+      const comment = commentOf(
+        recordOf({ head: HEAD, run: { ...STARTED_RUN, majorFrom: 'config' } }),
+        { ...NO_ACCEPTING, file: 'apps/api/bfloo/accepted-dangers.yaml' },
+        {},
+        { repositoryUrl: 'https://github.com/Bfloo-App/bfloo' }
+      );
 
-      expect(comment).not.toContain('so the image was not used');
+      expect(comment).toContain(
+        `from \`version\` in [\`apps/api/bfloo/config.yaml\`](https://github.com/Bfloo-App/bfloo/blob/${HEAD.commit}/apps/api/bfloo/config.yaml)`
+      );
     });
 
-    test.each([
-      { name: 'a pass with no changes', record: recordOf() },
-      { name: 'a pass with findings', record: recordOf({ findings: [FINDINGS['table-renamed']] }) },
-      { name: 'a failure', record: recordOf({ findings: [FINDINGS['column-dropped']] }) }
-    ])('is in $name, once, below the groups', ({ record }) => {
-      const comment = commentOf(record);
-
-      expect(comment).toContain(`\n\n${SCOPE.join('\n')}\n`);
-      expect(comment.split('Not checked:')).toHaveLength(2);
-      expect(comment.indexOf('Not checked:')).toBeGreaterThan(comment.lastIndexOf('\n---\n'));
-    });
-  });
-
-  describe('the blocks below the rule', () => {
-    test('list the tables left out, each in its words, in a block of their own', () => {
+    test('list the tables left out in what was checked, each with why', () => {
       const comment = commentOf(
         recordOf({
           baseLeftOut: [
@@ -645,140 +851,368 @@ describe('commentOf', () => {
         })
       );
 
-      expect(comment).toContain('<summary>Tables not compared (3)</summary>');
-      expect(comment).toContain('bfloo did not compare these tables.');
-      expect(comment).toContain("- `bfloo.runs`: bfloo's own table.");
-      expect(comment).toContain(
-        "- `_prisma_migrations`: named as a migration tool's own table (Prisma)."
-      );
-      expect(comment).toContain('- `spatial_ref_sys`: created by the extension `postgis`.');
+      expect(comment).toContain('#### 3 tables not compared');
+      expect(comment).toContain("- `bfloo.runs`, the Bfloo CLI's own table");
+      expect(comment).toContain("- `_prisma_migrations`, a migration tool's own table");
+      expect(comment).toContain('- `spatial_ref_sys`, made by the extension `postgis`');
     });
 
-    test('wrap a long left-out bullet with two spaces under its text, keeping its code span whole', () => {
-      const tool = 'Prisma, Drizzle, Flyway, Liquibase, Knex, Sequelize, TypeORM, Alembic, Django';
-      const comment = commentOf(
-        recordOf({
-          baseLeftOut: [{ namespace: 'public', name: 'migrations', why: 'bookkeeping', tool }]
-        })
-      );
-      const bullet = comment.split('\n').findIndex((line) => line.startsWith('- `migrations`: '));
-      const lines = comment.split('\n').slice(bullet);
-
-      expect(bullet).toBeGreaterThan(-1);
-      expect(lines[1]).toStartWith('  ');
-      expect(lines[1]).not.toStartWith('   ');
-      expect(lines.slice(0, 2).every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
-      expect(flat(comment)).toContain(`(${tool})`);
-    });
-
-    test('tell a record with only left-out tables as no change, with the block', () => {
+    test('tell a record with only left-out tables as no change', () => {
       const comment = commentOf(recordOf({ baseLeftOut: [OWN_TABLE] }));
 
       expect(comment).toContain('**Passed:** no change to the');
-      expect(comment).toContain('<summary>Tables not compared (1)</summary>');
       expect(comment.split('<details>').length - 1).toBe(1);
     });
 
-    test('have no block of every change: the groups hold them', () => {
+    test('list the schemas not compared whole in what was checked', () => {
       const comment = commentOf(
         recordOf({
-          findings: [FINDINGS['column-dropped']],
-          changes: [CHANGES['table-added'], CHANGES['column-removed']]
+          schemas: {
+            compared: ['public', 'app'],
+            notCompared: ['auth', 'extensions', 'vault'],
+            notFound: []
+          }
         })
       );
 
-      expect(comment).not.toContain('All changes');
-      expect(comment).not.toContain('<details>');
-    });
-
-    test('put the references before the tables left out', () => {
-      const comment = commentOf(
-        recordOf({ references: [referenceOf('id', true)], baseLeftOut: [OWN_TABLE] })
+      expect(comment).toContain(
+        '<summary>What was checked: 2 of 5 schemas, on PostgreSQL 16.11</summary>'
       );
-
-      expect(comment.indexOf('<summary>References')).toBeLessThan(
-        comment.indexOf('<summary>Tables not compared')
+      expect(comment).toContain(
+        '#### 3 schemas not compared\n\n- `auth`\n- `extensions`\n- `vault`\n'
       );
     });
   });
 
-  describe('size limit', () => {
-    // A change that adds a table with the given number in its name
-    const added = (n: number): Change => ({
-      type: 'table-added',
-      table: at(`table_number_${n}`),
-      tableKind: 'table'
-    });
+  describe('the cut to the limit', () => {
+    // A record of the given number of plain changes, each with a script of three statements
+    function withScript(count: number, parts: Partial<ReviewInput> = {}) {
+      return {
+        record: recordOf({ changes: Array.from({ length: count }, (_, n) => added(n)), ...parts }),
+        script: scriptOf(count)
+      };
+    }
 
-    test('stays within the budget with a link on every finding', () => {
+    test('stays within the limit with a link on every finding', () => {
       expect(commentOf(recordOf({ findings: Object.values(FINDINGS) })).length).toBeLessThanOrEqual(
         COMMENT_MAX_CHARS
       );
     });
 
-    test('cuts the list of changes to the budget, says how many more there are and keeps the title’s count', () => {
-      const changes = Array.from({ length: 3000 }, (_, n) => added(n));
-      const comment = commentOf(recordOf({ changes }));
+    test('says nothing of more when everything fits', () => {
+      const { record, script } = withScript(2);
+      const comment = commentOf(record, NO_ACCEPTING, {}, {}, { script });
 
-      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
-      expect(comment.split('\n')[0]).toBe('<!-- bfloo:review -->');
-      expect(comment).toContain('</picture> 3000 Added\n');
-      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
+      expect(moreLines(comment)).toEqual([]);
+      expect(comment).not.toContain('more statements');
     });
 
-    test('keeps the gravest findings and cuts the lightest, with every block under budget', () => {
-      const danger = Array.from({ length: 200 }, (_, n) =>
-        found('column-dropped', 'danger', `c${n}`)
+    test('cuts the SQL first, ending its block with a comment that counts the statements left out', () => {
+      const { record, script } = withScript(400, {
+        references: [referenceOf('id', true)]
+      });
+      const whole = commentOf(record, NO_ACCEPTING, {}, {}, { script, summary: true });
+      const comment = commentOf(record, NO_ACCEPTING, {}, {}, { script });
+      const [, shown] =
+        /-- and (\d+) more statements, in this run's job summary\n```/.exec(comment) ?? [];
+
+      expect(whole.length).toBeGreaterThan(COMMENT_MAX_CHARS);
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(Number(shown)).toBeGreaterThan(0);
+      // Nothing else is cut: every item and every reference stays
+      expect(moreLines(comment)).toEqual([]);
+      expect(comment.split('\n').filter((line) => /^\d+\. Table /.test(line))).toHaveLength(400);
+      expect(comment).toContain('- **`auth.users.id`**');
+      // The SQL kept is the script's first statements, whole
+      expect(comment).toContain(
+        '-- Added 1\nALTER TABLE public.table_number_0 ADD COLUMN one_column'
       );
+      expect(
+        comment.split('\n').filter((line) => line.startsWith('ALTER TABLE')).length + Number(shown)
+      ).toBe(1200);
+    });
+
+    test('cuts the references when the SQL alone did not do, the SQL block left with its note and its count', () => {
+      const references = Array.from({ length: 3000 }, (_, n) =>
+        referenceOf(`column_with_a_long_name_${n}`, true)
+      );
+      const { record, script } = withScript(400, { references });
+      const comment = commentOf(record, NO_ACCEPTING, {}, {}, { script });
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toContain(
+        `\`\`\`sql\n${SQL_NOTE.join('\n')}\n\n-- and 1200 more statements, in this run's job summary\n\`\`\``
+      );
+      expect(comment).toContain('<summary>3000 new references into schemas not compared</summary>');
+      expect(leftOutOf(moreLines(comment)[0])).toBeGreaterThan(0);
+      expect(comment.split('\n').filter((line) => /^\d+\. Table /.test(line))).toHaveLength(400);
+    });
+
+    test('cuts the schemas not compared before the tables, and both before the groups', () => {
+      const schemas = Array.from(
+        { length: 3000 },
+        (_, n) => `schema_${String(n).padStart(4, '0')}`
+      );
+      const tables = Array.from({ length: 3000 }, (_, n): SnapshotLeftOut => ({
+        namespace: 'bfloo',
+        name: `table_${n}`,
+        why: 'bfloo'
+      }));
+      const references = Array.from({ length: 3000 }, (_, n) =>
+        referenceOf(`column_with_a_long_name_${n}`, true)
+      );
+      const { record, script } = withScript(400, {
+        references,
+        baseLeftOut: tables,
+        schemas: { compared: ['public'], notCompared: schemas, notFound: [] }
+      });
+      const comment = commentOf(record, NO_ACCEPTING, {}, {}, { script });
+      const [referencesMore, schemasMore, tablesMore] = moreLines(comment);
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      // The references are cut to none, then the schemas, and the tables only as far as needed
+      expect(referencesMore).toStartWith('- and 3000 more');
+      expect(schemasMore).toStartWith('- and 3000 more');
+      expect(leftOutOf(tablesMore)).toBeGreaterThan(0);
+      expect(comment).toContain('#### 3000 schemas not compared');
+      expect(comment).toContain('#### 3000 tables not compared');
+      expect(comment.split('\n').filter((line) => /^\d+\. Table /.test(line))).toHaveLength(400);
+    });
+
+    test('cuts the notes after the lists of what was checked, and keeps the title’s count whole', () => {
       const notes = Array.from({ length: 1500 }, (_, n) =>
         found('default-removed', 'note', `d${n}`, { before: '1' })
       );
-      const leftOut = Array.from({ length: 3000 }, (_, n): SnapshotLeftOut => ({
-        namespace: 'bfloo',
-        name: `t${n}`,
-        why: 'bfloo'
-      }));
+      const schemas = Array.from(
+        { length: 3000 },
+        (_, n) => `schema_${String(n).padStart(4, '0')}`
+      );
       const comment = commentOf(
         recordOf({
-          findings: [...notes, ...danger],
-          changes: Array.from({ length: 3000 }, (_, n) => added(n)),
-          baseLeftOut: leftOut
-        }),
-        {
-          ...NO_ACCEPTING,
-          entries: danger.flatMap((_, n) => [
-            '- code: column-dropped',
-            '  schema: public',
-            '  table: users',
-            `  column: c${n}`,
-            '  reason: <why it is safe>'
-          ])
-        }
+          findings: notes,
+          changes: Array.from({ length: 400 }, (_, n) => added(n)),
+          schemas: { compared: ['public'], notCompared: schemas, notFound: [] }
+        })
       );
+      const lines = moreLines(comment);
 
       expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
-      expect(comment).toContain('</picture> 200 Dangers\n');
       expect(comment).toContain('</picture> 1500 Notes\n');
-      expect(comment).toContain('</picture> 3000 Added\n');
-      expect(comment.split('dropped: its data is lost').length - 1).toBe(200);
-      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
-      expect(comment).toContain('<summary>Tables not compared (3000)</summary>');
-      expect(comment).toContain('**Next:**');
-      expect(comment.split('# Danger ').length - 1).toBe(200);
+      // The notes come first in the comment, the schemas not compared in the last dropdown
+      expect(leftOutOf(lines[0])).toBeGreaterThan(0);
+      expect(lines[1]).toStartWith('- and 3000 more');
+      expect(comment.split('\n').filter((line) => /^\d+\. Table /.test(line))).toHaveLength(400);
     });
 
-    test('keeps every danger before any warning when the room runs out', () => {
-      const dangers = Array.from({ length: 5 }, (_, n) =>
-        found('column-dropped', 'danger', `c${n}`)
-      );
+    test('cuts Added first, then Changed, then Removed, each title’s count whole', () => {
+      const changes = [
+        ...Array.from({ length: 600 }, (_, n) => removed(n)),
+        ...Array.from({ length: 600 }, (_, n) => renamed(n)),
+        ...Array.from({ length: 600 }, (_, n) => added(n))
+      ];
+      const comment = commentOf(recordOf({ changes }));
+      const count = (pattern: RegExp) =>
+        comment.split('\n').filter((line) => pattern.test(line)).length;
+      const [changedMore, addedMore] = moreLines(comment);
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toContain('</picture> 600 Removed\n');
+      expect(comment).toContain('</picture> 600 Changed\n');
+      expect(comment).toContain('</picture> 600 Added\n');
+      // Removed whole, Changed cut, Added to none
+      expect(count(/^\d+\. Table \*\*`gone_number_/)).toBe(600);
+      expect(count(/^\d+\. Table \*\*`after_/)).toBeLessThan(600);
+      expect(count(/^\d+\. Table \*\*`table_number_/)).toBe(0);
+      expect(leftOutOf(changedMore)).toBeGreaterThan(0);
+      expect(addedMore).toStartWith('- and 600 more');
+    });
+
+    test('cuts the warnings, then the dangers, and the dangers only when nothing else is left to cut', () => {
       const warnings = Array.from({ length: 1500 }, (_, n) =>
         found('column-renamed', 'warning', `w${n}`, { before: 'a', after: `w${n}` })
+      );
+      const dangers = Array.from({ length: 5 }, (_, n) =>
+        found('column-dropped', 'danger', `c${n}`)
       );
       const comment = commentOf(recordOf({ findings: [...warnings, ...dangers] }));
 
       expect(comment.split('dropped: its data is lost').length - 1).toBe(5);
       expect(comment).toContain('</picture> 1500 Warnings\n');
       expect(comment.split('renamed from').length - 1).toBeLessThan(1500);
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+    });
+
+    test('keeps the entries to copy whole while the dangers alone are cut', () => {
+      const dangers = Array.from({ length: 300 }, (_, n) =>
+        found('column-dropped', 'danger', `c${n}`)
+      );
+      const comment = commentOf(recordOf({ findings: dangers }), {
+        ...NO_ACCEPTING,
+        entries: dangers.flatMap((_, n) => [
+          '- code: column-dropped',
+          '  schema: public',
+          '  table: users',
+          `  column: c${n}`,
+          '  reason: <why it is safe>'
+        ])
+      });
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment.split('# Danger ').length - 1).toBe(300);
+      expect(comment).toContain('</picture> 300 Dangers\n');
+      expect(comment.split('dropped: its data is lost').length - 1).toBeLessThan(300);
+      expect(comment).not.toContain('more entries');
+      expect(comment).toContain('**Next:**');
+    });
+
+    test('cuts the entries last, with the dangers cut to none, ending them with a comment that counts the rest', () => {
+      const dangers = Array.from({ length: 3000 }, (_, n) =>
+        found('column-dropped', 'danger', `c${n}`)
+      );
+      const comment = commentOf(recordOf({ findings: dangers }), {
+        ...NO_ACCEPTING,
+        entries: dangers.flatMap((_, n) => [
+          '- code: column-dropped',
+          '  schema: public',
+          '  table: users',
+          `  column: c${n}`,
+          '  reason: <why it is safe>'
+        ])
+      });
+      const [, left] =
+        / {2}# and (\d+) more entries, in this run's job summary\n```/.exec(comment) ?? [];
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toContain('</picture> 3000 Dangers\n');
+      expect(comment).toContain("- and 3000 more, in this run's job summary");
+      expect(comment.split('dropped: its data is lost').length - 1).toBe(0);
+      expect(Number(left)).toBeGreaterThan(0);
+      expect(comment.split('# Danger ').length - 1 + Number(left)).toBe(3000);
+      expect(comment).toContain('**Next:** fix the dangers');
+    });
+
+    test('never cuts the banner, the sentence, the compared line, the boxes or each title’s count', () => {
+      const comment = commentOf(
+        recordOf({
+          schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] },
+          run: { ...STARTED_RUN, submodulesMoved: ['vendor/x'] },
+          findings: Array.from({ length: 3000 }, (_, n) =>
+            found('column-dropped', 'danger', `c${n}`)
+          ),
+          changes: Array.from({ length: 3000 }, (_, n) => added(n))
+        })
+      );
+      const lines = comment.split('\n');
+
+      expect(lines[1]).toBe(banner('failed', 'bfloo review failed'));
+      expect(lines[3]).toBe('**Failed:** 3000 dangers block this pull request.');
+      expect(lines[5]).toContain('Compared');
+      expect(comment.split('> [!WARNING]').length - 1).toBe(2);
+      expect(comment).toContain('</picture> 3000 Dangers\n');
+      expect(comment).toContain('</picture> 3000 Added\n');
+    });
+
+    test('links each closing line to the run when its address is given, and says plain words without it', () => {
+      const { record, script } = withScript(400, {
+        references: Array.from({ length: 3000 }, (_, n) =>
+          referenceOf(`column_with_a_long_name_${n}`, true)
+        )
+      });
+      const run = 'https://github.com/Bfloo-App/bfloo/actions/runs/42';
+      const linked = commentOf(record, NO_ACCEPTING, {}, {}, { script, runUrl: run });
+      const plain = commentOf(record, NO_ACCEPTING, {}, {}, { script });
+
+      expect(linked).toMatch(
+        /\n- and \d+ more, in \[this run's job summary\]\(https:\/\/github\.com\/Bfloo-App\/bfloo\/actions\/runs\/42\)\n/
+      );
+      expect(plain).toMatch(/\n- and \d+ more, in this run's job summary\n/);
+      // A code block holds no link: the SQL's closing comment is plain words either way
+      expect(linked).toContain("-- and 1200 more statements, in this run's job summary\n");
+    });
+
+    test('is whole for the job summary: nothing cut, whatever the size', () => {
+      const { record, script } = withScript(1500, {
+        references: Array.from({ length: 1500 }, (_, n) =>
+          referenceOf(`column_with_a_long_name_${n}`, true)
+        )
+      });
+      const whole = commentOf(record, NO_ACCEPTING, {}, {}, { script, summary: true });
+
+      expect(whole.length).toBeGreaterThan(COMMENT_MAX_CHARS);
+      expect(moreLines(whole)).toEqual([]);
+      expect(whole).not.toContain('more statements');
+      expect(whole.split('\n').filter((line) => /^\d+\. Table /.test(line))).toHaveLength(1500);
+      expect(whole.split('\n').filter((line) => line.startsWith('ALTER TABLE'))).toHaveLength(4500);
+      expect(whole.split('foreign key').length - 1).toBe(1500);
+    });
+
+    test('is the same text whole and cut when it fits', () => {
+      const { record, script } = withScript(3);
+
+      expect(commentOf(record, NO_ACCEPTING, {}, {}, { script, summary: true })).toBe(
+        commentOf(record, NO_ACCEPTING, {}, {}, { script })
+      );
+    });
+
+    describe('the job summary’s own limit', () => {
+      // A script of twelve statements, each of 90,000 bytes in 45,000 characters, so the text is
+      // over the limit in bytes while its length in characters is far under it
+      const long = Array.from({ length: 12 }, (_, change) => ({
+        sql: `SELECT '${'é'.repeat(45000)}'; -- ${change};`,
+        change: 0
+      }));
+      const record = recordOf({ changes: [added(0)] });
+      const run = 'https://github.com/Bfloo-App/bfloo/actions/runs/42';
+
+      test('cuts a summary over the limit, measured in bytes, and says “and N more” with no link', () => {
+        const summary = commentOf(
+          record,
+          NO_ACCEPTING,
+          {},
+          {},
+          { script: long, runUrl: run, summary: true }
+        );
+
+        expect(summary.length).toBeLessThan(SUMMARY_MAX_BYTES);
+        expect(Buffer.byteLength(summary, 'utf8')).toBeLessThanOrEqual(SUMMARY_MAX_BYTES);
+        expect(summary).toMatch(/\n-- and 1 more statement\n```/);
+        expect(summary).not.toContain('job summary');
+        expect(summary).not.toContain(run);
+      });
+
+      test('cuts the next list in the same order once the SQL is gone, its closing line only counting', () => {
+        // 300 references of 4,000 characters each: over the limit alone
+        const references = Array.from({ length: 300 }, (_, n) =>
+          referenceOf(`${'c'.repeat(4000)}_${n}`, true)
+        );
+        const summary = commentOf(
+          recordOf({ changes: [added(0)], references }),
+          NO_ACCEPTING,
+          {},
+          {},
+          { script: scriptOf(1), summary: true }
+        );
+
+        expect(Buffer.byteLength(summary, 'utf8')).toBeLessThanOrEqual(SUMMARY_MAX_BYTES);
+        expect(summary).toContain('\n-- and 3 more statements\n```');
+        expect(summary).toMatch(/\n- and \d+ more\n/);
+        expect(summary).not.toContain('job summary');
+      });
+
+      test('leaves a summary under the limit whole, the same text with or without the run’s address', () => {
+        const { record: small, script } = withScript(1500, {
+          references: Array.from({ length: 1500 }, (_, n) =>
+            referenceOf(`column_with_a_long_name_${n}`, true)
+          )
+        });
+        const whole = commentOf(small, NO_ACCEPTING, {}, {}, { script, summary: true });
+
+        expect(Buffer.byteLength(whole, 'utf8')).toBeLessThan(SUMMARY_MAX_BYTES);
+        expect(whole).not.toContain('more statements');
+        expect(commentOf(small, NO_ACCEPTING, {}, {}, { script, summary: true, runUrl: run })).toBe(
+          whole
+        );
+      });
     });
 
     test('keeps a small finding after partition findings whose very long bounds are cut', () => {
@@ -805,11 +1239,10 @@ describe('commentOf', () => {
       );
 
       expect(comment).toContain('removed: queries that used it may get slower');
-      expect(comment).not.toContain(' more, see the review record');
       expect(comment.length).toBeLessThan(5000);
     });
 
-    test('holds the budget when every change carries a very long partition bound', () => {
+    test('holds the limit when every change carries a very long partition bound', () => {
       // 400 partitions attached, each with bounds of 5,000 characters: too long to list all
       const bound = `FOR VALUES IN (${'1, '.repeat(1700)}1)`;
       const changes = Array.from({ length: 400 }, (_, n): Change => ({
@@ -822,65 +1255,7 @@ describe('commentOf', () => {
 
       expect(bound.length).toBeGreaterThan(4900);
       expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
-      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
-    });
-
-    test('says nothing of more when everything fits', () => {
-      const comment = commentOf(recordOf({ changes: [added(1), added(2)] }));
-
-      expect(comment).not.toContain('more, see the review record');
-    });
-
-    test('cuts the references under the size limit, says how many it left out and that the record has them', () => {
-      const references = Array.from({ length: 4000 }, (_, n) =>
-        referenceOf(`column_with_a_long_name_${n}`, true)
-      );
-      const comment = commentOf(recordOf({ references, baseLeftOut: [OWN_TABLE] }));
-
-      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
-      expect(comment).toContain(
-        '<summary>References not checked, as their schemas are not compared: 4000 this change adds</summary>'
-      );
-      expect(comment).toContain('- **`auth`** (4000)');
-      expect(comment).toMatch(/\n- and \d+ more references, see the review record\n\n<\/details>/);
-      expect(comment).toContain('<summary>Tables not compared (1)</summary>');
-    });
-
-    test('keeps the room of both collapsed blocks when the groups would fill the comment', () => {
-      const leftOut = Array.from({ length: 3000 }, (_, n): SnapshotLeftOut => ({
-        namespace: 'bfloo',
-        name: `t${n}`,
-        why: 'bfloo'
-      }));
-      const references = Array.from({ length: 2500 }, (_, n) =>
-        referenceOf(`column_with_a_long_name_${n}`, true)
-      );
-      const comment = commentOf(
-        recordOf({
-          references,
-          baseLeftOut: leftOut,
-          changes: Array.from({ length: 3000 }, (_, n) => added(n))
-        })
-      );
-
-      // Both blocks keep their summary, whatever the groups took
-      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
-      expect(comment).toContain('<summary>Tables not compared (3000)</summary>');
-      expect(comment).toMatch(/\n- and \d+ more references, see the review record\n/);
-    });
-
-    test('gives the groups their room before the references, which are drawn above the tables left out', () => {
-      const references = Array.from({ length: 2500 }, (_, n) =>
-        referenceOf(`column_with_a_long_name_${n}`, true)
-      );
-      const changes = Array.from({ length: 29 }, (_, n) => added(n));
-      const comment = commentOf(
-        recordOf({ references, changes, findings: [found('column-dropped', 'danger', 'c1')] })
-      );
-
-      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
-      expect(comment.split('table_number_').length - 1).toBe(29);
-      expect(comment).toMatch(/\n- and \d+ more references, see the review record\n/);
+      expect(moreLines(comment).length).toBeGreaterThan(0);
     });
   });
 
@@ -921,13 +1296,14 @@ describe('commentOf', () => {
       expect(comment.split('\n').filter((line) => line.includes('Compared'))).toHaveLength(1);
     });
 
-    test('adds no line, tag or heading wherever a finding, change or left-out entry holds it', () => {
+    test('adds no line, tag or heading wherever a finding, change, schema, reference or left-out entry holds it', () => {
       // Every text field of every finding, change and left-out entry is the hostile text
       const findings = Object.values(FINDINGS).map((finding) => hostileFinding(finding, hostile));
       const hostileTable = at(hostile, hostile);
       const hostileColumn = { ...column(hostile, hostile), default: hostile };
       const changes: Change[] = [
         { type: 'table-added', table: hostileTable, tableKind: 'table' },
+        { type: 'table-added', table: hostileTable, tableKind: 'table', parent: hostileTable },
         { type: 'table-removed', table: hostileTable, tableKind: 'partitioned' },
         { type: 'table-renamed', before: hostileTable, after: at(hostile, hostile + 'x') },
         { type: 'table-moved', before: hostileTable, after: at(hostile) },
@@ -1032,6 +1408,20 @@ describe('commentOf', () => {
         { namespace: hostile, name: hostile, why: 'extension', extension: hostile },
         { namespace: hostile, name: hostile, why: 'bookkeeping', tool: hostile }
       ];
+      const references: RecordReference[] = [
+        {
+          target: { schema: hostile, name: [hostile, hostile] },
+          from: { schema: hostile, table: hostile, columns: [hostile], name: hostile },
+          kind: 'foreign_key',
+          added: true
+        },
+        {
+          target: { schema: hostile, name: [hostile] },
+          from: { schema: hostile, table: hostile, columns: [], name: hostile },
+          kind: 'index',
+          added: false
+        }
+      ];
       const comment = commentOf(
         recordOf({
           base: revision(hostile, hostile),
@@ -1044,14 +1434,19 @@ describe('commentOf', () => {
           run: { ...STARTED_RUN, submodulesMoved: [hostile] },
           findings,
           changes,
+          references,
           baseLeftOut: leftOut
-        })
+        }),
+        undefined,
+        undefined,
+        { headBranch: hostile, baseBranch: hostile, repositoryUrl: 'https://github.com/o/r' }
       );
       const stray = structural(comment).filter((line) => !OWN_LINES.some((own) => own.test(line)));
 
       expect(stray).toEqual([]);
-      // Only the one block's own tags open or close anything
-      expect(comment.split('\n').filter((line) => /^<\/?details>$/.test(line))).toHaveLength(2);
+      // Every dropdown's own tags are the only ones that open or close anything
+      expect(comment.split('\n').filter((line) => line === '<details>')).toHaveLength(2);
+      expect(comment.split('\n').filter((line) => line === '</details>')).toHaveLength(2);
     });
 
     test('keeps the earlier name of a constraint made again under a new name in a code span', () => {
@@ -1071,7 +1466,9 @@ describe('commentOf', () => {
       const comment = commentOf(recordOf({ findings: [finding] }));
 
       expect(comment).toContain('(it was ``a`</details>b``)');
-      expect(structural(comment).filter((line) => line.includes('</details>'))).toEqual([]);
+      expect(structural(comment).filter((line) => line.includes('</details>'))).toEqual([
+        '</details>'
+      ]);
     });
 
     test('keeps a dropped field value of a changed column in one code span on one line', () => {
@@ -1085,211 +1482,43 @@ describe('commentOf', () => {
       const comment = commentOf(recordOf({ changes: [changed] }));
 
       expect(comment).toContain(`default dropped: ${inlineCode(before)}.`);
-      expect(structural(comment).filter((line) => line.includes('</details>'))).toEqual([]);
+      expect(structural(comment).filter((line) => line.includes('</details>'))).toEqual([
+        '</details>'
+      ]);
     });
 
     test('keeps a hostile type, default and left-out name in code spans', () => {
-      const added: Change = {
+      const addedColumn: Change = {
         type: 'column-added',
         table: at('t'),
         column: { ...column('c', 'x`</details>'), default: '|\n<b>' }
       };
       const comment = commentOf(
         recordOf({
-          changes: [added],
+          changes: [addedColumn],
           baseLeftOut: [{ namespace: 'x', name: 'y', why: 'extension', extension: '</details>' }]
         })
       );
 
       expect(comment).toContain('1. Column **`t.c`** added (``x`</details>``, default `|\\n<b>`).');
-      expect(comment).toContain('- `x.y`: created by the extension `</details>`.');
-      // The one block's own closing tag is the only line that closes anything
+      expect(comment).toContain('- `x.y`, made by the extension `</details>`');
+      // The one dropdown's own closing tag is the only line that closes anything
       expect(comment.split('\n').filter((line) => line.startsWith('</')).length).toBe(1);
     });
-  });
-});
 
-describe('commentOf: the schemas and the references not checked (as of 2026-11-28)', () => {
-  test('says the schemas compared in the config’s order and the ones not, below the rule', () => {
-    const comment = commentOf(
-      recordOf({
-        schemas: {
-          compared: ['public', 'app'],
-          notCompared: ['auth', 'extensions', 'vault'],
-          notFound: []
-        }
-      })
-    );
+    test('keeps a hostile statement of the script inside its fence, whatever it holds', () => {
+      const statement = '-- x\n```\n<details>\n# @octocat';
+      const comment = commentOf(
+        recordOf({ changes: [CHANGES['table-added']] }),
+        NO_ACCEPTING,
+        {},
+        {},
+        { script: [{ sql: statement, change: 0 }] }
+      );
+      const open = comment.indexOf('````sql');
 
-    expect(comment).toContain(
-      [
-        '---',
-        '',
-        '**Schemas compared (2):** `public` · `app` _(bfloo/config.yaml)_',
-        '',
-        '_Schemas not compared (3): `auth` · `extensions` · `vault`_',
-        '',
-        SCOPE[0]
-      ].join('\n')
-    );
-  });
-
-  test('puts the schemas no database has last in the comment, whatever the config listed first', () => {
-    const comment = commentOf(
-      recordOf({
-        schemas: { compared: ['public', 'app'], notCompared: [], notFound: ['pubic'] }
-      })
-    );
-
-    expect(comment).toContain(
-      '**Schemas compared (3):** `public` · `app` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_'
-    );
-  });
-
-  test('says a line for a schema in no database under the schemas lines, with the link', () => {
-    const comment = commentOf(
-      recordOf({
-        schemas: { compared: ['public'], notCompared: ['app'], notFound: ['pubic'] }
-      })
-    );
-
-    expect(comment).toContain(
-      [
-        '_Schemas not compared (1): `app`_',
-        '',
-        "⚠️ '`pubic`' is in `bfloo/config.yaml` but in none of the databases: check its spelling.",
-        '',
-        `[Every config option](${CONFIG_DOCS})`,
-        '',
-        SCOPE[0]
-      ].join('\n')
-    );
-  });
-
-  test('says no such line when every listed schema is in a database', () => {
-    const comment = commentOf(
-      recordOf({ schemas: { compared: ['public'], notCompared: [], notFound: [] } })
-    );
-
-    expect(comment).not.toContain('check its spelling');
-    expect(comment).not.toContain('Every config option');
-  });
-
-  test('lists a long list of schemas whole, wrapped at the comment’s width, never cut', () => {
-    const notCompared = Array.from(
-      { length: 40 },
-      (_, n) => `schema_${String(n).padStart(2, '0')}`
-    );
-    const comment = commentOf(
-      recordOf({ schemas: { compared: ['public'], notCompared, notFound: [] } })
-    );
-    const lines = comment.split('\n');
-    const start = lines.findIndex((line) => line.startsWith('_Schemas not compared (40):'));
-
-    expect(lines.slice(start, start + 12).every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(
-      true
-    );
-    expect(comment.replace(/\n(?!\n)/g, ' ')).toContain(
-      `_Schemas not compared (40): ${notCompared.map((name) => `\`${name}\``).join(' · ')}_`
-    );
-  });
-
-  test('leaves the lines out when the record names no schema', () => {
-    const comment = commentOf(
-      recordOf({ schemas: { compared: [], notCompared: [], notFound: [] } })
-    );
-
-    expect(comment).not.toContain('Schemas');
-  });
-
-  test('lists the references the change adds in a closed details, each schema bold with its count', () => {
-    const comment = commentOf(
-      recordOf({
-        references: [
-          referenceOf('id', true),
-          {
-            target: { schema: 'extensions', name: ['citext'] },
-            from: { schema: 'public', table: 'profiles', columns: ['handle'], name: null },
-            kind: 'column_type',
-            added: true
-          },
-          referenceOf('owner_id', false)
-        ]
-      })
-    );
-
-    expect(comment).toContain(
-      [
-        '<details>',
-        '<summary>References not checked, as their schemas are not compared: 2 this change adds, 1 more unchanged</summary>',
-        '',
-        '- **`auth`** (1)',
-        '  - `users`',
-        '    - `id`',
-        '      - `public.profiles.id`: foreign key `id_fkey`',
-        '- **`extensions`** (1)',
-        '  - `citext`',
-        '    - `public.profiles.handle`: column type',
-        '',
-        '</details>'
-      ].join('\n')
-    );
-    expect(comment).not.toContain('owner_id');
-  });
-
-  test('says the count alone, in italic and with no block, when the change adds none', () => {
-    const comment = commentOf(
-      recordOf({ references: [referenceOf('id', false), referenceOf('owner_id', false)] })
-    );
-
-    expect(comment).toContain(
-      '\n_References not checked, as their schemas are not compared: 2 unchanged_\n'
-    );
-    expect(comment).not.toContain('<summary>References');
-  });
-
-  test('says no word of references when the record has none', () => {
-    expect(commentOf(recordOf())).not.toContain('References');
-  });
-
-  test('puts the references below the rule, after the line of what was checked', () => {
-    const comment = commentOf(
-      recordOf({
-        findings: [FINDINGS['column-dropped']],
-        changes: [CHANGES['table-added']],
-        references: [referenceOf('id', true)]
-      })
-    );
-
-    expect(comment.indexOf('1 Danger')).toBeLessThan(comment.indexOf('\n---\n'));
-    expect(comment.lastIndexOf('\n---\n')).toBeLessThan(comment.indexOf('<summary>References'));
-    expect(comment.indexOf('Not checked:')).toBeLessThan(comment.indexOf('<summary>References'));
-  });
-
-  test('escapes a name with a backtick in a reference as the comment escapes names', () => {
-    const comment = commentOf(
-      recordOf({
-        references: [
-          {
-            target: { schema: 'au`th', name: ['us`ers'] },
-            from: { schema: 'public', table: 'ta`ble', columns: [], name: 'ch`eck' },
-            kind: 'check',
-            added: true
-          }
-        ]
-      })
-    );
-
-    expect(comment).toContain('- **``au`th``** (1)');
-    expect(comment).toContain('  - ``us`ers``');
-    expect(comment).toContain('    - ``public.ta`ble``: check ``ch`eck``');
-  });
-
-  test('says the whole list when it fits', () => {
-    const references = Array.from({ length: 50 }, (_, n) => referenceOf(`c${n}`, true));
-    const comment = commentOf(recordOf({ references }));
-
-    expect(comment).not.toContain('more reference');
-    expect(comment.split('foreign key').length - 1).toBe(50);
+      expect(open).toBeGreaterThan(-1);
+      expect(comment.indexOf('\n````\n', open)).toBeGreaterThan(comment.indexOf('# @octocat'));
+    });
   });
 });

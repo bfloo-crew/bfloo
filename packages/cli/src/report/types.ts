@@ -1,5 +1,5 @@
 // The shapes the report area shares: one image of the pull request comment, the verdict a banner
-// shows and the groups the comment's items are listed in
+// shows, the groups the comment's items are listed in and the lists a comment too long is cut of
 
 import type { COMMENT_IMAGES } from './constants.ts';
 
@@ -16,6 +16,20 @@ export type CommentVerdict = 'passed' | 'accepted' | 'failed' | 'not-run';
  * they do (`removed`, `changed`, `added`).
  */
 export type CommentGroup = 'danger' | 'warning' | 'note' | 'removed' | 'changed' | 'added';
+
+/**
+ * A list of the pull request comment that is cut when the comment is too long for GitHub (as of
+ * 2026-11-30): the Equivalent SQL (`sql`), the references' list (`references`), the schemas and the
+ * tables not compared in "What was checked" (`schemas`, `tables`), the items of a group (the
+ * group's name), and the entries to copy (`entries`). `COMMENT_CUT_ORDER` says the order.
+ */
+export type CommentCut = 'sql' | 'references' | 'schemas' | 'tables' | CommentGroup | 'entries';
+
+/**
+ * How many of each cut list of the comment is shown (as of 2026-11-30): the first items of the
+ * list. A list the object does not name shows all its items.
+ */
+export type CommentShown = Partial<Record<CommentCut, number>>;
 
 /**
  * A file of `COMMENT_IMAGES`, by its literal name (as of 2026-11-30): what `commentImageUrl` takes,

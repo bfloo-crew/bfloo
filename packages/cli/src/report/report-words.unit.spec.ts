@@ -1,9 +1,8 @@
-// The words of a left-out table, short for the terminal's footer and as a sentence with every name
-// in a code span for the comment, for each kind of left-out table
+// The words of a left-out table, short for the terminal's footer, for each kind of left-out table
 
 import { describe, expect, test } from 'bun:test';
 
-import { leftOutName, leftOutReason, leftOutSentence } from './report-words.ts';
+import { leftOutName, leftOutReason } from './report-words.ts';
 
 describe('leftOutName and leftOutReason', () => {
   test('name the table as every table is named: with its schema, unless that is public', () => {
@@ -39,43 +38,5 @@ describe('leftOutName and leftOutReason', () => {
         tool: 'Rails, golang-migrate, dbmate and Ecto'
       })
     ).toBe("a migration tool's own table: Rails, golang-migrate, dbmate or Ecto");
-  });
-});
-
-describe('leftOutSentence', () => {
-  test('says bfloo’s own table', () => {
-    expect(leftOutSentence({ namespace: 'bfloo', name: 'runs', why: 'bfloo' })).toBe(
-      "`bfloo.runs`: bfloo's own table."
-    );
-  });
-
-  test('says the extension that created a table', () => {
-    expect(
-      leftOutSentence({ namespace: 'public', name: 'geo', why: 'extension', extension: 'postgis' })
-    ).toBe('`geo`: created by the extension `postgis`.');
-  });
-
-  test('says the migration tool whose bookkeeping a table is', () => {
-    expect(
-      leftOutSentence({
-        namespace: 'public',
-        name: 'schema_migrations',
-        why: 'bookkeeping',
-        tool: 'Rails'
-      })
-    ).toBe("`schema_migrations`: named as a migration tool's own table (Rails).");
-  });
-
-  test('lists several tools plainly, with or as the terminal does, in no code span', () => {
-    expect(
-      leftOutSentence({
-        namespace: 'public',
-        name: 'schema_migrations',
-        why: 'bookkeeping',
-        tool: 'Rails, golang-migrate, dbmate and Ecto'
-      })
-    ).toBe(
-      "`schema_migrations`: named as a migration tool's own table (Rails, golang-migrate, dbmate or Ecto)."
-    );
   });
 });

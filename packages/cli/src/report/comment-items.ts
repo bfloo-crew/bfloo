@@ -6,7 +6,7 @@ import type { Accepting } from '../acceptance/accepting.ts';
 import type { Change } from '../diff/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
 import { inlineCode } from '../review/inline-code.ts';
-import type { AcceptedWay, RecordFinding, ReviewRecord } from '../review/types.ts';
+import type { AcceptedWay, RecordChange, RecordFinding, ReviewRecord } from '../review/types.ts';
 import { changeWords, findingWords } from './comment-item-words.ts';
 import { ACCEPT_DANGER_FLAG, COMMENT_GROUP_ORDER } from './constants.ts';
 import { markdownText, markdownWords } from './markdown-words.ts';
@@ -23,6 +23,11 @@ export interface CommentItem {
   notes: string[];
   /** The finding the item is, for the entries to copy; left out for a change. */
   finding?: RecordFinding;
+  /**
+   * The changes the item stands for (as of 2026-11-30): a finding's, which hold the ones it takes
+   * in, or the one change of a plain item. The Equivalent SQL puts each statement under its item.
+   */
+  changes: readonly RecordChange[];
 }
 
 /** The items of one group of the comment, in the order the comment lists them. */
@@ -33,9 +38,15 @@ export interface CommentItems {
   items: CommentItem[];
 }
 
-// A key of a change that tells it apart from every other: all it says, the SQL included, which the
-// record writes the same for the same change wherever it is held
-function changeKey(change: Change): string {
+/**
+ * A key of a change that tells it apart from every other: all it says, the SQL included, which the
+ * record writes the same for the same change wherever it is held (the record's own list, or a
+ * finding's).
+ *
+ * @param change - The change, as the record holds it.
+ * @returns The key.
+ */
+export function changeKey(change: Change): string {
   return JSON.stringify(change);
 }
 
@@ -60,7 +71,8 @@ function findingItem(finding: RecordFinding, notes: readonly string[]): CommentI
     schema,
     text: `${sentence} [${inlineCode(finding.code)}](${finding.docs})`,
     notes: [...(way === null ? [] : [acceptedLine(way)]), ...notes],
-    finding
+    finding,
+    changes: finding.changes
   };
 }
 
@@ -115,7 +127,7 @@ export function commentItems(record: ReviewRecord, accepting: Accepting): Commen
     .filter((change) => !taken.has(changeKey(change)))
     .map((change) => {
       const { group, schema, sentence } = changeWords(change);
-      return { group, item: { schema, text: sentence, notes: [] } };
+      return { group, item: { schema, text: sentence, notes: [], changes: [change] } };
     });
 
   // 3. The groups in the comment's order, each item by the config's order of its schema; the sort

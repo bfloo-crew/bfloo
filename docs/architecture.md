@@ -234,7 +234,8 @@ this list: a change that adds, moves or removes a file updates it.
   name to fit the config's rule for a name), `questions.ts` (the questions, given `ask`: the
   address, the variable, the schemas to compare, the plan confirmed), then `report.ts` and
   `command.ts`. `review/` holds `options.ts` (the options
-  checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review, built from the
+  checked, pure, on top of `pipeline`'s, among them, as of 2026-11-30, `--summary`, the comment's
+  text for the job summary, and `--run-url`, which the comment's cut lists link to), `report.ts` (the text of a review, built from the
   `output` and `report` pieces: the verdict, the direction, the counts, the tree, the next step
   and the footer; and the exit code of its record) and `command.ts` (`bfloo review`: the
   repository, the throwaway database and the two commits found through `pipeline`, their merge
@@ -283,7 +284,7 @@ this list: a change that adds, moves or removes a file updates it.
   2026-11-12), while bfloo's own programs, docker and git, keep the process's shell whole. The
   review gives its commands the whole shell less libpq's variables: the shared step is told the
   two as data (`shell`, `environment`) and has no switch on the command. The gate and the review
-  write files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs`
+  write files of the person's choosing (`--comment`, `--summary`, `--record`), so `commands` may use `node:fs`
   and `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
@@ -447,9 +448,9 @@ this list: a change that adds, moves or removes a file updates it.
   generation, as of 2026-11-25),
   `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
   and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
-  with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and
-  as a sentence for the comment, its table and an extension's or schema's name in code spans and a
-  bookkeeping table's tools plain, joined with `or`, and the line over them),
+  with no Markdown), `report-words.ts` (a left-out table told in short words for the footer: its
+  name and why, a bookkeeping table's tools joined with `or`; the comment words it in its own
+  part, `comment-checked.ts`, as of 2026-11-30),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
   line (`accepted earlier` with a note under its row for an entry the base already held; a gate
@@ -478,31 +479,30 @@ this list: a change that adds, moves or removes a file updates it.
   files written and a gate's note, in groups a blank line apart with no title, dim but the
   references' tree, as of 2026-11-28; `FooterNotes`, what the command adds: the major's `source`,
   as of 2026-11-25, and, as of 2026-11-28, the `image` the config gave, said after the version, and
-  the lines `after` the footer, and `imageNotUsed`, the note of an image a given database left
-  unused, carried as data (`ImageNotUsedNote`): the footer draws it last and the comment draws it
-  after its scope line),
+  the lines `after` the footer, `imageNotUsed`, the note of an image a given database left
+  unused, carried as data (`ImageNotUsedNote`): the footer draws it last and the comment says it in
+  "How it was run" (`comment-run.ts`), and, as of 2026-11-30, `variable`, the variable that gives
+  the replay a database, which that part names),
   `reference-groups.ts` (the references into schemas not compared grouped by the schema and the
   parts of the target's name, sorted in byte order at every level, a table's own reference before
   its columns', with how a referrer and a kind are told: the one grouping both texts draw from, as
   of 2026-11-28), `references-lines.ts` (the references as the terminal's footer shows them: a
   dim heading and a tree for each schema, never cut; `gateReferencesLines` lists every reference
   and `reviewReferencesLines` the added ones and counts the rest), `references-markdown.ts` (the
-  same groups as the comment's nested list, an item for each reference so a cut keeps whole
-  references), `schemas-markdown.ts` (the comment's two lines of the schemas compared and not, and, as of
-  2026-11-28, under them a warning line for each listed schema in no database, with the link
-  once),
+  references the change adds as the comment's dropdown, rebuilt on 2026-11-30: grouped by what
+  they refer to, each thing referred to written whole in bold code once and a line under it for
+  each referrer in words that say what refers, for the eleven kinds, `referrerWords`; the closed
+  line, `referencesSummary`, and the dropdown, `referencesFold`, an item for each reference so a
+  cut keeps whole references),
   `config-notes.ts` (the line about the config's part in the major, with the link to every config
   option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the
   line of each listed schema that no database has and the link under them, and
   `imageNotUsedLine`, the note that a database given left the config's `image` unused, which the
-  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `config-notes-markdown.ts` (the
-  same two as the comment says them, as of 2026-11-28: `schemaTypoMarkdown` under its Schemas
-  lines, and `imageNotUsedMarkdown` after its line of what was checked, each name in a code span
-  and the link as the comment writes links), `schemas-block.ts` (the Schemas block
+  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `schemas-block.ts` (the Schemas block
   of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
-  the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
+  the snapshot's two lists, for the terminal's footer, as of 2026-11-23; and,
   as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-11-28, the
   labels of the schemas compared, the words of a typo and the headings of the references not
   checked, the image the config gave after the version (`replayedWords`' third argument) and
@@ -528,12 +528,26 @@ this list: a change that adds, moves or removes a file updates it.
   earlier entry, with no file (as of 2026-11-24), `earlierNoteWords`, `skippedWords` for an entry
   for another database, `deployedNameWords` (the gate's note for a name near miss, naming the
   commit deployed), `uncommittedWords`), and the pull request comment, rebuilt on 2026-11-30 from
-  the marker down to the next step and the entries to copy, in files of its parts, in the order the
-  comment reads: `comment.ts` (`commentOf`: the marker first, the banner, the verdict's sentence,
-  the compared line, the warning boxes, the groups with what follows the dangers, then below a
-  rule what the comment held before, until each part has its place: the schemas, the line of what
-  was checked, the references not checked and the tables left out, collapsed and cut to
-  `COMMENT_MAX_CHARS`), `comment-images.ts` (a banner as a `<picture>` of a narrow and a wide file
+  the marker down to the next step and the entries to copy, and, as of the same day, its end, the
+  three closed dropdowns, in files of its parts, in the order the comment reads: `comment.ts`
+  (`commentOf`: the marker first, the banner, the verdict's sentence, the compared line, the
+  warning boxes, the groups with what follows the dangers, then below a rule the Equivalent SQL,
+  the references not checked and what was checked; cut to `COMMENT_MAX_CHARS` in the order of
+  `COMMENT_CUT_ORDER`, or, with `CommentExtras.summary`, to `SUMMARY_MAX_BYTES` bytes for the job summary, whose cut
+  lists only count), `comment-cut.ts`
+  (`cutToFit`: the lists shortened from their end one after another, each only as far as the
+  comment needs, until it fits), `comment-more.ts` (the closing line of a cut list, "and N more,
+  in this run's job summary", a link to the run when its address is given, or only "and N more"
+  in the summary), `comment-fold.ts` (a
+  closed dropdown and the escape of its summary), `comment-sql.ts` (the Equivalent SQL: each line
+  of the record's script, `review/sql-script.ts`'s `recordScript`, under the label of the item
+  whose change wrote it, `-- Danger 1`, and the block cut to its first statements, a comment line
+  of the script kept with the statement after it),
+  `comment-checked.ts` (the last dropdown, `What was checked`, a part for each count with its
+  title and one name a line, the lists of schemas and tables not compared cut to their first
+  names) and `comment-run.ts` (its last part, "How it was run": the version and where its major
+  came from, the image and its digest or the database given, the schemas, the two commits and the
+  CLI's version), `comment-images.ts` (a banner as a `<picture>` of a narrow and a wide file
   and a small icon as a `<picture>`, from the table of images), `comment-verdict.ts` (which
   banner a record gets, `commentVerdict`, and the sentence under it, `verdictMarkdown`: a failure,
   the three cases of dangers accepted, a pass with warnings or notes, a pass with changes and
@@ -543,21 +557,23 @@ this list: a change that adds, moves or removes a file updates it.
   and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
   finding or a change as one item's sentence, in `finding-parts.ts`'s and `change-parts.ts`'s
   words, the object's name in bold code and without its schema, what a dropped table or column
-  takes with it told after `dropped`), `comment-items.ts` (the groups' items: each finding in the
+  takes with it told after `dropped`, and a partition added, removed or dropped told as a
+  partition of its parent), `comment-items.ts` (the groups' items: each finding in the
   group of its severity, each change no finding takes in in Removed, Changed or Added, ordered by
   the config's schemas and then the diff's order, with the lines under an item: how a danger was
-  accepted, a near miss, an entry for another database), `comment-groups.ts` (the groups as
+  accepted, a near miss, an entry for another database, and the changes the item stands for, which
+  the Equivalent SQL puts its statements under), `comment-groups.ts` (the groups as
   Markdown: the title with its icon and count, a heading for each schema, one numbered list, the
-  rule before the plain groups, and the cut), and `comment-dangers.ts` (the lines that tell the
+  rule before the plain groups, and the first items of a group when it is cut), and
+  `comment-dangers.ts` (the lines that tell the
   reviewer what the pull request accepts, the next step and the entries to copy, each under the
-  number of its danger). A finding's `accepted` and the entry's file and line are told in its item
+  number of its danger, cut to the first entries when nothing else is left to cut). A finding's `accepted` and the entry's file and line are told in its item
   (as of 2026-11-23; a review's comment only, so the gate's words for a type matched by its final
   type and for a name differing from the commit deployed's are in the terminal's tree alone),
   `markdown-words.ts` (marked
   words as Markdown, every marked word in a
-  code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
-  and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page: never
-  inside a code span, and an escaped backtick is no span's edge). A `TreeEntry` carries the
+  code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`). A
+  `TreeEntry` carries the
   finding it is about, so the comment tells what the terminal's rows say in other words. It may
   import `output`, `review`, `findings`, `diff`, `snapshot` and `lib/git.ts` (a commit's short
   form): the rows are told in its own parts and in `review`'s record and sentences, and drawn with
@@ -962,7 +978,9 @@ this list: a change that adds, moves or removes a file updates it.
   snapshots the run diffed (`ReviewInput.snapshots`, which `pipeline/judge.ts` gives), and
   `sql-script.ts` (`sqlScript`) puts the statements of many changes in the order that runs, which
   the diff's order, by table and name, does not always (a foreign key dropped after the table it
-  points at); `review/change-sql.integration.spec.ts` runs the SQL of every kind on 15 to 18 and
+  points at); `sqlScriptLines` gives each line the place of the change that wrote it, and
+  `recordScript` the script of a whole record, which the pull request comment's Equivalent SQL
+  draws (as of 2026-11-30); `review/change-sql.integration.spec.ts` runs the SQL of every kind on 15 to 18 and
   finds the head's snapshot (`docs/testing/integration.md`). `sql.fixtures.ts` (test only) builds
   the tables, enum types and contexts of the SQL specs. It sits after `findings` in the flow:
   replay the migrations, read a snapshot, compare, tell the risky steps, then record the run; the

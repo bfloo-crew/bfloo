@@ -1,5 +1,6 @@
-// `afterDangersLines`: what the approver is to check, the next step of a failed review, and the
-// entries to copy, folded, each under the number its danger has in the Dangers group
+// `afterDangersLines` and `entryTotal`: what the approver is to check, the next step of a failed
+// review, and the entries to copy, folded, each under the number its danger has in the Dangers
+// group, and cut to the first ones when the comment is too long
 
 import { describe, expect, test } from 'bun:test';
 
@@ -12,7 +13,7 @@ import type { AcceptedDanger } from '../acceptance/types.ts';
 import type { Finding } from '../findings/types.ts';
 import { at, found, recordOf } from '../review/review.fixtures.ts';
 import type { ReviewRecord } from '../review/types.ts';
-import { afterDangersLines } from './comment-dangers.ts';
+import { afterDangersLines, entryTotal } from './comment-dangers.ts';
 import { commentItems } from './comment-items.ts';
 
 // The file at the repository's root
@@ -326,5 +327,69 @@ describe('afterDangersLines', () => {
     };
 
     expect(afterDangersLines(record, NO_ACCEPTING, [])).toEqual([]);
+  });
+
+  describe('the entries cut to the first ones', () => {
+    // Three dangers no entry accepts, and the lines after them showing the given number of entries
+    function cutTo(shown: number, options: { exists?: boolean } = {}): string[] {
+      const findings = [
+        DANGERS['column-dropped'],
+        DANGERS['table-dropped'],
+        DANGERS['not-null-added']
+      ];
+      const { record, accepting } = reviewed(findings, [], options);
+      const dangers = commentItems(record, accepting).find(({ group }) => group === 'danger');
+      return afterDangersLines(record, accepting, dangers?.items ?? [], shown);
+    }
+
+    test('keeps the first entries whole and ends the block with a comment that counts the rest', () => {
+      const block = fenced(cutTo(1));
+
+      expect(block.filter((line) => line.startsWith('  # Danger'))).toEqual(['  # Danger 1']);
+      expect(block.at(-1)).toBe("  # and 2 more entries, in this run's job summary");
+    });
+
+    test('ends the block with a comment that only counts in the job summary’s text', () => {
+      const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+      const { record, accepting } = reviewed(findings, []);
+      const dangers = commentItems(record, accepting).find(({ group }) => group === 'danger');
+      const lines = afterDangersLines(record, accepting, dangers?.items ?? [], 1, true);
+
+      expect(fenced(lines).at(-1)).toBe('  # and 1 more entries');
+    });
+
+    test('keeps the next step and the fold when no entry is shown, the block the comment alone', () => {
+      const lines = cutTo(0);
+
+      expect(lines.some((line) => line.startsWith('**Next:**'))).toBe(true);
+      expect(fenced(lines)).toEqual(["  # and 3 more entries, in this run's job summary"]);
+    });
+
+    test('keeps `dangers:` first for a new file, and the comment inside the entries’ indent', () => {
+      expect(fenced(cutTo(0, { exists: false }))).toEqual([
+        'dangers:',
+        "  # and 3 more entries, in this run's job summary"
+      ]);
+    });
+
+    test('says nothing of more when every entry is shown, or more are asked for than there are', () => {
+      expect(fenced(cutTo(3)).join('\n')).not.toContain('more entries');
+      expect(fenced(cutTo(10)).join('\n')).not.toContain('more entries');
+    });
+  });
+});
+
+describe('entryTotal', () => {
+  test('counts the entries to copy', () => {
+    const { accepting } = reviewed([DANGERS['column-dropped'], DANGERS['table-dropped']], []);
+
+    expect(entryTotal(accepting)).toBe(2);
+  });
+
+  test('counts none when every danger is accepted or there is nothing to copy', () => {
+    expect(entryTotal(NO_ACCEPTING)).toBe(0);
+    expect(entryTotal(reviewed([DANGERS['column-dropped']], [dropping('Unused.')]).accepting)).toBe(
+      0
+    );
   });
 });

@@ -310,4 +310,66 @@ describe('optionsOf', () => {
       '--comment and --record name the same file: the second would replace the first'
     ]);
   });
+
+  test('takes the summary file as given, and leaves it out when it is empty or a switch (as of 2026-11-30)', () => {
+    expect(checked({ ...NEEDED, summary: 'out/summary.md' })).toMatchObject({
+      summary: 'out/summary.md'
+    });
+    expect(checked({ ...NEEDED, summary: '' })).not.toHaveProperty('summary');
+    expect(checked({ ...NEEDED, summary: true })).not.toHaveProperty('summary');
+  });
+
+  test('refuses one file named for the summary and the comment, or the summary and the record', () => {
+    expect(checked({ ...NEEDED, comment: 'out.md', summary: './out.md' })).toEqual([
+      '--comment and --summary name the same file: the second would replace the first'
+    ]);
+    expect(checked({ ...NEEDED, summary: 'out.md', record: 'sub/../out.md' })).toEqual([
+      '--summary and --record name the same file: the second would replace the first'
+    ]);
+  });
+
+  test('says every pair that is one file when the three are', () => {
+    expect(checked({ ...NEEDED, comment: 'x', summary: 'x', record: 'x' })).toEqual([
+      '--comment and --summary name the same file: the second would replace the first',
+      '--comment and --record name the same file: the second would replace the first',
+      '--summary and --record name the same file: the second would replace the first'
+    ]);
+  });
+
+  test('takes three files that differ', () => {
+    expect(
+      checked({ ...NEEDED, comment: 'a.md', summary: 'b.md', record: 'c.json' })
+    ).toMatchObject({
+      comment: 'a.md',
+      summary: 'b.md',
+      record: 'c.json'
+    });
+  });
+
+  test('takes the run’s address as given, and drops one slash at its end', () => {
+    expect(
+      checked({ ...NEEDED, 'run-url': 'https://github.com/o/r/actions/runs/42' })
+    ).toMatchObject({ runUrl: 'https://github.com/o/r/actions/runs/42' });
+    expect(
+      checked({ ...NEEDED, 'run-url': 'https://github.com/o/r/actions/runs/42/' })
+    ).toMatchObject({ runUrl: 'https://github.com/o/r/actions/runs/42' });
+  });
+
+  test('leaves the run’s address out when it is empty or a switch', () => {
+    expect(checked({ ...NEEDED, 'run-url': '' })).not.toHaveProperty('runUrl');
+    expect(checked({ ...NEEDED, 'run-url': true })).not.toHaveProperty('runUrl');
+  });
+
+  test.each([
+    'github.com/o/r/actions/runs/1',
+    'javascript:alert(1)',
+    'https://github.com/o/r/actions/runs/1?x=1',
+    'https://github.com/o/r/actions/runs/1#top',
+    'https://github.com/o/(r)/actions',
+    'https://github.com/o r'
+  ])('refuses the run’s address %p, echoing it as typed', (value) => {
+    expect(checked({ ...NEEDED, 'run-url': value })).toEqual([
+      `--run-url must be the run's web address, such as https://github.com/owner/repo/actions/runs/1, not '${value}'`
+    ]);
+  });
 });

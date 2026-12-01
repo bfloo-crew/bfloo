@@ -27,7 +27,7 @@ export interface ItemWords {
 // What an item is about, which decides the word that starts its sentence
 type Subject =
   | { about: 'enum'; name: string }
-  | { about: 'table'; name: string; partition: boolean }
+  | { about: 'table'; name: string; partition: boolean; parent?: string }
   | { about: 'column'; table: string }
   | { about: 'constraint' | 'index'; table: string };
 
@@ -115,7 +115,8 @@ function sentenceOf(subject: Subject, object: string | null, text: string): stri
       // A table, a partitioned table or a partition: the noun the text starts with decides which
       const split = splitNoun(text, TABLE_NOUNS);
       const noun = subject.partition ? 'partition' : (split?.noun ?? 'table');
-      return `${capitalized(noun)} ${bold(subject.name)} ${split?.rest ?? text}`;
+      const of = subject.parent === undefined ? '' : ` of ${subject.parent}`;
+      return `${capitalized(noun)} ${bold(subject.name)}${of} ${split?.rest ?? text}`;
     }
     case 'column': {
       // A column, named with its table
@@ -178,17 +179,37 @@ function withDropped(predicate: string, taken: string): string {
     : `${predicate}${taken}`;
 }
 
+// The partitioned table a dropped table was a partition of, from the removal its finding takes in
+// (as of 2026-11-30); none for a table that was no partition or a finding of another code
+function droppedParent(finding: RecordFinding): TableName | undefined {
+  if (finding.code !== 'table-dropped' || 'enumType' in finding) return undefined;
+  const { table } = finding;
+  for (const change of finding.changes) {
+    if (
+      change.type === 'table-removed' &&
+      change.table.namespace === table.namespace &&
+      change.table.name === table.name
+    ) {
+      return change.parent;
+    }
+  }
+  return undefined;
+}
+
 // What a finding is about: an enum type, a constraint or an index of a table, a column, or the
-// table itself, a partition for the codes about partitions
-function findingSubject(finding: RecordFinding): Subject {
+// table itself, a partition for the codes about partitions and for a partition dropped (told with
+// the table it was a partition of)
+function findingSubject(finding: RecordFinding, marks: Marks): Subject {
   if ('enumType' in finding) return { about: 'enum', name: nameOf(finding.enumType) };
   if ('constraint' in finding) return { about: 'constraint', table: nameOf(finding.table) };
   if ('index' in finding) return { about: 'index', table: nameOf(finding.table) };
   if (finding.column !== null) return { about: 'column', table: nameOf(finding.table) };
+  const parent = droppedParent(finding);
   return {
     about: 'table',
     name: nameOf(finding.table),
-    partition: finding.code.startsWith('partition-')
+    partition: finding.code.startsWith('partition-') || parent !== undefined,
+    ...(parent === undefined ? {} : { parent: marks.table(parent) })
   };
 }
 
@@ -212,7 +233,7 @@ export function findingWords(finding: RecordFinding): ItemWords {
 
   // 2. What a drop takes in, then the sentence
   const predicate = withDropped(parts.predicate, droppedWith(finding, marks));
-  const subject = findingSubject(finding);
+  const subject = findingSubject(finding, marks);
   return { schema, sentence: stopped(sentenceOf(subject, parts.object, predicate)) };
 }
 
@@ -237,13 +258,20 @@ function placeOf(change: Change): TableName {
 }
 
 // What a change is about, as a finding's is: an enum type or one of its labels, a constraint or an
-// index of a table, a column, or the table itself (a partition for the changes about partitions)
-function changeSubject(change: Change): Subject {
+// index of a table, a column, or the table itself (a partition for the changes about partitions,
+// and for a table added or removed that is one, told with the table it is a partition of)
+function changeSubject(change: Change, marks: Marks): Subject {
   const name = nameOf(placeOf(change));
   if (change.type.startsWith('enum-')) return { about: 'enum', name };
   if (change.type.startsWith('constraint-')) return { about: 'constraint', table: name };
   if (change.type.startsWith('index-')) return { about: 'index', table: name };
   if (change.type.startsWith('column-')) return { about: 'column', table: name };
+  if (
+    (change.type === 'table-added' || change.type === 'table-removed') &&
+    change.parent !== undefined
+  ) {
+    return { about: 'table', name, partition: true, parent: marks.table(change.parent) };
+  }
   return { about: 'table', name, partition: change.type.startsWith('partition-') };
 }
 
@@ -259,10 +287,11 @@ function changeSubject(change: Change): Subject {
 export function changeWords(change: RecordChange): ItemWords & { group: CommentGroup } {
   // 1. The schema, and the words of the change with the names shown as that schema's items show
   const schema = placeOf(change).namespace;
-  const parts = changeParts(change, marksIn(schema));
+  const marks = marksIn(schema);
+  const parts = changeParts(change, marks);
 
   // 2. The sentence, and the group the sign puts the change in
-  const subject = changeSubject(change);
+  const subject = changeSubject(change, marks);
   const group = parts.sign === '+' ? 'added' : parts.sign === '-' ? 'removed' : 'changed';
   return { schema, sentence: stopped(sentenceOf(subject, parts.object, parts.text)), group };
 }

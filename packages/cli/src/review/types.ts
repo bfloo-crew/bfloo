@@ -62,6 +62,18 @@ export interface SqlStep {
   sql: string;
 }
 
+/**
+ * One line of a script of many changes' SQL (as of 2026-11-30), in the order the script runs: the
+ * statement or the `--` comment, and which change wrote it, so a text can say what each statement
+ * is for.
+ */
+export interface ScriptLine {
+  /** The statement ending with `;`, or the `--` comment line. */
+  sql: string;
+  /** The place, in the list of changes the script was made from, of the change that wrote it. */
+  change: number;
+}
+
 /** One side of a pull request: the ref as given and the commit it was at. */
 export interface ReviewRevision {
   /** The ref's name as the caller gave it (`main`, `feat/orders`). */

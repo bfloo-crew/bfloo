@@ -42,6 +42,37 @@ function branchUrl(repository: string, branch: string): string {
   return `${repository}/tree/${branch.split('/').map(segmentUrl).join('/')}`;
 }
 
+/**
+ * Writes a commit as the comment names it: its short hash in a code span, linked to the whole
+ * commit on the repository's host when the address is known and has the shape the comment links
+ * from.
+ *
+ * @param commit - The commit's full hash.
+ * @param repository - The repository's address (`REPOSITORY_URL`); left out: no link.
+ * @returns The Markdown, such as `` [`f1e6839`](https://github.com/o/r/commit/f1e68…) ``.
+ */
+export function commitMarkdown(commit: string, repository: string | undefined): string {
+  const shown = inlineCode(shortCommit(commit));
+  if (repository === undefined || !REPOSITORY_URL.test(repository)) return shown;
+  return `[${shown}](${repository}/commit/${encodeURIComponent(commit)})`;
+}
+
+/**
+ * Writes a file of the repository as the comment names it: its path in a code span, linked to the
+ * file at a commit on the repository's host when the address is known and has the shape the
+ * comment links from.
+ *
+ * @param path - The file's path from the repository's root, with `/`.
+ * @param commit - The commit the link points at, the full hash.
+ * @param repository - The repository's address (`REPOSITORY_URL`); left out: no link.
+ * @returns The Markdown, such as `` [`bfloo/config.yaml`](https://github.com/o/r/blob/f1e68…/bfloo/config.yaml) ``.
+ */
+export function fileMarkdown(path: string, commit: string, repository: string | undefined): string {
+  const shown = inlineCode(path);
+  if (repository === undefined || !REPOSITORY_URL.test(repository)) return shown;
+  return `[${shown}](${repository}/blob/${encodeURIComponent(commit)}/${path.split('/').map(segmentUrl).join('/')})`;
+}
+
 // One side of the comparison: the branch's name or, when none was given, the commit's short hash,
 // in a code span, linked to the branch or the full commit when the repository is known
 function sideMarkdown(
@@ -49,16 +80,13 @@ function sideMarkdown(
   commit: string,
   repository: string | undefined
 ): string {
-  // 1. The words: the branch as given, else the commit as git shows it
-  const shown = inlineCode(branch === undefined ? shortCommit(commit) : branch);
-  if (repository === undefined || !REPOSITORY_URL.test(repository)) return shown;
+  // 1. The commit as git shows it, when no branch was given
+  if (branch === undefined) return commitMarkdown(commit, repository);
 
-  // 2. The link: to the branch, or to the whole commit
-  const url =
-    branch === undefined
-      ? `${repository}/commit/${encodeURIComponent(commit)}`
-      : branchUrl(repository, branch);
-  return `[${shown}](${url})`;
+  // 2. The branch as given, linked when the repository is known
+  const shown = inlineCode(branch);
+  if (repository === undefined || !REPOSITORY_URL.test(repository)) return shown;
+  return `[${shown}](${branchUrl(repository, branch)})`;
 }
 
 /**

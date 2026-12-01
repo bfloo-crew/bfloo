@@ -1,4 +1,4 @@
-// A file a command was asked to write (`--comment`, `--record`), written, or why it could not be
+// A file a command was asked to write (`--comment`, `--summary`, `--record`), written, or why it could not be
 
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

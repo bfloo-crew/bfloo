@@ -29,6 +29,8 @@ import type { ReviewRecord } from '../../review/types.ts';
 export interface WrittenFiles {
   /** The pull request comment's Markdown, when `--comment` named a file. */
   comment?: string;
+  /** The comment's whole text, when `--summary` named a file (as of 2026-11-30). */
+  summary?: string;
   /** The review record's JSON, when `--record` named a file. */
   record?: string;
 }
@@ -79,6 +81,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
     ...(written.comment === undefined
       ? []
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
+    ...(written.summary === undefined
+      ? []
+      : [say`Wrote the summary to ${asPath(written.summary)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
   return reportFooter(

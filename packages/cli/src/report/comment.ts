@@ -1,120 +1,65 @@
 // The pull request comment, in Markdown, rendered from a review record (rebuilt on 2026-11-30): the
 // marker, a banner, the verdict's sentence, the compared line, the warning boxes, then the groups
 // of what the pull request does (dangers, warnings, notes, and the plain changes), each item
-// numbered and ending with its code as a link, and after the dangers the next step and the entries
-// to copy. Below a rule stay what the comment held before: the schemas, what was checked, the
-// references not checked and the tables left out. Its words are the terminal's
+// numbered and ending with its code as a link, after the dangers the next step and the entries to
+// copy, and, below a rule, three closed dropdowns: the Equivalent SQL, the references not checked
+// and what was checked with how the review was run. Its words are the terminal's
 // (`report/review-words.ts`, `finding-parts.ts`, `change-parts.ts`); here every name is in a code
-// span
-
-import { plain } from '@bfloo/words';
+// span. A comment too long for GitHub is cut from its end (`cutToFit`), and the job summary's text
+// the same way to its own, much larger limit
 
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
-import type { ReviewRecord } from '../review/types.ts';
+import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
+import { CONFIG_FILE } from '../project/constants.ts';
+import type { ReviewRecord, ScriptLine } from '../review/types.ts';
 import { warningBoxes } from './comment-boxes.ts';
+import { checkedFold } from './comment-checked.ts';
 import { comparedMarkdown, type ComparedNames } from './comment-compared.ts';
-import { afterDangersLines } from './comment-dangers.ts';
-import { groupLines, moreLine } from './comment-groups.ts';
+import { type CommentTotals, cutToFit } from './comment-cut.ts';
+import { afterDangersLines, entryTotal } from './comment-dangers.ts';
+import { groupLines } from './comment-groups.ts';
 import { bannerMarkdown } from './comment-images.ts';
-import { commentItems } from './comment-items.ts';
+import { type CommentItems, commentItems } from './comment-items.ts';
+import { sqlFold, sqlStatements, sqlUnitCount } from './comment-sql.ts';
 import { commentVerdict, verdictMarkdown } from './comment-verdict.ts';
-import { imageNotUsedMarkdown } from './config-notes-markdown.ts';
-import {
-  BLOCK_RESERVE_CHARS,
-  COMMENT_CONTINUATION,
-  COMMENT_MARKER,
-  COMMENT_MARKS,
-  COMMENT_MAX_CHARS,
-  COMMENT_RULE,
-  COMMENT_WRAP_WIDTH
-} from './constants.ts';
+import { COMMENT_MARKER, COMMENT_MAX_CHARS, COMMENT_RULE, SUMMARY_MAX_BYTES } from './constants.ts';
 import type { FooterNotes } from './footer.ts';
-import { wrappedMarkdown } from './markdown-wrap.ts';
-import { wordFor } from './plural.ts';
-import { referenceItems } from './references-markdown.ts';
-import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
-import { schemasMarkdown } from './schemas-markdown.ts';
-import {
-  checkedWords,
-  notCheckedWords,
-  replayedWords,
-  reviewReferencesWords,
-  submodulesWords
-} from './scope-words.ts';
+import { referenceItems, referencesFold } from './references-markdown.ts';
+import type { CommentGroup } from './types.ts';
 
-// The line that stands for the references a cut list of them leaves out, saying the record holds
-// every one (as of 2026-11-28)
-function moreReferencesLine(count: number): string {
-  return `- and ${count} more ${wordFor(count, 'reference')}, see the review record`;
+/** What the comment is told beyond the record, the notes and the compared names. */
+export interface CommentExtras {
+  /**
+   * The record's script, every change's SQL in an order that runs, each line with the place of the
+   * change that wrote it (`recordScript`); left out: no Equivalent SQL, as the record alone cannot
+   * order the statements of many changes.
+   */
+  script?: readonly ScriptLine[];
+  /**
+   * The address of the run, which the closing line of a cut list links to, "in this run's job
+   * summary" (`REPOSITORY_URL` holds its shape); left out: plain words.
+   */
+  runUrl?: string;
+  /**
+   * Whether the text is the job summary's: cut to `SUMMARY_MAX_BYTES` bytes, which it seldom needs,
+   * each cut list ending `and 3 more` with no link, as the summary is the fullest text there is;
+   * left out: the comment's, cut to `COMMENT_MAX_CHARS` characters.
+   */
+  summary?: boolean;
 }
 
-// How many leading items fit in the room, with space kept for the "more" line when some are cut
-function fitCount(items: string[], room: number, more: (count: number) => string): number {
-  // 1. Everything fits
-  const total = items.reduce((sum, item) => sum + item.length + 1, 0);
-  if (total <= room) return items.length;
-
-  // 2. The leading items that fit beside the "more" line (counted for all items: never too short)
-  const limit = room - more(items.length).length - 1;
-  let used = 0;
-  let count = 0;
-  for (const item of items) {
-    used += item.length + 1;
-    if (used > limit) break;
-    count += 1;
-  }
-  return count;
+// The folder of the project in the repository, with its trailing slash, read from where the file
+// of accepted dangers is (`apps/api/bfloo/accepted-dangers.yaml` is in `apps/api/`); empty for a
+// project at the repository's root or a file named some other way
+function projectFolder(file: string): string {
+  return file.endsWith(ACCEPTED_DANGERS_FILE)
+    ? file.slice(0, file.length - ACCEPTED_DANGERS_FILE.length)
+    : '';
 }
 
-// The items that fit in the room, then a "more" line for the rest when some were cut
-function fitted(
-  items: string[],
-  room: number,
-  more: (count: number) => string = moreLine
-): string[] {
-  const count = fitCount(items, room, more);
-  if (count === items.length) return items;
-  return [...items.slice(0, count), more(items.length - count)];
-}
-
-// The room left for items in the comment so far, with the given number of collapsed blocks still
-// to come kept back
-function roomLeft(lines: string[], blocks: number): number {
-  return COMMENT_MAX_CHARS - (lines.join('\n').length + 1) - blocks * BLOCK_RESERVE_CHARS;
-}
-
-// What the run checked and what it did not, as one italic line, wrapped as the comment's lines are
-// (as of 2026-11-23): the terminal's two sentences, which the footer says too, and last the one
-// that says which PostgreSQL the replay ran on. A repository with git submodules has the footer's
-// warning under them, as an italic line of its own after a blank line, its mark the comment's (as
-// of 2026-11-23). The version says where its major came from when it was not the default, and the
-// image the config gave, in the footer's words (as of 2026-11-28). Last, as a paragraph of its
-// own, the note of an image the config names that the run did not use
-function scopeLines(record: ReviewRecord, notes: FooterNotes): string[] {
-  const replayed = replayedWords(record.engineVersion, notes.source, notes.image);
-  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayed)}_`;
-  const warnings = [
-    ...(record.submodules
-      ? [
-          wrappedMarkdown(
-            `_${COMMENT_MARKS.warn} ${plain(submodulesWords())}_`,
-            COMMENT_WRAP_WIDTH,
-            ''
-          )
-        ]
-      : [])
-  ];
-  const imageNotUsed =
-    notes.imageNotUsed === undefined ? [] : [imageNotUsedMarkdown(notes.imageNotUsed)];
-  return [
-    ...wrappedMarkdown(text, COMMENT_WRAP_WIDTH, ''),
-    ...[...warnings, ...imageNotUsed].flatMap((paragraph) => ['', ...paragraph])
-  ];
-}
-
-// A collapsed block: the summary line, a blank line (so the list renders as Markdown), the lines
-function details(summary: string, lines: string[]): string[] {
-  return ['<details>', `<summary>${summary}</summary>`, '', ...lines, '</details>', ''];
+// How many items a group has; none for a group the comment does not have
+function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
+  return groups.find((entry) => entry.group === group)?.items.length ?? 0;
 }
 
 /**
@@ -139,38 +84,47 @@ function details(summary: string, lines: string[]): string[] {
  *   (`commentItems`, `groupLines`);
  * - after the Dangers group, what the approver is to check, the next step of a failed review and
  *   the entries to copy, folded (`afterDangersLines`);
- * - below a `---`, what the comment held before it was rebuilt, until each part has its own place:
- *   the schemas compared and not, the line of what was checked and what was not, and, collapsed,
- *   the references not checked and the tables not compared.
+ * - a `---`, then the closed dropdowns, each left out when it has nothing to say: the Equivalent
+ *   SQL (`sqlFold`), the references not checked (`referencesFold`: those the change adds, grouped
+ *   by what they refer to) and "What was checked" (`checkedFold`), whose parts are the schemas, the
+ *   references and the tables not compared, what was and was not checked, and how the review was
+ *   run.
  *
  * Every name and type a team wrote is in a code span, so none can break the comment or add HTML.
- * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one. The marker, the
- * banner, the sentence, the compared line, the boxes, every group's title and count, the lines
- * after the dangers and the lines below the rule always stay, a long list of schemas wrapped,
- * never cut. The items fill what room is left, in the order they are listed, so the dangers are
- * cut last; a group that is cut ends with `- and N more, see the review record`, and every group
- * after it shows its title and that line only. What room is left after them goes to the tables not
- * compared, then the references; a list that is cut ends with `- and N more, see the review
- * record` (`- and N more references, …` for the references).
+ * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one: the lists are cut
+ * from their end, one after another in `COMMENT_CUT_ORDER` (the Equivalent SQL, the references,
+ * the schemas and tables not compared, the Notes, Added, Changed, Removed, the Warnings, the
+ * Dangers, and last the entries to copy), only as far as it needs, and each ends with a line that
+ * counts what was left out and says it is in the run's job summary, a link to the run when its
+ * address is given. Never cut: the marker, the banner, the sentence, the compared line, the boxes,
+ * every group's title with its whole count, the lines for the approver and the next step.
+ *
+ * The job summary's text (`extras.summary`) is cut the same way and in the same order to
+ * `SUMMARY_MAX_BYTES` bytes, measured as UTF-8; its cut lists only count (`and 3 more`), with no
+ * link, as it is the fullest text there is. A summary that fits is the whole text.
  *
  * @param record - The review record. Its `bflooVersion` decides the ref the images are read at.
  * @param accepting - What is told of the project's accepted dangers beyond the record, see
  * {@link Accepting}; its file is a path from the repository's root, which a project in a
  * subfolder has (`apps/api/bfloo/accepted-dangers.yaml`).
- * @param notes - What the run adds beyond the record (as of 2026-11-25): where the PostgreSQL
- * major came from, said in parentheses after the version, and the image the config gave, said
- * after it ({@link FooterNotes}, of which the comment takes `source`, `image` and `imageNotUsed`,
- * the last as a note line of its own after the scope lines, as of 2026-11-28; the other lines
- * after the footer are the terminal's alone); left out: none.
+ * @param notes - What the run adds beyond the record (as of 2026-11-25): the image the config
+ * named that a given database made unused, and the variable that gives the database, both said in
+ * "How it was run" ({@link FooterNotes}; the other notes are the terminal's alone); left out:
+ * none.
  * @param compared - The names of the pull request's branches and the repository's address, which
- * the compared line shows and links ({@link ComparedNames}); left out: the two commits, as text.
+ * the compared line and "How it was run" show and link ({@link ComparedNames}); left out: the two
+ * commits, as text.
+ * @param extras - The script of the changes' SQL, the run's address and whether the text is the
+ * job summary's ({@link CommentExtras}); left out: no Equivalent SQL, the comment's cut to its
+ * limit, plain words.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(
   record: ReviewRecord,
   accepting: Accepting = NO_ACCEPTING,
   notes: FooterNotes = {},
-  compared: ComparedNames = {}
+  compared: ComparedNames = {},
+  extras: CommentExtras = {}
 ): string {
   // 1. The top of the comment: the marker, the banner, the verdict, what was compared and the
   // warning boxes
@@ -187,69 +141,68 @@ export function commentOf(
     ...(boxes.length === 0 ? [] : [...boxes, ''])
   ];
 
-  // 2. What stays below a rule, as it was before: the schemas and the scope lines
-  const schemas = schemasMarkdown(record.schemas);
-  const lower = [
-    COMMENT_RULE,
-    '',
-    ...(schemas.length === 0 ? [] : [...schemas, '']),
-    ...scopeLines(record, notes),
-    ''
-  ];
-
-  // 3. The groups, in the room the top, the rule's part and the two blocks to come leave
-  const added = record.references.filter((reference) => reference.added === true);
-  const blocks = [added.length > 0, record.leftOut.length > 0].filter(Boolean).length;
+  // 2. The groups, and what each dropdown draws from: the statements under their items, the
+  // references the change adds, and the words "How it was run" is told
   const groups = commentItems(record, accepting);
   const dangers = groups.find((entry) => entry.group === 'danger')?.items ?? [];
-  const lines = [
-    ...head,
-    ...groupLines(
-      groups,
-      version,
-      roomLeft([...head, ...lower], blocks),
-      afterDangersLines(record, accepting, dangers)
-    ),
-    ...lower
-  ];
-
-  // 4. What the snapshots left out, collapsed, as many as the room holds, with the references'
-  // room kept back
-  const leftOutLines: string[] = [];
-  if (record.leftOut.length > 0) {
-    const out = record.leftOut.map((item) =>
-      wrappedMarkdown(`- ${leftOutSentence(item)}`, COMMENT_WRAP_WIDTH, COMMENT_CONTINUATION).join(
-        '\n'
-      )
-    );
-    const shown = fitted(out, roomLeft(lines, added.length > 0 ? 2 : 1));
-    leftOutLines.push(
-      ...details(`Tables not compared (${record.leftOut.length})`, [
-        LEFT_OUT_INTRO,
-        '',
-        ...shown,
-        ''
-      ])
-    );
-  }
-
-  // 5. The references not checked (as of 2026-11-28): the ones the change adds, collapsed, as many
-  // as the room left by the block below holds and the rest counted, under the heading the
-  // terminal's footer has; with none added, the heading alone, in italic
+  const statements = sqlStatements(extras.script ?? [], record.changes, groups);
+  const added = record.references.filter((reference) => reference.added === true);
+  const items = referenceItems(added);
   const unchanged = record.references.length - added.length;
-  const referencesWords = plain(reviewReferencesWords(added.length, unchanged));
-  const referencesLines: string[] = [];
-  if (added.length > 0) {
-    const shown = fitted(
-      referenceItems(added),
-      roomLeft([...lines, ...leftOutLines], 1),
-      moreReferencesLine
-    );
-    referencesLines.push(...details(referencesWords, [...shown, '']));
-  } else if (unchanged > 0) {
-    referencesLines.push(`_${referencesWords}_`, '');
-  }
+  const runWords = {
+    names: compared,
+    notes,
+    configPath: `${projectFolder(accepting.file)}${CONFIG_FILE}`
+  };
 
-  // 6. The blocks in the order they are read: the references, then what was left out
-  return `${[...lines, ...referencesLines, ...leftOutLines].join('\n').trimEnd()}\n`;
+  // 3. How many items each cut list holds
+  const totals: CommentTotals = {
+    sql: sqlUnitCount(statements),
+    references: items.length,
+    schemas: record.schemas.notCompared.length,
+    tables: record.leftOut.length,
+    danger: dangers.length,
+    warning: itemsOf(groups, 'warning'),
+    note: itemsOf(groups, 'note'),
+    removed: itemsOf(groups, 'removed'),
+    changed: itemsOf(groups, 'changed'),
+    added: itemsOf(groups, 'added'),
+    entries: entryTotal(accepting)
+  };
+
+  // 4. The whole text for a number of items shown of each cut list
+  const inSummary = extras.summary === true;
+  const draw = (shown: CommentTotals): string => {
+    const lines = [
+      ...head,
+      ...groupLines(
+        groups,
+        version,
+        shown,
+        afterDangersLines(record, accepting, dangers, shown.entries, inSummary),
+        extras.runUrl,
+        inSummary
+      ),
+      COMMENT_RULE,
+      '',
+      ...sqlFold(statements, shown.sql, inSummary),
+      ...referencesFold(items, unchanged, shown.references, extras.runUrl, inSummary),
+      ...checkedFold(
+        record,
+        runWords,
+        { schemas: shown.schemas, tables: shown.tables },
+        extras.runUrl,
+        inSummary
+      )
+    ];
+    return `${lines.join('\n').trimEnd()}\n`;
+  };
+
+  // 5. Whole when it fits, else cut from the end until it does: the comment by characters, the
+  // job summary by the bytes of the file
+  if (inSummary) {
+    const size = (shown: CommentTotals): number => Buffer.byteLength(draw(shown), 'utf8');
+    return draw(cutToFit(totals, size, SUMMARY_MAX_BYTES));
+  }
+  return draw(cutToFit(totals, (shown) => draw(shown).length, COMMENT_MAX_CHARS));
 }

@@ -94,7 +94,9 @@ describe('commentItems', () => {
 
   test('writes a finding’s item as its words and its code as a link to its section', () => {
     const [danger] = commentItems(
-      recordOf({ findings: [FINDINGS['column-dropped']] }),
+      recordOf({
+        findings: [{ ...FINDINGS['column-dropped'], changes: [CHANGES['column-removed']] }]
+      }),
       NO_ACCEPTING
     );
 
@@ -103,16 +105,66 @@ describe('commentItems', () => {
         schema: 'public',
         text: `Column **\`users.email\`** dropped: its data is lost. ${chip('column-dropped')}`,
         notes: [],
-        finding: expect.objectContaining({ code: 'column-dropped' })
+        finding: expect.objectContaining({ code: 'column-dropped' }),
+        changes: [expect.objectContaining({ type: 'column-removed' })]
       }
     ]);
   });
 
-  test('writes a change’s item as its words alone, with no code', () => {
+  test('writes a change’s item as its words alone, with no code, and the change it stands for', () => {
     const [added] = commentItems(recordOf({ changes: [CHANGES['table-added']] }), NO_ACCEPTING);
 
     expect(added?.items).toEqual([
-      { schema: 'public', text: 'Table **`users`** added.', notes: [] }
+      {
+        schema: 'public',
+        text: 'Table **`users`** added.',
+        notes: [],
+        changes: [expect.objectContaining({ type: 'table-added' })]
+      }
+    ]);
+  });
+
+  test('tells a partition added or removed as a partition of its parent', () => {
+    const record = recordOf({
+      changes: [
+        {
+          type: 'table-added',
+          table: at('ticks_2026_11'),
+          tableKind: 'table',
+          parent: at('ticks')
+        },
+        {
+          type: 'table-removed',
+          table: at('ticks_2026_10'),
+          tableKind: 'table',
+          parent: at('ticks')
+        }
+      ]
+    });
+
+    expect(
+      commentItems(record, NO_ACCEPTING).flatMap(({ items }) => items.map(({ text }) => text))
+    ).toEqual([
+      'Partition **`ticks_2026_10`** of `ticks` removed.',
+      'Partition **`ticks_2026_11`** of `ticks` added.'
+    ]);
+  });
+
+  test('puts a finding’s changes on its item, the ones it takes in among them', () => {
+    const index: Change = {
+      type: 'index-removed',
+      table: at('users'),
+      index: indexOf('users_email_idx', 'CREATE INDEX users_email_idx ON users (email)')
+    };
+    const record = recordOf({
+      findings: [{ ...FINDINGS['column-dropped'], changes: [CHANGES['column-removed'], index] }],
+      changes: [CHANGES['column-removed'], index]
+    });
+    const [danger] = commentItems(record, NO_ACCEPTING);
+
+    expect(danger?.items[0]?.changes.map(({ type }) => type)).toEqual([
+      'column-removed',
+      'index-removed'
     ]);
   });
 

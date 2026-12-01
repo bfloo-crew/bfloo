@@ -278,15 +278,26 @@ describe('Review the migrations', () => {
       HEAD_BRANCH: '',
       BASE_BRANCH: '',
       REPOSITORY_URL: '',
+      RUN_URL: '',
       MARKER
     };
   }
 
+  // The file the run named in an output (`comment`, `summary`); empty when nothing wrote it
+  function fileOf(run: StepRun, output: string): string {
+    const line = run.outputs.split('\n').find((entry) => entry.startsWith(`${output}=`));
+    const path = line?.slice(output.length + 1) ?? '';
+    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+  }
+
   // The comment file the run named in its outputs; empty when nothing wrote it
   function commentOf(run: StepRun): string {
-    const line = run.outputs.split('\n').find((entry) => entry.startsWith('comment='));
-    const path = line?.slice('comment='.length) ?? '';
-    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+    return fileOf(run, 'comment');
+  }
+
+  // The summary file the run named in its outputs; empty when nothing wrote it
+  function summaryOf(run: StepRun): string {
+    return fileOf(run, 'summary');
   }
 
   test('writes the reason into the comment when the review could not be made', () => {
@@ -302,6 +313,42 @@ describe('Review the migrations', () => {
     expect(comment).not.toContain('`deadbeef`');
     // The error carries its own next step, so the comment adds none
     expect(comment).not.toContain('**Next:**');
+  });
+
+  test('gives the job summary the same reason when the review could not be made, as it wrote no summary', () => {
+    const run = runStep(step, reviewEnv("echo 'base `deadbeef` names no commit' >&2\nexit 4"));
+
+    expect(summaryOf(run)).toBe(commentOf(run));
+    expect(summaryOf(run)).toContain('base deadbeef names no commit');
+  });
+
+  test('asks bfloo for the comment and the summary as two files of the run’s own folder, and the record', () => {
+    const run = runStep(step, reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'));
+    const comment = run.outputs.match(/^comment=(.*)$/m)?.[1] ?? '';
+    const summary = run.outputs.match(/^summary=(.*)$/m)?.[1] ?? '';
+
+    expect(comment).toEndWith('/comment.md');
+    expect(summary).toEndWith('/summary.md');
+    expect(run.calls).toContain(`--comment\n${comment}\n--summary\n${summary}\n--record\n`);
+  });
+
+  test('leaves the summary bfloo wrote whole beside the comment it cut', () => {
+    const run = runStep(
+      step,
+      reviewEnv(
+        [
+          'while [ $# -gt 0 ]; do',
+          '  if [ "$1" = --comment ]; then printf "%s\\ncut\\n" "$MARKER" > "$2"; fi',
+          '  if [ "$1" = --summary ]; then printf "%s\\nwhole\\n" "$MARKER" > "$2"; fi',
+          '  shift',
+          'done',
+          'exit 1'
+        ].join('\n')
+      )
+    );
+
+    expect(commentOf(run)).toBe(`${MARKER}\ncut\n`);
+    expect(summaryOf(run)).toBe(`${MARKER}\nwhole\n`);
   });
 
   test('shows the error’s own next step once, inside its text', () => {
@@ -445,6 +492,38 @@ describe('Review the migrations', () => {
     expect(run.calls).not.toContain('--head-branch');
     expect(run.calls).not.toContain('--base-branch');
     expect(run.calls).not.toContain('--repository-url');
+    expect(run.calls).not.toContain('--run-url');
+  });
+
+  test('passes the run’s address to bfloo review as --run-url, as one argument, so a cut list links to the job summary', () => {
+    const env = {
+      ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'),
+      RUN_URL: 'https://github.com/acme/shop/actions/runs/42'
+    };
+
+    const run = runStep(step, env);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('--run-url\nhttps://github.com/acme/shop/actions/runs/42\n');
+  });
+
+  test('leaves the run’s address out, and still reviews, when it is not the shape the CLI links from', () => {
+    const env = {
+      ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'),
+      RUN_URL: 'https://ghe_host.example.com/acme/shop/actions/runs/42'
+    };
+
+    const run = runStep(step, env);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).not.toContain('--run-url');
+    expect(run.calls).toContain('--migrate\nmigrate\n');
+  });
+
+  test('takes the run’s address from the server, the repository and the run’s number', () => {
+    expect(step.env.RUN_URL).toBe(
+      '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+    );
   });
 
   test('writes no comment when the review passed without one', () => {
@@ -452,6 +531,36 @@ describe('Review the migrations', () => {
 
     expect(run.outputs).toContain('exit-code=0\n');
     expect(commentOf(run)).toBe('');
+  });
+});
+
+describe('Write the job summary', () => {
+  const step = stepNamed('Write the job summary');
+
+  test('puts the summary file in the job summary, whole', () => {
+    const file = join(work, 'summary.md');
+    writeFileSync(file, `${MARKER}\nthe whole text\n`);
+
+    const run = runStep(step, { SUMMARY_FILE: file });
+
+    expect(run.exitCode).toBe(0);
+    expect(readFileSync(join(work, 'summary'), 'utf8')).toBe(`${MARKER}\nthe whole text\n`);
+  });
+
+  test('puts no comment in it: it reads the summary file alone', () => {
+    expect(step.env).toEqual({ SUMMARY_FILE: '${{ steps.review.outputs.summary }}' });
+    expect(step.run).not.toContain('comment');
+  });
+
+  test('writes nothing when the review wrote no summary', () => {
+    expect(runStep(step, { SUMMARY_FILE: '' }).exitCode).toBe(0);
+    expect(readFileSync(join(work, 'summary'), 'utf8')).toBe('');
+    expect(runStep(step, { SUMMARY_FILE: join(work, 'missing.md') }).exitCode).toBe(0);
+    expect(readFileSync(join(work, 'summary'), 'utf8')).toBe('');
+  });
+
+  test('runs after a failure, unless the job was cancelled', () => {
+    expect(step.condition).toContain('!cancelled()');
   });
 });
 

@@ -10,18 +10,23 @@ import type { DatabaseConnection } from '@bfloo/test-harness';
 /** What stands in a text for the version of the run's server, once masked: `<version>`. */
 export const MASKED_VERSION = '<version>';
 
-// The version a report names: after `PostgreSQL ` in the footer's line and the comment's sentence,
-// the digits of a major and a minor
+// The version a report names: after `PostgreSQL ` in the footer's line, the digits of a major and a
+// minor
 const REPORTED_VERSION = /(Replayed on PostgreSQL )\d+\.\d+/g;
+
+// The version the comment names (as of 2026-11-30): in the closed line of what was checked, after
+// `on `, and as the first line of how the review was run, after `- `
+const COMMENT_VERSION = /(<summary>What was checked: .*, on PostgreSQL |^- PostgreSQL )\d+\.\d+/gm;
 
 // The version a record holds, in its JSON
 const RECORDED_VERSION = /("engine_version":\s*")\d+\.\d+(")/g;
 
 /**
  * Masks the version of the run's server in a text, so an expected text need not know it: the
- * footer's `Replayed on PostgreSQL 16.15.` and the comment's sentence become `Replayed on
- * PostgreSQL <version>.`, and a record's `"engine_version":"16.15"` is `"engine_version":
- * "<version>"`.
+ * footer's `Replayed on PostgreSQL 16.15.` becomes `Replayed on PostgreSQL <version>.`, the
+ * comment's `on PostgreSQL 16.15` (the closed line of what was checked) and its line `- PostgreSQL
+ * 16.15, …` of how the review was run the same, and a record's `"engine_version":"16.15"` is
+ * `"engine_version": "<version>"`.
  *
  * @param text - What a run printed or wrote.
  * @returns The text with the version masked.
@@ -29,6 +34,7 @@ const RECORDED_VERSION = /("engine_version":\s*")\d+\.\d+(")/g;
 export function maskedVersion(text: string): string {
   return text
     .replace(REPORTED_VERSION, `$1${MASKED_VERSION}`)
+    .replace(COMMENT_VERSION, `$1${MASKED_VERSION}`)
     .replace(RECORDED_VERSION, `$1${MASKED_VERSION}$2`);
 }
 

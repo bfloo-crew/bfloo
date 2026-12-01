@@ -1,7 +1,7 @@
 // The options of `bfloo review` checked, pure: the options it shares with `bfloo gate`
-// (`pipelineOptionsOf`), the database's name, the PostgreSQL major to replay on, the two output
-// files told apart, and the two branches' names and the repository's address the comment's
-// compared line shows (as of 2026-11-30). The run
+// (`pipelineOptionsOf`), the database's name, the PostgreSQL major to replay on, the three output
+// files told apart, the two branches' names and the repository's address the comment's
+// compared line shows, and the run's address its cut lists link to (as of 2026-11-30). The run
 // (`command.ts`) is given the result
 
 import { resolve } from 'node:path';
@@ -27,10 +27,10 @@ import { versionRangeWords } from '../../variables/version-range.ts';
 
 /**
  * Every option `bfloo review` takes, in the order its help lists them: the base, the options it
- * shares with `bfloo gate` (`pipelineOptions`), the database it checks, the two files it writes,
+ * shares with `bfloo gate` (`pipelineOptions`), the database it checks, the three files it writes,
  * the names of the two branches and the repository's address the comment's compared line shows,
- * and `--json`. Which are needed is read from here, so the words an error says of an option are
- * the help's.
+ * the run's address, and `--json`. Which are needed is read from here, so the words an error says
+ * of an option are the help's.
  */
 export const REVIEW_OPTIONS: CommandOptions = {
   base: {
@@ -54,7 +54,13 @@ export const REVIEW_OPTIONS: CommandOptions = {
   comment: {
     type: 'string',
     value: 'file',
-    description: "Write the pull request comment's Markdown to this file"
+    description: "Write the pull request comment's Markdown to this file, cut to fit GitHub's limit"
+  },
+  summary: {
+    type: 'string',
+    value: 'file',
+    description:
+      "Write the same Markdown to this file for the job's summary, whole unless past GitHub's 1 MiB"
   },
   record: {
     type: 'string',
@@ -79,6 +85,12 @@ export const REVIEW_OPTIONS: CommandOptions = {
     description:
       "The repository's address, such as https://github.com/owner/repo, which the comment's compared line links to; no link when left out"
   },
+  'run-url': {
+    type: 'string',
+    value: 'url',
+    description:
+      "The address of this run, such as https://github.com/owner/repo/actions/runs/1, which the comment's cut lists link to as the run's job summary; plain words when left out"
+  },
   json: JSON_OPTION
 };
 
@@ -99,8 +111,13 @@ export interface ReviewOptions extends PipelineOptions {
    * `database` is matched to, and the record's `database`.
    */
   database?: string;
-  /** The file to write the pull request comment to; left out for none. */
+  /** The file to write the pull request comment to, cut to GitHub's limit; left out for none. */
   comment?: string;
+  /**
+   * The file to write the comment's text to for the job summary, cut only past the summary's own
+   * limit (as of 2026-11-30); left out for none.
+   */
+  summary?: string;
   /** The file to write the review record to; left out for none. */
   record?: string;
   /**
@@ -118,6 +135,11 @@ export interface ReviewOptions extends PipelineOptions {
    * out: no name is a link (as of 2026-11-30).
    */
   repositoryUrl?: string;
+  /**
+   * The address of this run, without a trailing slash, which the lists the comment cuts link to
+   * as the run's job summary; left out: plain words (as of 2026-11-30).
+   */
+  runUrl?: string;
 }
 
 // The major `--engine-version` gave: left out when the option is, a whole number from the first
@@ -134,10 +156,10 @@ function chosenMajorOf(value: string | boolean | undefined): PostgresMajor | 'in
  * ones are checked by `pipelineOptionsOf`, `--db` must be a name by the config's rule (an empty
  * one is refused, never read as left out), `--engine-version` a whole number of the majors
  * bfloo works with (an empty one is refused too: `--engine-version must be a PostgreSQL major
- * from 15 to 18, not '19'`, the value echoed as typed), and `--comment` and `--record` may not
- * name the same file, and `--repository-url` must be a web address of the shape the comment links
- * from (`REPOSITORY_URL`; one trailing slash is dropped), echoed as typed when it is not. An empty
- * text option besides `--db` and `--engine-version` reads as left out.
+ * from 15 to 18, not '19'`, the value echoed as typed), `--comment`, `--summary` and `--record`
+ * may not name the same file, and `--repository-url` and `--run-url` must be web addresses of the
+ * shape the comment links from (`REPOSITORY_URL`; one trailing slash is dropped), echoed as typed
+ * when they are not. An empty text option besides `--db` and `--engine-version` reads as left out.
  *
  * @param values - The options as given.
  * @param cwd - The folder the run is in, that the two output files' paths are told apart from.
@@ -154,9 +176,11 @@ export function optionsOf(
   const headBranch = textOf(values, 'head-branch');
   const baseBranch = textOf(values, 'base-branch');
   const repositoryUrl = textOf(values, 'repository-url')?.replace(/\/$/, '');
+  const summary = textOf(values, 'summary');
+  const runUrl = textOf(values, 'run-url')?.replace(/\/$/, '');
 
-  // 2. Every problem at once: the database's name by the config's rule, the major, and the two
-  // files
+  // 2. Every problem at once: the database's name by the config's rule, the major, the three
+  // files and the two addresses
   const database = typeof values.db === 'string' ? values.db : undefined;
   const rule = database === undefined ? undefined : nameProblem(database);
   const engineVersion = chosenMajorOf(values['engine-version']);
@@ -175,18 +199,32 @@ export function optionsOf(
       fields: [{ label: 'rule', value: [rule] }]
     });
   }
-  if (
-    comment !== undefined &&
-    record !== undefined &&
-    resolve(cwd, comment) === resolve(cwd, record)
-  ) {
-    problems.push({
-      summary: say`${asCommand('--comment')} and ${asCommand('--record')} name the same file: the second would replace the first`
-    });
-  }
+  const files = [
+    { option: '--comment', path: comment },
+    { option: '--summary', path: summary },
+    { option: '--record', path: record }
+  ];
+  files.forEach((first, at) => {
+    for (const second of files.slice(at + 1)) {
+      if (
+        first.path !== undefined &&
+        second.path !== undefined &&
+        resolve(cwd, first.path) === resolve(cwd, second.path)
+      ) {
+        problems.push({
+          summary: say`${asCommand(first.option)} and ${asCommand(second.option)} name the same file: the second would replace the first`
+        });
+      }
+    }
+  });
   if (repositoryUrl !== undefined && !REPOSITORY_URL.test(repositoryUrl)) {
     problems.push({
       summary: say`${asCommand('--repository-url')} must be the repository's web address, such as https://github.com/owner/repo, not ${asTyped(String(values['repository-url']))}`
+    });
+  }
+  if (runUrl !== undefined && !REPOSITORY_URL.test(runUrl)) {
+    problems.push({
+      summary: say`${asCommand('--run-url')} must be the run's web address, such as https://github.com/owner/repo/actions/runs/1, not ${asTyped(String(values['run-url']))}`
     });
   }
   if (checked.options === undefined || problems.length > 0 || engineVersion === 'invalid') {
@@ -199,9 +237,11 @@ export function optionsOf(
     ...(engineVersion === undefined ? {} : { engineVersion }),
     ...(database === undefined ? {} : { database }),
     ...(comment === undefined ? {} : { comment }),
+    ...(summary === undefined ? {} : { summary }),
     ...(record === undefined ? {} : { record }),
     ...(headBranch === undefined ? {} : { headBranch }),
     ...(baseBranch === undefined ? {} : { baseBranch }),
-    ...(repositoryUrl === undefined ? {} : { repositoryUrl })
+    ...(repositoryUrl === undefined ? {} : { repositoryUrl }),
+    ...(runUrl === undefined ? {} : { runUrl })
   };
 }

@@ -5,7 +5,13 @@
 import type { FindingSeverity } from '../findings/types.ts';
 import type { MarkName } from '../output/types.ts';
 import { PART_INDENT } from './assemble.ts';
-import type { CommentGroup, CommentImage, CommentImageFile, CommentVerdict } from './types.ts';
+import type {
+  CommentCut,
+  CommentGroup,
+  CommentImage,
+  CommentImageFile,
+  CommentVerdict
+} from './types.ts';
 
 /**
  * The first line of the pull request comment, an HTML comment GitHub does not show. A later run
@@ -15,16 +21,21 @@ export const COMMENT_MARKER = '<!-- bfloo:review -->';
 
 /**
  * The most characters the comment's body may hold. GitHub refuses a comment body over 65,536
- * characters, so the comment stops listing findings and changes here and says how many more there
- * are; the rest of the room is slack for what is counted by hand (as of 2026-11-12).
+ * characters, so a comment longer than this is cut from its end (`cutToFit`, as of 2026-11-30),
+ * each cut list saying how many more there are in the run's job summary; the rest of the room is
+ * slack for what is counted by hand (as of 2026-11-12).
  */
 export const COMMENT_MAX_CHARS = 60000;
 
 /**
- * The characters kept back for each collapsed block (its tags, summary and intro line), so a list
- * cut to the budget still has room for the block around it.
+ * The most bytes the job summary's text may hold (as of 2026-11-30). GitHub restricts what a step
+ * adds to the job summary to 1 MiB, 1,048,576 bytes, and above it the step's upload fails with an
+ * error annotation, the summary showing nothing of it
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands, "Adding a
+ * job summary", "Step isolation and limits"). The text is cut to this (`cutToFit`, in the comment's
+ * order), measured in UTF-8 bytes as the file the Action appends is; the rest of the room is slack.
  */
-export const BLOCK_RESERVE_CHARS = 250;
+export const SUMMARY_MAX_BYTES = 1000000;
 
 /**
  * The most left-out tables the terminal text of `review` and of `gate` lists, the same cut for
@@ -76,16 +87,6 @@ export const COMMENT_MARKS: Record<MarkName, string> = {
   ok: '✅',
   skip: '➖'
 };
-
-/**
- * The width a line of the comment's Markdown source is wrapped at: a longer bullet continues on
- * the next line (`wrappedMarkdown`). GitHub joins the lines again when it draws the comment, so
- * this is for a person reading the source, in the job summary's raw view or an editor.
- */
-export const COMMENT_WRAP_WIDTH = 100;
-
-/** What a wrapped line of a list item in the comment starts with: two spaces, under the text. */
-export const COMMENT_CONTINUATION = '  ';
 
 /**
  * The repository's raw address on GitHub (as of 2026-11-30), before the ref the comment's images
@@ -215,7 +216,40 @@ export const COMMENT_GROUP_ORDER: readonly CommentGroup[] = [
 export const COMMENT_RULE = '---';
 
 /**
- * The characters kept back in the room of the groups' items for each group's closing line, the
- * count of the items a cut leaves out (as of 2026-11-30).
+ * What a cut list's closing line says the rest is in (as of 2026-11-30): the run's job summary,
+ * which holds the whole text. The words are a link to the run when its address is known.
  */
-export const GROUP_MORE_RESERVE_CHARS = 100;
+export const JOB_SUMMARY_WORDS = "this run's job summary";
+
+/**
+ * The lists of the comment in the order a comment too long for GitHub is cut, the first to go
+ * first (as of 2026-11-30): the Equivalent SQL, the references' list, the lists inside "What was
+ * checked" (the schemas and the tables not compared), the Notes, the plain changes (Added, then
+ * Changed, then Removed), the Warnings, the Dangers, and last the entries to copy. A list is cut
+ * from its end, only as far as the comment needs, and ends with a line that counts what was cut.
+ * Never cut: the banner, the sentence, the compared line, the boxes, each group's title with its
+ * whole count, the lines for the approver and the next step.
+ */
+export const COMMENT_CUT_ORDER: readonly CommentCut[] = [
+  'sql',
+  'references',
+  'schemas',
+  'tables',
+  'note',
+  'added',
+  'changed',
+  'removed',
+  'warning',
+  'danger',
+  'entries'
+];
+
+/**
+ * The comment of the Equivalent SQL starts with these lines (as of 2026-11-30): the script is the
+ * Bfloo CLI's own, written from the two schemas' difference, never the statements the migrations
+ * ran.
+ */
+export const SQL_NOTE_LINES: readonly string[] = [
+  '-- Written by the Bfloo CLI from the difference between the two schemas, in an order that runs.',
+  '-- These are not the statements the migrations ran.'
+];

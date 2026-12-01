@@ -40,6 +40,12 @@ export interface TableAdded {
   table: TableName;
   /** Whether it is a plain or a partitioned table. */
   tableKind: TableKind;
+  /**
+   * The partitioned table it is a partition of, by its name in the later snapshot (as of
+   * 2026-11-30); left out for a table that is no partition, so the comment can call a partition
+   * one.
+   */
+  parent?: TableName;
 }
 
 /** A table the earlier snapshot has and the later one lacks. */
@@ -50,6 +56,11 @@ export interface TableRemoved {
   table: TableName;
   /** Whether it was a plain or a partitioned table. */
   tableKind: TableKind;
+  /**
+   * The partitioned table it was a partition of, by its name in the earlier snapshot (as of
+   * 2026-11-30); left out for a table that was no partition.
+   */
+  parent?: TableName;
 }
 
 /** A table kept under another name in the same schema (same oid). */
