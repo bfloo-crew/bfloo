@@ -1,8 +1,9 @@
 # Smoke tests
 
 A smoke test answers one question: **does what we ship start on the machines it ships to?** It runs
-a released `bfloo` the way a user gets it, installed through npm, Homebrew or the install script, on
-each system it's built for, and checks one path through it. It tests no logic: a build that passes
+a released `bfloo` the way a user gets it, installed through the install script (and, once a
+release offers them, other channels such as Homebrew), on each system it's built for, and checks
+one path through it. It tests no logic: a build that passes
 every other check here can still fail to start on a system nobody ran it on, or install a file that
 isn't the one that was tested.
 
@@ -13,18 +14,30 @@ lands. The other kinds of test, and the question each answers, are in [the overv
 
 ## Where things stand
 
-There are no releases yet, so there are no smoke tests (as of 2026-10-17). Until there are, the
-binary tests are the nearest thing: they build `bfloo` exactly as a release is built and run it,
-on the machine the tests run on: macOS on a developer's machine, Linux in CI.
+No release has been published yet, so no smoke has run on one (as of 2026-11-30). The release
+workflow (`.github/workflows/release.yml`, [how a release is made](../releasing.md)) holds the
+smokes, in two jobs of its own, and the Windows route has a workflow of its own. A release ships
+one binary per platform: macOS on Apple and Intel chips, and Linux on x64 and arm64. Windows runs
+the Linux binary inside WSL 2.
 
-They come with the first release, which will ship one binary per system: macOS on Apple and Intel
-chips, Linux on x64 and arm64, and Windows. A smoke runs on each, after each release is published:
+- **`verify`**, before anything is published, on each platform's own runner: the files downloaded,
+  the digest of `SHA256SUMS` compared with the one the build took, the release's own `install.sh`
+  run from a local folder, the version it reports compared with the tag's, `--help` and
+  `bfloo init --yes` in an empty folder. On macOS the installed file has no quarantine mark and
+  passes `codesign --verify --strict`; on Linux it runs in an AlmaLinux 8 container (the glibc
+  floor), and on `linux-x64` under `qemu-user` as an older and a newer CPU, and as one that must
+  fail (the proof that the model restricts the CPU).
+- **`verify-install`**, after the release is public: the install page's command, from the
+  release's real address with no token, on Linux and macOS, and the version compared with the
+  tag's. It is skipped while the repository is private.
+- **`.github/workflows/wsl.yml`**, apart from any release: the Linux binary installed with
+  `install.sh` inside WSL 2 on a Windows runner, the version compared exactly.
 
-- **installed the way a user installs it**, through each channel the release offers;
-- **the version it reports is the version released**, so an install that picked up an old file
-  fails;
-- **one real path**: `bfloo ping` against a PostgreSQL 16 started for the smoke, which takes the
-  config, the variables, the driver and TLS working together in the shipped file.
+What is not run is a smoke through each channel the release will offer once it offers more than
+the install script (Homebrew, #93), and the one real path through the database: `bfloo ping`
+against a PostgreSQL started for the smoke, which takes the config, the variables, the driver and
+TLS working together in the shipped file. The shipped file is only started (`--version`, `--help`,
+`init --yes`), so a driver or a library the build left out is not found by it.
 
 ## How a smoke is built
 
@@ -44,13 +57,13 @@ These rules hold for the CLI's smoke scripts when they are written:
 
 ## Gaps
 
-- **Windows is untested.** Nothing here runs on Windows yet: the binary's name (`bfloo.exe`), its
-  paths, and the environment a process needs there (more than `PATH`) are unchecked (as of
-  2026-10-17).
-- **Linux on arm64 and macOS on Intel** have no binary yet: the build makes only the machine's own
-  (as of 2026-10-17). Once a release builds them, no test runs them until the smokes exist.
-- **Signing.** `bun build --compile` leaves only an ad-hoc signature (as of 2026-10-17). A binary
-  downloaded in a browser needs a Developer ID signature and notarization to run on macOS without
-  being blocked, and a code-signing certificate on Windows to avoid a warning; a copy fetched by
-  `curl` or a package manager isn't marked as downloaded, so it isn't blocked. Signing is decided
-  with the first release, and its smoke checks the signature.
+- **Native Windows is not supported.** Nothing here runs a `bfloo.exe`; the WSL 2 route is the only
+  Windows check, and it does not run Docker inside WSL 2, which the throwaway database needs
+  (as of 2026-11-30).
+- **The WSL check does not run on a tag.** A path filter starts it on a pull request that touches
+  the install route, and by hand; the maintainer starts it on the commit to release when a change
+  since its last run could have touched the route ([the maintainer's page](../releasing.md)).
+- **Signing.** The macOS binaries are signed ad hoc with `rcodesign` (identifier `com.bfloo.cli`),
+  not with a Developer ID, and are not notarized (as of 2026-11-30). A binary downloaded in a
+  browser would be blocked on macOS; a copy fetched by `curl`, as `install.sh` does, is not marked
+  as downloaded, so it is not blocked. The `verify` job checks the signature and the missing mark.

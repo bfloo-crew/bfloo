@@ -1,0 +1,205 @@
+- path: bfloo-darwin-x64
+  file_size: 99216864
+  file_sha256: ad183f002bb69858fa121501647bbeca59e51b703b91e3df5f309849835169bf
+  entity:
+    mach_o:
+      macho_linkedit_start_offset: 98152448 / 0x5d9b000
+      macho_signature_start_offset: 98436560 / 0x5de05d0
+      macho_signature_end_offset: 99207834 / 0x5e9ca9a
+      macho_linkedit_end_offset: 99216864 / 0x5e9ede0
+      macho_end_offset: 99216864 / 0x5e9ede0
+      linkedit_signature_start_offset: 284112 / 0x455d0
+      linkedit_signature_end_offset: 1055386 / 0x101a9a
+      linkedit_bytes_after_signature: 9030 / 0x2346
+      signature:
+        superblob_length: 771274 / 0xbc4ca
+        blob_count: 5
+        blobs:
+        - slot: CodeDirectory (0)
+          magic: fade0c02
+          length: 761199
+          sha1: 39ffc305568868ecae89b64865331da611a279fd
+          sha256: ad28fbb4e4a33c2297b80bb9cee2d38d34694d097086fc3ca41b02266b313392
+        - slot: RequirementSet (2)
+          magic: fade0c01
+          length: 164
+          sha1: 4ccac96a2f1c51201077b615b91d161921e7b1bc
+          sha256: 445469f209d8dd2ce16e58278ab2e110b8a500b3523ddbfe6c019eaa8a7362f8
+        - slot: Entitlements (5)
+          magic: fade7171
+          length: 578
+          sha1: 92b4ce517f8ea1eddcd946d6aa2b6b12acc39e97
+          sha256: 40d85e6419a4e0be9cbb54c70833092f557a7177a8b635f86dd8f948ea9380ec
+        - slot: DER Entitlements (7)
+          magic: fade7172
+          length: 297
+          sha1: 96db0d7ad728159a967bcd94af930a96185b98a3
+          sha256: f84d5cd4734acc2254adafdd10c71820a9c26d36d65b82833e71df8b20b36a4b
+        - slot: CMS Signature (65536)
+          magic: fade0b01
+          length: 8984
+          sha1: e8ad16cef41c90d8f43950003c4171300f84f38d
+          sha256: 889c9b58f301f93bd437bce67e61c09a4100d41bc0f81ae904f10b63f96faaf8
+        code_directory:
+          version: '0x20500'
+          flags: CodeSignatureFlags(RUNTIME)
+          identifier: bun
+          team_name: 7FRXF46ZSN
+          digest_type: sha256
+          platform: 0
+          signed_entity_size: 97387984
+          executable_segment_flags: ExecutableSegmentFlags(MAIN_BINARY)
+          runtime_version: 26.5.0
+          code_digests_count: 23777
+          slot_digests:
+          - 'Info (1): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'RequirementSet (2): 445469f209d8dd2ce16e58278ab2e110b8a500b3523ddbfe6c019eaa8a7362f8'
+          - 'Resources (3): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'Application (4): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'Entitlements (5): 40d85e6419a4e0be9cbb54c70833092f557a7177a8b635f86dd8f948ea9380ec'
+          - 'Rep Specific (6): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'DER Entitlements (7): f84d5cd4734acc2254adafdd10c71820a9c26d36d65b82833e71df8b20b36a4b'
+        entitlements_plist:
+        - <?xml version="1.0" encoding="UTF-8"?>
+        - <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        - <plist version="1.0">
+        - <dict>
+        - '    <key>com.apple.security.cs.allow-jit</key>'
+        - '    <true/>'
+        - '    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>'
+        - '    <true/>'
+        - '    <key>com.apple.security.cs.disable-executable-page-protection</key>'
+        - '    <true/>'
+        - '    <key>com.apple.security.cs.allow-dyld-environment-variables</key>'
+        - '    <true/>'
+        - '    <key>com.apple.security.cs.disable-library-validation</key>'
+        - '    <true/>'
+        - </dict>
+        - </plist>
+        entitlements_der_plist:
+        - <?xml version="1.0" encoding="UTF-8"?>
+        - <plist version="1.0">
+        - '  <dict>'
+        - '    <key>com.apple.security.cs.allow-dyld-environment-variables</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.allow-jit</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.disable-executable-page-protection</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.disable-library-validation</key>'
+        - '    <true />'
+        - '  </dict>'
+        - </plist>
+        code_requirements:
+        - 'designated(3): 0: (identifier "bun") and ((anchor apple generic) and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */) and ((certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */) and (certificate leaf[subject.OU] = "7FRXF46ZSN"))));'
+        cms:
+          certificates:
+          - subject: CN=Developer ID Certification Authority, OU=Apple Certification Authority, O=Apple Inc., C=US
+            issuer: CN=Apple Root CA, OU=Apple Certification Authority, O=Apple Inc., C=US
+            key_algorithm: RSA
+            signature_algorithm: SHA-256 with RSA encryption
+            signed_with_algorithm: SHA-256 with RSA encryption
+            is_apple_root_ca: false
+            is_apple_intermediate_ca: true
+            chains_to_apple_root_ca: true
+            apple_ca_extensions:
+            - Developer ID Certification Authority
+            apple_team_id: Apple Certification Authority
+          - subject: CN=Apple Root CA, OU=Apple Certification Authority, O=Apple Inc., C=US
+            issuer: CN=Apple Root CA, OU=Apple Certification Authority, O=Apple Inc., C=US
+            key_algorithm: RSA
+            signature_algorithm: SHA-1 with RSA encryption
+            signed_with_algorithm: SHA-1 with RSA encryption
+            is_apple_root_ca: true
+            is_apple_intermediate_ca: false
+            chains_to_apple_root_ca: true
+            apple_team_id: Apple Certification Authority
+          - subject: 'CN=Developer ID Application: Jarred Sumner (7FRXF46ZSN), OU=7FRXF46ZSN, O=Jarred Sumner, C=US'
+            issuer: CN=Developer ID Certification Authority, OU=Apple Certification Authority, O=Apple Inc., C=US
+            key_algorithm: RSA
+            signature_algorithm: SHA-256 with RSA encryption
+            signed_with_algorithm: SHA-256 with RSA encryption
+            is_apple_root_ca: false
+            is_apple_intermediate_ca: false
+            chains_to_apple_root_ca: true
+            apple_extended_key_usages:
+            - Code Signing
+            apple_code_signing_extensions:
+            - Developer ID Date
+            - Developer ID Application
+            apple_certificate_profile: developer-id-application
+            apple_team_id: 7FRXF46ZSN
+          signers:
+          - issuer: CN=Developer ID Certification Authority, OU=Apple Certification Authority, O=Apple Inc., C=US
+            digest_algorithm: SHA-256
+            signature_algorithm: SHA-256 with RSA encryption
+            attributes:
+            - 1.2.840.113549.1.9.3
+            - 1.2.840.113549.1.9.4
+            - 1.2.840.113549.1.9.5
+            - 1.2.840.113635.100.9.1
+            - 1.2.840.113635.100.9.2
+            content_type: 1.2.840.113549.1.7.1
+            message_digest: ad28fbb4e4a33c2297b80bb9cee2d38d34694d097086fc3ca41b02266b313392
+            signing_time: 2026-10-22T08:57:33Z
+            cdhash_plist:
+            - <?xml version="1.0" encoding="UTF-8"?>
+            - <plist version="1.0">
+            - '  <dict>'
+            - '    <key>cdhashes</key>'
+            - '    <array>'
+            - '      <data>'
+            - "\t\trSj7tOSjPCKXuAu5zuLTjTRpTQk="
+            - "\t\t</data>"
+            - '    </array>'
+            - '  </dict>'
+            - </plist>
+            cdhash_digests:
+            - - 2.16.840.1.101.3.4.2.1
+              - ad28fbb4e4a33c2297b80bb9cee2d38d34694d097086fc3ca41b02266b313392
+            signature_verifies: true
+            time_stamp_token:
+              certificates:
+              - subject: CN=Timestamp Signer MR02, O=Apple Inc., C=US
+                issuer: CN=Apple Timestamp Certification Authority, OU=Apple Certification Authority, O=Apple Inc., C=US
+                key_algorithm: RSA
+                signature_algorithm: SHA-256 with RSA encryption
+                signed_with_algorithm: SHA-256 with RSA encryption
+                is_apple_root_ca: false
+                is_apple_intermediate_ca: false
+                chains_to_apple_root_ca: true
+              - subject: CN=Apple Timestamp Certification Authority, OU=Apple Certification Authority, O=Apple Inc., C=US
+                issuer: CN=Apple Root CA, OU=Apple Certification Authority, O=Apple Inc., C=US
+                key_algorithm: RSA
+                signature_algorithm: SHA-256 with RSA encryption
+                signed_with_algorithm: SHA-256 with RSA encryption
+                is_apple_root_ca: false
+                is_apple_intermediate_ca: false
+                chains_to_apple_root_ca: true
+                apple_ca_extensions:
+                - Apple Timestamp
+                apple_team_id: Apple Certification Authority
+              - subject: CN=Apple Root CA, OU=Apple Certification Authority, O=Apple Inc., C=US
+                issuer: CN=Apple Root CA, OU=Apple Certification Authority, O=Apple Inc., C=US
+                key_algorithm: RSA
+                signature_algorithm: SHA-1 with RSA encryption
+                signed_with_algorithm: SHA-1 with RSA encryption
+                is_apple_root_ca: true
+                is_apple_intermediate_ca: false
+                chains_to_apple_root_ca: true
+                apple_team_id: Apple Certification Authority
+              signers:
+              - issuer: CN=Apple Timestamp Certification Authority, OU=Apple Certification Authority, O=Apple Inc., C=US
+                digest_algorithm: SHA-1
+                signature_algorithm: SHA-1 with RSA encryption
+                attributes:
+                - 1.2.840.113549.1.9.16.2.12
+                - 1.2.840.113549.1.9.3
+                - 1.2.840.113549.1.9.4
+                - 1.2.840.113549.1.9.5
+                content_type: 1.2.840.113549.1.9.16.1.4
+                message_digest: 72f0609a2dae3d597b75ed0f66d2642c610d7f0d
+                signing_time: 2026-10-22T08:57:33Z
+                signature_verifies: true

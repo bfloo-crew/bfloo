@@ -93,7 +93,11 @@ as of 2026-11-23; `config/schema/databases-docs.unit.spec.ts`, with its
 database takes, as of 2026-11-25), and `packages/verify`
 holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
 `manual.integration.spec.ts`: each
-relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
+relative link leads to a file, each anchor to a heading, one H1 a page, no dated note;
+`install-docs.integration.spec.ts` runs the install page's two checksum commands, read from its
+code blocks, against a made-up release; `kept-surface.integration.spec.ts` holds what
+`versioning.md` says a `0.x` release keeps, and the Action page's input and output tables, to the
+code). What the
 manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 `bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of
@@ -163,25 +167,38 @@ taken out of what a tool printed, and `runTool`'s reading of both of its pipes i
 each line after the line written before it, whichever pipe it came on), `trim.ts` (a tool's output
 cut to 150 lines, for the checks that run one: types, lint, formatting; the Tests check's report is
 cut by `failure-cut.ts` instead), `count.ts` (how many of something, in words) and
-`report.ts` (the words of a check's
-line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
-is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check
-the lockfile, the manual, the release age of the packages and the workflows. Its own specs run the
-program in a throwaway repository (`src/test/fake-repository.ts`: real workspace packages
-`@bfloo/fake-<n>`, each `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
+`report.ts` (the words of a check's line, the verdict, a failure's heading and `-q`'s lines, and
+the run's plain decisions: why a check is not run, the exit code). It reads and draws with
+`@bfloo/terminal`, and its other files check the lockfile, the manual, the release age of the
+packages and the workflows, and hold the release's platforms: `release-targets.ts` (the table),
+`glibc.ts` (what `objdump -T` says a Linux binary needs of glibc), `glibc-check.ts` (the entry that
+runs it) and `src/test/objdump*` (the captured outputs its specs read), and
+`release-signature.ts` (what `rcodesign print-signature-info` says a macOS binary is signed with),
+`signature-check.ts` (the entry that runs it) and `src/test/signature-info*` (the captured outputs
+its specs read), and the release's page: `release-tag.ts` (what a release tag is),
+`release-notes.ts` (the changelog's section of a version, and the page made of it) and
+`release-notes-write.ts` (the entry that writes it), described below, and the release workflow's
+own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
+and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), described below;
+and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
+`kept-surface.ts` (what reads the code's names and judges the list), described below.
+Its own specs run the program in a throwaway repository
+(`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
+`"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
 runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
 folder as the real one is, several at the same time). The harness's
 `run.ts` and `setup.ts` add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it,
 and write nothing otherwise.
 
 `packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
-(`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), and the
+(`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), the
+spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
-Action), and `comment-images.integration.spec.ts` (as of 2026-11-30), which holds the files of
-`assets/comment/` to the CLI's table of the comment's images (`COMMENT_IMAGES` of `report`): every
-row a file, every file a row, each file's size the row's, and each file an image whose title is the
-row's title and that holds no script, `foreignObject` or reference to anything outside
-it.
+Action), the release workflow's own rules (`release-workflow.ts`, below), and
+`comment-images.integration.spec.ts` (as of 2026-11-30), which holds the files of `assets/comment/`
+to the CLI's table of the comment's images (`COMMENT_IMAGES` of `report`): every row a file, every
+file a row, each file's size the row's, and each file an image whose title is the row's title and
+that holds no script, `foreignObject` or reference to anything outside it.
 
 The folder `assets/comment/`, at the repository's root, holds the SVG files the pull request
 comment shows (the banners, the group titles' icons and the small icons). They are served from the
@@ -1029,7 +1046,9 @@ is at`, which also outputs the tag's version, empty for any other ref: the build
   self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
   CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
-  no script injection; every GitHub Actions file passes them) and runs its shell steps under
+  no script injection; every GitHub Actions file passes them, a workflow found by its name in
+  either spelling, `.yml` or `.yaml`, and a `.yaml` one refused: the repository spells it `.yml`)
+  and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`); `dependabot.integration.spec.ts` holds that
   Dependabot watches the Docker images the test harness pins and leaves their majors to a
   decision (as of 2026-11-28).
@@ -1181,7 +1200,165 @@ they are used instead: a lookup table that is part of how one function works (th
 the failure words by code, the parameters an address may hold), a fact of a format (the byte-order
 mark, TCP's 65535), and a message, which sits beside its rule. What PostgreSQL and libpq define is
 in `@bfloo/database`'s `lib/postgres.ts`. `program/version.ts` holds the version alone, as the
-seam a release build stamps.
+seam a release build stamps: `VERSION` is `BFLOO_VERSION` when `bun build --define` replaced it,
+and `0.0.0-dev` when it did not (as of 2026-11-30).
+
+**The build script.** `packages/cli/scripts/build.ts` compiles the binary, and takes
+`--version <x.y.z>` (or `x.y.z-rc.N`), the version stamped as `BFLOO_VERSION`, `--outfile
+<path>`, where the binary goes instead of `dist/bfloo`, `--target <name>`, Bun's name for the
+platform to compile for (checked only for its form, `bun-` and lowercase words, since it is written
+into the flag `--target=<name>`: the script does not know the release table), and
+`--compile-executable-path <path>`, the pinned Bun executable the binary is built on, passed on as
+Bun's flag of the same name, resolved against the folder the script started in. The executable is
+refused without `--target` (without the matching target the compile fails or builds on another
+runtime, measured with Bun 1.4.4) and when the path is no existing file
+(`resolveCompileExecutable`). `scripts/build-options.ts` reads and checks them as a value
+(`{ options }` or `{ problem }`); its spec is `src/test/build-options.unit.spec.ts`, as a spec
+outside `src/` is refused by lint. A compile that fails ends the script with the compile's own exit
+code and removes what it wrote at the outfile (`main.binary.spec.ts` holds it, and both flags built
+on the Bun that runs the spec). A target alone builds on the running Bun or downloads a runtime,
+so a release always gives both flags. With no argument it compiles the same as it always has, but
+a failed compile now leaves no file at `dist/bfloo`.
+
+**The release table.** `packages/verify/src/release-targets.ts` is the one table of the platforms
+a release is built for (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) and of the Bun
+version they are pinned to (`RELEASE_BUN_VERSION`, which `release-targets.unit.spec.ts` holds equal
+to `packageManager`): per platform the release asset's name, Bun's zip, its folder and sha256, Bun's
+`--target` name, the runner that runs the binary and, for Linux, the glibc floor, 2.17 and, for
+macOS, whether the signature may keep the hardened-runtime flag (`signatureAllowsRuntime`: the x64
+one may, the arm64 one may not). It is data and small pure functions, for the release workflow and
+the install script's spec to read (`releaseTargetLines` writes the rows as tab-separated lines,
+which the workflow reads through the entry `release-targets-list.ts`); nothing in it downloads. Beside it, `glibc.ts` reads the output
+of `objdump -T` (the highest `GLIBC_` version, a `GLIBCXX_` or `CXXABI_` name) and says the problems
+against a floor, and the entry `glibc-check.ts <binary> <platform>` runs `objdump -T` itself and
+ends non-zero on any (listed in the root `eslint.config.js` as an entry point, like `main.ts` and
+`release-age-check.ts`). The specs of `glibc.ts` run over real captured outputs of both Linux
+builds, `src/test/objdump-linux-x64.txt` and `objdump-linux-arm64.txt`, read by
+`src/test/objdump.fixtures.ts`.
+
+**The install script** (as of 2026-11-30). `install.sh` at the root is how a team installs a
+release: `curl -fsSL <its address> | sh`, or with `--version <tag>`. It is POSIX `sh` with its steps
+in one function, `main`, called on its last line with `--end-of-script` as its last argument, which
+`main` refuses to run without (`main ` alone is a complete command), so a download cut short runs
+nothing (its helpers above it are only definitions), and it reads no standard input, which the
+script itself may be arriving on. It picks the platform from `uname` (one of the four rows of
+`release-targets.ts`; a shell under Rosetta gets arm64; musl, a Windows shell and any other system
+or processor are refused, each in words that say what to do), takes the newest release from one
+request to `releases/latest` (a tag with a `-`, a release candidate, only when `--version` names
+it), downloads `SHA256SUMS` and the archive with `curl -q --proto '=https' --tlsv1.2 --proto-redir
+'=https' -fsSL` (`-q`: no `~/.curlrc`) and nothing else, and installs nothing unless exactly one
+line of `SHA256SUMS` names the archive (the name field compared whole, never a pattern; a `*` before
+it, binary mode's way, counts) and its sha256 is the archive's. It unpacks the member `bfloo` into a
+temporary folder inside the install folder (`$BFLOO_INSTALL_DIR`, default `$HOME/.local/bin`), runs
+it with `--version`, requires the tag's version, and renames it into place (one filesystem, so
+atomic); a trap removes the temporary folder on every way out. `BFLOO_INSTALL_BASE_URL` (`https://`
+or `file://`, with `--version` required) replaces the release's address for the specs and the
+release's own checks, and the script says so on a line of its own. It uses no `sudo` and edits no
+start-up file. Its words (`error: …` lines on standard error) pass the control characters of a value
+through `tr`, so a problem stays one line. It takes a tag of exactly the shape `release-tag.ts`
+reads (no number with a leading zero, a candidate's from 1). `install.integration.spec.ts` in
+`packages/verify` runs it, as described in `docs/testing/integration.md`, and `release-targets.ts`
+is the table its platform names are held to.
+
+**The signature check.** `release-signature.ts` reads the YAML of `rcodesign print-signature-info`
+on a macOS binary, with the `yaml` package (the catalog's, the version the CLI already uses), and
+refuses any shape it does not know. A binary passes only with exactly one entry, a code directory,
+the identifier `com.bfloo.cli`, the flag `ADHOC`, no `LINKER_SIGNED`, no team and `RUNTIME` only
+where the platform's row allows it; each condition that fails is its own problem. The entry
+`signature-check.ts <binary> <platform>` runs `rcodesign` itself, ends 0 for the release's
+signature, 1 for a problem or an `rcodesign` that is missing or fails and 2 for a platform that is
+no macOS row (listed in the root `eslint.config.js` as an entry point). Its specs run over real
+captured outputs, `src/test/signature-info-*.txt`, read by `src/test/signature-info.fixtures.ts`:
+each binary as Bun made it, each re-signed with `rcodesign sign --binary-identifier com.bfloo.cli`,
+and one with no signature.
+
+**The release's notes** (as of 2026-11-30). `release-tag.ts` reads a release tag,
+`v<MAJOR>.<MINOR>.<PATCH>` or the same with `-rc.<N>` (numbers without a leading zero, `N` from 1;
+nothing before or after, so a second line, a command after the tag or build metadata is refused), as
+`{ tag }` holding the tag, the version the binary prints, the base version and the candidate's
+number (`null` for a final release), or as `{ problem }`, one sentence that echoes the text.
+`release-notes.ts` finds a version's section in the changelog (`changelogSection`: the lines after
+the heading `## <base>` or `## <base> - <YYYY-MM-DD>` up to the next `## ` heading, a heading inside
+a fenced code block not counting, no heading, two and an empty section each a problem of its own)
+and makes the release page of it (`releaseNotes`: a release candidate's line, the section as it is,
+and the install footer, whose addresses all carry the tag). The entry `release-notes-write.ts <tag>
+<changelog file> <out file>` ties them together: exit code 0 with the `version=` and `prerelease=`
+lines on standard output, and nothing else there, for the release workflow to append to
+`$GITHUB_OUTPUT` (the line saying what was written goes to standard error), 1 with the problem on
+standard error and nothing written, 2 for a wrong call (listed in the root `eslint.config.js` as an
+entry point). A candidate uses the section of its base version. Its specs are
+`release-tag.unit.spec.ts`, `release-notes.unit.spec.ts` and
+`release-notes-write.integration.spec.ts`. The shape of a tag is written in three places, which
+`release-tag.integration.spec.ts` holds to one table of texts (`src/test/release-tags.fixtures.ts`):
+`release-tag.ts`, the build script's check of `--version` (without the `v`) and the install
+script's `valid_tag`.
+
+**The release workflow** (as of 2026-11-30). `.github/workflows/release.yml` runs only for a pushed
+tag `v*`, and makes a release in five jobs: `plan` (the tag read by `release-notes-write.ts`, the
+notes, and for a final release the `IMMUTABLE_ON` variable and the whole `bun run verify`), `build`
+(the four binaries built once on Linux, each on the pinned Bun zip checked against its sha256, the
+Linux ones through `glibc-check.ts`, the macOS ones signed with `rcodesign` and through
+`signature-check.ts`, the archives and `SHA256SUMS`, whose digest is the job output `sums_digest`),
+`verify` (a matrix over the four runners: the files downloaded, the digest compared, `install.sh`
+run from a local folder, the version, `--help` and `init --yes`, and each platform's own checks),
+`publish` (the only job with `contents: write`, no checkout and no action but the download; a draft
+release, the uploads, then public) and `verify-install` (the real address, when the repository is
+public). The build job never holds a copy of the table: `release-targets-list.ts` prints
+`release-targets.ts`'s rows as tab-separated lines (`releaseTargetLines`) and each step reads them.
+The `verify` matrix is written out, as a matrix is read before any step runs, and
+`release-workflow.ts` holds it equal to the table. `release-workflow.ts` is the workflow's rules, a
+pure function of the parsed file and the table (`releaseWorkflowProblems`): the top-level
+`permissions: {}`, `contents: write` in publish alone, publish's environment, its steps and its
+one action, no cache (and `no-cache: true` on `setup-bun`), only a tag push as trigger, what
+publish and each verify job wait for, nothing that lets publish run after a failure (an `if`
+but on the job after publish, `continue-on-error`, a matrix `exclude`), the digest taken into a
+step's `env` and read by its script in each verify job and in publish, a time limit on each job, `persist-credentials: false` on each checkout, the matrix and the runners
+(none larger or retired), no expression in a script (a value reaches it through `env`) and the
+token in the publish job's steps alone. Its specs are `release-workflow.unit.spec.ts` (small
+examples, one rule broken each) and `release-workflow.integration.spec.ts` (the real file, and its
+shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
+maintainer's page for it.
+
+**What a `0.x` release keeps** (as of 2026-11-30). `manual/cli/versioning.md` says the exit codes,
+the Action's inputs and outputs and the fields of the JSON record stay within `0.x`, and that a name
+is removed or renamed only with a note in the changelog. `kept-surface-list.ts` holds those names,
+committed (`KEPT_SURFACE`; the exit codes in `KEPT_EXIT_CODES`, whose names `done`, `no`,
+`wrong-call`, `crash` and `could-not-be-made` are labels for the sentences, only the signal names
+being checked against the code (`exitCodeNameProblems`); a record's fields as
+paths such as `findings[].code`). `kept-surface.ts` reads what the code has: the exit codes from the
+text of the CLI's `output/constants.ts` (this package does not depend on the CLI's, so it reads the
+text: `exitCodesOf`), the Action's names from `action.yml` (`actionNamesOf`), and a record's fields
+from records the CLI's own code builds (`test/record-fields.fixtures.ts` imports the CLI's
+`recordJson` and its review fixtures by path, builds a review and a gate record holding every
+change kind, finding code, way of being accepted and kind of table left out, and lists the paths with
+`fieldPaths`, which leaves out a change's shape beyond its `type` and the names of its table and
+column, and the keys of a finding's `facts`, as `json.md` does not promise them). `keptSurfaceProblems`
+judges the list against them: a name the code has and the list lacks is a fault to put right by
+adding it (an addition is allowed), and a name the list has and the code lacks is a fault until the
+newest section of `CHANGELOG.md` (`newestSection`: the first section, which a release commit dates) says in one item that the name, in a code span,
+was removed or renamed. `kept-surface.integration.spec.ts` runs it over the repository, holds the
+signals' names to the constants' and the Action page's Inputs and Outputs tables to `action.yml`;
+`kept-surface.unit.spec.ts` holds each reader and rule to small examples. The exit codes against
+`exit-codes.md` are the CLI's own spec's (`output/exit-codes-docs.unit.spec.ts`). Not held, so not
+promised in `versioning.md`: the fields of the problem documents and of the `init`, `env` and `ping`
+documents, the keys of `facts`, and the shape of a change beyond what is listed.
+
+**The WSL workflow** (as of 2026-11-30). `.github/workflows/wsl.yml` proves the route a Windows
+user takes, the Linux binary installed with `install.sh` inside WSL 2, and is no part of a
+release. It runs on a pull request to `main` that changes `install.sh`, `release-targets.ts`,
+`release-targets-list.ts`, `packages/cli/scripts/` or the workflow itself, and by hand (a path
+filter is per workflow, which is why it is not a job of `ci.yml`). Two jobs: `build` (ubuntu-24.04) makes the `linux-x64`
+binary as the release workflow does, from the table's row read through `release-targets-list.ts`
+and stamped `0.0.0`, and lays out a folder as a release's address is (`v0.0.0/` with the archive,
+`install.sh` and `SHA256SUMS`); `wsl` (windows-2025, after `build`) sets up WSL 2 with Ubuntu
+24.04 (`Vampire/setup-wsl`, pinned by its commit), shows `wsl -l -v` and `uname -r` and fails
+unless both say WSL 2, runs `install.sh` there from the folder (`BFLOO_INSTALL_BASE_URL=file://…`,
+the folder's Windows path handed over by `WSLENV` as the path WSL sees) and requires
+`bfloo --version` to print `0.0.0` exactly. It has no secret, a read-only token in `build` and none
+in `wsl`. The workflow-safety rules hold it with every other workflow, and
+`wsl-workflow.integration.spec.ts` (one of `packages/verify`'s files) holds its shape (the `paths`
+filter, the runners, the WSL 2 proof, the exact version). It has no rules module of its own:
+nothing in it needs more than a spec reading the file.
 
 **Types.** A type sits beside the function that makes it, and other files import it from there
 (`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single

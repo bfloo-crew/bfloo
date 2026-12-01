@@ -1,0 +1,94 @@
+- path: signed-x64
+  file_size: 99211728
+  file_sha256: 1cf7d8a60dcc308ed6bdfd9eb3f2760ba5c5eeaab21de711ec9cf46aab859c72
+  entity:
+    mach_o:
+      macho_linkedit_start_offset: 98152448 / 0x5d9b000
+      macho_signature_start_offset: 98436560 / 0x5de05d0
+      macho_signature_end_offset: 99206867 / 0x5e9c6d3
+      macho_linkedit_end_offset: 99211728 / 0x5e9d9d0
+      macho_end_offset: 99211728 / 0x5e9d9d0
+      linkedit_signature_start_offset: 284112 / 0x455d0
+      linkedit_signature_end_offset: 1054419 / 0x1016d3
+      linkedit_bytes_after_signature: 4861 / 0x12fd
+      signature:
+        superblob_length: 770307 / 0xbc103
+        blob_count: 5
+        blobs:
+        - slot: CodeDirectory (0)
+          magic: fade0c02
+          length: 769390
+          sha1: 41f925534df42f6058b7c5e478ae66a00c17bb53
+          sha256: 05c39dd379325764b6a5f5d48ff76a707692e269394453dd451c20665a9fabb3
+        - slot: RequirementSet (2)
+          magic: fade0c01
+          length: 12
+          sha1: 3a75f6db058529148e14dd7ea1b4729cc09ec973
+          sha256: 987920904eab650e75788c054aa0b0524e6a80bfc71aa32df8d237a61743f986
+        - slot: Entitlements (5)
+          magic: fade7171
+          length: 548
+          sha1: 5c2774aecd9bf9a827c97510a113b41d395eba1c
+          sha256: 8025b4a87d7e1b8997fec139ab224ac17c38c7b2f8fa3379401e270cf116ce83
+        - slot: DER Entitlements (7)
+          magic: fade7172
+          length: 297
+          sha1: 96db0d7ad728159a967bcd94af930a96185b98a3
+          sha256: f84d5cd4734acc2254adafdd10c71820a9c26d36d65b82833e71df8b20b36a4b
+        - slot: CMS Signature (65536)
+          magic: fade0b01
+          length: 8
+          sha1: 2a7254313aa41796079bb0e9d0f044345f69f98b
+          sha256: e6c83bc98a10348492c7d4d2378a54572ef29e1a5692ccd02b5e29f4b762d6a0
+        code_directory:
+          version: '0x20500'
+          flags: CodeSignatureFlags(ADHOC | RUNTIME)
+          identifier: com.bfloo.cli
+          digest_type: sha256
+          platform: 0
+          signed_entity_size: 98436560
+          executable_segment_flags: ExecutableSegmentFlags(MAIN_BINARY)
+          runtime_version: 26.5.0
+          code_digests_count: 24033
+          slot_digests:
+          - 'Info (1): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'RequirementSet (2): 987920904eab650e75788c054aa0b0524e6a80bfc71aa32df8d237a61743f986'
+          - 'Resources (3): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'Application (4): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'Entitlements (5): 8025b4a87d7e1b8997fec139ab224ac17c38c7b2f8fa3379401e270cf116ce83'
+          - 'Rep Specific (6): 0000000000000000000000000000000000000000000000000000000000000000'
+          - 'DER Entitlements (7): f84d5cd4734acc2254adafdd10c71820a9c26d36d65b82833e71df8b20b36a4b'
+        entitlements_plist:
+        - <?xml version="1.0" encoding="UTF-8"?>
+        - <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        - <plist version="1.0">
+        - <dict>
+        - '  <key>com.apple.security.cs.allow-jit</key>'
+        - '  <true/>'
+        - '  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>'
+        - '  <true/>'
+        - '  <key>com.apple.security.cs.disable-executable-page-protection</key>'
+        - '  <true/>'
+        - '  <key>com.apple.security.cs.allow-dyld-environment-variables</key>'
+        - '  <true/>'
+        - '  <key>com.apple.security.cs.disable-library-validation</key>'
+        - '  <true/>'
+        - </dict>
+        - </plist>
+        entitlements_der_plist:
+        - <?xml version="1.0" encoding="UTF-8"?>
+        - <plist version="1.0">
+        - '  <dict>'
+        - '    <key>com.apple.security.cs.allow-dyld-environment-variables</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.allow-jit</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.disable-executable-page-protection</key>'
+        - '    <true />'
+        - '    <key>com.apple.security.cs.disable-library-validation</key>'
+        - '    <true />'
+        - '  </dict>'
+        - </plist>
+        cms: null

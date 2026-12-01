@@ -320,7 +320,7 @@ rows.
 Name the major in the workflow:
 
 ```yaml
-- uses: Bfloo-App/bfloo@<commit hash> # the commit you pin
+- uses: Bfloo-App/bfloo@v0.1.0
   with:
     migrate: npx prisma migrate deploy
     install: npm ci
@@ -351,7 +351,7 @@ jobs:
           fetch-depth: 0 # the base commit's history is needed
           persist-credentials: false
 
-      - uses: Bfloo-App/bfloo@<commit hash> # the commit you pin
+      - uses: Bfloo-App/bfloo@v0.1.0
         id: bfloo
         with:
           migrate: npx prisma migrate deploy
@@ -359,15 +359,20 @@ jobs:
 ```
 
 Prisma reads `DATABASE_URL`, the Action's default `url-variable`. A tool that reads another
-variable names it in `url-variable`. Pin the Action as you pin any other: by the full commit hash,
-with a note of what it is in a comment.
+variable names it in `url-variable`. For a migrate command that is not Prisma's, or a Prisma 8
+project, see [the migrate command](migrate-command.md).
 
-> **Note:** Nothing is released yet, and the repository is private (see [Install](install.md)).
-> The line `uses: Bfloo-App/bfloo@<commit hash>` works only in a workflow that GitHub lets read the
-> repository, and there is no version to pin, only a commit.
+## Pinning the Action
 
-For a migrate command that is not Prisma's, or a Prisma 8 project, see
-[the migrate command](migrate-command.md).
+Pin the Action to a release's tag, `uses: Bfloo-App/bfloo@v0.1.0`. A release's tag never moves, so
+a pinned tag is as safe as a commit. The full hash of a commit works too, with a note of what it is
+in a comment (`uses: Bfloo-App/bfloo@<commit hash> # v0.1.0`). There is no moving tag such as `@v0`:
+what `0.x` keeps can change in a `0.x.0` release, so each release is named whole
+([what each version keeps](versioning.md)).
+
+The Action builds the Bfloo CLI from its own checkout, so the version in `uses:` is the code that
+runs. The `bfloo` binary a release ships is a separate thing (see [Install](install.md)); the Action
+does not download it.
 
 ## Making it a required check
 
@@ -499,4 +504,5 @@ What your migrate command must do is on [its own page](migrate-command.md).
   database.
 - [Findings](findings.md), every finding the comment can hold.
 - [Exit codes](exit-codes.md) and [JSON output](json.md).
+- [What each version keeps](versioning.md), and how to pin the Action.
 - [How it works](how-it-works.md).

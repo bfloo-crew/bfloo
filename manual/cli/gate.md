@@ -446,9 +446,9 @@ Before the first deploy the tag does not exist. Create it once, at the commit th
 ### A gate in a GitHub workflow
 
 This job is an example to adapt: the install step and the deploy step are placeholders for yours.
-Until the Bfloo CLI has a release, the install step builds it from source as the
-[Install](install.md) page describes, which needs Bun and read access to the Bfloo CLI's
-repository.
+Yours installs the Bfloo CLI with the install script of a release, as the [Install](install.md)
+page describes: pin a version, with the script of that release, so a later release does not change a
+deploy you did not touch.
 
 ```yaml
 name: Deploy
@@ -845,7 +845,7 @@ here for reading:
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.0.0-dev",
+  "bfloo_version": "0.1.0",
   "deployed": {
     "ref": "main",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"

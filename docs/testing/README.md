@@ -21,16 +21,31 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   run as a process: arguments, a folder and an environment in; an exit code, stdout and stderr out.
   [How to write one](integration.md#binary-tests).
 - **Smoke tests** ask: **does what we ship start on the machines it ships to?** A released binary,
-  installed the way a user installs it, on each system it's built for. None exist yet: they come
-  with the first release (as of 2026-10-17). [What they will be](smoke.md).
+  installed the way a user installs it, on each system it's built for. They are jobs of the release
+  workflow (`verify` on each platform's runner before publishing, `verify-install` from the real
+  address after it) and the WSL workflow; no release has been published yet, so none has run on
+  one (as of 2026-11-30). [What they are](smoke.md).
 - **Drift checks** ask: **do two things that must agree still agree?** They test no behaviour; they
   keep a second source of truth in step with the first, and name what is out of step:
   - the Bun version against `packageManager`, and the lockfile against every `package.json`
     (`bun run verify`);
   - the credential check run over every file in the repository, so the repository passes its own
     rule (`no-secrets.integration.spec.ts`);
-  - every GitHub Actions file against the workflow-safety rules
-    (`workflow-safety.integration.spec.ts`);
+  - the install script's platforms against the release table (`install.integration.spec.ts`, in
+    `packages/verify`: every platform of `release-targets.ts` is one the script can choose, and
+    the script names no asset the table lacks);
+  - the three readers of a release's version against one table of texts, each marked a tag or not
+    (`release-tag.integration.spec.ts`, in `packages/verify`: `parseReleaseTag`, the build script's
+    check of `--version` and the install script's `valid_tag`, which is run with no download,
+    each take and refuse the same texts);
+  - every GitHub Actions file, found by its name in either spelling (a `.yaml` workflow is refused),
+    against the workflow-safety rules (`workflow-safety.integration.spec.ts`);
+  - the release workflow against its own rules, and the verify matrix against the release table
+    (`release-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
+    examples by `release-workflow.unit.spec.ts`);
+  - the WSL workflow (`.github/workflows/wsl.yml`): its triggers and `paths` filter, its runners,
+    no secret, the WSL 2 proof and the exact version (`wsl-workflow.integration.spec.ts`, in
+    `packages/verify`);
   - the pull request comment's images: the files in `assets/comment/` against the CLI's table of
     them (`COMMENT_IMAGES`), in both directions and in size, and each file against the rules of an
     image GitHub serves to every reader (`comment-images.integration.spec.ts`);
@@ -38,9 +53,18 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
     exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding
-    codes, and every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
+    codes, every page's links, anchors and headings (`manual.integration.spec.ts` in
+    `packages/verify`), and the install page's two checksum commands, run as written against a
+    made-up release (`install-docs.integration.spec.ts`, in `packages/verify`);
+  - what `manual/cli/versioning.md` says a `0.x` release keeps: the exit codes, the Action's inputs
+    and outputs and the JSON record's fields, as a committed list against the code (the CLI's
+    constants, `action.yml`, records the CLI's code builds), where a name the list has and the code
+    lacks needs the changelog's words for it, and the Action page's input and output tables against
+    `action.yml` (`kept-surface.integration.spec.ts`, in `packages/verify`).
     A check that reads the CLI's code lives in the CLI's package; one that reads only committed
-    files lives in `packages/verify`.
+    files lives in `packages/verify`. The kept-surface check is the exception: it reads the CLI's
+    constants and builds its records, but also the changelog and `action.yml`, which only this
+    package reads together.
 
   Others join when what they guard exists: the editors' JSON Schema against the config's zod
   schema, and the config reference against the schema. The file `bfloo init` writes is held to
@@ -523,8 +547,9 @@ the day it is found.
 - **On every pull request**, CI runs `bun run verify` with Docker and openssl, and every
   PostgreSQL spec runs: in CI, a missing Docker or openssl fails the run instead of skipping.
 - **Nothing is cached**: every run runs every test.
-- **Once there are releases**, a smoke of each released binary joins these
-  ([smoke.md](smoke.md)).
+- **On a release tag**, the release workflow's `verify` jobs run each platform's binary before it is
+  published, and `verify-install` the published one ([smoke.md](smoke.md)); a pull request that
+  changes the install route also runs the WSL workflow.
 
 ## What well tested means
 

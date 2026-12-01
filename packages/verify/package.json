@@ -8,7 +8,8 @@
     "test": "bfloo-test"
   },
   "dependencies": {
-    "@bfloo/terminal": "workspace:*"
+    "@bfloo/terminal": "workspace:*",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@bfloo/test-harness": "workspace:*",

@@ -38,6 +38,34 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   dropped halfway: each said plainly, within its time limit ([Outages](#outages)).
 - **git:** the checks in `.husky/checks`, run in throwaway repositories, as `packages/verify`'s
   specs do.
+- **The install script** (`install.sh` at the root, as of 2026-11-30): `packages/verify`'s
+  `install.integration.spec.ts` runs it under every POSIX shell the machine has (`sh`,
+  `bash --posix`, `dash`), with the script on standard input as `curl … | sh` gives it, against a
+  made-up release in a temporary folder (archives, a `SHA256SUMS`, served through
+  `BFLOO_INSTALL_BASE_URL=file://…`). The PATH of each case holds stand-ins for `uname`, `sysctl`,
+  `ldd` and `curl`, and links to the few real tools the script needs, so a case can have no sha
+  tool. Each stand-in copies its standard input to a log that must stay empty, which holds the
+  script to never reading it. A failed install is compared whole with what it must leave: the
+  install folder as it was, with no temporary folder in it. The same spec holds the script's
+  platforms to `release-targets.ts` and runs `shellcheck` over it: on a machine without
+  `shellcheck` the case is skipped, but in CI, where it fails (ubuntu-24.04 ships the tool, as of
+  2026-11-30).
+- **The release workflow** (`.github/workflows/release.yml`, as of 2026-11-30): `packages/verify`'s
+  `release-workflow.integration.spec.ts` parses the real file and holds it to the rules of
+  `release-workflow.ts` and to the parts of its shape the rules do not say: the five jobs, no copy
+  of a row of `release-targets.ts`, the sha256 checks before a download is opened, and the order of
+  the draft, the uploads and the publish. `release-workflow.unit.spec.ts` breaks each rule once, on
+  a small sound workflow. Nothing runs the workflow: only a pushed tag does, and the first run is
+  the proof of what the specs cannot see (a runner's tools, qemu, rcodesign's tarball).
+- **The WSL workflow** (`.github/workflows/wsl.yml`, as of 2026-11-30): `packages/verify`'s
+  `wsl-workflow.integration.spec.ts` parses the real file and holds the parts of its shape that
+  make it a proof: it runs for a pull request that touches the install route and by hand only, has
+  no secret and no write permission, runs its second job on `windows-2025` after the build, sets up
+  WSL 2 with Ubuntu 24.04 by a pinned commit, fails unless `wsl -l -v` and the kernel say WSL 2,
+  passes the folder's path to WSL, and compares the installed binary's version exactly. It has no
+  rules module and so no unit spec: nothing in it is a rule to break on an example. Nothing runs
+  the workflow: only GitHub does, and each run is the proof that WSL 2 works on the runner
+  (GitHub does not document nested virtualisation for it, as of 2026-11-30).
 - **Processes:** the commands bfloo runs for a team (`lib/command.ts`) are real shell commands in a
   real folder: how each ends, the environment it gets, the output kept, and a time limit that
   stops the command with its children. A test that starts a process is an integration test even
@@ -389,10 +417,11 @@ and each is real and cheap:
 The CLI tested whole, as it ships.
 
 - **The binary, built once per run.** In a package with binary specs, the test script builds
-  `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, exactly as a release is
-  built, runs it once with `--version` (the first launch of a fresh binary is the slow one, so no
-  test pays for it; a binary that doesn't start ends the run), and gives the specs its path. A bare
-  `bun test` has no binary, and the helpers fail with a message naming the script to run.
+  `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, as a release is but
+  with no version stamped, runs it once with `--version` (the first launch of a fresh binary is the
+  slow one, so no test pays for it; a binary that doesn't start ends the run), and gives the specs
+  its path. A bare `bun test` has no binary, and the helpers fail with a message naming the script
+  to run.
 - **Run as a person runs it.** `runBfloo(args, { cwd, env, stdin, timeout })` from the harness runs
   the binary and returns `{ exitCode, signal, stdout, stderr }`:
   - **`cwd`** is a folder the test was given ([Every test starts from empty](#every-test-starts-from-empty));
