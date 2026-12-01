@@ -136,9 +136,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of; one that failed is red, whatever else was accepted.
  *
- * No Markdown shows: a name is bold. The words the pull request comment shares (the verdict's
- * sentence, the next step, the note under the direction) are in `report/review-words.ts`; a
- * finding's words for the tree are `findingParts`'s.
+ * No Markdown shows: a name is bold. The words of the verdict's sentence, the next step and the
+ * note under the direction are in `report/review-words.ts`; a finding's words for the tree are
+ * `findingParts`'s.
  *
  * @param record - The review record (its base is the merge base of the ref it names and the head).
  * @param written - The files that were written.

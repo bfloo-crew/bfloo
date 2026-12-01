@@ -244,6 +244,61 @@ describe('optionsOf', () => {
     expect(checked({ ...NEEDED, comment: '/work/repo/out.md', record: 'out.md' })).toEqual(problem);
   });
 
+  test('takes the two branches’ names and the repository’s address as given (as of 2026-11-30)', () => {
+    expect(
+      checked({
+        ...NEEDED,
+        'head-branch': 'feat/orders',
+        'base-branch': 'main',
+        'repository-url': 'https://github.com/Bfloo-App/bfloo'
+      })
+    ).toMatchObject({
+      headBranch: 'feat/orders',
+      baseBranch: 'main',
+      repositoryUrl: 'https://github.com/Bfloo-App/bfloo'
+    });
+  });
+
+  test('leaves the branches and the address out when they are not given, empty or a switch', () => {
+    const none = checked({
+      ...NEEDED,
+      'head-branch': '',
+      'base-branch': true,
+      'repository-url': ''
+    });
+
+    expect(none).not.toHaveProperty('headBranch');
+    expect(none).not.toHaveProperty('baseBranch');
+    expect(none).not.toHaveProperty('repositoryUrl');
+  });
+
+  test('drops one slash at the end of the repository’s address', () => {
+    expect(checked({ ...NEEDED, 'repository-url': 'https://github.com/o/r/' })).toMatchObject({
+      repositoryUrl: 'https://github.com/o/r'
+    });
+  });
+
+  test.each([
+    'github.com/o/r',
+    'ftp://github.com/o/r',
+    'https://github.com/o/r?x=1',
+    'https://github.com/o/r#top',
+    'https://user@github.com/o/r',
+    'https://github.com/o/(r)',
+    'https://github.com/o/r//',
+    'https://github.com/o r'
+  ])('refuses the repository’s address %p, echoing it as typed', (value) => {
+    expect(checked({ ...NEEDED, 'repository-url': value })).toEqual([
+      `--repository-url must be the repository's web address, such as https://github.com/owner/repo, not '${value}'`
+    ]);
+  });
+
+  test('takes any branch name as given, which the comment writes in a code span', () => {
+    expect(checked({ ...NEEDED, 'head-branch': 'a`b</details>' })).toMatchObject({
+      headBranch: 'a`b</details>'
+    });
+  });
+
   test('takes two files that differ, and says the file problem beside the others', () => {
     expect(checked({ ...NEEDED, comment: 'a.md', record: 'b.md' })).toMatchObject({
       comment: 'a.md',

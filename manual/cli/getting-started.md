@@ -279,52 +279,31 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 `comment.md` is what the GitHub Action posts on the pull request:
 
-````text
+```text
 <!-- bfloo:review -->
-## ❌ bfloo review: failed: 1 danger blocks this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
-`main` 6791f70 → `drop-nickname` 6987068
+**Failed:** 1 danger blocks this pull request.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared `6987068` with `6791f70`
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture> 1 Danger
 
-_Schemas not compared (1): `drizzle`_
+#### Changes to `public` schema
 
-| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
-| ------- | ---------- | ----------- | -------- |
-| 1       | 1          | 0           | 0        |
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
-
-### `users`
-
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
-
-**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
-
-```yaml
-dangers:
-  - code: column-dropped
-    schema: public
-    table: users
-    column: nickname
-    reason: <why it is safe>
-```
-
-[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
 ...
-````
+```
 
-On GitHub it shows as a heading, the schemas compared and those not, a table of counts, a line in
-italics that says what was checked and what was not, and one list of findings under each table, so
-the dangers are the first thing a reviewer sees. Below them, when there are references into schemas
-not compared, a folded section lists the ones the pull request adds (with only unchanged
-references, a single italic line says so); then a folded section lists every change and, when the
-review left tables out of the comparison, a second one, `Tables not compared`, lists them.
+On GitHub it shows as a banner and a sentence that say the verdict, a line of what was compared
+(the two commits, as no branch was named), and the findings numbered in groups, so the dangers are
+the first thing a reviewer sees; under them the entry to copy is folded away. Below a rule come the
+schemas compared and those not (`public`, and `drizzle`, which the config does not list), a line in
+italics that says what was checked and what was not, and, when there are any, the references into
+schemas not compared and the tables left out of the comparison, each folded.
 [`bfloo review`](review.md#the-pull-request-comment) describes each part.
 
 `record.json` is the same review for programs. Its start and end:

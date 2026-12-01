@@ -144,8 +144,8 @@ export default [
     // Every module a runtime import may name, with the areas that may; one not listed is refused
     modules: {
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions;
-      // `report` for `displayWidth`, which lines up the pull request comment's table in its source
-      // as the emoji in its headings are drawn (as of 2026-11-22)
+      // `report` for `displayWidth`, which sizes the rule above and below the entries to paste in
+      // the terminal to the widest entry as it is drawn (as of 2026-11-30)
       // `pipeline` and `replay` for `withoutEscapes`, which takes a tool's colour codes out of
       // the output they keep and say, so a secret is blanked whole and a line of codes alone is no
       // output (as of 2026-11-22)

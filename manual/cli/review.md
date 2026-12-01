@@ -30,11 +30,25 @@ bfloo review --base <ref> --migrate <command> [options]
 | `--db`             | `<name>`    |                                                                 | The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply.                                                |
 | `--comment`        | `<file>`    |                                                                 | Writes the pull request comment's Markdown to this file.                                                                                                                                                                         |
 | `--record`         | `<file>`    |                                                                 | Writes the review record's JSON to this file.                                                                                                                                                                                    |
+| `--head-branch`    | `<name>`    |                                                                 | The pull request's head branch, which the comment names in its compared line, as a link when `--repository-url` is given. With it left out, the comment shows the head's commit.                                                 |
+| `--base-branch`    | `<name>`    |                                                                 | The pull request's base branch, named in the compared line the same way. With it left out, the comment shows the commit where the head branched off the base.                                                                    |
+| `--repository-url` | `<url>`     |                                                                 | The repository's web address, such as `https://github.com/owner/repo`, which the comment's compared line links to. With it left out, the names are not links.                                                                    |
 | `--json`           |             |                                                                 | Prints the review record as JSON, for scripts and agents.                                                                                                                                                                        |
 | `-h`, `--help`     |             |                                                                 | Shows the help.                                                                                                                                                                                                                  |
 
 `--comment` and `--record` must name two different files. An empty text counts as left out for
 every option except `--time-limit`, `--db` and `--engine-version`, which refuse it.
+
+`--head-branch`, `--base-branch` and `--repository-url` only change the comment's compared line
+([the pull request comment](#the-pull-request-comment)); the review, the text and the record do
+not change. They are what the [GitHub Action](github-action.md) gives from the pull request, so
+that line names the branches and links them. `--repository-url` is an `http` or `https` address
+of a host and a path, with no query, no `#` and no trailing slash (one is dropped); any other
+text is a wrong call (exit code `2`) that says the value as you typed it:
+
+```text
+✗ --repository-url must be the repository's web address, such as https://github.com/owner/repo, not 'github.com/o/r'
+```
 
 `--engine-version` is a whole number from 15 to 18. Anything else (`14`, `19`, `17.4`, `x`, an
 empty text) is a wrong call (exit code `2`) that says the value as you typed it:
@@ -154,7 +168,9 @@ starts; another worktree of yours is never touched.
 submodule's folder is empty, so a migration that lives inside one is not run, and the review would
 pass without it. When the base or the head holds a `.gitmodules` file, the review says so once, in
 the footer of the text and under the checks in the comment, and the record has `submodules: true`.
-Nothing else changes: the exit code is the same.
+When the pull request moves one (its commit differs between the base and the head), the comment
+also draws a warning box under its compared line that names it, and the record lists its path in
+`run.submodules_moved`. Nothing else changes: the exit code is the same.
 
 ### Which PostgreSQL major it replays on
 
@@ -330,8 +346,16 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
 
-The pull request comment marks it on its Schemas line and has the same line under its Schemas
-lines, with the link once:
+The pull request comment says it twice. Under its compared line, a warning box (`> [!WARNING]`),
+one for all the schemas of the kind, a list in it when there are several:
+
+```text
+> [!WARNING]
+> Schema `pubic` is in the `schemas` list of `bfloo/config.yaml`, but the migrations make no schema of that name, so nothing was compared for it. Correct the name in the list, or remove it.
+```
+
+And, below the rule under its groups, it marks the schema on its Schemas line and has the text's
+line under its Schemas lines, with the link once:
 
 ```text
 **Schemas compared (2):** `public` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_
@@ -523,37 +547,31 @@ Every key, every message and how to make the approval mean something are in
 
 `--comment` writes the same review as Markdown, for GitHub to draw. This is a comment as the
 command writes it (your commit ids differ), for a pull request that drops a column, adds an index
-and adds a table:
+and adds a table, run with `--head-branch drop-nickname --base-branch main --repository-url
+https://github.com/acme/shop`:
 
 ````text
 <!-- bfloo:review -->
-## ❌ bfloo review: failed: 1 danger blocks this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
-`main` 8dacecd → `drop-nickname` 13b02a8
+**Failed:** 1 danger blocks this pull request.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture> 1 Danger
 
-| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
-| ------- | ---------- | ----------- | -------- |
-| 3       | 1          | 0           | 1        |
+#### Changes to `public` schema
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-### `users`
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
-- ℹ️ **`users_email_idx`**: index added: writes to `users` wait while it is built, unless it is
-  built CONCURRENTLY
-  ([index-added](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added))
-
-**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
+<details>
+<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
 
 ```yaml
 dangers:
+  # Danger 1
   - code: column-dropped
     schema: public
     table: users
@@ -561,21 +579,28 @@ dangers:
     reason: <why it is safe>
 ```
 
-[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
-
-<details>
-<summary>All changes (3)</summary>
-
-### `orders`
-
-- `+` table added
-
-### `users`
-
-- `-` **`nickname`**: column removed
-- `+` **`users_email_idx`**: index added
-
 </details>
+
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/note-title.svg" width="19" height="22" align="absmiddle" alt="Note"></picture> 1 Note
+
+#### Changes to `public` schema
+
+1. Index **`users_email_idx`** on `users` added: writes to `users` wait while it is built, unless it is built CONCURRENTLY. [`index-added`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added)
+
+---
+
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/added-title.svg" width="19" height="22" align="absmiddle" alt="Added"></picture> 1 Added
+
+#### Changes to `public` schema
+
+1. Table **`orders`** added.
+
+---
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
 
 <details>
 <summary>Tables not compared (1)</summary>
@@ -591,57 +616,130 @@ bfloo did not compare these tables.
 Its parts, in order:
 
 - The first line is the marker the Bfloo CLI and the [GitHub Action](github-action.md) find the
-  comment by, which GitHub does not show. The heading is the mark of the outcome (`✅` passed, `⚠️`
-  passed by accepting dangers, `❌` failed), the outcome and the same sentence the text's first
-  line has.
-- The two sides compared: the base as the merge base's commit, then the head, each name in a code
-  span, and where the head branched off.
-- The schemas, under them, as the text's `Schemas` block says them, in two paragraphs:
-  `**Schemas compared (2):**` and the names in code spans in the config's order, those no database has last, then
-  `(bfloo/config.yaml)` in italics, and in italics `Schemas not compared (8):` and the other
-  schemas, in byte order. A listed schema that no database has is followed by `⚠️` and
-  `in no database` in italics. A paragraph with no schema is left out, and a long list is
-  wrapped, never cut. Under them, a paragraph for each listed schema that no database has, with the
-  text's words with `⚠️` before them and each name in a code span, then one paragraph with the link
-  to [the config](config.md).
-- The counts as a table, a zero shown as `0`. The dangers add how many were accepted, as in
-  `1 (1 accepted)`.
-- One line in italics under the counts, saying what the review checked and what it did not, as the
-  text's two footer lines do, and last which PostgreSQL the migrations were replayed on
-  (`Replayed on PostgreSQL 16.15.`, with where the major came from when it was not the default,
-  `(BFLOO_REPLAY_DATABASE_URL)` included, as the text has it). In a repository with git
-  submodules, a second line in italics under it:
-  `_⚠️ this repository has git submodules; the replay does not check them out, so migrations inside one are not run_`.
-  When the config names an `image` and you gave a database in `BFLOO_REPLAY_DATABASE_URL`, a last
-  paragraph under these lines starts with `ℹ️`, says the text's note that the image was not used,
-  and ends with a line that links [the config](config.md)
-  ([the note](#which-postgresql-major-it-replays-on)).
-- The findings by table, the tables holding a danger first, then a warning, then only notes, and
-  within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
-  is about in bold, what happens to it, and its code, a link to its section of
-  [Findings](findings.md). A finding about a table itself has no name in bold. With no findings,
-  the changes are listed the same way, each with a sign: `+` added, `-` removed, `~` changed.
-- A danger the file accepts ends its bullet with `accepted in`, the file, the line of the entry and
-  its reason in quotation marks, shown literally (an `@name` is kept in a code span, so it pings no one): a reason can't add a
-  heading, a link or a mention. For an entry from before the pull request it says `accepted earlier in`.
-  Below the findings, `This pull request accepts 1 danger.` tells the reviewer to approve it only
-  if each reason holds; it counts only the dangers new entries accept and is left out when there is
-  none. When an earlier entry accepts a danger, a line of its own follows:
-  `1 danger is accepted by an entry from before this pull request.` and `Check that its reason still holds for this change.`
-  (`are` and `their` for several). A danger an entry nearly names has the text's note as a bullet under it.
-- `Next:` after a failed review, the same step the text gives, then what goes into the file as a
-  block of YAML (the entries two spaces in, and `dangers:` first for a new file), then a link to
-  [Accepted dangers](accepted-dangers.md). The block has no rules: its fence sets it apart.
-- The [references not checked](#references-not-checked) that the change adds, folded away until
-  opened, under the heading the text has: a nested list, each schema in bold with the number of its
-  references, the parts of the target's name under it, and each reference as
-  `` `public.profiles.id`: foreign key `profiles_id_fkey` ``. With none added and some unchanged,
-  the heading stands alone in italics, with no block.
-- Every change by table, and the tables left out (`Tables not compared`), each folded away until
-  opened. A long list is cut to what GitHub allows in one comment (65,536 characters) and ends with
-  `- and N more, see the review record`; the references end with
-  `- and N more references, see the review record` (`reference` for one), and the record holds
-  them all.
+  comment by, which GitHub does not show.
+- The banner, a picture of the outcome: green and a tick for a pass, amber and an exclamation mark
+  for a pass that let dangers through (`bfloo review passed with dangers accepted`), red and a
+  cross for a failure. It is two files, a narrow one for a window up to 1219 pixels wide (a phone)
+  and a wide one, each with its alternative text, read from this repository at the tag of the
+  Bfloo CLI that wrote the comment (`main` for a development build). Where an image does not load,
+  the next line says the same in words.
+- The sentence, in plain text, starting with the outcome's word in bold. It is one of these, the
+  counts being the review's:
+
+  ```text
+  **Failed:** 4 dangers block this pull request.
+  **Passed:** nothing destructive or risky found in tables, columns, constraints, indexes and enum types.
+  **Passed:** no change to the tables, columns, constraints, indexes and enum types compared.
+  **Passed:** no dangers in tables, columns, constraints, indexes and enum types; 2 warnings and 1 note to read.
+  **Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.
+  **Passed:** 1 danger accepted by an entry from before this pull request. Check that its reason still holds.
+  **Passed:** 2 dangers accepted, 1 of them by an entry from before this pull request. Approve it only if each reason holds.
+  ```
+
+  A failure counts the dangers no entry accepts (`1 danger blocks`, in the singular). A pass with
+  warnings or notes names only the kinds there are. The five kinds are what a snapshot reads
+  ([how it works](how-it-works.md)): a pass says nothing of anything else, which a pull request
+  may change. For a pass that let dangers through, the warnings and notes to read come after the
+  count (`; 2 warnings to read`), then what the approver is to check.
+
+- The compared line: a small `compared` icon, then `Compared` and the two sides, each name in a
+  code span. A side is the branch `--head-branch` or `--base-branch` gave, else the commit as seven
+  characters (the head's, and for the base the commit where the head branched off it). With
+  `--repository-url`, a name is a link: to the branch, or to the whole commit.
+- The warning boxes, when they apply, GitHub's own alert (`> [!WARNING]`), one for each: a schema
+  in the config's `schemas` list that no migration makes, and a pull request that moves a git
+  submodule. One schema or submodule is told in a sentence, several as a list in the one box:
+
+  ```text
+  > [!WARNING]
+  > Schema `pubic` is in the `schemas` list of `bfloo/config.yaml`, but the migrations make no schema of that name, so nothing was compared for it. Correct the name in the list, or remove it.
+
+  > [!WARNING]
+  > This pull request moves the submodule `vendor/billing-db`. The replay does not check submodules out, so migrations inside it were not run.
+  ```
+
+  A box is drawn at the top of the comment only, never inside a list or a fold.
+
+- The groups, each a level-3 title with the group's icon, its count and its word, in this order:
+  Dangers, Warnings and Notes, the findings by severity; then, under a `---`, Removed, Changed
+  and Added, the plain changes no finding judges (the rule only when a group of findings comes
+  before). A title says its whole count: `3 Dangers`, `1 Note`, and for dangers with some
+  accepted, `2 Dangers, 1 accepted`. Under a title, a level-4 heading for each schema
+  (``Changes to `ref` schema``), in the order the config lists them, and the items as one numbered
+  list whose numbers run on across the schemas, in the order of the review's diff inside a schema.
+- An item says what happens, with the object's name in bold code and without its schema (a table
+  of another schema keeps it), then, for a finding, its code, a link to its section of
+  [Findings](findings.md). A column reads ``Column **`users.nickname`** dropped: its data is lost.``;
+  a constraint or an index is named by its kind and its table (``Unique index **`users_email_idx`**
+on `users` added: …``); an enum type's label reads ``Enum type **`order_status`** label `new`
+removed: …``; a partition reads ``Partition **`ticks_2026_11`** of `ticks` changes its bounds …``.
+  When a table or column is dropped, what PostgreSQL drops with it is told in its item (``dropped,
+with its index `users_email_idx` and its foreign key …``), never as an item of its own.
+- A danger the file accepts keeps its number in the Dangers group, and one line under it says by
+  which entry, as in the next two lines. The reason is shown literally (an `@name` is kept in a
+  code span, so it pings no one): it can't add a heading, a link or a mention. A danger an entry
+  nearly names, or one named for another database, has the text's note as a line under its item.
+
+  ```text
+  Accepted in `bfloo/accepted-dangers.yaml` line 5: “The notes moved to order_notes.”
+  Accepted earlier, by an entry from before this pull request (`bfloo/accepted-dangers.yaml` line 5): “The notes moved to order_notes.”
+  ```
+
+- After the Dangers group, when the pull request accepts dangers, a line for the approver, left
+  out when there is none to say: one for the dangers a new entry accepts, and one of its own for
+  those an earlier entry accepts (`are` and `their` for several):
+
+  ```text
+  **This pull request accepts 1 danger.** Approve it only if each reason holds.
+  **1 danger is accepted by an entry from before this pull request.** Check that its reason still holds for this change.
+  ```
+
+- Then, after a failed review, the next step, with the entries to copy folded away under it:
+
+  ```text
+  **Next:** fix the danger, or accept it by adding this entry to `bfloo/accepted-dangers.yaml` ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+  ```
+
+  The step counts the dangers no entry accepts (`these entries` for several; `creating
+bfloo/accepted-dangers.yaml with this entry` for a file the head commit lacks; with no entry to
+  name, only `**Next:** fix the dangers.`). The fold, `Entries to copy into
+bfloo/accepted-dangers.yaml`, holds a block of YAML of every entry, as the file holds it (two
+  spaces in, and `dangers:` first for a new file), each under a `# Danger N` comment with the
+  number its danger has in the group.
+
+- Below a `---`, what the comment held before the groups, until each has its place:
+  - The schemas, as the text's `Schemas` block says them, in two paragraphs:
+    `**Schemas compared (2):**` and the names in code spans in the config's order, those no
+    database has last, then `(bfloo/config.yaml)` in italics, and in italics
+    `Schemas not compared (8):` and the other schemas, in byte order. A listed schema that no
+    database has is followed by `⚠️` and `in no database` in italics. A paragraph with no schema
+    is left out, and a long list is wrapped, never cut. Under them, a paragraph for each listed
+    schema that no database has, with the text's words with `⚠️` before them and each name in a
+    code span, then one paragraph with the link to [the config](config.md).
+  - One line in italics, saying what the review checked and what it did not, as the text's two
+    footer lines do, and last which PostgreSQL the migrations were replayed on
+    (`Replayed on PostgreSQL 16.15.`, with where the major came from when it was not the default,
+    `(BFLOO_REPLAY_DATABASE_URL)` included, as the text has it). In a repository with git
+    submodules, a second line in italics under it:
+    `_⚠️ this repository has git submodules; the replay does not check them out, so migrations inside one are not run_`.
+    When the config names an `image` and you gave a database in `BFLOO_REPLAY_DATABASE_URL`, a
+    last paragraph under these lines starts with `ℹ️`, says the text's note that the image was not
+    used, and ends with a line that links [the config](config.md)
+    ([the note](#which-postgresql-major-it-replays-on)).
+  - The [references not checked](#references-not-checked) that the change adds, folded away until
+    opened, under the heading the text has: a nested list, each schema in bold with the number of
+    its references, the parts of the target's name under it, and each reference as
+    `` `public.profiles.id`: foreign key `profiles_id_fkey` ``. With none added and some
+    unchanged, the heading stands alone in italics, with no block.
+  - The tables left out (`Tables not compared`), folded away until opened.
+
+A comment never passes what GitHub allows in one (65,536 characters). The banner, the sentence,
+the compared line, the boxes, every group's title with its whole count, the lines after the
+dangers and the lines below the rule always stay. The items fill the room that is left, in the
+order they are listed, so the dangers are the last to go; a group that is cut ends with
+`- and N more, see the review record`, and every group after it shows its title and that line only.
+What room is left goes to the tables left out and the references, which end with the same line
+(`- and N more references, see the review record`), and the record holds every item.
 
 Every name from your database, a table, a column, an index or a type, is in a code span, so a name
 that holds Markdown or HTML shows as it is written. The record and `--json` do not change.
@@ -675,13 +773,13 @@ checking the server is refused. Use `sslmode=verify-full`, or a database on `loc
 
 ## Exit codes
 
-| Code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The review was made and the check passes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `1`  | The review was made and the check fails: a `danger` finding that is not accepted. This code is for that alone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, `--engine-version` is not a whole number from 15 to 18, the config's databases name different `version`s and no `--engine-version` is given or different `schemas` ([which](#which-schemas-it-compares)), `--db` is not a name or names a database the config does not have, `--comment` and `--record` name one file, the folder has [no `bfloo/config.yaml`](#a-review-needs-a-config), the project's `bfloo/config.yaml` [has problems or cannot be read](#a-config-with-problems), or none of the schemas the config lists is in the databases the migrations made ([a name no database has](#which-schemas-it-compares)). |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `4`  | The review could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`  | The review was made and the check passes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `1`  | The review was made and the check fails: a `danger` finding that is not accepted. This code is for that alone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, `--engine-version` is not a whole number from 15 to 18, the config's databases name different `version`s and no `--engine-version` is given or different `schemas` ([which](#which-schemas-it-compares)), `--db` is not a name or names a database the config does not have, `--comment` and `--record` name one file, `--repository-url` is not a web address, the folder has [no `bfloo/config.yaml`](#a-review-needs-a-config), the project's `bfloo/config.yaml` [has problems or cannot be read](#a-config-with-problems), or none of the schemas the config lists is in the databases the migrations made ([a name no database has](#which-schemas-it-compares)). |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `4`  | The review could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 The review could not be made (`4`) when:
 
@@ -1522,8 +1620,8 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
 
-The pull request comment says the same, under the direction and after the findings, with the
-references folded away until opened:
+The pull request comment says the same, below the rule under its groups, with the references folded
+away until opened:
 
 ```text
 **Schemas compared (1):** `public` _(bfloo/config.yaml)_

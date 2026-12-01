@@ -1,11 +1,12 @@
-// What a review says in words, once, for both of its texts: the sentence of its verdict, the step
-// to take after a failure, and the note under its direction. The terminal's report
-// (`commands/review/report.ts`) and the pull request comment (`report/comment.ts`) both take them
-// from here, so the two never word the same thing twice (as of 2026-11-22)
+// What a review says in words: the sentence of its verdict, the step to take after a failure, and
+// the note under its direction, which the terminal's report (`commands/review/report.ts`) tells,
+// and what a pass says it accepted, which the pull request comment takes the count of too (as of
+// 2026-11-22). Since 2026-11-30 the comment words its verdict, its next step and what it compares
+// itself (`report/comment-verdict.ts`, `comment-dangers.ts`, `comment-compared.ts`); the terminal
+// follows them in a later change
 
 import { asCommand, asKey, asName, asPath, asTyped, say, type Words } from '@bfloo/words';
 
-import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
 import { ACCEPT_DANGER_FLAG } from './constants.ts';
 import { placeOf } from './place.ts';
@@ -107,9 +108,9 @@ export function verdictSentence(record: ReviewFacts): Words {
 
 /**
  * What to do about dangers that block: fix them, or accept them where the project says (as of
- * 2026-11-24). The one place every text that says how a danger is let through takes its words
- * from: a review's next step (terminal and pull request comment) and the gate's. The entries to
- * paste follow the words (`acceptingAdvice`, the comment's fenced block).
+ * 2026-11-24). The one place the terminal's texts that say how a danger is let through take their
+ * words from: a review's next step and the gate's (the pull request comment words its own since
+ * 2026-11-30, `comment-dangers.ts`). The entries to paste follow the words (`acceptingAdvice`).
  *
  * A review's danger is accepted in the file, in the pull request, which a person approves in its
  * review. A gate's can be accepted in a pull request too, with the same words and an ending; its
@@ -166,35 +167,6 @@ export function deployWords(dangers: number): Words {
 }
 
 /**
- * What to do after a failed review: {@link acceptDangerWords}, for the dangers no entry accepts.
- *
- * @param record - The review record.
- * @param file - The file to accept them in, as a person is shown its path; left out: the
- * project's usual `bfloo/accepted-dangers.yaml`.
- * @param newFile - Whether the head commit holds no such file yet ({@link acceptDangerWords});
- * left out: it does.
- * @param hasEntries - Whether there are entries to paste ({@link acceptDangerWords}); left out:
- * there are.
- * @returns The words, ended with a stop; `undefined` when the review passed, which has nothing to
- * do.
- */
-export function nextWords(
-  record: Pick<ReviewRecord, 'outcome' | 'counts'>,
-  file: string = ACCEPTED_DANGERS_FILE,
-  newFile = false,
-  hasEntries = true
-): Words | undefined {
-  if (record.outcome !== 'failed') return undefined;
-  return acceptDangerWords(
-    record.counts.danger - record.counts.accepted,
-    'review',
-    file,
-    newFile,
-    hasEntries
-  );
-}
-
-/**
  * The note under the row of a danger that an entry of the file nearly names (as of 2026-11-23),
  * said once for the terminal's tree and the pull request comment.
  *
@@ -234,7 +206,7 @@ export function deployedNameWords(
 /**
  * The note under the row of a danger accepted by an earlier entry (as of 2026-11-23): where the
  * entry stands in time, and the thing to do about it. The terminal's tree has it; the comment's
- * bullet says `accepted earlier` itself and closes with a line of its own.
+ * item says `Accepted earlier` itself and the comment closes with a line of its own.
  *
  * @param via - `review`: the entry is older than the pull request; `gate`: it was already
  * deployed.
@@ -299,14 +271,9 @@ export function uncommittedWords(
  *
  * @param head - The head's name, which is the current branch for a head given as `HEAD`.
  * @param base - The base's ref as it was typed.
- * @param mark - How each name is marked; left out: as it is, for the terminal, which shows a name
- * bold itself. The comment passes its code span.
- * @returns The note: `from where drop-nickname branched off main`.
+ * @returns The note: `from where drop-nickname branched off main`; the terminal shows each name
+ * bold itself.
  */
-export function branchNote(
-  head: string,
-  base: string,
-  mark: (text: string) => string = (text) => text
-): string {
-  return `from where ${mark(head)} branched off ${mark(base)}`;
+export function branchNote(head: string, base: string): string {
+  return `from where ${head} branched off ${base}`;
 }

@@ -98,7 +98,7 @@ nothing of it. A review that finds nothing says so only for what was checked
 line apart and in this order: the line that names the PostgreSQL the migrations were replayed on,
 the references not checked (when there are any), a line for each table left out (when there are
 any), and the two dim lines `Checked:` and `Not checked:`. The pull request comment has the two
-lists in one line in italics under the counts, the version as its last sentence. The record holds
+lists in one line in italics, below the rule under its groups, the version as its last sentence. The record holds
 them as `checked` and `not_checked`, each a list of names that do not change
 ([JSON output](json.md)), with the version as `engine_version`. A report that has no references
 and leaves no table out ends:

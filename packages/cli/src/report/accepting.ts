@@ -73,7 +73,7 @@ export function entryBlock(entries: readonly string[], newFile = false): (Line |
  * What a report says to do about the dangers no entry accepts (as of 2026-11-24), the one place
  * both commands take it from: the next step, the entries to paste between rules, for a gate the
  * way to accept them at deploy, and the link to the page that tells how to accept a danger. The
- * words are `acceptDangerWords`'s, the pull request comment's too.
+ * words are `acceptDangerWords`'s.
  *
  * @param via - `review` or `gate`: a gate adds its deploy line, a review never names the option.
  * @param dangers - How many dangers no entry accepts.

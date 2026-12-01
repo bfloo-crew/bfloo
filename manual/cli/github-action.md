@@ -42,43 +42,44 @@ On each run, in your job:
 
 ## What the comment looks like
 
-The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
-verdict as a heading, the two sides compared, the schemas compared and the ones not, the counts as
-a table, a line in italics saying what was checked and what was not and which PostgreSQL the
-migrations were replayed on, the findings under the table each is about, what to do next with the
-entry to paste, and, when the pull request adds references into schemas not compared, those in a
-folded block ([References not checked](review.md#references-not-checked)), then every change in a
-folded block and, when tables were left out of the comparison, `Tables not compared` in another.
-For a pull request that drops a column:
+The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: a
+banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
+warning box when the config lists a schema no migration makes or the pull request moves a git
+submodule, the findings and the changes in groups (Dangers, Warnings, Notes, then Removed,
+Changed and Added), each numbered and under the schema it is in, what to do next with the entries
+to copy folded away, and below a rule the schemas compared and the ones not, a line in italics
+saying what was checked and what was not and which PostgreSQL the migrations were replayed on,
+and, when the pull request adds references into schemas not compared, those in a folded block
+([References not checked](review.md#references-not-checked)) and, when tables were left out of the
+comparison, `Tables not compared` in another. The Action gives the Bfloo CLI the pull request's
+head and base branch names and the repository's address (`--head-branch`, `--base-branch` and
+`--repository-url`), which the compared line names and links; the address only when it is a plain
+`http` or `https` address, and the head branch only when it is in your repository, so the line
+never links a page that is not there (it shows the head's commit then). For a pull request that
+drops a column:
 
 ````text
 <!-- bfloo:review -->
-## ❌ bfloo review: failed: 1 danger blocks this pull request
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
-`main` c0606e7 → `drop-nickname` a07a26e
+**Failed:** 1 danger blocks this pull request.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture> 1 Danger
 
-_Schemas not compared (1): `drizzle`_
+#### Changes to `public` schema
 
-| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
-| ------- | ---------- | ----------- | -------- |
-| 1       | 1          | 0           | 0        |
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
-### `users`
-
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
-
-**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
+<details>
+<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
 
 ```yaml
 dangers:
+  # Danger 1
   - code: column-dropped
     schema: public
     table: users
@@ -86,70 +87,62 @@ dangers:
     reason: <why it is safe>
 ```
 
-[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
-
-<details>
-<summary>All changes (1)</summary>
-
-### `users`
-
-- `-` **`nickname`**: column removed
-
 </details>
+
+---
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
+
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text.
+push edits the one comment. The job summary holds the same text. The images are read from this
+repository, at the tag of the release the Action runs; where they do not load (a reader who cannot
+see this repository), the sentence under the banner says the verdict in words.
 
 A pull request can accept a danger itself, by adding an entry to `bfloo/accepted-dangers.yaml`, and
 the entry above is what to add. The Action reads the file as the pull request's head commit holds
 it, so a pull request that adds the entry passes, the check green and the `outcome` output
 `passed`, and the comment shows each accepted danger with the entry's file, its line and its
 reason, for whoever reviews the pull request to approve. An entry that the file at the merge base
-already holds is not new: its bullet says `accepted earlier in`, the line about what this pull
-request accepts counts only the new entries (and is left out when there is none), and a line of its
-own says how many dangers are accepted by an entry from before the pull request, so the reviewer
-checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
+already holds is not new: its line says `Accepted earlier, by an entry from before this pull
+request`, the sentence under the banner says so too, the line about what this pull request accepts
+counts only the new entries (and is left out when there is none), and a line of its own says how
+many dangers are accepted by an entry from before the pull request, so the reviewer checks that
+the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
 
 ```text
 <!-- bfloo:review -->
-## ⚠️ bfloo review: passed: 1 danger accepted
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted.svg" width="720" height="48" alt="bfloo review passed with dangers accepted"></picture>
 
-`main` c0606e7 → `drop-nickname` 84f4dfd
+**Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.
 
-_from where `drop-nickname` branched off `main`_
+<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+
+### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt="Danger"></picture> 1 Danger, 1 accepted
+
+#### Changes to `public` schema
+
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+   - Accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the archive first.”
+
+**This pull request accepts 1 danger.** Approve it only if each reason holds.
+
+---
 
 **Schemas compared (1):** `public` _(bfloo/config.yaml)_
 
 _Schemas not compared (1): `drizzle`_
 
-| Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
-| ------- | -------------- | ----------- | -------- |
-| 1       | 1 (1 accepted) | 0           | 0        |
-
 _Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
 triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
-
-### `users`
-
-- ❌ **`nickname`**: dropped: its data is lost
-  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
-  accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the
-  archive first.”
-
-**This pull request accepts 1 danger.** Approve it only if each reason holds.
-
-<details>
-<summary>All changes (1)</summary>
-
-### `users`
-
-- `-` **`nickname`**: column removed
-
-</details>
 ```
 
-The heading's mark is `⚠️`, not `✅`, as a pass someone should know the cost of. A reason is text a
+The banner is amber with an exclamation mark, not the green tick of a pass, as a pass someone should know the cost of. A reason is text a
 person wrote, so the comment shows it literally: it can't add a heading, a link or a mention (an
 `@name` is kept in a code span, so it pings no one). A danger that no entry accepts still fails the
 check, and the comment gives its entry to paste. For a project with several databases, the
@@ -264,7 +257,9 @@ database you provide yourself through that variable is left alone.
 
 A pull request from a fork gets a token that cannot write, so the Action posts no comment. It
 still runs, writes the review in the job summary, and fails the job on a danger nothing accepts. Nothing else
-changes, but note that the fork's migrations are code that runs in your job (see below).
+changes, but note that the fork's migrations are code that runs in your job (see below), and that the
+summary's compared line shows the head's commit, as a link to it, where it would name your own
+head branch.
 
 ## Inputs
 

@@ -53,13 +53,25 @@ const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);
 
 // A finding's closing link in the comment: its code, linked to its section of the findings page
 function codeLink(code: string): string {
-  return `([${code}](${FINDINGS_DOCS}#${code}))`;
+  return `[\`${code}\`](${FINDINGS_DOCS}#${code})`;
 }
 
-// A comment with each wrapped bullet joined into the one line it is on the page: a line that
-// starts with two spaces continues the line before it
-function flat(comment: string): string {
-  return comment.replace(/\n {2}(?=\S)/g, ' ');
+// Where a development build's images are read from, which the tests' build is
+const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
+
+// The banner of a verdict in the comment, a narrow file and a wide one
+function bannerOf(name: 'passed' | 'accepted' | 'failed', alt: string): string {
+  return `<picture><source media="(max-width: 1219px)" srcset="${IMAGES}/banner-${name}-narrow.svg" width="280" height="48"><img src="${IMAGES}/banner-${name}.svg" width="720" height="48" alt="${alt}"></picture>`;
+}
+
+// A group's title in the comment: its icon, with its alternative text, and the count and word
+function titleOf(icon: string, alt: string, words: string): string {
+  return `### <picture><img src="${IMAGES}/${icon}-title.svg" width="19" height="22" align="absmiddle" alt="${alt}"></picture> ${words}`;
+}
+
+// The compared line of the comment, from the two sides as it writes them
+function comparedOf(head: string, base: string): string {
+  return `<picture><img src="${IMAGES}/compared.svg" width="14" height="16" align="absmiddle" alt="Compared:"></picture> Compared ${head} with ${base}`;
 }
 
 // What the footer says before the files written: which PostgreSQL it ran on (masked) and that the
@@ -354,12 +366,17 @@ describePostgres("the run's server", () => {
       });
       expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
       expect(readFileSync(comment, 'utf8')).toContain(
-        '## ✅ bfloo review: passed: no destructive or risky steps found in what was checked\n'
+        `\n${bannerOf('passed', 'bfloo review passed')}\n`
+      );
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '\n**Passed:** nothing destructive or risky found in tables, columns, constraints, indexes and enum types.\n'
       );
       expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
         `_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}\n(BFLOO_REPLAY_DATABASE_URL)._\n`
       );
-      expect(readFileSync(comment, 'utf8')).toContain('### `posts`\n\n- `+` table added\n');
+      expect(readFileSync(comment, 'utf8')).toContain(
+        `${titleOf('added', 'Added', '1 Added')}\n\n#### Changes to \`public\` schema\n\n1. Table **\`posts\`** added.\n`
+      );
 
       const written = JSON.parse(readFileSync(record, 'utf8'));
 
@@ -537,11 +554,74 @@ describePostgres("the run's server", () => {
       expect(text.stdout).toContain(
         `  main~1 ${shortOf(repo, 'main~1')} ──▶ add-posts ${shortOf(repo, 'HEAD')}\n  from where add-posts branched off main~1\n`
       );
-      // The comment names the branch too, as the terminal does, not `HEAD`
+      // The comment, given no branch's name, names the two commits as seven characters, not `HEAD`
       expect(readFileSync(comment, 'utf8')).toContain(
-        `\`main~1\` ${shortOf(repo, 'main~1')} → \`add-posts\` ${shortOf(repo, 'HEAD')}\n`
+        `${comparedOf(`\`${shortOf(repo, 'HEAD')}\``, `\`${shortOf(repo, 'main~1')}\``)}\n`
       );
       expect(JSON.parse(record.stdout).head.ref).toBe('HEAD');
+    });
+
+    test('names the pull request’s branches in the comment’s compared line and links them to GitHub', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      const comment = join(tempFolder(), 'comment.md');
+
+      const outcome = await review(
+        argsOf(
+          '--head-branch',
+          'feat/add-posts',
+          '--base-branch',
+          'main',
+          '--repository-url',
+          'https://github.com/Bfloo-App/bfloo/',
+          '--comment',
+          comment
+        ),
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(readFileSync(comment, 'utf8')).toContain(
+        `${comparedOf(
+          '[`feat/add-posts`](https://github.com/Bfloo-App/bfloo/tree/feat/add-posts)',
+          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+        )}\n`
+      );
+    });
+
+    test('links the two commits when the repository’s address is given and no branch', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      const comment = join(tempFolder(), 'comment.md');
+
+      await review(
+        argsOf('--repository-url', 'https://github.com/Bfloo-App/bfloo', '--comment', comment),
+        repo,
+        shellOf(connection)
+      );
+
+      expect(readFileSync(comment, 'utf8')).toContain(
+        `${comparedOf(
+          `[\`${shortOf(repo, 'HEAD')}\`](https://github.com/Bfloo-App/bfloo/commit/${commitOf(repo, 'HEAD')})`,
+          `[\`${shortOf(repo, 'main~1')}\`](https://github.com/Bfloo-App/bfloo/commit/${commitOf(repo, 'main~1')})`
+        )}\n`
+      );
+    });
+
+    test('refuses a repository address that is not a web address, as a wrong call', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review(
+        argsOf('--repository-url', 'github.com/o/r'),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stderr).toContain(
+        "--repository-url must be the repository's web address, such as https://github.com/owner/repo, not 'github.com/o/r'"
+      );
     });
 
     test('shows HEAD as it is when HEAD is detached', async () => {
@@ -859,46 +939,26 @@ describePostgres(
         expect(maskedVersion(readFileSync(comment, 'utf8'))).toBe(
           linesOf(
             '<!-- bfloo:review -->',
-            '## ❌ bfloo review: failed: 1 danger blocks this pull request',
+            bannerOf('failed', 'bfloo review failed'),
             '',
-            `\`main~1\` ${shortOf(repo, 'main~1')} → \`main\` ${shortOf(repo, 'main')}`,
+            '**Failed:** 1 danger blocks this pull request.',
             '',
-            '_from where `main` branched off `main~1`_',
+            comparedOf(`\`${shortOf(repo, 'main')}\``, `\`${shortOf(repo, 'main~1')}\``),
             '',
-            '**Schemas compared (1):** `public` _(bfloo/config.yaml)_',
+            titleOf('danger', 'Danger', '1 Danger'),
             '',
-            '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
-            '| ------- | ---------- | ----------- | -------- |',
-            '| 5       | 1          | 2           | 1        |',
+            '#### Changes to `public` schema',
             '',
-            '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-            `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}`,
-            '(BFLOO_REPLAY_DATABASE_URL)._',
+            `1. Enum type **\`staff_role\`** label \`INTERN\` removed: the migration fails if any row still holds it. ${codeLink('enum-label-removed')}`,
             '',
-            '### type `staff_role`',
+            `**Next:** fix the danger, or accept it by creating \`bfloo/accepted-dangers.yaml\` with this entry ([how to accept a danger](${ACCEPTED_DANGERS_DOCS})).`,
             '',
-            '- ❌ **`INTERN`**: label removed: the migration fails if any row still holds it',
-            `  ${codeLink('enum-label-removed')}`,
-            '',
-            '### `clinic`',
-            '',
-            '- ⚠️ **`clinic_name_key`**: unique constraint removed: the database no longer enforces it',
-            `  ${codeLink('constraint-removed')}`,
-            '',
-            '### `pet`',
-            '',
-            '- ⚠️ **`pet_clinic_id_fkey`**: foreign key added: the migration fails if a row points at no row of',
-            '  `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the',
-            '  rows are checked',
-            `  ${codeLink('constraint-added')}`,
-            '- ℹ️ **`pet_species_idx`**: index added: writes to `pet` wait while it is built, unless it is built',
-            '  CONCURRENTLY',
-            `  ${codeLink('index-added')}`,
-            '',
-            '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.',
+            '<details>',
+            '<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>',
             '',
             '```yaml',
             'dangers:',
+            '  # Danger 1',
             '  - code: enum-label-removed',
             '    schema: public',
             '    enum: staff_role',
@@ -906,29 +966,37 @@ describePostgres(
             '    reason: <why it is safe>',
             '```',
             '',
-            `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
-            '',
-            '<details>',
-            '<summary>All changes (5)</summary>',
-            '',
-            '### type `appointment_status`',
-            '',
-            '- `+` **`NO_SHOW`**: label added after `DONE`',
-            '',
-            '### type `staff_role`',
-            '',
-            '- `-` **`INTERN`**: label removed',
-            '',
-            '### `clinic`',
-            '',
-            '- `-` **`clinic_name_key`**: unique constraint removed',
-            '',
-            '### `pet`',
-            '',
-            '- `+` **`pet_clinic_id_fkey`**: foreign key added',
-            '- `+` **`pet_species_idx`**: index added',
-            '',
             '</details>',
+            '',
+            titleOf('warning', 'Warning', '2 Warnings'),
+            '',
+            '#### Changes to `public` schema',
+            '',
+            `1. Unique constraint **\`clinic_name_key\`** on \`clinic\` removed: the database no longer enforces it. ${codeLink('constraint-removed')}`,
+            '',
+            `2. Foreign key **\`pet_clinic_id_fkey\`** on \`pet\` added: the migration fails if a row points at no row of \`clinic\`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked. ${codeLink('constraint-added')}`,
+            '',
+            titleOf('note', 'Note', '1 Note'),
+            '',
+            '#### Changes to `public` schema',
+            '',
+            `1. Index **\`pet_species_idx\`** on \`pet\` added: writes to \`pet\` wait while it is built, unless it is built CONCURRENTLY. ${codeLink('index-added')}`,
+            '',
+            '---',
+            '',
+            titleOf('added', 'Added', '1 Added'),
+            '',
+            '#### Changes to `public` schema',
+            '',
+            '1. Enum type **`appointment_status`** label `NO_SHOW` added after `DONE`.',
+            '',
+            '---',
+            '',
+            '**Schemas compared (1):** `public` _(bfloo/config.yaml)_',
+            '',
+            '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
+            `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}`,
+            '(BFLOO_REPLAY_DATABASE_URL)._',
             '',
             '<details>',
             '<summary>Tables not compared (1)</summary>',
@@ -964,14 +1032,13 @@ describePostgres(
 
         expect(outcome.exitCode).toBe(0);
         expect(written).toContain(
-          '## ✅ bfloo review: passed: no dangers; 1 warning and 1 note to read\n'
+          '\n**Passed:** no dangers in tables, columns, constraints, indexes and enum types; 1 warning and 1 note to read.\n'
         );
-        expect(written).toContain('| 4       | 0          | 1           | 1        |');
-        expect(flat(written)).toContain(
-          '- ⚠️ **`users_email_key`**: unique constraint added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built ([constraint-added]'
+        expect(written).toContain(
+          `1. Unique constraint **\`users_email_key\`** on \`users\` added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of \`users\` wait while its index is built. ${codeLink('constraint-added')}\n`
         );
-        expect(flat(written)).toContain(
-          '- ℹ️ **`users_team_id_fkey`**: foreign key added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned ([constraint-added-on-new-columns]'
+        expect(written).toContain(
+          `1. Foreign key **\`users_team_id_fkey\`** on \`users\` added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while \`users\` is scanned. ${codeLink('constraint-added-on-new-columns')}\n`
         );
       });
 
@@ -2733,11 +2800,11 @@ describePostgres("the run's server, the dangers the file accepts", () => {
       droppingAgain(),
       shellOf(connection)
     );
-    const written = flat(readFileSync(comment, 'utf8'));
+    const written = readFileSync(comment, 'utf8');
 
     expect(outcome.exitCode).toBe(0);
     expect(written).toContain(
-      `${codeLink('column-dropped')}, accepted earlier in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
+      `${codeLink('column-dropped')}\n   - Accepted earlier, by an entry from before this pull request (\`bfloo/accepted-dangers.yaml\` line 2): “Unused since March.”\n`
     );
     expect(written).toContain('1 danger is accepted by an entry from before this pull request.');
     expect(written).not.toContain('This pull request accepts');
@@ -2828,7 +2895,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
       `  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.\n\n${RULE}\ndangers:\n  - code: column-dropped\n`
     );
     expect(readFileSync(comment, 'utf8')).toContain(
-      '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.\n\n```yaml\ndangers:\n  - code: column-dropped\n'
+      `**Next:** fix the danger, or accept it by creating \`bfloo/accepted-dangers.yaml\` with this entry ([how to accept a danger](${ACCEPTED_DANGERS_DOCS})).\n\n<details>\n<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>\n\n\`\`\`yaml\ndangers:\n  # Danger 1\n  - code: column-dropped\n`
     );
     expect(withFile.stdout).not.toContain('create bfloo');
     expect(withFile.stdout).not.toContain('dangers:\n');
@@ -2937,13 +3004,18 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     const comment = join(tempFolder(), 'comment.md');
 
     const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
-    const written = flat(readFileSync(comment, 'utf8'));
+    const written = readFileSync(comment, 'utf8');
 
     expect(outcome.exitCode).toBe(0);
-    expect(written).toContain('## ⚠️ bfloo review: passed: 1 danger accepted\n');
-    expect(written).toContain('| 1       | 1 (1 accepted) | 0           | 0        |');
     expect(written).toContain(
-      `- ❌ **\`email\`**: dropped: its data is lost ${codeLink('column-dropped')}, accepted in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
+      `\n${bannerOf('accepted', 'bfloo review passed with dangers accepted')}\n`
+    );
+    expect(written).toContain(
+      '\n**Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.\n'
+    );
+    expect(written).toContain('</picture> 1 Danger, 1 accepted\n');
+    expect(written).toContain(
+      `1. Column **\`users.email\`** dropped: its data is lost. ${codeLink('column-dropped')}\n   - Accepted in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
     );
     expect(written).toContain(
       '**This pull request accepts 1 danger.** Approve it only if each reason holds.\n'
@@ -2968,11 +3040,13 @@ describePostgres("the run's server, the dangers the file accepts", () => {
       join(repo, 'apps/api'),
       shellOf(connection)
     );
-    const written = flat(readFileSync(comment, 'utf8'));
+    const written = readFileSync(comment, 'utf8');
 
     expect(outcome.exitCode).toBe(0);
-    expect(written).toContain('accepted in `apps/api/bfloo/accepted-dangers.yaml` line 2: ');
-    expect(written).toContain('passed: 1 danger accepted\n');
+    expect(written).toContain('Accepted in `apps/api/bfloo/accepted-dangers.yaml` line 2: ');
+    expect(written).toContain(
+      '**Passed:** 1 danger accepted by `apps/api/bfloo/accepted-dangers.yaml`.'
+    );
   });
 
   test('writes the entry to paste in the comment of a failed review, with the database --db named', async () => {
@@ -2989,9 +3063,13 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome.exitCode).toBe(1);
     expect(readFileSync(comment, 'utf8')).toContain(
       [
-        '**Next:** fix the danger, or accept it: add this entry to `bfloo/accepted-dangers.yaml`.',
+        `**Next:** fix the danger, or accept it by adding this entry to \`bfloo/accepted-dangers.yaml\` ([how to accept a danger](${ACCEPTED_DANGERS_DOCS})).`,
+        '',
+        '<details>',
+        '<summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>',
         '',
         '```yaml',
+        '  # Danger 1',
         '  - code: column-dropped',
         '    schema: public',
         '    table: users',
@@ -3000,12 +3078,12 @@ describePostgres("the run's server, the dangers the file accepts", () => {
         '    reason: <why it is safe>',
         '```',
         '',
-        `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
+        '</details>',
         ''
       ].join('\n')
     );
     expect(readFileSync(comment, 'utf8')).toContain(
-      "  - `bfloo/accepted-dangers.yaml:2` names '`emial`': did you mean `email`?\n"
+      "   - `bfloo/accepted-dangers.yaml:2` names '`emial`': did you mean `email`?\n"
     );
   });
 
@@ -3987,7 +4065,23 @@ describePostgres("the run's server", () => {
           '',
           `[Every config option](${MANUAL_FOLDER}config.md)`,
           '',
-          '| Changes |'
+          '_Checked:'
+        ].join('\n')
+      );
+    });
+
+    test('says the box of a listed schema no database has, under the compared line', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATableWith(schemasConfigOf('public, pubic'));
+      const comment = join(tempFolder(), 'comment.md');
+
+      await review(argsOf('--comment', comment), repo, shellOf(connection));
+
+      expect(readFileSync(comment, 'utf8')).toContain(
+        [
+          '> [!WARNING]',
+          '> Schema `pubic` is in the `schemas` list of `bfloo/config.yaml`, but the migrations make no schema of that name, so nothing was compared for it. Correct the name in the list, or remove it.',
+          ''
         ].join('\n')
       );
     });
