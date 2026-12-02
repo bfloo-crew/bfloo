@@ -134,12 +134,12 @@ drops a column, from a real run (written over several lines here):
     "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "database": null,
-  "engine_version": "16.15",
+  "engine_version": "16.16",
   "submodules": false,
   "run": {
     "major_from": "default",
     "image": {
-      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
       "from": "pinned"
     },
@@ -265,7 +265,7 @@ The top-level fields:
 | `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)                                                       |
 | `head`           | object          | `ref` and `commit` of the head                                                                                                                             |
 | `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                                                               |
-| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`                                                            |
+| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.16`                                                            |
 | `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out                                                          |
 | `run`            | object          | How the run was made: where the major came from, the image, the database, the submodules that moved ([below](#how-the-run-was-made))                       |
 | `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                                                                            |
@@ -474,7 +474,7 @@ Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the
 tool's own table, with its `tool`).
 
 `engine_version` is the full version of the throwaway server the migrations were replayed on, as
-the server names it (`16.15`, a string), read before the team's commands ran, so a record says
+the server names it (`16.16`, a string), read before the team's commands ran, so a record says
 which server judged the change. It is a PostgreSQL version, as PostgreSQL is the only engine the
 Bfloo CLI works with today. The throwaway runs the major the replay is meant for: the
 database's own for `gate`; for `review`, the option, the config's `version` or the database's own,

@@ -37,7 +37,7 @@ export const MAX_TIME_LIMIT_MINUTES = Math.floor((2 ** 31 - 1) / MS_PER_MINUTE);
  */
 export const POSTGRES_IMAGES: Record<PostgresMajor, string> = {
   15: 'postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d',
-  16: 'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea',
+  16: 'postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d',
   17: 'postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73',
   18: 'postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71'
 };

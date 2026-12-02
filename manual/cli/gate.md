@@ -110,7 +110,7 @@ Otherwise it is `passed`. Warnings and notes are shown and never block.
 A `passed` gate speaks only for what was checked: the tables, columns, constraints, indexes and
 enum types of the structures it read. Every gate report says so in two lines in its footer, after
 a line that says which PostgreSQL the migrations were replayed on (`Replayed on PostgreSQL
-16.15.`, in full as the server names it, which the record holds as `engine_version`), and its
+16.16.`, in full as the server names it, which the record holds as `engine_version`), and its
 record holds both lists as `checked` and `not_checked`, whatever its outcome:
 `Checked: tables, columns, constraints, indexes and enum types.` and
 `Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.` A change to
@@ -276,7 +276,7 @@ bfloo gate · blocked · 1 danger is not accepted
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -315,7 +315,7 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -361,7 +361,7 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -855,12 +855,12 @@ here for reading:
     "commit": "cf11e7082c8b9fb65b639f0339ed95d1a4d4e6e1"
   },
   "database": "main",
-  "engine_version": "16.15",
+  "engine_version": "16.16",
   "submodules": false,
   "run": {
     "major_from": "database",
     "image": {
-      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
       "from": "pinned"
     },
@@ -970,7 +970,7 @@ here for reading:
 | `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                                                                                                                                                                                                       |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
-`engine_version` (the version the migrations were replayed on, as `16.15`), `submodules`
+`engine_version` (the version the migrations were replayed on, as `16.16`), `submodules`
 (whether the repository has git submodules the replay did not check out), `run` (how the gate was
 made: its `major_from` is always `database`, as the target decides the major; see
 [JSON output](json.md#how-the-run-was-made)), `schemas` (the schemas compared and not, from the
@@ -1021,7 +1021,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1095,7 +1095,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1129,7 +1129,7 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1162,7 +1162,7 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1195,7 +1195,7 @@ bfloo gate · passed · 1 danger accepted earlier
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1239,7 +1239,7 @@ bfloo gate · blocked · production has drifted from what main deploys
   Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main 7ecf845, give the commit deployed there with --deployed.
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 

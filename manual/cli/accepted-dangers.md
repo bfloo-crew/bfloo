@@ -157,7 +157,7 @@ bfloo review · failed · 1 danger blocks this pull request
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -196,7 +196,7 @@ bfloo review · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -224,7 +224,7 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -306,7 +306,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -360,7 +360,7 @@ bfloo review · failed · 1 danger blocks this pull request
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -438,7 +438,7 @@ bfloo review · passed · 1 danger accepted earlier
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
