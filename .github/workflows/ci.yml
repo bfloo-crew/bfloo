@@ -65,9 +65,14 @@ jobs:
 
       # Each check below still answers when one before it failed, so one run shows every problem
 
+      # GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.x, command injection when spawning batch files on
+      # Windows) is skipped until its fix is a week old, as bunfig.toml requires of every version:
+      # cross-spawn reaches the workspace only through ESLint, a development tool, never the bfloo
+      # binary, and the checks run on Linux. Drop the --ignore once cross-spawn 7.1.2 (published
+      # 2026-11-29) is in bun.lock, from 6 December 2026 (as of 2026-12-02)
       - name: No known high or critical vulnerability
         if: ${{ !cancelled() }}
-        run: bun audit --audit-level=high
+        run: bun audit --audit-level=high --ignore=GHSA-ghv9-86vm-4v8m
 
       # bunfig.toml holds a local install to it, but Dependabot regenerates bun.lock without
       # bunfig.toml, so the packages a bumped version pulls in could be minutes old
