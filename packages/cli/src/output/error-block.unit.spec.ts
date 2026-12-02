@@ -146,7 +146,7 @@ describe('errorBlock', () => {
   });
 
   test('wraps the closing line under its own start, not at the left edge', () => {
-    const url = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md';
+    const url = 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md';
     const lines = errorBlock({
       summary: ['x'],
       next: ['go.'],

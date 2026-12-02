@@ -114,7 +114,7 @@ The config for a project in a folder named `shop`, whose address is in `.env.loc
 ```yaml
 # bfloo's config: the project's databases, and where they run. It is committed with the code,
 # so it holds no secret: a password, or an address with one, is read from a variable.
-# Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+# Every option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 
 # Each database, by a name you choose: each environment below says how to reach it.
 databases:
@@ -316,7 +316,7 @@ bfloo init · dry run · would write bfloo/config.yaml
 
   │ # bfloo's config: the project's databases, and where they run. It is committed with the code,
   │ # so it holds no secret: a password, or an address with one, is read from a variable.
-  │ # Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  │ # Every option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
   │
   │ # Each database, by a name you choose: each environment below says how to reach it.
   │ databases:
@@ -433,7 +433,7 @@ bfloo init
 ✗ bfloo/config.yaml is here already
 
   Next: bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it.
-  https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 This goes to stderr, with exit 1. In a folder inside a project, the message says the folder

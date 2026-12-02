@@ -9,7 +9,7 @@ import { COMMENT_BANNERS, COMMENT_IMAGES } from './constants.ts';
 import type { CommentVerdict } from './types.ts';
 
 // Where a development build's images are read from
-const ROOT = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
+const ROOT = 'https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment';
 
 // Every verdict a banner shows
 const VERDICTS: CommentVerdict[] = ['passed', 'accepted', 'failed', 'not-run'];
@@ -38,7 +38,7 @@ describe('bannerMarkdown', () => {
 
   test('reads a release’s images at the tag of its version', () => {
     expect(bannerMarkdown('failed', '0.1.0')).toContain(
-      'https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg'
+      'https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed.svg'
     );
   });
 
@@ -64,7 +64,7 @@ describe('iconMarkdown', () => {
 
   test('writes a group’s title icon at its own size, with no alternative text', () => {
     expect(iconMarkdown('danger-title.svg', '0.1.0')).toBe(
-      '<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture>'
+      '<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture>'
     );
   });
 });

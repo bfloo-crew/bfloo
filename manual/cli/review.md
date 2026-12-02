@@ -88,7 +88,7 @@ the image with `--engine-image`:
   analytics   postgres:17-alpine
 
   Next: replay one database with --db <name>, or say the image with --engine-image.
-  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
@@ -228,7 +228,7 @@ pull request comment has the note too, as a line of "How it was run" under the d
 There is no such note with `--engine-image`, or when no database names an image:
 
 ```text
-• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 In the pull request comment, the two lines of "How it was run":
@@ -249,7 +249,7 @@ names each database with its major, and the two ways out:
   analytics   PostgreSQL 17
 
   Next: replay one database with --db <name>, or say the version with --engine-version.
-  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
@@ -264,7 +264,7 @@ The config says which schemas to compare, and a review has no default for it. Ru
 ✗ bfloo review needs bfloo/config.yaml: it says which schemas to compare
 
   Next: bfloo init writes one.
-  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 With `--json` it is a `no_project` problem whose message holds the same, the link included.
@@ -290,7 +290,7 @@ call (exit code `2`) before anything runs. It names each database with its list,
   analytics   app
 
   Next: replay one database with --db <name>.
-  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
@@ -325,7 +325,7 @@ with `--json`), quoting the names as written:
   migrations   ran at both commits
 
   Next: check the names of the schemas in bfloo/config.yaml, then run it again.
-  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 If only some of the names are missing, the review goes on and the record says which, in
@@ -344,7 +344,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
     – not compared (1)   app
 
   ⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.
-    https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+    https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 
   1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
@@ -399,7 +399,7 @@ its place and the text that puts it right, and the link to [every config option]
      │ version: 17
 
   Next: put it right in bfloo/config.yaml.
-  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
 ```
 
 With `--json` the problems are the same document of `config` problems every command prints (one for
@@ -568,19 +568,19 @@ https://github.com/acme/shop`:
 
 ````text
 <!-- bfloo:review -->
-<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
 **Failed:** 1 danger blocks this pull request.
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
+### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
 <details>
 <summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
@@ -597,15 +597,15 @@ dangers:
 
 </details>
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/note-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Note
+### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/note-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Note
 
 #### Changes to `public` schema
 
-1. Index **`users_email_idx`** on `users` added: writes to `users` wait while it is built, unless it is built CONCURRENTLY. [`index-added`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added)
+1. Index **`users_email_idx`** on `users` added: writes to `users` wait while it is built, unless it is built CONCURRENTLY. [`index-added`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#index-added)
 
 ---
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/added-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Added
+### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/added-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Added
 
 #### Changes to `public` schema
 
@@ -760,7 +760,7 @@ with its index `users_email_idx` and its foreign key …``), never as an item of
 - Then, after a failed review, the next step, with the entries to copy folded away under it:
 
   ```text
-  **Next:** fix the danger, or accept it by adding this entry to `bfloo/accepted-dangers.yaml` ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+  **Next:** fix the danger, or accept it by adding this entry to `bfloo/accepted-dangers.yaml` ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
   ```
 
   The step counts the dangers no entry accepts (`these entries` for several; `creating
@@ -901,11 +901,11 @@ that failed at the head, run with the same options as above:
 
 ````text
 <!-- bfloo:review -->
-<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
 
 **Could not review:** the migrate command failed at the head commit, [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256).
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
 - Command: `npx prisma migrate deploy`
 - Ended: exit code 1
@@ -1103,7 +1103,7 @@ that drops one column, formatted here for reading:
       ],
       "facts": { "type": "text", "virtual": false },
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
+      "docs": "https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped",
       "accepted": null
     }
   ],
@@ -1189,8 +1189,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1241,8 +1241,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1287,7 +1287,7 @@ bfloo review · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1322,7 +1322,7 @@ bfloo review · passed · 1 danger accepted earlier
   │                      the entry is older than this pull request: check that its reason still holds
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1486,7 +1486,7 @@ bfloo review --base main --migrate 'true'
   ended     exit code 0 at both
 
   Next: check that the command runs your migrations on the database in DATABASE_URL.
-  See what a migrate command must do: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md
+  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md
 ```
 
 The command ran at both commits and ended with exit code 0, but left the schemas compared with no
@@ -1753,7 +1753,7 @@ bfloo review --base main --migrate 'supabase migration up --db-url "$DATABASE_UR
   it up in a step before the Action):
 
   ```yaml
-  - uses: Bfloo-App/bfloo@v0.1.0
+  - uses: bfloo-crew/bfloo@v0.1.0
     with:
       migrate: supabase migration up --db-url "$DATABASE_URL"
   ```

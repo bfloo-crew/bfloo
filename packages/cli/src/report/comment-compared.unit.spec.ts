@@ -16,10 +16,10 @@ const RECORD = recordOf({
 
 // The compared icon a development build writes
 const ICON =
-  '<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture>';
+  '<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture>';
 
 // The repository the links are to
-const REPOSITORY = 'https://github.com/Bfloo-App/bfloo';
+const REPOSITORY = 'https://github.com/bfloo-crew/bfloo';
 
 describe('comparedMarkdown', () => {
   test('names the two branches as links to them on GitHub', () => {
@@ -118,14 +118,14 @@ describe('comparedMarkdown', () => {
 
   test('reads the icon at the tag of a release', () => {
     expect(comparedMarkdown(RECORD, {}, '0.1.0')).toContain(
-      'https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg'
+      'https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg'
     );
   });
 });
 
 describe('REPOSITORY_URL', () => {
   test.each([
-    'https://github.com/Bfloo-App/bfloo',
+    'https://github.com/bfloo-crew/bfloo',
     'http://localhost:3000/owner/repo',
     'https://ghe.example.com/git/owner/repo.name_2'
   ])('takes %p', (url) => {

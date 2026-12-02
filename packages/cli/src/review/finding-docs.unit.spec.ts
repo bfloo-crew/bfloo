@@ -9,7 +9,7 @@ import { findingDocs } from './finding-docs.ts';
 describe('findingDocs', () => {
   test('is the findings page and the code as the anchor', () => {
     expect(findingDocs('column-dropped')).toBe(
-      'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped'
+      'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped'
     );
   });
 

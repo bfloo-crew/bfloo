@@ -15,7 +15,7 @@ const HEAD = 'f1e68391e4e1faeadc5401d6904163e463d49256';
 const BASE = '3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719';
 
 // The repository's address
-const REPOSITORY = 'https://github.com/Bfloo-App/bfloo';
+const REPOSITORY = 'https://github.com/bfloo-crew/bfloo';
 
 // The config's link at the head commit
 const CONFIG = `[\`bfloo/config.yaml\`](${REPOSITORY}/blob/${HEAD}/bfloo/config.yaml)`;

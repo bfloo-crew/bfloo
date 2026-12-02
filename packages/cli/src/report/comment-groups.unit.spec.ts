@@ -13,7 +13,7 @@ import type { CommentItem, CommentItems } from './comment-items.ts';
 import type { CommentGroup } from './types.ts';
 
 // The address a development build's title icons are read from
-const ICONS = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
+const ICONS = 'https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment';
 
 // A title as the comment writes it: the group's icon (no alternative text, the words say it), then the words
 function title(icon: string, words: string): string {

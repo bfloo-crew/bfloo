@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import { jobSummaryMarkdown, moreLine } from './comment-more.ts';
 
 // A run's address on GitHub
-const RUN = 'https://github.com/Bfloo-App/bfloo/actions/runs/123';
+const RUN = 'https://github.com/bfloo-crew/bfloo/actions/runs/123';
 
 describe('jobSummaryMarkdown', () => {
   test('is plain words when the run’s address is not known', () => {

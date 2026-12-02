@@ -7,7 +7,7 @@ import { urlLink } from './links.ts';
 import { render } from './terminal.ts';
 
 // The manual's page, a URL that may go in a hyperlink
-const URL = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md';
+const URL = 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md';
 
 describe('urlLink', () => {
   test('is a link whose text is the URL itself', () => {
