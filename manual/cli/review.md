@@ -350,7 +350,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
 
   + posts   table added
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
@@ -430,7 +430,7 @@ could not run still writes the comment, `--comment` and `--summary`, and no reco
   when the comment is short enough.
 - `--record` writes the review record as JSON, the same document `--json` prints, formatted with
   two spaces. It holds the PostgreSQL version the migrations were replayed on, as
-  `engine_version` (`16.15`), so a record says which server judged the change, and whether the
+  `engine_version` (`16.16`), so a record says which server judged the change, and whether the
   repository has git submodules the replay did not check out, as `submodules` (`true` or `false`).
   Its `run` says how the review was made: where the PostgreSQL major came from, the image the
   throwaway was started from with the digest Docker reported for it, whether the database was
@@ -466,7 +466,7 @@ Under it:
   [Findings](findings.md), which tells what each code means and the safe way to write the step.
 - The footer, in groups a blank line apart, with no title over any, in this order:
   - which PostgreSQL the migrations were replayed on, in full as the server names it
-    (`Replayed on PostgreSQL 16.15.`, and when the major was not the default, where it came from:
+    (`Replayed on PostgreSQL 16.16.`, and when the major was not the default, where it came from:
     `Replayed on PostgreSQL 17.4 (--engine-version).`, `(bfloo/config.yaml)` or
     `(BFLOO_REPLAY_DATABASE_URL)`), and above it, in a repository with git submodules, one more
     line:
@@ -633,7 +633,7 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 </details>
 
 <details>
-<summary>What was checked: 1 of 1 schema, on PostgreSQL 16.15</summary>
+<summary>What was checked: 1 of 1 schema, on PostgreSQL 16.16</summary>
 
 #### 1 schema compared
 
@@ -667,8 +667,8 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 
 #### How it was run
 
-- PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- PostgreSQL 16.16, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
 - Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
 - Bfloo CLI 0.1.0
@@ -1029,12 +1029,12 @@ that drops one column, formatted here for reading:
     "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "database": null,
-  "engine_version": "16.15",
+  "engine_version": "16.16",
   "submodules": false,
   "run": {
     "major_from": "default",
     "image": {
-      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
       "from": "pinned"
     },
@@ -1192,7 +1192,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1244,7 +1244,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1289,7 +1289,7 @@ bfloo review · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1324,7 +1324,7 @@ bfloo review · passed · 1 danger accepted earlier
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1351,7 +1351,7 @@ bfloo review · passed · no changes found in what was checked
 
   0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1380,7 +1380,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
 
   + posts   table added
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
@@ -1674,7 +1674,7 @@ Docker missing, with no `BFLOO_REPLAY_DATABASE_URL` set:
 ✗ bfloo review could not be made: the throwaway PostgreSQL could not be started
 
   why     there is no docker on the PATH
-  image   postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+  image   postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
 
   Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.
 ```

@@ -236,7 +236,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
@@ -326,7 +326,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 </details>
 
 <details>
-<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.16</summary>
 
 #### 1 schema compared
 
@@ -360,8 +360,8 @@ ALTER TABLE public.users DROP COLUMN nickname;
 
 #### How it was run
 
-- PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- PostgreSQL 16.16, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in `bfloo/config.yaml`
 - Commits `6987068` and `6791f70`
 - Bfloo CLI 0.1.0
@@ -393,12 +393,12 @@ the schemas, the tables left out, what was and was not checked, and how the revi
     "commit": "6987068b9485941f22886f378753df41aad8fd90"
   },
   "database": null,
-  "engine_version": "16.15",
+  "engine_version": "16.16",
   "submodules": false,
   "run": {
     "major_from": "default",
     "image": {
-      "name": "postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea",
+      "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
       "from": "pinned"
     },
@@ -510,7 +510,7 @@ bfloo env · all set · local reads 1 variable
 bfloo ping · reached · the database reached
 
   local
-  └─ ✓ shop   PostgreSQL 16.15   localhost:54329/shop   postgres (superuser)   no TLS, this machine
+  └─ ✓ shop   PostgreSQL 16.16   localhost:54329/shop   postgres (superuser)   no TLS, this machine
 ```
 
 Run the gate. `--env` names the environment in the config, and `--deployed` the commit deployed to
@@ -551,7 +551,7 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
@@ -586,7 +586,7 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
-  Replayed on PostgreSQL 16.15.
+  Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.

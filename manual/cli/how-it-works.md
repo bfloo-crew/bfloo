@@ -17,13 +17,13 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    compared). It refuses to replay on a database that does, because your migrations would run on
    someone's data, and names every table it found. A table in another schema, such as one a
    platform keeps for itself, is not looked for: the guard covers the schemas compared only. It
-   also reads the server's version, in full (`16.15`), before any of your commands runs, and
+   also reads the server's version, in full (`16.16`), before any of your commands runs, and
    refuses a major version other than the one the replay is meant for: the database's own for
    `bfloo gate`; for `bfloo review`, the one `--engine-version`, the config's `version` or the
    database given names, else 16
    ([which major a review replays on](review.md#which-postgresql-major-it-replays-on)), so a change
    is judged by the PostgreSQL it will meet. The version is shown in
-   the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `engine_version`.
+   the report (`Replayed on PostgreSQL 16.16.`) and kept in the record as `engine_version`.
 3. It checks out that commit and the head in two temporary git worktrees, so your working folder is
    not touched. The worktrees hold the repository's own files only: git submodules are not checked
    out, so a migration inside one is not run, and the report says so when a commit has any
@@ -106,7 +106,7 @@ them as `checked` and `not_checked`, each a list of names that do not change
 and leaves no table out ends:
 
 ```text
-Replayed on PostgreSQL 16.15.
+Replayed on PostgreSQL 16.16.
 
 Checked: tables, columns, constraints, indexes and enum types.
 Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.

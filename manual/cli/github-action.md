@@ -112,7 +112,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 </details>
 
 <details>
-<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.16</summary>
 
 #### 1 schema compared
 
@@ -146,8 +146,8 @@ ALTER TABLE public.users DROP COLUMN nickname;
 
 #### How it was run
 
-- PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- PostgreSQL 16.16, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
 - Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
 - Bfloo CLI 0.1.0
@@ -208,7 +208,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 </details>
 
 <details>
-<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.15</summary>
+<summary>What was checked: 1 of 2 schemas, on PostgreSQL 16.16</summary>
 
 #### 1 schema compared
 
@@ -242,8 +242,8 @@ ALTER TABLE public.users DROP COLUMN nickname;
 
 #### How it was run
 
-- PostgreSQL 16.15, the Bfloo CLI's default
-- Image `postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`, the image the Bfloo CLI pins
+- PostgreSQL 16.16, the Bfloo CLI's default
+- Image `postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in [`bfloo/config.yaml`](https://github.com/acme/shop/blob/f1e68391e4e1faeadc5401d6904163e463d49256/bfloo/config.yaml)
 - Commits [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256), the tip of `drop-nickname`, and [`3fddeb1`](https://github.com/acme/shop/commit/3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719), where it branched off `main`
 - Bfloo CLI 0.1.0

@@ -113,7 +113,7 @@ describe('manual/cli/how-it-works.md', () => {
   });
 
   test('shows the line that names the PostgreSQL the migrations were replayed on, as the code words it, before them, a blank line apart', () => {
-    const replayed = plain(replayedWords('16.15'));
+    const replayed = plain(replayedWords('16.16'));
 
     expect(page).toContain(`\n${replayed}\n\n${plain(checkedWords())}\n`);
     expect(page).toMatch(/`engine_version`/);
