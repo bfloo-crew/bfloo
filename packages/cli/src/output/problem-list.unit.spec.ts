@@ -46,7 +46,7 @@ function wrongLines(count: number): Problem[] {
 }
 
 describe('renderProblems', () => {
-  test('draws the owner’s mockup: heading, numbered problems, the fix, the next step', () => {
+  test('draws the designed layout: heading, numbered problems, the fix, the next step', () => {
     const text = render(renderProblems('bfloo/config.yaml', [UNKNOWN, PORT], DOCS), 0);
 
     expect(text).toBe(

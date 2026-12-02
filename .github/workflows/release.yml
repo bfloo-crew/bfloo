@@ -11,8 +11,8 @@
 # makes the release from the files the verify jobs ran (and the plan's notes). `publish` is the
 # only job that can write, and it holds no code of this repository and runs no install: it
 # downloads, compares, and calls `gh`.
-# `verify-install` installs the release anonymously from its real address, once the repository is
-# public (it is private as of 2026-11-30, and the job is skipped then).
+# `verify-install` installs the release anonymously from its real address, with no token. It runs
+# only where the repository is public, and is skipped on a private copy.
 #
 # The checks in this file are conveniences and not controls: whoever can change this file can
 # change them. What controls a release is outside it, in the repository's tag ruleset, the
@@ -373,7 +373,7 @@ jobs:
     needs: [plan, build, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The environment holds the tag policy, and once the repository is public a reviewer
+    # The environment holds the tag policy and the maintainer who must approve each publish
     environment: release
     # The only job that can write. It checks out nothing and installs nothing: its only action is
     # the download, and what it publishes is what the verify jobs ran
@@ -446,7 +446,7 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "$flag"
 
   # Installs the published release as a stranger would, from its real address with no token, on
-  # Linux and macOS. It needs the repository to be public, so it is skipped while it is private
+  # Linux and macOS. It needs the repository to be public, so it is skipped on a private copy
   verify-install:
     name: Install the release (${{ matrix.runner }})
     if: ${{ !github.event.repository.private }}

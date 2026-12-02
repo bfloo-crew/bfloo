@@ -34,7 +34,7 @@ const SIMPLE: RunProblem = {
 };
 
 describe('refusal as text', () => {
-  test('draws the owner’s mockup: summary, fields, the end of the output, one next step', () => {
+  test('draws the designed layout: summary, fields, the end of the output, one next step', () => {
     const outcome = refusal('replay_failed', [FAILED], 'text', 'review');
 
     expect(outcome.exitCode).toBe(4);

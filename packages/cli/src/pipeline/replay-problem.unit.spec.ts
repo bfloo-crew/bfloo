@@ -37,7 +37,7 @@ function fieldsOf(problem: ReturnType<typeof replayProblemOf>): string[][] {
 }
 
 describe('replayProblemOf: a command that failed', () => {
-  test('says the owner’s mockup: the command, the commit as hash and name, how it ended', () => {
+  test('says what the designed layout holds: the command, the commit as hash and name, how it ended', () => {
     const problem = replayProblemOf(failed(), NAMES);
 
     expect(plain(problem.what)).toBe('the migrate command failed at the base commit');

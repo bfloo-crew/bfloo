@@ -329,8 +329,8 @@ adds; and the replay runs as the image's `postgres` role, which is no superuser 
   after the run, with the variable that runs it, under a line that counts it ("1 opt-in suite
   skipped"), and notes it for `verify`'s Tests line. A skipped opt-in suite is no failure, in CI
   or at home.
-- **CI never runs it**: the image is large, and pulling it on every pull request is billed time
-  for one spec. CI proves the same paths on the plain image instead, on PostgreSQL 15 to 18: the
+- **CI never runs it**: the image is large, and pulling it on every pull request is time spent on
+  one spec. CI proves the same paths on the plain image instead, on PostgreSQL 15 to 18: the
   review command's integration spec makes an `auth` schema with `users` and `uid()` by hand, and
   an `extensions` schema, and replays the same migrations (`test/supabase.fixtures.ts` holds
   them, for both specs). What only the real image can show, that its roles and schemas are as the

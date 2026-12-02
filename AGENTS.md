@@ -1,5 +1,14 @@
 # Working in this repository
 
+## Working on an issue
+
+If you are an AI agent working on an issue or a pull request of this repository, the rules are in
+`CONTRIBUTING.md`: "Working with AI tools" for what an agent may do and who answers for it, and
+"Finding work" for which cards are open and how to take one. Read both first and follow them. This
+file does not repeat them.
+
+## About the repository
+
 A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packages, in `packages/`:
 
 - `cli`: the CLI, one area of `src/` per concern.

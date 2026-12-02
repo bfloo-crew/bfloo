@@ -6,7 +6,7 @@
 # its first run opened two pull requests). It regenerates bun.lock without bunfig.toml, so CI checks
 # the age of every package version a pull request adds.
 #
-# Each pull request Dependabot opens runs CI, on billed minutes while the repository is private.
+# Each pull request Dependabot opens runs CI like any other pull request.
 version: 2
 
 updates:

@@ -2,3 +2,15 @@
 # touches. A request only, not a requirement: main's ruleset needs no approval (as of 2026-10-16,
 # with one maintainer, who can't approve their own pull request)
 * @RepoRover
+
+# A pull request that changes these changes what contributors, agents and checks obey. Listed
+# one by one although the catch-all names the same owner today, so the owner stays explicit when
+# the catch-all changes. Later lines win; a path with a leading slash is from the root.
+/AGENTS.md @RepoRover
+/CLAUDE.md @RepoRover
+/CONTRIBUTING.md @RepoRover
+/CODE_OF_CONDUCT.md @RepoRover
+/SECURITY.md @RepoRover
+/SUPPORT.md @RepoRover
+/.github/ @RepoRover
+/.husky/ @RepoRover

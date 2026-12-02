@@ -1,18 +1,70 @@
 # Contributing
 
-Thanks for helping with Bfloo. This page covers issues, what you need, how a change gets in, the
-checks it passes, and the sign-off every commit carries.
+Thanks for helping with Bfloo. This page covers where to ask, issues, how to find work, what you
+need, how a change gets in, the checks it passes, the sign-off every commit carries, how to work
+with AI tools, and who maintains the project and how fast they reply.
+
+## Where to ask
+
+- **A question or an idea:** [GitHub Discussions](https://github.com/Bfloo-App/bfloo/discussions),
+  in **Q&A** for a question and **Ideas** for an idea. A question is not a bug, and an idea is not
+  yet work to do: Discussions is where either gets talked through, and an idea a maintainer agrees
+  with becomes an issue.
+- **A bug, a feature request with the problem it solves, or work that has been agreed:** an issue,
+  from one of the forms.
+- **A security problem:** never an issue, a discussion or a pull request: see
+  [SECURITY.md](SECURITY.md).
+
+[SUPPORT.md](SUPPORT.md) says the same for someone who only uses the Bfloo CLI.
 
 ## Issues
 
-A bug or an idea starts as an issue, from one of the forms: they ask for what's needed to act on
-it, such as a way to reproduce a bug. A security problem never goes in an issue: see
-[SECURITY.md](SECURITY.md).
+An issue is for a bug, a feature request, or agreed work. It starts from one of the forms, which
+ask for what's needed to act on it, such as a way to reproduce a bug or the problem a feature would
+solve. If you aren't sure whether something is a bug, or an idea is still taking shape, ask in
+Discussions first.
 
-Labels show where an issue stands. `needs triage` means no maintainer has looked yet;
-`needs reproduction` means it can't move until someone can reproduce it; `good first issue` and
-`help wanted` mark work that's open to anyone. You don't need to ask before taking one: say in a
-comment that you're on it, and open a draft pull request early.
+## Finding work
+
+The work of the Bfloo CLI is on one public board, the
+[Bfloo roadmap](https://github.com/orgs/Bfloo-App/projects/18). Each card is an issue, and its
+column says where it stands: Backlog, Planning, Ready, In progress, In review, Done.
+
+The board has these views:
+
+- **Board:** the whole kanban.
+- **Current sprint:** what the maintainers plan to work on this week. A sprint is one week, Monday
+  to Sunday, and a sprint is a plan, not a promise.
+- **Roadmap:** the cards over time.
+- **Contribute:** open cards labelled `help wanted` or `good first issue` that nobody is assigned
+  to. Start here.
+- **Triage:** new cards no maintainer has looked at.
+- **My items:** the cards assigned to you.
+- **Recently shipped:** what has just gone out.
+- **All cards:** everything, filterable.
+
+Labels show where an issue stands:
+
+- `help wanted`: the plan is agreed and nobody is on it. Take it.
+- `good first issue`: small and safe, kept for people who are learning the project. AI agents do
+  not take these (see Working with AI tools).
+- `needs decision`: a maintainer must agree its plan or settle its decisions before anyone builds
+  it. Join the conversation on the card, but don't start the code.
+- `needs triage`: new, and no maintainer has looked at it yet.
+- `needs reproduction`: it can't move until someone can reproduce it.
+- `blocked`: it waits on something else.
+- `breaking`: it changes something users rely on.
+- `bug`, `enhancement`, `documentation`, `dependencies`: what kind of change it is.
+- `question`: a question rather than a change.
+- `duplicate`: already reported elsewhere.
+- `wontfix`: not planned.
+- `ai-needs-explanation` and `ai-guidelines-not-met`: see Working with AI tools.
+
+**Taking a card.** Comment on the issue that you are on it, and a maintainer assigns it to you.
+Then open a draft pull request early, so others can see the work is moving and a maintainer can
+steer it before much is written. A claim that has been idle for 14 days lapses, and the card is
+open to others again: if you still want it, say so in a comment. A card with neither `help wanted`
+nor `good first issue` isn't open yet: ask on the card first.
 
 ## What you need
 
@@ -46,7 +98,8 @@ comment that you're on it, and open a draft pull request early.
 ## Making a change
 
 A small fix, such as a typo or a clear bug, can go straight to a pull request. For anything bigger,
-open an issue first, so the approach is agreed before you spend time on the code.
+take an issue that is open (see Finding work) or open one first, so the approach is agreed before
+you spend time on the code.
 
 1. Branch from `main`, named `<type>/<topic>` after the commit type of the change:
    `fix/hook-paths`, `docs/contributing`. A branch in your own fork can have any name.
@@ -180,7 +233,8 @@ only, `test`, `build` the build or packaging, `ci`, `chore` upkeep, `deps` depen
 Every commit you make with `git commit` is signed off under the
 [Developer Certificate of Origin](https://developercertificate.org/) (DCO): by adding a
 `Signed-off-by` line, you certify that you wrote the change, or otherwise have the right to submit
-it under this project's licence. There is no separate agreement to sign.
+it under this project's licence. There is no separate agreement to sign. The line covers the whole
+change, including any part a tool wrote (see Working with AI tools).
 
 ```bash
 git commit -s
@@ -193,6 +247,44 @@ of a branch. The commit hook lets a message whose subject starts with `Merge`, `
 `Initial commit` through without one, as Git writes those itself. CI looks closer: a `Merge`
 subject passes only on a real merge, and a `Revert` one only with the `This reverts commit` line
 `git revert` writes. A pull request Dependabot opens needs no sign-off.
+
+## Working with AI tools
+
+You may use AI tools to help with a contribution. The maintainers build the Bfloo CLI with them too,
+and the rules below apply to everyone, maintainers included. They come down to one thing: behind
+every contribution is a person who understands it and answers for it.
+
+- **You are the author.** You answer for every line of your contribution, whoever or whatever
+  drafted it. Your `Signed-off-by` certifies the whole change, including any part a tool produced.
+- **Understand it.** You must be able to explain the change in your own words: what it does, and
+  why it is made this way. If you can't, the contribution stays open, labelled
+  `ai-needs-explanation`, until you do.
+- **Text a tool drafted is fine once it is yours.** A description or a reply that a tool wrote can
+  be posted after you have read it, checked that it is true and decided that you stand behind it.
+- **Saying a tool helped is welcome, not required.** There is no section for it in the pull
+  request template and no trailer to add.
+- **No unattended agents.** An agent may work only while a person directs and reviews it, and
+  nothing it writes is posted without that person. An agent working in a maintainer's session at
+  the maintainer's direction is attended. An agent never adds a `Signed-off-by` for someone who has
+  not read the change, never invents a git identity, and adds no `Co-authored-by` line that names a
+  tool.
+- **Agents take only `help wanted` cards.** Never a `good first issue`, which is kept for people
+  learning the project, and never a card labelled `needs decision` or `needs triage`. The claim
+  works as for anyone (see Finding work): a comment first, then wait to be assigned. One pull
+  request per card, and an agent never ticks or edits a card's "Maintainer checklist", which is
+  for the maintainers.
+
+A maintainer may close a contribution that does not meet these rules. When it is only a matter of
+an explanation, it is labelled `ai-needs-explanation` and stays open. Otherwise it is labelled
+`ai-guidelines-not-met` and closed, with a reply that says why.
+
+## Maintainers and response times
+
+There is currently one maintainer, [@RepoRover](https://github.com/RepoRover), and more may join.
+A maintainer gives a first reply to a new issue or pull request within a week. The reply may be a
+question, a label or a no, and a first reply is not a promise to merge. Sprints plan the week, they
+don't promise it (see Finding work). If a week has gone by without a reply, a comment on the issue
+or pull request is welcome.
 
 ## Licence
 
