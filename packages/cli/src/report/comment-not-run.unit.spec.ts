@@ -11,7 +11,7 @@ import { notRunComment, type NotRunProblem } from './comment-not-run.ts';
 import { COMMENT_MARKER, COMMENT_MAX_CHARS } from './constants.ts';
 
 // Where a development build's images are read from
-const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
+const IMAGES = 'https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment';
 
 // The banner of a review that could not run, as the comment writes it
 const BANNER = `<picture><source media="(max-width: 1219px)" srcset="${IMAGES}/banner-not-run-narrow.svg" width="280" height="48"><img src="${IMAGES}/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>`;
@@ -280,7 +280,7 @@ describe('notRunComment, what a person’s or a tool’s words can do', () => {
     const comment = notRunComment(FAILED, { base: BASE, head: HEAD }, NAMES, '0.1.0');
 
     expect(comment).toContain(
-      'https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run.svg'
+      'https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-not-run.svg'
     );
   });
 

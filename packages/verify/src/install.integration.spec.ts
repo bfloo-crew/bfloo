@@ -44,7 +44,7 @@ const VERSION = '1.2.3';
 const OLD_PROGRAM = '#!/bin/sh\necho old\n';
 
 // GitHub's address of the releases, which the script uses when BFLOO_INSTALL_BASE_URL is unset
-const GITHUB = 'https://github.com/Bfloo-App/bfloo/releases';
+const GITHUB = 'https://github.com/bfloo-crew/bfloo/releases';
 
 // The flags every download is made with, as the stand-in `curl` logs them, for a protocol: `-q`
 // first, so curl reads no `~/.curlrc`

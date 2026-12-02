@@ -198,7 +198,7 @@ describe('renderProblems', () => {
   });
 
   test('wraps the link line at a narrow width with its continuation at the indent of `See`', () => {
-    const url = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md';
+    const url = 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md';
     const text = render(renderProblems('x', [BRACKET], { ...DOCS, url }), 0, 40);
     const last = text.trimEnd().split('\n');
     const start = last.findIndex((line) => line.startsWith('  See every'));

@@ -58,7 +58,7 @@ function codeLink(code: string): string {
 }
 
 // Where a development build's images are read from, which the tests' build is
-const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
+const IMAGES = 'https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment';
 
 // The banner of a verdict in the comment, a narrow file and a wide one
 function bannerOf(name: 'passed' | 'accepted' | 'failed' | 'not-run', alt: string): string {
@@ -599,7 +599,7 @@ describePostgres("the run's server", () => {
           '--base-branch',
           'main',
           '--repository-url',
-          'https://github.com/Bfloo-App/bfloo/',
+          'https://github.com/bfloo-crew/bfloo/',
           '--comment',
           comment
         ),
@@ -610,8 +610,8 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(0);
       expect(readFileSync(comment, 'utf8')).toContain(
         `${comparedOf(
-          '[`feat/add-posts`](https://github.com/Bfloo-App/bfloo/tree/feat/add-posts)',
-          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+          '[`feat/add-posts`](https://github.com/bfloo-crew/bfloo/tree/feat/add-posts)',
+          '[`main`](https://github.com/bfloo-crew/bfloo/tree/main)'
         )}\n`
       );
     });
@@ -622,15 +622,15 @@ describePostgres("the run's server", () => {
       const comment = join(tempFolder(), 'comment.md');
 
       await review(
-        argsOf('--repository-url', 'https://github.com/Bfloo-App/bfloo', '--comment', comment),
+        argsOf('--repository-url', 'https://github.com/bfloo-crew/bfloo', '--comment', comment),
         repo,
         shellOf(connection)
       );
 
       expect(readFileSync(comment, 'utf8')).toContain(
         `${comparedOf(
-          `[\`${shortOf(repo, 'HEAD')}\`](https://github.com/Bfloo-App/bfloo/commit/${commitOf(repo, 'HEAD')})`,
-          `[\`${shortOf(repo, 'main~1')}\`](https://github.com/Bfloo-App/bfloo/commit/${commitOf(repo, 'main~1')})`
+          `[\`${shortOf(repo, 'HEAD')}\`](https://github.com/bfloo-crew/bfloo/commit/${commitOf(repo, 'HEAD')})`,
+          `[\`${shortOf(repo, 'main~1')}\`](https://github.com/bfloo-crew/bfloo/commit/${commitOf(repo, 'main~1')})`
         )}\n`
       );
     });

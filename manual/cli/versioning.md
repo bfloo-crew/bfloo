@@ -3,7 +3,7 @@
 The Bfloo CLI's version is three numbers, `0.1.0`. While the first number is `0`, the CLI is young:
 this page says which of what you rely on stays the same from one release to the next, which may
 change in any release, and how to pin the release you have tried. Each release's changes are in the
-[changelog](https://github.com/Bfloo-App/bfloo/blob/main/CHANGELOG.md).
+[changelog](https://github.com/bfloo-crew/bfloo/blob/main/CHANGELOG.md).
 
 ## What stays within 0.x
 
@@ -43,7 +43,7 @@ Name the release you have tried, so that an update never reaches you by surprise
 - **The CLI.** Install a release with its tag, from the install script of that same release:
 
   ```bash
-  curl -fsSL https://github.com/Bfloo-App/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+  curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
   ```
 
   The plain install command takes the newest release, which is never a release candidate
@@ -52,7 +52,7 @@ Name the release you have tried, so that an update never reaches you by surprise
 - **The GitHub Action.** Name the release in `uses:`:
 
   ```yaml
-  - uses: Bfloo-App/bfloo@v0.1.0
+  - uses: bfloo-crew/bfloo@v0.1.0
   ```
 
   A release's tag never moves once the release is published, so a pinned tag is as safe as a

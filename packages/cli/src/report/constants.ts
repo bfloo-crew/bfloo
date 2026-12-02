@@ -106,7 +106,7 @@ export const COMMENT_MARKS: Record<MarkName, string> = {
  * The repository's raw address on GitHub (as of 2026-11-30), before the ref the comment's images
  * are read at.
  */
-export const COMMENT_IMAGES_ROOT = 'https://raw.githubusercontent.com/Bfloo-App/bfloo';
+export const COMMENT_IMAGES_ROOT = 'https://raw.githubusercontent.com/bfloo-crew/bfloo';
 
 /** The folder of the repository, from its root, that holds the comment's image files. */
 export const COMMENT_IMAGES_FOLDER = 'assets/comment';

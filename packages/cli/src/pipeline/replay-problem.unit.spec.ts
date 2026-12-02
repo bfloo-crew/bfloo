@@ -423,7 +423,7 @@ describe('noTablesProblem', () => {
   test('links the page that tells what a migrate command must do', () => {
     expect(noTablesProblem(NO_TABLES).see).toEqual({
       see: 'See what a migrate command must do:',
-      url: 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md'
+      url: 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md'
     });
   });
 

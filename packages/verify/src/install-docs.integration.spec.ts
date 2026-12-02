@@ -40,7 +40,7 @@ const FLOORS = RELEASE_TARGETS.flatMap(({ glibcFloor }) =>
 // The tag and file of each `curl -fsSLO` line of the page's by-hand steps
 const FETCHES = BASH_LINES.flatMap((line) => {
   const found =
-    /^curl -fsSLO https:\/\/github\.com\/Bfloo-App\/bfloo\/releases\/download\/(v\d+\.\d+\.\d+)\/(\S+)$/.exec(
+    /^curl -fsSLO https:\/\/github\.com\/bfloo-crew\/bfloo\/releases\/download\/(v\d+\.\d+\.\d+)\/(\S+)$/.exec(
       line
     );
   return found ? [{ tag: found[1], file: found[2] }] : [];
@@ -50,7 +50,7 @@ const FETCHES = BASH_LINES.flatMap((line) => {
 // by `--version`
 const PINS = BASH_LINES.flatMap(
   (line) =>
-    /^curl -fsSL https:\/\/github\.com\/Bfloo-App\/bfloo\/releases\/download\/(v\S+)\/install\.sh \| sh -s -- --version (v\S+)$/
+    /^curl -fsSL https:\/\/github\.com\/bfloo-crew\/bfloo\/releases\/download\/(v\S+)\/install\.sh \| sh -s -- --version (v\S+)$/
       .exec(line)
       ?.slice(1) ?? []
 );
@@ -124,7 +124,7 @@ describe('the install page', () => {
     // The workflow puts install.sh in the release, so this address serves it
     expect(workflow).toContain('cp install.sh release/install.sh');
     expect(BASH_LINES).toContain(
-      'curl -fsSL https://github.com/Bfloo-App/bfloo/releases/latest/download/install.sh | sh'
+      'curl -fsSL https://github.com/bfloo-crew/bfloo/releases/latest/download/install.sh | sh'
     );
   });
 

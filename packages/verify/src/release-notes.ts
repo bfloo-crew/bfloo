@@ -6,7 +6,7 @@ import type { ReleaseTag } from './release-tag.ts';
 
 // The repository's address on GitHub, the one place it is written in this package (the CLI's
 // manual links and install.sh hold it too, which this package can't import)
-const REPOSITORY = 'https://github.com/Bfloo-App/bfloo';
+const REPOSITORY = 'https://github.com/bfloo-crew/bfloo';
 
 // The date a changelog heading may carry after the version: ` - 2026-12-01`
 const HEADING_DATE = / - \d{4}-\d{2}-\d{2}$/;

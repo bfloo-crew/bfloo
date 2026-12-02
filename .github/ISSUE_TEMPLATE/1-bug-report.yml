@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. Please search the open issues first: a 👍 on an existing one helps more than a duplicate. A security problem doesn't belong here: see the [security policy](https://github.com/Bfloo-App/bfloo/security/policy) instead.
+        Thanks for taking the time. Please search the open issues first: a 👍 on an existing one helps more than a duplicate. A security problem doesn't belong here: see the [security policy](https://github.com/bfloo-crew/bfloo/security/policy) instead.
 
   - type: textarea
     id: what-happened

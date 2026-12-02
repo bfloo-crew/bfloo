@@ -214,7 +214,7 @@ const MARKER = '<!-- bfloo:review -->';
 // hands it on to the steps that write the comment (`BANNER`) when the Action is not used at a
 // release's tag, and as the CLI's development build writes it
 const NOT_RUN_BANNER =
-  '<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>';
+  '<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>';
 
 describe('Read the release the Action is at', () => {
   const step = stepNamed('Read the release the Action is at');
@@ -239,7 +239,7 @@ describe('Read the release the Action is at', () => {
     ['v1.2.3-rc.12', '1.2.3-rc.12']
   ])('links the banner at the tag %s, as the CLI of that release does', (ref, version) => {
     expect(bannerFor(ref)).toBe(bannerMarkdown('not-run', version));
-    expect(bannerFor(ref)).toContain(`/Bfloo-App/bfloo/${ref}/assets/comment/`);
+    expect(bannerFor(ref)).toContain(`/bfloo-crew/bfloo/${ref}/assets/comment/`);
   });
 
   test.each([

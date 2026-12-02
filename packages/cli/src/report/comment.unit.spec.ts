@@ -38,7 +38,7 @@ import { commentOf } from './comment.ts';
 import { COMMENT_MAX_CHARS, SUMMARY_MAX_BYTES } from './constants.ts';
 
 // Where a development build's images are read from, which the fixtures' version makes
-const IMAGES = 'https://raw.githubusercontent.com/Bfloo-App/bfloo/main/assets/comment';
+const IMAGES = 'https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment';
 
 // The banner of a verdict as the comment writes it
 function banner(name: 'passed' | 'accepted' | 'failed', alt: string): string {
@@ -123,7 +123,7 @@ const OWN_TABLE: SnapshotLeftOut = { namespace: 'bfloo', name: 'runs', why: 'bfl
 const NAMES = {
   headBranch: 'step-2',
   baseBranch: 'main',
-  repositoryUrl: 'https://github.com/Bfloo-App/bfloo'
+  repositoryUrl: 'https://github.com/bfloo-crew/bfloo'
 };
 
 // The base of that pull request, where the head branched off it
@@ -133,10 +133,10 @@ const BASE = revision('main', '3fddeb138b6f1ffa4714bd3f1cdcf6549d6f4719');
 const HEAD = revision('step-2', 'f1e68391e4e1faeadc5401d6904163e463d49256');
 
 // The link to the config's file at the head commit, which "How it was run" names
-const CONFIG_LINK = `[\`bfloo/config.yaml\`](https://github.com/Bfloo-App/bfloo/blob/${HEAD.commit}/bfloo/config.yaml)`;
+const CONFIG_LINK = `[\`bfloo/config.yaml\`](https://github.com/bfloo-crew/bfloo/blob/${HEAD.commit}/bfloo/config.yaml)`;
 
 // The two commits "How it was run" names, as the pull request above gives them
-const COMMITS = `Commits [\`f1e6839\`](https://github.com/Bfloo-App/bfloo/commit/${HEAD.commit}), the tip of \`step-2\`, and [\`3fddeb1\`](https://github.com/Bfloo-App/bfloo/commit/${BASE.commit}), where it branched off \`main\``;
+const COMMITS = `Commits [\`f1e6839\`](https://github.com/bfloo-crew/bfloo/commit/${HEAD.commit}), the tip of \`step-2\`, and [\`3fddeb1\`](https://github.com/bfloo-crew/bfloo/commit/${BASE.commit}), where it branched off \`main\``;
 
 // The comment lines every Equivalent SQL starts its block with
 const SQL_NOTE = [
@@ -335,8 +335,8 @@ describe('commentOf', () => {
         '**Failed:** 2 dangers block this pull request.',
         '',
         compared(
-          '[`step-2`](https://github.com/Bfloo-App/bfloo/tree/step-2)',
-          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+          '[`step-2`](https://github.com/bfloo-crew/bfloo/tree/step-2)',
+          '[`main`](https://github.com/bfloo-crew/bfloo/tree/main)'
         ),
         '',
         '> [!WARNING]',
@@ -472,8 +472,8 @@ describe('commentOf', () => {
         '**Passed:** nothing destructive or risky found in tables, columns, constraints, indexes and enum types.',
         '',
         compared(
-          '[`step-2`](https://github.com/Bfloo-App/bfloo/tree/step-2)',
-          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+          '[`step-2`](https://github.com/bfloo-crew/bfloo/tree/step-2)',
+          '[`main`](https://github.com/bfloo-crew/bfloo/tree/main)'
         ),
         '',
         title('added', '1 Added'),
@@ -519,8 +519,8 @@ describe('commentOf', () => {
         '**Passed:** no change to the tables, columns, constraints, indexes and enum types compared.',
         '',
         compared(
-          '[`step-2`](https://github.com/Bfloo-App/bfloo/tree/step-2)',
-          '[`main`](https://github.com/Bfloo-App/bfloo/tree/main)'
+          '[`step-2`](https://github.com/bfloo-crew/bfloo/tree/step-2)',
+          '[`main`](https://github.com/bfloo-crew/bfloo/tree/main)'
         ),
         '',
         '---',
@@ -582,7 +582,7 @@ describe('commentOf', () => {
       );
 
       expect(failed.split('\n')[1]).toContain(
-        'https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg'
+        'https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed.svg'
       );
       expect(failed).toContain('/v0.1.0/assets/comment/compared.svg');
       expect(failed).toContain('/v0.1.0/assets/comment/danger-title.svg');
@@ -795,7 +795,7 @@ describe('commentOf', () => {
         }),
         NO_ACCEPTING,
         {},
-        { repositoryUrl: 'https://github.com/Bfloo-App/bfloo' }
+        { repositoryUrl: 'https://github.com/bfloo-crew/bfloo' }
       );
 
       expect(comment).toContain(`- PostgreSQL 17.12, from \`version\` in ${CONFIG_LINK}`);
@@ -835,11 +835,11 @@ describe('commentOf', () => {
         recordOf({ head: HEAD, run: { ...STARTED_RUN, majorFrom: 'config' } }),
         { ...NO_ACCEPTING, file: 'apps/api/bfloo/accepted-dangers.yaml' },
         {},
-        { repositoryUrl: 'https://github.com/Bfloo-App/bfloo' }
+        { repositoryUrl: 'https://github.com/bfloo-crew/bfloo' }
       );
 
       expect(comment).toContain(
-        `from \`version\` in [\`apps/api/bfloo/config.yaml\`](https://github.com/Bfloo-App/bfloo/blob/${HEAD.commit}/apps/api/bfloo/config.yaml)`
+        `from \`version\` in [\`apps/api/bfloo/config.yaml\`](https://github.com/bfloo-crew/bfloo/blob/${HEAD.commit}/apps/api/bfloo/config.yaml)`
       );
     });
 
@@ -1121,12 +1121,12 @@ describe('commentOf', () => {
           referenceOf(`column_with_a_long_name_${n}`, true)
         )
       });
-      const run = 'https://github.com/Bfloo-App/bfloo/actions/runs/42';
+      const run = 'https://github.com/bfloo-crew/bfloo/actions/runs/42';
       const linked = commentOf(record, NO_ACCEPTING, {}, {}, { script, runUrl: run });
       const plain = commentOf(record, NO_ACCEPTING, {}, {}, { script });
 
       expect(linked).toMatch(
-        /\n- and \d+ more, in \[this run's job summary\]\(https:\/\/github\.com\/Bfloo-App\/bfloo\/actions\/runs\/42\)\n/
+        /\n- and \d+ more, in \[this run's job summary\]\(https:\/\/github\.com\/bfloo-crew\/bfloo\/actions\/runs\/42\)\n/
       );
       expect(plain).toMatch(/\n- and \d+ more, in this run's job summary\n/);
       // A code block holds no link: the SQL's closing comment is plain words either way
@@ -1165,7 +1165,7 @@ describe('commentOf', () => {
         change: 0
       }));
       const record = recordOf({ changes: [added(0)] });
-      const run = 'https://github.com/Bfloo-App/bfloo/actions/runs/42';
+      const run = 'https://github.com/bfloo-crew/bfloo/actions/runs/42';
 
       test('cuts a summary over the limit, measured in bytes, and says “and N more” with no link', () => {
         const summary = commentOf(
