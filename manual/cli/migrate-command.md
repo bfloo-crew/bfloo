@@ -132,7 +132,7 @@ schemas; for `bfloo gate`, the base commit is the deployed commit), stops the ru
   ended     exit code 0 at both
 
   Next: check that the command runs your migrations on the database in DATABASE_URL.
-  See what a migrate command must do: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md
+  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md
 ```
 
 `bfloo gate` says the same, as `bfloo gate could not be made`, after it reads your target. The

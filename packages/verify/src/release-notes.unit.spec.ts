@@ -211,12 +211,12 @@ describe('releaseNotes', () => {
         '## Install',
         '',
         '```sh',
-        'curl -fsSL https://github.com/Bfloo-App/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0',
+        'curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0',
         '```',
         '',
         'The script checks the download against `SHA256SUMS`, a file of this release.',
         '',
-        'For the other ways to install, and how to check a download by hand, read [the install page](https://github.com/Bfloo-App/bfloo/blob/v0.2.0/manual/cli/install.md) as this release holds it.',
+        'For the other ways to install, and how to check a download by hand, read [the install page](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/install.md) as this release holds it.',
         ''
       ].join('\n')
     );
@@ -232,12 +232,12 @@ describe('releaseNotes', () => {
         '## Install',
         '',
         '```sh',
-        'curl -fsSL https://github.com/Bfloo-App/bfloo/releases/download/v0.2.0-rc.3/install.sh | sh -s -- --version v0.2.0-rc.3',
+        'curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0-rc.3/install.sh | sh -s -- --version v0.2.0-rc.3',
         '```',
         '',
         'The script checks the download against `SHA256SUMS`, a file of this release.',
         '',
-        'For the other ways to install, and how to check a download by hand, read [the install page](https://github.com/Bfloo-App/bfloo/blob/v0.2.0-rc.3/manual/cli/install.md) as this release holds it.',
+        'For the other ways to install, and how to check a download by hand, read [the install page](https://github.com/bfloo-crew/bfloo/blob/v0.2.0-rc.3/manual/cli/install.md) as this release holds it.',
         ''
       ].join('\n')
     );

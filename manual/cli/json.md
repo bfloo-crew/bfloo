@@ -220,7 +220,7 @@ drops a column, from a real run (written over several lines here):
         "virtual": false
       },
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
+      "docs": "https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped",
       "accepted": null
     }
   ],

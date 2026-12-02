@@ -109,7 +109,7 @@ describe('manual/cli/findings.md', () => {
 
   test('is the page the findings link to', () => {
     expect(FINDINGS_DOCS).toBe(
-      'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md'
+      'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md'
     );
   });
 });

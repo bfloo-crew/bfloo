@@ -125,7 +125,7 @@ runs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
 
         # 2. The banner as the CLI writes it (`bannerMarkdown`), at that ref
-        images="https://raw.githubusercontent.com/Bfloo-App/bfloo/$ref/assets/comment"
+        images="https://raw.githubusercontent.com/bfloo-crew/bfloo/$ref/assets/comment"
         echo "line=<picture><source media=\"(max-width: 1219px)\" srcset=\"$images/banner-not-run-narrow.svg\" width=\"280\" height=\"48\"><img src=\"$images/banner-not-run.svg\" width=\"720\" height=\"48\" alt=\"bfloo review could not run\"></picture>" >> "$GITHUB_OUTPUT"
 
     # The Bun version package.json's packageManager pins, which the build below needs

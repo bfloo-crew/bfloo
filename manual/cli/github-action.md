@@ -19,7 +19,7 @@ lists different schemas for its databases does too, unless the `database` input 
 On each run, in your job:
 
 1. It builds the Bfloo CLI from the Action's own code (the version you name in `uses:`).
-   When you name a release's tag (`uses: Bfloo-App/bfloo@v0.1.0`) the Bfloo CLI it builds is that
+   When you name a release's tag (`uses: bfloo-crew/bfloo@v0.1.0`) the Bfloo CLI it builds is that
    release's version, which "How it was run" in the comment names and which the comment's images
    are read at; for a branch or a commit it is a development build.
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
@@ -67,19 +67,19 @@ drops a column:
 
 ````text
 <!-- bfloo:review -->
-<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
 **Failed:** 1 danger blocks this pull request.
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
+### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
 
-**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
 
 <details>
 <summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
@@ -177,17 +177,17 @@ the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) show
 
 ````text
 <!-- bfloo:review -->
-<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-accepted.svg" width="720" height="48" alt="bfloo review passed with dangers accepted"></picture>
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-accepted-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-accepted.svg" width="720" height="48" alt="bfloo review passed with dangers accepted"></picture>
 
 **Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
-### <picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger, 1 accepted
+### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger, 1 accepted
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
    - Accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the archive first.”
 
 **This pull request accepts 1 danger.** Approve it only if each reason holds.
@@ -266,11 +266,11 @@ the head):
 
 ````text
 <!-- bfloo:review -->
-<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>
 
 **Could not review:** the migrate command failed at the head commit, [`f1e6839`](https://github.com/acme/shop/commit/f1e68391e4e1faeadc5401d6904163e463d49256).
 
-<picture><img src="https://raw.githubusercontent.com/Bfloo-App/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
+<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared [`drop-nickname`](https://github.com/acme/shop/tree/drop-nickname) with [`main`](https://github.com/acme/shop/tree/main)
 
 - Command: `npx prisma migrate deploy`
 - Ended: exit code 1
@@ -304,7 +304,7 @@ sentence that names the step that failed, a link to the run's log and, when the 
 something, the last 40 lines of it in the dropdown, with the password of any address of the form
 `scheme://user:password@` replaced with `***`. In the case of a step before the review there is
 nothing to print, so there is no dropdown. The banner is read at the tag of the release the Action
-is used at (`uses: Bfloo-App/bfloo@v0.1.0`), and on `main` when it is used at a branch or a commit.
+is used at (`uses: bfloo-crew/bfloo@v0.1.0`), and on `main` when it is used at a branch or a commit.
 
 The Bfloo CLI sees only the database's structure at the merge base and at the head, so a migration
 done in two steps is told as one change: see
@@ -320,7 +320,7 @@ rows.
 Name the major in the workflow:
 
 ```yaml
-- uses: Bfloo-App/bfloo@v0.1.0
+- uses: bfloo-crew/bfloo@v0.1.0
   with:
     migrate: npx prisma migrate deploy
     install: npm ci
@@ -351,7 +351,7 @@ jobs:
           fetch-depth: 0 # the base commit's history is needed
           persist-credentials: false
 
-      - uses: Bfloo-App/bfloo@v0.1.0
+      - uses: bfloo-crew/bfloo@v0.1.0
         id: bfloo
         with:
           migrate: npx prisma migrate deploy
@@ -364,9 +364,9 @@ project, see [the migrate command](migrate-command.md).
 
 ## Pinning the Action
 
-Pin the Action to a release's tag, `uses: Bfloo-App/bfloo@v0.1.0`. A release's tag never moves, so
+Pin the Action to a release's tag, `uses: bfloo-crew/bfloo@v0.1.0`. A release's tag never moves, so
 a pinned tag is as safe as a commit. The full hash of a commit works too, with a note of what it is
-in a comment (`uses: Bfloo-App/bfloo@<commit hash> # v0.1.0`). There is no moving tag such as `@v0`:
+in a comment (`uses: bfloo-crew/bfloo@<commit hash> # v0.1.0`). There is no moving tag such as `@v0`:
 what `0.x` keeps can change in a `0.x.0` release, so each release is named whole
 ([what each version keeps](versioning.md)).
 

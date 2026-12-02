@@ -41,7 +41,7 @@ works as it is.
 Run this in a terminal:
 
 ```bash
-curl -fsSL https://github.com/Bfloo-App/bfloo/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/bfloo-crew/bfloo/releases/latest/download/install.sh | sh
 ```
 
 The script:
@@ -79,14 +79,14 @@ Name the release with its tag, which starts with a `v`, and take the install scr
 release, so a later release cannot change what runs:
 
 ```bash
-curl -fsSL https://github.com/Bfloo-App/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
 ```
 
 `bfloo --version` then prints the version without the `v`: `0.1.0`.
 
 A release candidate, such as `v0.2.0-rc.1`, is installed only this way, with its own tag in both
 places: the plain command above never picks one. The releases are listed on the
-[releases page](https://github.com/Bfloo-App/bfloo/releases).
+[releases page](https://github.com/bfloo-crew/bfloo/releases).
 
 ## The same steps by hand
 
@@ -97,8 +97,8 @@ folder of your own: the archive for your platform and `SHA256SUMS`. The archive 
 in the address (here `v0.1.0` and `bfloo-darwin-arm64.tar.gz`):
 
 ```bash
-curl -fsSLO https://github.com/Bfloo-App/bfloo/releases/download/v0.1.0/bfloo-darwin-arm64.tar.gz
-curl -fsSLO https://github.com/Bfloo-App/bfloo/releases/download/v0.1.0/SHA256SUMS
+curl -fsSLO https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/bfloo-darwin-arm64.tar.gz
+curl -fsSLO https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/SHA256SUMS
 ```
 
 Check the archive against its line of `SHA256SUMS`. On macOS, for the Apple silicon archive:
@@ -167,7 +167,7 @@ You need access to the repository's source, and Bun 1.4.5.
 2. Clone the repository and install its dependencies:
 
    ```bash
-   git clone https://github.com/Bfloo-App/bfloo.git
+   git clone https://github.com/bfloo-crew/bfloo.git
    cd bfloo
    bun install
    ```

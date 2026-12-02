@@ -266,7 +266,7 @@ describe('throwawayVersionProblem', () => {
     expect(problem?.what).toContainEqual({ text: 'analytics', style: 'name' });
     expect(problem?.see).toEqual({
       see: 'See every config option:',
-      url: 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md'
+      url: 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md'
     });
   });
 

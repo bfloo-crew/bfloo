@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `bfloo` command line tool from a release of github.com/Bfloo-App/bfloo, after
+# Installs the `bfloo` command line tool from a release of github.com/bfloo-crew/bfloo, after
 # checking the download against the release's SHA256SUMS:
 #
 #   curl -fsSL <this script's address> | sh
@@ -254,7 +254,7 @@ main() {
   made_dir=0
   install_dir=''
   tag=''
-  releases_url='https://github.com/Bfloo-App/bfloo/releases'
+  releases_url='https://github.com/bfloo-crew/bfloo/releases'
 
   # 2. Every way out removes the temporary folder: the exit trap, and the signals that end a run
   trap cleanup EXIT

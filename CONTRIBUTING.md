@@ -6,7 +6,7 @@ with AI tools, and who maintains the project and how fast they reply.
 
 ## Where to ask
 
-- **A question or an idea:** [GitHub Discussions](https://github.com/Bfloo-App/bfloo/discussions),
+- **A question or an idea:** [GitHub Discussions](https://github.com/bfloo-crew/bfloo/discussions),
   in **Q&A** for a question and **Ideas** for an idea. A question is not a bug, and an idea is not
   yet work to do: Discussions is where either gets talked through, and an idea a maintainer agrees
   with becomes an issue.
@@ -27,7 +27,7 @@ Discussions first.
 ## Finding work
 
 The work of the Bfloo CLI is on one public board, the
-[Bfloo roadmap](https://github.com/orgs/Bfloo-App/projects/18). Each card is an issue, and its
+[Bfloo roadmap](https://github.com/orgs/bfloo-crew/projects/18). Each card is an issue, and its
 column says where it stands: Backlog, Planning, Ready, In progress, In review, Done.
 
 The board has these views:

@@ -7,13 +7,13 @@ the config, the findings and the exit codes.
 
 ## Asking a question
 
-Ask in [GitHub Discussions](https://github.com/Bfloo-App/bfloo/discussions), in the **Q&A**
+Ask in [GitHub Discussions](https://github.com/bfloo-crew/bfloo/discussions), in the **Q&A**
 category. Say what you ran, what you expected and what happened, and include the version
 (`bfloo --version`). Ideas go in the **Ideas** category.
 
 ## Reporting a bug or asking for a feature
 
-Open an [issue](https://github.com/Bfloo-App/bfloo/issues/new/choose) from the bug report or the
+Open an [issue](https://github.com/bfloo-crew/bfloo/issues/new/choose) from the bug report or the
 feature request form. Issues are for bugs, feature requests and work that has been agreed; if you
 aren't sure which yours is, ask in Discussions first.
 

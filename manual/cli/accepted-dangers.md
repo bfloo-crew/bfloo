@@ -36,7 +36,7 @@ The file is `bfloo/accepted-dangers.yaml`, in the `bfloo/` folder of the project
 ```yaml
 # Dangers this project accepts, each named exactly, with why it is safe.
 # A pull request that adds an entry is approved in its review. Every option:
-# https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
+# https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
 dangers:
   - code: column-dropped
     schema: public
@@ -154,8 +154,8 @@ bfloo review · failed · 1 danger blocks this pull request
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
 
@@ -194,7 +194,7 @@ bfloo review · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
 
@@ -222,7 +222,7 @@ bfloo gate · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
 
@@ -244,7 +244,7 @@ and what was checked ([the comment's parts](review.md#the-pull-request-comment))
 
 ### 1 Danger, 1 accepted
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
    - Accepted in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release; copied to the archive first.”
 
 **This pull request accepts 1 danger.** Approve it only if each reason holds.
@@ -303,8 +303,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
 
@@ -357,8 +357,8 @@ bfloo review · failed · 1 danger blocks this pull request
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
 
@@ -436,7 +436,7 @@ bfloo review · passed · 1 danger accepted earlier
   │                      the entry is older than this pull request: check that its reason still holds
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
 
@@ -461,7 +461,7 @@ none:
 
 ### 1 Danger, 1 accepted
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
    - Accepted earlier, by an entry from before this pull request (`bfloo/accepted-dangers.yaml` line 5): “Unused since the March release; copied to the archive first.”
 
 **1 danger is accepted by an entry from before this pull request.** Check that its reason still holds for this change.
@@ -509,7 +509,7 @@ there is one, the text that puts it right:
      column-dropped takes no 'from'.
 
   Next: put them right in bfloo/accepted-dangers.yaml.
-  See every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
+  See every option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
 ```
 
 The text lists the first 20 problems and then counts the rest on one line (`And 14 more
@@ -526,7 +526,7 @@ problem at the top of the file, and ends the run with the same exit code `4`:
      bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is 1 MiB.
 
   Next: put it right in bfloo/accepted-dangers.yaml.
-  See every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
+  See every option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
 ```
 
 The size is that of the file the commit holds, in MiB rounded up to a tenth. A file of accepted

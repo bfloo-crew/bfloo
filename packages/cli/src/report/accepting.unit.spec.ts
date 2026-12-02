@@ -114,7 +114,7 @@ describe('acceptingAdvice', () => {
   const entries = ['- code: column-dropped', '  schema: public'];
   const base = { ...NO_ACCEPTING, entries };
   const links =
-    'How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md';
+    'How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md';
 
   // The advice as a report prints it, in a pipe
   const printed = (advice: ReturnType<typeof acceptingAdvice>) =>

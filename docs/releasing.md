@@ -23,7 +23,7 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    un-announced once it is out. The workflow refuses a final release unless this variable is
    `true`. Turn on immutable releases in the repository's settings after the last release
    candidate and before `v0.1.0`, check it with
-   `gh api repos/Bfloo-App/bfloo/immutable-releases` (it answers `{"enabled": true}`; the
+   `gh api repos/bfloo-crew/bfloo/immutable-releases` (it answers `{"enabled": true}`; the
    workflow's token cannot read that, which is why the variable exists), then set the variable to
    `true`. A release candidate does not need it.
 4. **Optionally, `sha_pinning_required`**, a repository setting that refuses an action not pinned

@@ -8,4 +8,4 @@
  * that draws nothing builds, links each finding to the manual and so may not import `output`,
  * where the constant used to sit; `config`, `acceptance` and `program` import it from here too.
  */
-export const MANUAL_FOLDER = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/';
+export const MANUAL_FOLDER = 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/';

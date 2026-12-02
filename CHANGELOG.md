@@ -16,7 +16,7 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   migrations on a throwaway PostgreSQL and says which steps destroy data or make a busy table wait,
   and `gate` blocks a deploy whose target has drifted from the commit deployed to it, or a danger
   nothing accepts. Each prints text, or with `--json` a JSON document.
-- A GitHub Action, `Bfloo-App/bfloo`, that runs `bfloo review` on every pull request and comments
+- A GitHub Action, `bfloo-crew/bfloo`, that runs `bfloo review` on every pull request and comments
   the result: the verdict, the changes grouped by kind with the SQL that makes each, and what was
   and was not checked.
 - PostgreSQL 15, 16, 17 and 18.
@@ -25,5 +25,5 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
 - An install script, `install.sh`, that checks a download against the release's `SHA256SUMS` and
   installs a given release with `--version`.
 - What the `0.x` releases keep, on
-  [one page of the manual](https://github.com/Bfloo-App/bfloo/blob/v0.1.0/manual/cli/versioning.md):
+  [one page of the manual](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/versioning.md):
   the exit codes, the Action's inputs and outputs and the fields of the JSON record.

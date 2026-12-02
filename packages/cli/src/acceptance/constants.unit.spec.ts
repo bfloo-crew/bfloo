@@ -62,7 +62,7 @@ describe('where the file is and where it is told', () => {
 
   test('links to its page of the manual, with the words of its own reader', () => {
     expect(ACCEPTED_DANGERS_DOCS).toBe(
-      'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md'
+      'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md'
     );
     expect(ACCEPTED_DANGERS_PROBLEM_DOCS).toEqual({
       see: 'See every option:',

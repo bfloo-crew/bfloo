@@ -257,7 +257,7 @@ describe('.github/workflows/release.yml', () => {
     expect(job.if).toBe('${{ !github.event.repository.private }}');
     expect(job.needs).toEqual(['plan', 'publish']);
     expect(scriptCalling('verify-install', 'curl')).toContain(
-      'https://github.com/Bfloo-App/bfloo/releases/download/$TAG/install.sh'
+      'https://github.com/bfloo-crew/bfloo/releases/download/$TAG/install.sh'
     );
   });
 });

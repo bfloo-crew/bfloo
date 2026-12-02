@@ -8,7 +8,7 @@ import { commentImageUrl } from './comment-image-url.ts';
 import { COMMENT_IMAGES } from './constants.ts';
 
 // The address of the one image these specs read
-const BASE = 'https://raw.githubusercontent.com/Bfloo-App/bfloo';
+const BASE = 'https://raw.githubusercontent.com/bfloo-crew/bfloo';
 
 describe('commentImageUrl', () => {
   test('reads a release at its tag', () => {

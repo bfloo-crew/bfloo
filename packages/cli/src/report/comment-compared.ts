@@ -19,7 +19,7 @@ export interface ComparedNames {
   /** The pull request's base branch, `main`; left out: the base's commit is shown. */
   baseBranch?: string;
   /**
-   * The repository's address on its host, `https://github.com/Bfloo-App/bfloo` (`REPOSITORY_URL`
+   * The repository's address on its host, `https://github.com/bfloo-crew/bfloo` (`REPOSITORY_URL`
    * holds its shape); left out: no name is a link.
    */
   repositoryUrl?: string;

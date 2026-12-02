@@ -14,8 +14,8 @@ and blocks a dangerous change. It never changes your database.
 
 Setup, the checks, the sign-off and the rules for working with AI tools are in
 [CONTRIBUTING.md](CONTRIBUTING.md). The work that is open to you is on the
-[Bfloo roadmap board](https://github.com/orgs/Bfloo-App/projects/18), in its **Contribute** view.
-Questions and ideas go to [Discussions](https://github.com/Bfloo-App/bfloo/discussions).
+[Bfloo roadmap board](https://github.com/orgs/bfloo-crew/projects/18), in its **Contribute** view.
+Questions and ideas go to [Discussions](https://github.com/bfloo-crew/bfloo/discussions).
 
 ## Licence
 

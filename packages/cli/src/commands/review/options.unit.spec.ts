@@ -250,12 +250,12 @@ describe('optionsOf', () => {
         ...NEEDED,
         'head-branch': 'feat/orders',
         'base-branch': 'main',
-        'repository-url': 'https://github.com/Bfloo-App/bfloo'
+        'repository-url': 'https://github.com/bfloo-crew/bfloo'
       })
     ).toMatchObject({
       headBranch: 'feat/orders',
       baseBranch: 'main',
-      repositoryUrl: 'https://github.com/Bfloo-App/bfloo'
+      repositoryUrl: 'https://github.com/bfloo-crew/bfloo'
     });
   });
 
