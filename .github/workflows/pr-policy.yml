@@ -3,10 +3,16 @@
 # for the repository's own branches. A separate workflow, so that editing a title or a description
 # re-runs these seconds of checks rather than CI. `PR policy` is a required check on main.
 #
-# pull_request_target, so that it runs for a fork's pull request as well, where pull_request would
-# get no access. It is safe here because nothing from the pull request runs: the steps read only
-# the event's title, branch and description, through env, and the one checkout is main's own
-# .husky/commit-msg. It runs main's copy of this file, so a change to it takes effect once merged.
+# pull_request_target, so that it runs at once for a fork's pull request as well, where pull_request
+# would wait for a maintainer to approve the run. It is safe here because nothing from the pull
+# request runs: the steps read only the event's title, branch and description, through env, and the
+# one checkout is main's own .husky/commit-msg. It runs main's copy of this file, so a change to it
+# takes effect once merged.
+#
+# GitHub blocks pull_request_target in public repositories unless an Actions policy allows it (from
+# 2026-12-02). The policy `PR policy may run on pull_request_target`, in the repository's settings
+# (Actions, Policies), allows it for this file alone. Without it this check never starts, and no
+# pull request can merge (as of 2026-12-03).
 name: PR policy
 
 on:
