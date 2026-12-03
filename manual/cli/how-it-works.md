@@ -55,8 +55,8 @@ The throwaway database is one of two:
   `image`, else the pinned image of the major the replay needs: for a review the one it replays
   on, 16 unless told otherwise
   ([`review`](review.md#which-postgresql-major-it-replays-on)); your database's major for a gate).
-  It listens on `127.0.0.1` only, with a password made for the run, and is removed when the run
-  ends.
+  It listens on `127.0.0.1` only, with a password made for the run, does no TLS (the address it
+  gives your command says so, with `?sslmode=disable`), and is removed when the run ends.
 
 ## What a snapshot reads
 

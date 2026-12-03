@@ -678,6 +678,24 @@ describePostgres("the run's server", () => {
       expect(problem).not.toContain(input.url);
       expect(problem).not.toContain(connection.password);
     });
+
+    test('keeps the password out of a problem when the address ends with ?sslmode=disable, as a started database’s does, also printed with the parameter cut off', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+      const input = inputFor(connection, repo, where, {
+        url: `${urlOf(connection)}?sslmode=disable`,
+        command:
+          'echo "url $DATABASE_URL"; echo "cut ${DATABASE_URL%\\?sslmode=disable}"; echo "password ${DATABASE_URL#*:*:}"; exit 3'
+      });
+
+      const problem = problemOf(await replayMigrations(input));
+
+      expect(input.url).toEndWith('?sslmode=disable');
+      expect(problem).toContain('url ***');
+      expect(problem).toContain(`cut postgresql://${connection.user}:***@`);
+      expect(problem).not.toContain(connection.password);
+    });
   });
 });
 

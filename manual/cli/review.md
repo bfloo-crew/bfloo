@@ -944,7 +944,9 @@ in place.
 Your own migrate command runs in your shell's environment, with these changes:
 
 - the variable named by `--url-variable` (`DATABASE_URL` by default) holds the throwaway
-  database's address, whatever it held in your shell;
+  database's address, whatever it held in your shell. For a database the Bfloo CLI started, it
+  ends with `?sslmode=disable`, and one you gave is passed on exactly as you wrote it
+  ([which tools that matters to](migrate-command.md#a-tool-that-asks-for-tls-or-rejects-sslmode));
 - the variables libpq reads (`PGHOST`, `PGDATABASE`, `PGPASSWORD` and every other name that starts
   with `PG` and a capital letter) are removed, so a tool cannot reach your own database through
   them.

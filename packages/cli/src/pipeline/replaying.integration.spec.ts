@@ -198,6 +198,42 @@ describePostgres("the run's server", () => {
     });
   });
 
+  describe('replayShown on a given database, its address', () => {
+    test.each([
+      { query: '', says: 'no query' },
+      { query: '?sslmode=disable', says: 'the parameter a started database’s ends with' },
+      { query: '?application_name=x&sslmode=disable', says: 'a query of its own' }
+    ])('reaches the command exactly as written, with $says', async ({ query }) => {
+      const { connection } = await freshDatabase();
+      const given = givenOf(connection);
+      const written = `${given.url}${query}`;
+
+      // A command that succeeds only when its address is the one written, character for character
+      const replayed = await replayOn(
+        twoCommits(),
+        { ...given, url: written },
+        undefined,
+        `test "$DATABASE_URL" = "${written}"`
+      );
+
+      expect(replayed).not.toHaveProperty('problem');
+    });
+
+    test('is not the written address when the command is given another, which the test above would catch', async () => {
+      const { connection } = await freshDatabase();
+      const given = givenOf(connection);
+
+      const replayed = await replayOn(
+        twoCommits(),
+        { ...given, url: `${given.url}?sslmode=disable` },
+        undefined,
+        `test "$DATABASE_URL" = "${given.url}"`
+      );
+
+      expect(refusalOf(replayed).kind).toBe('replay_failed');
+    });
+  });
+
   describe('replayShown on a given database, locked', () => {
     test('refuses a second run on the address while the first runs, and lets a third in after', async () => {
       const { connection } = await freshDatabase();

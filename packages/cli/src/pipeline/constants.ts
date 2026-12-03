@@ -118,6 +118,14 @@ export const POOLER_ADDRESSES = {
   supabase: { suffix: '.pooler.supabase.com', port: 6543 }
 } as const;
 
+/**
+ * The query string the address of a database bfloo started ends with (as of 2026-12-03): the
+ * container does no TLS, and a migrate tool whose driver asks for TLS when the address says
+ * nothing (lib/pq, under dbmate and golang-migrate) can only connect when told. The manual
+ * promises this exact form (`migrate-command.md`), so a team can cut it off.
+ */
+export const STARTED_ADDRESS_QUERY = '?sslmode=disable';
+
 /** The bytes of random in the generated password, written as twice as many hex digits. */
 export const PASSWORD_BYTES = 24;
 
