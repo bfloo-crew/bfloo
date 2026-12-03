@@ -12,3 +12,4 @@ LICENSE
 # Local-only files
 .local
 *.bak
+.claude/worktrees

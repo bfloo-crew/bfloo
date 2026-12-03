@@ -29,7 +29,7 @@ the Linux binary inside WSL 2.
   fail (the proof that the model restricts the CPU).
 - **`verify-install`**, after the release is public: the install page's command, from the
   release's real address with no token, on Linux and macOS, and the version compared with the
-  tag's. It is skipped while the repository is private.
+  tag's. It runs only where the repository is public, and is skipped on a private copy.
 - **`.github/workflows/wsl.yml`**, apart from any release: the Linux binary installed with
   `install.sh` inside WSL 2 on a Windows runner, the version compared exactly.
 

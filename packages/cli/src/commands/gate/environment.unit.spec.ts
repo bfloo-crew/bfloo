@@ -19,7 +19,7 @@ function environmentFor(
 }
 
 describe('GATE_ENVIRONMENT', () => {
-  test('is the owner’s list, which the manual and the failure line say in this order', () => {
+  test('is the documented list, which the manual and the failure line say in this order', () => {
     expect(GATE_ENVIRONMENT).toEqual([
       'PATH',
       'HOME',

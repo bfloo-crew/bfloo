@@ -1,8 +1,8 @@
-// A small gallery of the design's mockups (feature 2b), built from the shared pieces and compared
+// A small gallery of the designed layouts of the output, built from the shared pieces and compared
 // whole, as plain text and in 16 colours, so a command that switches to the pieces can rely on
 // what they look like together: the review's verdict, direction, counts and a two-item tree, then
 // the next step and a footer, under a verdict that wraps like a terminal's; a review that
-// accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the mockups of
+// accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the layouts of
 // `ping`, `env` and `init`, each as its command's report puts it together; the errors of a run
 // that made no tables and of a throwaway on another PostgreSQL (as of 2026-11-23); the help of
 // `review` and of `gate`; and a gate given `--base` (as of 2026-11-23)

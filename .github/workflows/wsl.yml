@@ -9,10 +9,10 @@
 #
 # Runs when what the route is made of changes (the install script, the release table and the
 # lister the build reads it through, the build script and its options; not the Bun pin in
-# package.json or the lockfile) or this file, and on demand: not on every pull request, as a Windows
-# minute costs more than a Linux one while the repository is private (as of 2026-11-30). It is its
-# own workflow because a path filter is per workflow, and ci.yml is one job on purpose. It reads
-# the repository and nothing else: no secret, no write permission, no release.
+# package.json or the lockfile) or this file, and on demand: not on every pull request, as few
+# changes touch the route. It is its own workflow because a path filter is per workflow, and ci.yml
+# is one job on purpose. It reads the repository and nothing else: no secret, no write permission,
+# no release.
 name: WSL
 
 on:

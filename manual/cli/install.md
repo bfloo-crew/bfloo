@@ -35,9 +35,8 @@ your project needs.
 
 ## Install
 
-The release downloads below are open to anyone once the Bfloo CLI's repository is public. While it
-is private, only an account with read access to it can download them, and `curl` without a token
-fails.
+The release files download from GitHub with no token and no account, so the `curl` command below
+works as it is.
 
 Run this in a terminal:
 

@@ -16,10 +16,8 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    release was made from must stay what it was.
 2. **Two environments, `release` and `tap`.** Each has its tag policy saved (only `v[0-9]*` tags
    may deploy to it). The `release` environment is the one the `publish` job runs in. `tap` is for
-   the Homebrew formula, which a later job pushes. On a private repository an environment takes
-   tag policies, secrets and variables but cannot require reviewers; once the repository is
-   public, add the maintainer as the required reviewer of `release`, so each publish waits for a
-   click.
+   the Homebrew formula, which a later job pushes. Add the maintainer as the required reviewer of
+   `release`, so each publish waits for a click.
 3. **The repository variable `IMMUTABLE_ON`.** A published immutable release can never be changed
    or have its tag reused, which is what makes a release trustworthy, and a release cannot be
    un-announced once it is out. The workflow refuses a final release unless this variable is
@@ -54,8 +52,8 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
 
 4. Watch the run in the Actions tab. When `publish` is behind a required reviewer, approve it once
    every job before it has passed.
-5. Read the release page and, once the repository is public, the `verify-install` jobs: they
-   install the release from its real address, as a user does.
+5. Read the release page and the `verify-install` jobs: they install the release from its real
+   address, as a user does.
 
 The tag is the only source of the version. The binary prints the tag without its `v`, the notes are
 the changelog's section of that version, and every job compares against the same one.
@@ -79,8 +77,8 @@ the changelog's section of that version, and every job compares against the same
   candidate and `--latest` for a final release, and does not leave it to GitHub, which sorts
   "latest" by creation time and an RC and its final can share a commit. GitHub documents that the
   latest release skips pre-releases for its REST API; that the same holds for the
-  `releases/latest/download` address the install script uses is confirmed by the first public
-  candidate.
+  `releases/latest/download` address the install script uses is confirmed by the first
+  candidate's release.
 - **Installing one.** A user installs a candidate only by asking for it, with
   `--version v0.2.0-rc.1`. The install script never picks one as the newest.
 
@@ -130,9 +128,9 @@ nested virtualisation for it, so each run is the proof, as of 2026-11-30).
 - **When.** On a pull request to `main` that changes `install.sh`, `release-targets.ts`,
   `release-targets-list.ts` (the build reads the table through it), anything in
   `packages/cli/scripts/` (the build script and its options) or the workflow itself, and by hand
-  from the Actions tab. Not on every pull request: while the repository is private a Windows
-  minute costs more than a Linux one. A tag does not run it: start it by hand on the commit to
-  release when a change since its last run could have touched the route.
+  from the Actions tab. Not on every pull request, as few changes touch the route. A tag does not
+  run it: start it by hand on the commit to release when a change since its last run could have
+  touched the route.
 - **`build`** makes the `linux-x64` binary as the release does (the pinned Bun's zip checked against
   the table's sha256 before it is opened), stamped `0.0.0`, and lays out a folder as a release's
   address is: `v0.0.0/` holding `bfloo-linux-x64.tar.gz` (the one file `bfloo`), `install.sh` and

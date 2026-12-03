@@ -2368,7 +2368,7 @@ describePostgres("the run's server", () => {
       return repoWith({ 'notes.txt': 'one' }, { 'notes.txt': 'two' });
     }
 
-    test('refuses a migrate command that made no tables, with exit code 4 and the owner’s words', async () => {
+    test('refuses a migrate command that made no tables, with exit code 4 and the documented words', async () => {
       const { connection } = await freshDatabase();
       const repo = withoutMigrations();
 

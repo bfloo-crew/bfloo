@@ -14,7 +14,7 @@ import { type Certificates, SERVER_NAMES } from './tls.ts';
 const TLS_FOLDER = '/etc/bfloo-tls';
 
 // How many connections the server takes at once (as of 2026-11-21): the quick lane runs one worker
-// per core, 12 on the owner's machine, and each worker's spec files hold about 8 connections at a
+// per core, so 12 on a 12-core machine, and each worker's spec files hold about 8 connections at a
 // time, so PostgreSQL's default of 100 would run out; 300 leaves a margin
 const MAX_CONNECTIONS = 300;
 

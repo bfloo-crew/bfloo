@@ -42,10 +42,10 @@ describe('locate', () => {
   });
 
   test('puts a ~/ path under the home folder', () => {
-    expect(locate('~/bfloo/repos/bfloo-ai-breaks', '/work', '/home/ana')).toEqual({
+    expect(locate('~/code/bfloo-second-checkout', '/work', '/home/ana')).toEqual({
       kind: 'folder',
-      folder: '/home/ana/bfloo/repos/bfloo-ai-breaks',
-      typed: '~/bfloo/repos/bfloo-ai-breaks'
+      folder: '/home/ana/code/bfloo-second-checkout',
+      typed: '~/code/bfloo-second-checkout'
     });
   });
 

@@ -7,8 +7,7 @@
 # Runs when the Action, this file, the code the review runs through (the review command and the
 # acceptance, pipeline, report, review and test areas of the CLI) or the packages the binary
 # bundles for it (database, error-code, words) change, and on demand. It posts no comment
-# (`comment: 'false'`), so it needs no write permission. One job, no matrix, to stay cheap while
-# the repository is private (as of 2026-11-12).
+# (`comment: 'false'`), so it needs no write permission. One job, no matrix, to keep the run short.
 name: Action
 
 on:

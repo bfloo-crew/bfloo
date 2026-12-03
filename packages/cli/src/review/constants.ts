@@ -28,8 +28,8 @@ export const DEFINITION_MAX_CHARS = 300;
 export const FINDINGS_DOCS = `${MANUAL_FOLDER}findings.md`;
 
 /**
- * The severities that fail the check. The owner decides later whether a warning fails it too: that
- * is this one list (as of 2026-11-12).
+ * The severities that fail the check. A maintainer decides later whether a warning fails it too:
+ * that is this one list (as of 2026-11-12).
  */
 export const FAILING_SEVERITIES: FindingSeverity[] = ['danger'];
 
