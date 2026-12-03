@@ -69,10 +69,9 @@ the changelog's section of that version, and every job compares against the same
   candidate's files are never promoted to the final, because the version is compiled into the
   binary. A failed candidate is followed by `rc.N+1`.
 - **Kept.** Candidates stay on the releases page, marked pre-release, and are not deleted: a
-  deleted immutable release burns its tag name anyway. The one exception is the rehearsal before
-  `v0.1.0`. It is published while immutable releases are still off, and deleted the same day with
-  `gh release delete <tag> --cleanup-tag`, before the deletion block goes into the tag ruleset, so
-  its name stays free.
+  deleted immutable release burns its tag name anyway. The first candidate, `v0.1.0-rc.1`
+  (3 December 2026), stays too, as every candidate does. It was published before immutable
+  releases were turned on, so its tag name could be used again, but it is not.
 - **Pre-release and latest.** `publish` says which a release is, with `--prerelease` for a
   candidate and `--latest` for a final release, and does not leave it to GitHub, which sorts
   "latest" by creation time and an RC and its final can share a commit. GitHub documents that the

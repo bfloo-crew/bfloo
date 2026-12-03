@@ -175,12 +175,14 @@ notes are made from).
   against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
   page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`), and the
   install page's hand-check commands run against a made-up release
-  (`packages/verify`, `install-docs.integration.spec.ts`). What `versioning.md` says a `0.x`
-  release keeps (the exit codes, the Action's inputs and outputs, the JSON record's fields) is a
-  committed list, `packages/verify/src/kept-surface-list.ts`, which
-  `kept-surface.integration.spec.ts` holds to the code: a name the code adds goes on the list, and a name the list has that the code
-  lacks needs the words "removed" or "renamed" with that name in a code span in the newest section
-  of `CHANGELOG.md`, the one file a release's notes are made from.
+  (`packages/verify`, `install-docs.integration.spec.ts`), and every action in an example's `yaml`
+  against the pin the repository's workflows give it (`packages/verify`,
+  `manual-workflows.integration.spec.ts`). What `versioning.md` says a `0.x` release keeps (the
+  exit codes, the Action's inputs and outputs, the JSON record's fields) is a committed list,
+  `packages/verify/src/kept-surface-list.ts`, which `kept-surface.integration.spec.ts` holds to the
+  code: a name the code adds goes on the list, and a name the list has that the code lacks needs
+  the words "removed" or "renamed" with that name in a code span in the newest section of
+  `CHANGELOG.md`, the one file a release's notes are made from.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

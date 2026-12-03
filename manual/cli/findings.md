@@ -1,5 +1,81 @@
 # Findings
 
+Here from a red comment on a pull request?
+
+- Of the findings, only a `danger` fails the check. A `warning` and a `note` do not: read them, and
+  leave them as they are if they are fine for your project.
+- Fix the danger (its section below says what it means and, where there is one, the safe way), or
+  accept it with an entry in `bfloo/accepted-dangers.yaml`, in the same pull request
+  ([Accepted dangers](accepted-dangers.md)).
+- Push. The check runs again and updates its comment.
+
+## All findings
+
+Each entry is the finding's code, its severity and what happened, in the order of the sections
+below. Where an entry lists more than one severity, the step decides: its section says how.
+[What a finding is](#what-a-finding-is) explains the three severities.
+
+**Tables and columns**
+
+- [`table-dropped`](#table-dropped) · danger · a table is removed, its rows are lost
+- [`column-dropped`](#column-dropped) · danger or warning · a column is removed, its data is lost
+- [`column-replaced`](#column-replaced) · danger, warning or note · a column is dropped and added again under the same name
+- [`not-null-added`](#not-null-added) · danger · a column must now hold a value, and the migration fails on a NULL
+- [`not-null-added-not-valid`](#not-null-added-not-valid) · note · a column gets NOT NULL NOT VALID, and old rows are not checked
+- [`not-null-validated`](#not-null-validated) · warning · a column's NOT NULL is validated, and the migration fails on a NULL
+- [`type-changed`](#type-changed) · danger, warning or note · a column gets another type
+- [`type-changed-unknown`](#type-changed-unknown) · danger · a column gets another type, and the Bfloo CLI does not know what PostgreSQL does
+- [`table-renamed`](#table-renamed) · warning · a table has a new name, and code that uses the old one fails
+- [`table-moved`](#table-moved) · warning · a table moves to another schema, and code that uses the old one fails
+- [`column-renamed`](#column-renamed) · warning · a column has a new name, and code that uses the old one fails
+- [`identity-added`](#identity-added) · note · a column becomes an identity column
+- [`identity-removed`](#identity-removed) · note · a column is no longer an identity column
+- [`generated-added`](#generated-added) · note · a column becomes computed from an expression
+- [`generated-removed`](#generated-removed) · note · a column is no longer computed
+- [`generated-changed`](#generated-changed) · warning or note · a generated column is computed from another expression
+- [`default-removed`](#default-removed) · note · a column loses its default value
+
+**Partitions**
+
+- [`partition-detached`](#partition-detached) · warning · a table is no longer a partition, and its rows no longer show in the parent
+- [`partition-attached`](#partition-attached) · warning · a table becomes a partition, and the migration fails if a row is out of bound
+- [`partition-bound-changed`](#partition-bound-changed) · warning · a partition has other bounds
+
+**Enum types**
+
+- [`enum-renamed`](#enum-renamed) · warning · an enum type has a new name, and code that uses the old one fails
+- [`enum-moved`](#enum-moved) · warning · an enum type moves to another schema
+- [`enum-label-removed`](#enum-label-removed) · danger · an enum label is removed, and the migration fails if a row holds it
+- [`enum-label-renamed`](#enum-label-renamed) · warning · an enum label has a new name, and code that writes the old one fails
+- [`enum-labels-reordered`](#enum-labels-reordered) · note · the order of an enum's labels changes
+
+**Constraints**
+
+- [`constraint-added`](#constraint-added) · warning · a constraint is added, and the migration fails if a row breaks it
+- [`constraint-added-on-new-columns`](#constraint-added-on-new-columns) · note · a constraint is added over columns this pull request adds
+- [`constraint-added-not-valid`](#constraint-added-not-valid) · note · a constraint is added NOT VALID, and old rows are not checked
+- [`constraint-added-not-enforced`](#constraint-added-not-enforced) · note · a constraint is added NOT ENFORCED, and no row is checked
+- [`constraint-validated`](#constraint-validated) · warning · a NOT VALID constraint is validated, and the migration fails if a row breaks it
+- [`constraint-enforced`](#constraint-enforced) · warning · a NOT ENFORCED constraint is enforced again
+- [`constraint-not-valid`](#constraint-not-valid) · note · a constraint becomes NOT VALID, and old rows are no longer known to hold it
+- [`constraint-not-enforced`](#constraint-not-enforced) · note · a constraint becomes NOT ENFORCED, and no row is checked
+- [`constraint-replaced`](#constraint-replaced) · warning or note · a constraint's rule changes
+- [`constraint-retyped`](#constraint-retyped) · note · a check is stored in another form because a column changed type
+- [`constraint-deferral-changed`](#constraint-deferral-changed) · note · a constraint is checked at another time
+- [`constraint-made-again`](#constraint-made-again) · warning or note · the same rule is dropped and added again
+- [`constraint-removed`](#constraint-removed) · warning · a constraint is removed, and rows that break its rule can come in
+
+**Indexes**
+
+- [`unique-index-added`](#unique-index-added) · warning · a unique index is added, and the migration fails if two rows share a value
+- [`index-added`](#index-added) · note · an index is added, and writes may wait while it is built
+- [`index-invalid`](#index-invalid) · warning · an index is INVALID, and queries do not use it
+- [`unique-index-removed`](#unique-index-removed) · warning · a unique index is removed, and rows may share a value
+- [`index-removed`](#index-removed) · note · an index is removed, and queries may get slower
+- [`index-replaced`](#index-replaced) · warning or note · an index is another one: its columns, method or predicate changed
+
+## What a finding is
+
 A finding is one step of a pull request's migrations that destroys data, can fail on the rows a
 table holds, makes a busy table wait, or breaks code that is still running. `bfloo review` and
 `bfloo gate` replay the team's migrations on a throwaway PostgreSQL database, compare the
@@ -20,9 +96,7 @@ Every finding has a code, a stable kebab-case name, and one of three severities:
 - `note`: read it and move on; it may still make a table wait or slow queries, so check the
   table's size and traffic.
 
-No constraint, index or partition finding is a danger. A danger can be accepted in the pull
-request itself, with an entry for it in `bfloo/accepted-dangers.yaml`: see
-[Accepted dangers](accepted-dangers.md).
+No constraint, index or partition finding is a danger.
 
 ## What the Bfloo CLI sees, and what it does not
 

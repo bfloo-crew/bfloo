@@ -1,9 +1,12 @@
 # Getting started
 
-This tutorial takes you from an empty folder to a first review and a first gate with the Bfloo
-CLI. You make a small Drizzle project, change its schema so a migration drops a column, and let
-the Bfloo CLI review that change. Then you run the gate against a database that holds the
-project's current schema. It takes about fifteen minutes.
+This tutorial is a worked example with Drizzle. It takes you from an empty folder to a first review
+and a first gate with the Bfloo CLI. You make a small Drizzle project, change its schema so a
+migration drops a column, and let the Bfloo CLI review that change. Then you run the gate against a
+database that holds the project's current schema. It takes about fifteen minutes.
+
+You can skip this tutorial if you have a project of your own:
+[pick your job](README.md#what-do-you-want-to-do).
 
 You need:
 
@@ -245,6 +248,9 @@ dangers:
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
 PostgreSQL container, replayed your migrations at `main` and at your branch, compared the two
 schemas, and removed the container.
+
+To replay on another PostgreSQL major, from 15 to 18, give `--engine-version`, or write `version` in
+the config; a database you give in `BFLOO_REPLAY_DATABASE_URL` sets it too ([which one it takes](review.md#which-postgresql-major-it-replays-on)).
 
 If the drop is planned and safe, accept it in the pull request. The project has no
 `bfloo/accepted-dangers.yaml` yet, so the next step says to create it with the lines between the two

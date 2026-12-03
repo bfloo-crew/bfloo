@@ -52,8 +52,10 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   - the manual (`manual/cli/`): each command page's options against the command's help
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
-    exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding
-    codes, every page's links, anchors and headings (`manual.integration.spec.ts` in
+    exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page and its contents against
+    the finding codes and their severities, every page's links, anchors and headings
+    (`manual.integration.spec.ts` in `packages/verify`), every action in a `yaml` block against the
+    pin the repository's workflows give it (`manual-workflows.integration.spec.ts`, in
     `packages/verify`), and the install page's two checksum commands, run as written against a
     made-up release (`install-docs.integration.spec.ts`, in `packages/verify`);
   - what `manual/cli/versioning.md` says a `0.x` release keeps: the exit codes, the Action's inputs

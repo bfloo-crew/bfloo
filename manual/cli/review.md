@@ -15,6 +15,11 @@ throwaway one alone. `bfloo init` writes the config.
 bfloo review --base <ref> --migrate <command> [options]
 ```
 
+The review replays on PostgreSQL 16 unless you say another major, from 15 to 18, with
+`--engine-version` or `version` in the config, or unless the database you give in
+`BFLOO_REPLAY_DATABASE_URL` runs another one
+([which one it takes](#which-postgresql-major-it-replays-on)).
+
 ## Options
 
 | Option             | Value       | Default                                                         | What it does                                                                                                                                                                                                                     |

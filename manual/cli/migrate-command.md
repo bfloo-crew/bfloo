@@ -246,7 +246,13 @@ bfloo review --base main --install 'pip install -r requirements.txt' --migrate '
 `python manage.py migrate` runs every migration that is not applied yet and records each. Django
 does not read a database address from an environment variable by itself: your `settings.py` must
 do it, with `os.environ` or a package such as `dj-database-url`, so that `DATABASES` points at
-`DATABASE_URL`. The table `django_migrations` is left out of the comparison.
+`DATABASE_URL`. Commit that change before you run a review: the settings are read from the commits,
+and the base needs it too, so it goes in on a pull request of its own first. The table
+`django_migrations` is left out of the comparison.
+
+`pip` and `python` are the ones on your `PATH`. On your own machine, activate the project's virtual
+environment before you run the command. `pip` then installs into that environment twice: the base's
+packages first, then the head's on top of them.
 
 ### Plain SQL files and a script
 

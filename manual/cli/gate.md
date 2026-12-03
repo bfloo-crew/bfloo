@@ -11,6 +11,150 @@ dangerous. It reads the database and never writes to it.
 bfloo gate --env <name> --deployed <ref> --migrate <command> [options]
 ```
 
+### The gate in your deploy
+
+The gate is one step of the deploy job, before your deploy runs. Three things set it up: the config
+names the target, the workflow runs the gate, and a tag says which commit is deployed. Make the tag
+first: the gate cannot find the commit while it is missing ([First deploy](#first-deploy)). To let a
+danger through with a person's approval, see
+[Letting a danger through, with a person's approval](#letting-a-danger-through-with-a-persons-approval).
+
+#### A gate in a GitHub workflow
+
+The gate needs these in the project's `bfloo/config.yaml`: an environment `production` with one
+database, whose address is read from the variable `PRODUCTION_DATABASE_URL`. The workflow sets that
+same variable from a secret. The config is committed, and holds no address ([the config file](config.md)):
+
+```yaml
+databases:
+  main:
+    schemas: [public]
+
+environments:
+  production:
+    connections:
+      main:
+        url: { env: PRODUCTION_DATABASE_URL }
+```
+
+This job is an example to adapt: the migrate command is that of a Prisma project, and `./deploy.sh`
+stands for what deploys yours, its migrations included. For another tool, take `--install` and
+`--migrate` from [One command for each tool](migrate-command.md#one-command-for-each-tool).
+
+- It installs the Bfloo CLI with the install script of a pinned release, taken from that release
+  (see [Install a given version](install.md#install-a-given-version)), so a later release does not
+  change a deploy you did not touch.
+- The script puts `bfloo` in `~/.local/bin`, which may not be on the runner's `PATH`. The step adds
+  the folder to GitHub's `GITHUB_PATH` file to be sure, and the later steps find `bfloo`.
+- The gate starts a PostgreSQL in Docker for the replay, so the runner needs Docker: GitHub's
+  `ubuntu` runners have it.
+- The gate reads the production database, so the runner must be able to reach it. A database that
+  only your own network reaches needs a runner in that network.
+- The gate runs your migrate command on that throwaway only. Your deploy step runs it on production,
+  so that step alone gets the address in `DATABASE_URL`, the variable Prisma reads.
+
+```yaml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to move the tag
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    env:
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tags and the history the gate needs
+
+      - name: Install the Bfloo CLI
+        run: |
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH" # so the next steps find bfloo
+
+      - name: Gate
+        run: >-
+          bfloo gate --env production --deployed deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy'
+
+      - name: Deploy
+        run: ./deploy.sh
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+#### Knowing which commit is deployed
+
+`--deployed` must be the commit running on the target now, the one whose migrations the target
+holds. The Bfloo CLI cannot know it: **your pipeline knows it, and passes it.** The gate uses it as
+given: it is not a merge base, and the gate does not look for a better one.
+
+One common way is to move a git tag to the commit each deploy puts live, and to give that tag as
+`--deployed`, as the workflow above does: its last step moves the tag. The tag must be fetched in
+the deploy job, which `fetch-depth: 0` does there. Nothing here is something the Bfloo CLI does for
+you: it only reads the commit you give.
+
+Run the tag step only when the deploy succeeded. It force-moves a tag that only your pipeline
+writes: give the deploy job nothing else to force-push, and never use a branch name.
+
+A wrong commit reads as drift on the database. If you give a commit the target is not at, the gate
+compares the target with the wrong migrations: a column the target has that the wrong commit does
+not make is reported as `column only on production`, a table the wrong commit makes that the target
+lacks as `table missing on production`, and a type that differs as `differs`, though nobody
+changed the database by hand. The findings are then judged against the wrong structure too, so
+they say nothing reliable. When the gate reports drift you cannot explain, check the commit
+before the database: the drift's next step says
+`If production is not at main 35e3b30, give the commit deployed there with --deployed.`, naming the
+environment, the ref you gave and its short commit.
+
+#### First deploy
+
+Before the first deploy the tag does not exist, and the gate cannot find the commit. Make it once,
+by hand, at the commit the target holds.
+
+1. Find the commit. It is the one your last successful deploy put live. Take it from the deploy's
+   log or your host's list of deploys. If your deploy workflow is named `Deploy` and ran on each
+   push to `main` before you added the gate, `gh` prints the commit of its last successful run in
+   full:
+
+   ```bash
+   gh run list --workflow Deploy --branch main --status success --limit 1 --json headSha --jq '.[0].headSha'
+   ```
+
+   It prints `null` or nothing when that workflow has no successful run: then use the log or the
+   host's list.
+
+2. Make the tag at that commit and push it. Give the full hash or the short one in place of
+   `<commit>`:
+
+   ```bash
+   git fetch origin
+   git tag deployed-production <commit>
+   git push origin deployed-production
+   ```
+
+   The first push needs no `-f`: the tag is new. Your account needs write access to the repository.
+
+3. Check which commit the tag names:
+
+   ```bash
+   git rev-parse --short deployed-production
+   ```
+
+   When the gate then reports drift you cannot explain, the commit is not the one the target
+   holds: see [Knowing which commit is deployed](#knowing-which-commit-is-deployed).
+
+From then on the last step of the workflow moves the tag at each deploy.
+
 ## Options
 
 | Option            | Value       | Default                                                         | What it does                                                                                                                                                                                                                                                   |
@@ -406,85 +550,6 @@ passes and in the counts (`1 danger (1 accepted)`), and marks each of them
 first line counts them together, `2 dangers accepted`, and each row says which way it passed.
 With drift present, the gate is still blocked, and its first line says the drift is why.
 
-### Knowing which commit is deployed
-
-`--deployed` must be the commit running on the target now, the one whose migrations the target
-holds. The Bfloo CLI cannot know it: **your pipeline knows it, and passes it.** The gate uses it as
-given: it is not a merge base, and the gate does not look for a better one.
-
-A wrong commit reads as drift on the database. If you give a commit the target is not at, the gate
-compares the target with the wrong migrations: a column the target has that the wrong commit does
-not make is reported as `column only on production`, a table the wrong commit makes that the target
-lacks as `table missing on production`, and a type that differs as `differs`, though nobody
-changed the database by hand. The findings are then judged against the wrong structure too, so
-they say nothing reliable. When the gate reports drift you cannot explain, check the commit
-before the database: the drift's next step says
-`If production is not at main 35e3b30, give the commit deployed there with --deployed.`, naming the
-environment, the ref you gave and its short commit.
-
-One common way is to move a git tag to the commit each deploy puts live, and to give that tag as
-`--deployed`:
-
-```bash
-bfloo gate --env production --deployed deployed-production \
-  --install 'npm ci' --migrate 'npx prisma migrate deploy'
-# ... your deploy ...
-git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
-```
-
-The tag must be fetched in the deploy job (`actions/checkout` with `fetch-depth: 0` fetches the
-tags and the history the gate needs). Nothing here is something the Bfloo CLI does for you: it
-only reads the commit you give.
-
-Run the tag step only when the deploy succeeded. It force-moves a tag that only your pipeline
-writes: give the deploy job nothing else to force-push, and never use a branch name.
-
-### First deploy
-
-Before the first deploy the tag does not exist. Create it once, at the commit the target holds.
-
-### A gate in a GitHub workflow
-
-This job is an example to adapt: the install step and the deploy step are placeholders for yours.
-Yours installs the Bfloo CLI with the install script of a release, as the [Install](install.md)
-page describes: pin a version, with the script of that release, so a later release does not change a
-deploy you did not touch.
-
-```yaml
-name: Deploy
-
-on:
-  push:
-    branches: [main]
-
-permissions:
-  contents: write # to move the tag
-
-jobs:
-  deploy:
-    runs-on: ubuntu-24.04
-    env:
-      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-    steps:
-      - uses: actions/checkout@<commit hash> # the version you pin
-        with:
-          fetch-depth: 0 # the tags and the history the gate needs
-
-      - name: Install the Bfloo CLI
-        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
-
-      - name: Gate
-        run: >-
-          bfloo gate --env production --deployed deployed-production
-          --install 'npm ci' --migrate 'npx prisma migrate deploy'
-
-      - name: Deploy
-        run: ./deploy.sh
-
-      - name: Move the tag
-        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
-```
-
 ### Letting a danger through, with a person's approval
 
 `--accept-danger` must come from a person, never from the job that runs on every push. On GitHub,
@@ -554,12 +619,14 @@ jobs:
           test "$BRANCH" = refs/heads/main
           echo "Danger accepted by $STARTED_BY: $REASON"
 
-      - uses: actions/checkout@<commit hash> # the version you pin
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Install the Bfloo CLI
-        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+        run: |
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Gate, with the danger accepted
         run: >-
@@ -596,12 +663,14 @@ jobs:
     outputs:
       verdict: ${{ steps.gate.outputs.verdict }}
     steps:
-      - uses: actions/checkout@<commit hash> # the version you pin
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the tags and the history the gate needs
 
       - name: Install the Bfloo CLI
-        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+        run: |
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Gate
         id: gate
@@ -626,7 +695,7 @@ jobs:
     if: needs.gate.outputs.verdict == 'passed'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@<commit hash>
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -642,12 +711,14 @@ jobs:
     environment: production-danger # a required reviewer approves this job before it runs
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@<commit hash>
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Install the Bfloo CLI
-        run: ./scripts/install-bfloo.sh
+        run: |
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Gate, with the danger accepted
         run: >-
@@ -702,9 +773,9 @@ Two kinds of variable are **never given**, whatever the call says:
   ```text
   ✗ bfloo gate never gives your commands the variables its target is reached by
 
-    variable   DATABASE_URL
+    variable   PRODUCTION_DATABASE_URL
 
-    Next: leave DATABASE_URL out of --pass-env.
+    Next: leave PRODUCTION_DATABASE_URL out of --pass-env.
   ```
 
 - **The libpq variables** (`PGHOST`, `PGPASSWORD`, and every name starting with `PG` and a capital
