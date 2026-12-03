@@ -175,7 +175,10 @@ notes are made from).
   against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
   page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`), and the
   install page's hand-check commands run against a made-up release
-  (`packages/verify`, `install-docs.integration.spec.ts`), and every action in an example's `yaml`
+  (`packages/verify`, `install-docs.integration.spec.ts`), the guard for a base with no migrations
+  yet, run as written (`packages/verify`, `migrate-guard-docs.integration.spec.ts`), the link of
+  the error for that case against the page's headings
+  (`pipeline/first-migrations-docs.unit.spec.ts`), and every action in an example's `yaml`
   against the pin the repository's workflows give it (`packages/verify`,
   `manual-workflows.integration.spec.ts`). What `versioning.md` says a `0.x` release keeps (the
   exit codes, the Action's inputs and outputs, the JSON record's fields) is a committed list,

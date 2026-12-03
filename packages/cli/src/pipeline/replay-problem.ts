@@ -24,6 +24,8 @@ import { commaWords } from './compared-schemas.ts';
 import {
   COMMAND_OUTPUT_HEADING,
   DATABASE_VARIABLE,
+  FIRST_MIGRATIONS_DOCS,
+  FIRST_MIGRATIONS_SEE,
   LINES_SHOWN,
   MIGRATE_COMMAND_DOCS,
   MIGRATE_COMMAND_SEE
@@ -206,6 +208,39 @@ function listNext(made: { unlisted: readonly string[]; listed: readonly string[]
   return say`the command ran, but made nothing in the schemas the config lists (${listed}). Check that it found your migrations. If they make things in ${where}, list ${one ? 'it' : 'them'} under ${asKey('schemas')} in ${asPath(CONFIG_FILE)}.`;
 }
 
+// What a failed command is told when the migrations are a project's first ones (as of 2026-12-04):
+// the commit it failed at holds none yet, which is the likely cause of a tool that finds nothing
+function firstMigrationsHint(name: string): Words {
+  return say` If these are your first migrations, ${asName(name)} has none to run yet.`;
+}
+
+/**
+ * Tells whether a replay's problem is a command that ended with an exit code at the start commit:
+ * the one case where the migrations being a project's first ones may be the cause (as of
+ * 2026-12-04), so the only one that asks for it and says it.
+ *
+ * @param problem - Why the replay stopped.
+ * @returns `true` for a `command` problem at `base` that ended with an exit code, `false` for
+ * any other.
+ */
+export function failedAtStartWithExit(problem: ReplayProblem): boolean {
+  return problem.found === 'command' && problem.at === 'base' && problem.ended.found === 'exit';
+}
+
+/** What else is known of a run that stopped, which `replayProblemOf` words. */
+export interface ReplayContext {
+  /**
+   * The transaction pooler the throwaway's address is, when it is one bfloo recognises
+   * (`poolerOf`); left out: none, or a replay that did not run on a given address.
+   */
+  pooler?: PoolerName;
+  /**
+   * Whether the migrations are a project's first ones: the start commit holds no migration file
+   * and the head holds some (`areFirstMigrations`, as of 2026-12-04); left out: no.
+   */
+  firstMigrations?: boolean;
+}
+
 /**
  * Says why a replay stopped, as a problem of the run.
  *
@@ -215,23 +250,27 @@ function listNext(made: { unlisted: readonly string[]; listed: readonly string[]
  * message (`base` or `deployed`).
  * @param given - What a gate's commands were given; left out for a review's, which says
  * nothing of it (as of 2026-11-23).
- * @param pooler - The transaction pooler the throwaway's address is, when it is one bfloo
- * recognises (`poolerOf`); left out: none, or a replay that did not run on a given address.
+ * @param context - What else is known of the run (`ReplayContext`): the pooler and whether the
+ * migrations are first ones; left out: neither.
  * @returns The problem: for a command, its line, commit (also as the problem's `commit`, the full
  * hash, as of 2026-11-30) and end, the field `printed: nothing`
  * when it printed nothing, what it had (`environment`, a gate's only), and the last lines of its
  * output (`LINES_SHOWN`). For a failed migrate command on a pooler, its next step also says that
  * many migrate commands need a direct address (not for the install command, nor for a command
- * that was only interrupted). For a database that gave no answer in time right after the run's
- * lock was taken through the same address (`poolMayBeFull`, as of 2026-11-28), its `why` adds that
- * a pooler may have no server connection free beside the one the lock holds, and its next step
- * is a pool of two or more server connections or the direct address.
+ * that was only interrupted). For the install or the migrate command that ended with an exit code
+ * at the start commit when the migrations are first ones (`ReplayContext.firstMigrations`, as of
+ * 2026-12-04), its next step also says that the start commit may have none to run yet, before the
+ * pooler's hint, and its `see` is the manual's section on it; in any other case it has no `see`.
+ * For a database that gave no answer in time right after the run's lock was taken through the same
+ * address (`poolMayBeFull`, as of 2026-11-28), its `why` adds that a pooler may have no server
+ * connection free beside the one the lock holds, and its next step is a pool of two or more server
+ * connections or the direct address.
  */
 export function replayProblemOf(
   problem: ReplayProblem,
   names: ReplayNames,
   given?: EnvironmentGiven,
-  pooler?: PoolerName
+  context: ReplayContext = {}
 ): RunProblem {
   switch (problem.found) {
     case 'command': {
@@ -244,6 +283,9 @@ export function replayProblemOf(
       // What it printed once the escapes are out, none of it when only blanks and codes remain
       const printed = problem.output.split('\n').map(withoutEscapes);
       const lines = printed.every((line) => line.trim() === '') ? [] : printed;
+      // Whether the first migrations are the likely cause: the start commit's command ended with
+      // an exit code, and the migrations are first ones
+      const firstHere = context.firstMigrations === true && failedAtStartWithExit(problem);
       return {
         what: say`the ${problem.step} command failed at the ${word} commit`,
         commit: problem.ref,
@@ -257,8 +299,10 @@ export function replayProblemOf(
         output: { heading: COMMAND_OUTPUT_HEADING, lines, keep: LINES_SHOWN },
         next: sentence([
           commandNext(problem.ended, name),
-          problem.step === 'migrate' ? poolerHint(problem.ended, pooler) : []
-        ])
+          firstHere ? firstMigrationsHint(name) : [],
+          problem.step === 'migrate' ? poolerHint(problem.ended, context.pooler) : []
+        ]),
+        ...(firstHere ? { see: { see: FIRST_MIGRATIONS_SEE, url: FIRST_MIGRATIONS_DOCS } } : {})
       };
     }
     case 'not_empty':

@@ -4,7 +4,8 @@
 // `isShallow`: whether a clone lacks history; `currentBranchOf`: the branch `HEAD` is on; and
 // `showFile`: a file's text at a commit, and its absence told from a failure; and
 // `differsFromCommit`: whether a file of the working folder differs from a commit's; and
-// `submodulesAt`: the submodules a commit's tree holds (as of 2026-11-30)
+// `submodulesAt`: the submodules a commit's tree holds (as of 2026-11-30); and `filesAt`: the paths
+// of every file a commit's tree holds (as of 2026-12-04)
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +17,7 @@ import {
   commitOf,
   currentBranchOf,
   differsFromCommit,
+  filesAt,
   gitPath,
   gitRoot,
   isShallow,
@@ -556,5 +558,65 @@ describe('submodulesAt', () => {
     const { repo, commit } = withSubmodules({ lib: '1' });
 
     expect(submodulesAt(repo, commit, { PATH: tempFolder() })).toBeUndefined();
+  });
+});
+
+describe('filesAt', () => {
+  // A repository with these files committed: the repository and the commit
+  function committedWith(files: Readonly<Record<string, string>>) {
+    const repo = repoWith(files);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'one');
+    return { repo, commit: commitOf(repo, 'main', gitEnvironment()) ?? '' };
+  }
+
+  test('lists every file of the tree, at any depth, by its path from the root', () => {
+    const { repo, commit } = committedWith({ 'a.txt': 'a', 'db/migrations/001.sql': 'b' });
+
+    expect(filesAt(repo, commit, gitEnvironment())).toEqual(['a.txt', 'db/migrations/001.sql']);
+  });
+
+  test('lists the same paths when asked from a subfolder', () => {
+    const { repo, commit } = committedWith({ 'a.txt': 'a', 'db/migrations/001.sql': 'b' });
+
+    expect(filesAt(join(repo, 'db', 'migrations'), commit, gitEnvironment())).toEqual([
+      'a.txt',
+      'db/migrations/001.sql'
+    ]);
+  });
+
+  test('keeps a path with a quote, a space or a non-ASCII letter as it is', () => {
+    const { repo, commit } = committedWith({ 'my "dir"/ü file.sql': 'x' });
+
+    expect(filesAt(repo, commit, gitEnvironment())).toEqual(['my "dir"/ü file.sql']);
+  });
+
+  test('says what the commit holds, not what the working folder holds now', () => {
+    const { repo, commit } = committedWith({ 'a.txt': 'a' });
+    writeFileSync(join(repo, 'later.sql'), 'x');
+    rmSync(join(repo, 'a.txt'));
+
+    expect(filesAt(repo, commit, gitEnvironment())).toEqual(['a.txt']);
+  });
+
+  test('gives an empty list for an empty tree', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'empty');
+
+    expect(filesAt(repo, 'main', gitEnvironment())).toEqual([]);
+  });
+
+  test('gives nothing outside a repository, for a commit it lacks or reads as an option', () => {
+    const { repo } = committedWith({ 'a.txt': 'a' });
+
+    expect(filesAt(tempFolder(), 'a'.repeat(40), gitEnvironment())).toBeUndefined();
+    expect(filesAt(repo, 'a'.repeat(40), gitEnvironment())).toBeUndefined();
+    expect(filesAt(repo, '--all', gitEnvironment())).toBeUndefined();
+  });
+
+  test('gives nothing when git is not on the PATH', () => {
+    const { repo, commit } = committedWith({ 'a.txt': 'a' });
+
+    expect(filesAt(repo, commit, { PATH: tempFolder() })).toBeUndefined();
   });
 });

@@ -283,6 +283,9 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
   --comment comment.md --record record.json
 ```
 
+If this is your project's first pull request with migrations, the base has none to run yet: see
+[When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
+
 `comment.md` is what the GitHub Action posts on the pull request:
 
 ````text

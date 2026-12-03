@@ -1434,6 +1434,9 @@ bfloo review --base main --migrate 'bun run scripts/nope.ts'
   Next: run the command in a clean checkout of main to see why.
 ```
 
+If the pull request adds the project's first migrations, the base has none to run: see
+[When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
+
 On a terminal, the checklist of the steps that ran comes first, and a blank line sets the error
 apart from it. The exit code is `4`. The error names the command, the commit (its short hash and the name you gave
 it), how the command ended, the last 20 lines of its output, and what to do. With `--json`, the
