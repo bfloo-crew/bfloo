@@ -5,14 +5,23 @@ PostgreSQL and says which steps destroy data or make a busy table wait. In a dep
 checks that the target database has not drifted from what the deployed commit makes, and blocks a
 danger nothing accepts. It never changes your database.
 
-New here? Start with [Getting started](getting-started.md). Only `bfloo init` and `bfloo review`
-are needed to start.
+## What do you want to do?
 
-## Start
+- **Review every pull request:** copy the workflow in [the GitHub Action](github-action.md).
+- **Stop a deploy when the database has drifted or a danger is in the way:** copy the job in
+  [a gate in a GitHub workflow](gate.md#a-gate-in-a-github-workflow).
+- **A pull request got a red comment:** read [Findings](findings.md) for what it means and the
+  safe way to write the step.
+- **See what your branch's migrations do, on your own machine:** [Install](install.md) the `bfloo`
+  binary, then run [`bfloo review`](review.md) with the command for your tool, which
+  [the migrate command](migrate-command.md#one-command-for-each-tool) gives.
+- **Learn it step by step:** [Getting started](getting-started.md) is a worked example in Drizzle.
 
-- [Install](install.md): get the `bfloo` binary.
-- [Getting started](getting-started.md): review a pull request's migrations from start to finish,
-  then gate a deploy.
+A review and a gate need a `bfloo/config.yaml` in your project. [`bfloo init`](init.md) writes it,
+once the `bfloo` command is there ([Install](install.md)), or you write it by hand
+([the config file](config.md)). On your own machine it is read from your folder; commit it, so that
+the Action and your deploy job have it too. Your migrations, and your migration tool's settings, are
+always read from commits: what you have not committed is not in the review.
 
 ## Commands
 
@@ -28,7 +37,6 @@ are needed to start.
 ## Reference
 
 - [The config file](config.md): every option of `bfloo/config.yaml`.
-- [The GitHub Action](github-action.md): run `bfloo review` on every pull request.
 - [A Supabase project](review.md#a-supabase-project) and
   [a Neon database](review.md#a-neon-database): how to review on a platform's own image, or on a
   branch of the database.

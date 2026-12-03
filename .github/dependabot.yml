@@ -54,7 +54,10 @@ updates:
       time: '06:00'
       timezone: 'Europe/Helsinki'
     # A moved tag can turn a pinned action into someone else's code, so a new release waits too.
-    # Dependabot updates the commit hash and its version comment together
+    # Dependabot updates the commit hash and its version comment together, in the workflows and in
+    # action.yml. The manual's examples copy some of these pins, and Dependabot does not read them:
+    # a bump of one fails `manual-workflows.integration.spec.ts`, on purpose, until the pages are
+    # changed on its branch. The failure says which lines, and what to write
     cooldown:
       default-days: 7
     labels: ['dependencies']

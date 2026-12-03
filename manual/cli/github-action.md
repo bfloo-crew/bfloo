@@ -5,14 +5,155 @@ migration tool (Prisma, Drizzle, Rails, Django, plain SQL); the Action replays y
 throwaway PostgreSQL, compares the database's structure before and after, and comments on the pull
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
-The Action runs [`bfloo review`](review.md) for you. It needs your project's
-[`bfloo/config.yaml`](config.md) in the repository, committed: it says which schemas to compare
-([`bfloo init`](init.md) writes it). A repository with none ends the review at once as
-[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
-[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
-lists different schemas for its databases does too, unless the `database` input names one
-([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
-[`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
+The Action runs [`bfloo review`](review.md) for you. It needs two files in your repository: the
+workflow below and the project's config ([What to commit](#what-to-commit)).
+
+## An example for a Prisma project
+
+Save it as a workflow file, for example `.github/workflows/bfloo.yml`:
+
+```yaml
+name: Bfloo
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write # to post the comment
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit's history is needed
+          persist-credentials: false
+
+      - uses: bfloo-crew/bfloo@v0.1.0
+        id: bfloo
+        with:
+          migrate: npx prisma migrate deploy
+          install: npm ci
+```
+
+The Action has two `with:` values here. `migrate` is the command that runs your migrations.
+`install` runs first, once at the base and once at the head, to install what the migrations need.
+Both are your commands ([your migrate command is your code](#your-migrate-command-is-your-code)).
+The checkout is pinned to a commit, with its version in a comment.
+
+Prisma reads `DATABASE_URL`, the Action's default `url-variable`. The Bfloo CLI sets that variable
+for your migrate command, to the throwaway database's address, so you set nothing in the workflow. A
+tool that reads another variable names it in `url-variable`.
+
+For Drizzle, Rails, Django, plain SQL files or a Prisma 8 project, take the two commands from
+[One command for each tool](migrate-command.md#one-command-for-each-tool): what `--migrate` and
+`--install` hold there goes in `migrate` and `install` here.
+
+## Pinning the Action
+
+Pin the Action to a release's tag, `uses: bfloo-crew/bfloo@v0.1.0`. A release's tag never moves, so
+a pinned tag is as safe as a commit. The full hash of a commit works too, with a note of what it is
+in a comment: `uses: bfloo-crew/bfloo@` and the hash, then `# v0.1.0`. This prints the hash of the
+commit the tag names:
+
+```bash
+git ls-remote https://github.com/bfloo-crew/bfloo 'refs/tags/v0.1.0^{}'
+```
+
+There is no moving tag such as `@v0`: what `0.x` keeps can change in a `0.x.0` release, so each
+release is named whole ([what each version keeps](versioning.md)).
+
+## What to commit
+
+Two files go in your repository:
+
+1. `bfloo/config.yaml`, which says which schemas to compare. [`bfloo init`](init.md) writes it. Its
+   smallest form for a review is a database with its `schemas`, and an environment that says where
+   the address is read from ([the config file](config.md)):
+
+   ```yaml
+   databases:
+     shop:
+       schemas:
+         - public
+
+   environments:
+     local:
+       connections:
+         shop:
+           url: { env: DATABASE_URL }
+   ```
+
+   The config must name an environment, but the review does not read the address in it: the
+   address is read by `bfloo env`, `bfloo ping` and `bfloo gate`. Your job sets no `DATABASE_URL`
+   for it. `bfloo init` also writes comments in the file, and a line `env_files` when it found your
+   address in a `.env` file. List every schema your migrations make: a schema left out is not
+   compared ([which schemas](review.md#which-schemas-it-compares)).
+
+2. The workflow, such as `.github/workflows/bfloo.yml`: the example above.
+
+You need no database of your own. The review never connects to your own database: it replays your
+migrations on a throwaway PostgreSQL that the Bfloo CLI starts in Docker, so you give it no
+address, no password and nothing from Neon or Supabase. There are two exceptions. A migration that
+needs what a platform provides, such as Supabase's `auth` schema, replays on the platform's own
+image ([a Supabase project](review.md#a-supabase-project)). And if your job sets
+`BFLOO_REPLAY_DATABASE_URL`, the review uses that database as the throwaway, such as a branch of a
+Neon database ([a Neon database](review.md#a-neon-database)).
+
+The Action builds the Bfloo CLI from its own checkout, so the version in `uses:` is the code that
+runs. The `bfloo` binary a release ships is a separate thing (see [Install](install.md)); the Action
+does not download it.
+
+## A team on PostgreSQL 17
+
+The review replays on PostgreSQL 16 by default, unless the `engine-version` input or the
+`bfloo/config.yaml` of the project says another major ([`version`](config.md#databases)):
+the Bfloo CLI starts the throwaway database of that major by itself. It reads structure, never
+rows.
+
+Name the major in the workflow:
+
+```yaml
+- uses: bfloo-crew/bfloo@v0.1.0
+  with:
+    migrate: npx prisma migrate deploy
+    install: npm ci
+    engine-version: '17'
+```
+
+or set `version: 17` under the database in `bfloo/config.yaml` and add nothing to the
+workflow: the Bfloo CLI reads the key itself. The input wins over the config. See
+[which major a review replays on](review.md#which-postgresql-major-it-replays-on).
+
+## Making it a required check
+
+The check is meant to hold a pull request back. In the repository's settings, under Branches (or
+Rules), protect `main` and require the status check named after your job (`review` above, or
+`<workflow name> / review`). The pull request can't merge while it fails. Run the workflow once
+before adding the rule: GitHub lists only checks it has seen.
+
+A failed run is not always a dangerous migration. The comment and the job summary say which: a
+finding, or a problem with the review itself (a migrate command that failed, a base that was not
+fetched, a time limit passed, a database that could not be reached). The job ends with the exit
+code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
+apart too: a migration with a danger nothing accepts ends with code 1 and `failed`; a review that could not be made
+ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
+For a problem, the comment's banner is grey and reads "bfloo review could not run", its sentence
+starts "Could not review:", and it shows the next step or the last lines of what the Bfloo CLI
+said, which end with its next step. It replaces the comment an earlier run left, so a stale
+"passed" never stays beside a red check, and that holds for a step before the review that fails
+too (setting up Bun, building the Bfloo CLI, starting the throwaway database): a last step of the
+Action, which runs after a failure, replaces the earlier comment, or posts one when there is none,
+if this run left none. It does so on a pull request of the repository with `comment` left `true`,
+and not for a fork's pull request, whose token cannot write, nor for a run that was cancelled (a
+newer run, with `cancel-in-progress`, may already have posted its own). The whole message is in the log of the
+"Review the migrations" step.
+
+The Action can be used more than once in a job (two migration tools, two folders): each use gets
+its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the
+Action starts from `engine-image` goes with `BFLOO_REPLAY_DATABASE_URL` emptied afterwards). A
+database you provide yourself through that variable is left alone.
 
 ## What it does
 
@@ -36,13 +177,20 @@ On each run, in your job:
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
    the job summary (the comment's whole text, which the comment is cut to fit; the summary is cut
-   only past the 1 MiB GitHub takes from a step), and as a JSON
-   record, and fails the job when a finding is a `danger` no entry accepts. The dangers are the steps that lose data or can fail a deploy:
-   [Findings](findings.md) lists them all, with the safe way to write each step. Constraint, index
-   and partition changes are warnings or notes, never dangers: see [Findings](findings.md).
+   only past the 1 MiB GitHub takes from a step), and as a JSON record. It fails the job when a
+   finding is a `danger` no entry accepts. The dangers are the steps that lose data or can fail a
+   deploy: [Findings](findings.md) lists them all, with the safe way to write each step. Constraint,
+   index and partition changes are warnings or notes, never dangers.
 
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
+
+If the Action cannot start the review: a repository with no `bfloo/config.yaml` ends the review at once as
+[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
+[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
+lists different schemas for its databases does too, unless the `database` input names one
+([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
+[`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## What the comment looks like
 
@@ -310,99 +458,6 @@ The Bfloo CLI sees only the database's structure at the merge base and at the he
 done in two steps is told as one change: see
 [what the Bfloo CLI sees and does not](findings.md#what-the-bfloo-cli-sees-and-what-it-does-not).
 
-The review replays on PostgreSQL 16 here, unless the `engine-version` input or the
-`bfloo/config.yaml` of the project says another major ([`version`](config.md#databases)):
-the Bfloo CLI starts the throwaway database of that major by itself. It reads structure, never
-rows.
-
-## A team on PostgreSQL 17
-
-Name the major in the workflow:
-
-```yaml
-- uses: bfloo-crew/bfloo@v0.1.0
-  with:
-    migrate: npx prisma migrate deploy
-    install: npm ci
-    engine-version: '17'
-```
-
-or set `version: 17` under the database in `bfloo/config.yaml` and add nothing to the
-workflow: the Bfloo CLI reads the key itself. The input wins over the config. See
-[which major a review replays on](review.md#which-postgresql-major-it-replays-on).
-
-## An example for a Prisma project
-
-```yaml
-name: Bfloo
-
-on: pull_request
-
-permissions:
-  contents: read
-  pull-requests: write # to post the comment
-
-jobs:
-  review:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@<commit hash> # the version you pin
-        with:
-          fetch-depth: 0 # the base commit's history is needed
-          persist-credentials: false
-
-      - uses: bfloo-crew/bfloo@v0.1.0
-        id: bfloo
-        with:
-          migrate: npx prisma migrate deploy
-          install: npm ci
-```
-
-Prisma reads `DATABASE_URL`, the Action's default `url-variable`. A tool that reads another
-variable names it in `url-variable`. For a migrate command that is not Prisma's, or a Prisma 8
-project, see [the migrate command](migrate-command.md).
-
-## Pinning the Action
-
-Pin the Action to a release's tag, `uses: bfloo-crew/bfloo@v0.1.0`. A release's tag never moves, so
-a pinned tag is as safe as a commit. The full hash of a commit works too, with a note of what it is
-in a comment (`uses: bfloo-crew/bfloo@<commit hash> # v0.1.0`). There is no moving tag such as `@v0`:
-what `0.x` keeps can change in a `0.x.0` release, so each release is named whole
-([what each version keeps](versioning.md)).
-
-The Action builds the Bfloo CLI from its own checkout, so the version in `uses:` is the code that
-runs. The `bfloo` binary a release ships is a separate thing (see [Install](install.md)); the Action
-does not download it.
-
-## Making it a required check
-
-The check is meant to hold a pull request back. In the repository's settings, under Branches (or
-Rules), protect `main` and require the status check named after your job (`review` above, or
-`<workflow name> / review`). The pull request can't merge while it fails. Run the workflow once
-before adding the rule: GitHub lists only checks it has seen.
-
-A failed run is not always a dangerous migration. The comment and the job summary say which: a
-finding, or a problem with the review itself (a migrate command that failed, a base that was not
-fetched, a time limit passed, a database that could not be reached). The job ends with the exit
-code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
-apart too: a migration with a danger nothing accepts ends with code 1 and `failed`; a review that could not be made
-ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
-For a problem, the comment's banner is grey and reads "bfloo review could not run", its sentence
-starts "Could not review:", and it shows the next step or the last lines of what the Bfloo CLI
-said, which end with its next step. It replaces the comment an earlier run left, so a stale
-"passed" never stays beside a red check, and that holds for a step before the review that fails
-too (setting up Bun, building the Bfloo CLI, starting the throwaway database): a last step of the
-Action, which runs after a failure, replaces the earlier comment, or posts one when there is none,
-if this run left none. It does so on a pull request of the repository with `comment` left `true`,
-and not for a fork's pull request, whose token cannot write, nor for a run that was cancelled (a
-newer run, with `cancel-in-progress`, may already have posted its own). The whole message is in the log of the
-"Review the migrations" step.
-
-The Action can be used more than once in a job (two migration tools, two folders): each use gets
-its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the
-Action starts from `engine-image` goes with `BFLOO_REPLAY_DATABASE_URL` emptied afterwards). A
-database you provide yourself through that variable is left alone.
-
 ## Pull requests from forks
 
 A pull request from a fork gets a token that cannot write, so the Action posts no comment. It
@@ -476,7 +531,7 @@ section of the findings page), and the outcome. Every key in it, at every depth,
 fields. Upload it as an artifact if you want to keep it:
 
 ```yaml
-- uses: actions/upload-artifact@<commit hash>
+- uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
   if: ${{ !cancelled() && steps.bfloo.outputs.record != '' }}
   with:
     path: ${{ steps.bfloo.outputs.record }}

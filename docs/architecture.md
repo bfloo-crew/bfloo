@@ -82,9 +82,9 @@ src/
 The user manual is not in this tree (`src/manual/` holds only the address its links start with): it
 is the folder `manual/` at the root of the repository,
 Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
-`manual/cli/`, among them `manual/cli/findings.md`, one section for each finding code, which
-`review/findings-docs.unit.spec.ts` holds true to the code. More specs in the CLI hold a page
-to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
+`manual/cli/`, among them `manual/cli/findings.md`, one section and one line of its contents for
+each finding code, which `review/findings-docs.unit.spec.ts` holds true to the code. More specs in
+the CLI hold a page to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
 `commands/exit-codes-help-docs.unit.spec.ts`: the exit codes each help lists, in its page and in
 `exit-codes.md`; `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`;
 `report/scope-docs.unit.spec.ts`: what `how-it-works.md` says a snapshot reads and does not read,
@@ -95,10 +95,12 @@ holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.
 `manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note;
 `install-docs.integration.spec.ts` runs the install page's two checksum commands, read from its
-code blocks, against a made-up release; `kept-surface.integration.spec.ts` holds what
-`versioning.md` says a `0.x` release keeps, and the Action page's input and output tables, to the
-code). What the
-manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
+code blocks, against a made-up release; `manual-workflows.integration.spec.ts` holds every action
+in a page's `yaml` blocks to the pin the repository's workflows give it (`manual-workflows.ts`,
+`manual-workflows.unit.spec.ts`), so a bump of a pin is followed in the pages in the same change;
+`kept-surface.integration.spec.ts` holds what `versioning.md` says a `0.x` release keeps, and the
+Action page's input and output tables, to the code). What the manual is planned to gain is listed
+in `docs/manual-todo.md`, never in a page.
 
 `bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of
 `checklist.ts` in order and prints them; around it, in the order the work flows: `options.ts` (the
@@ -948,7 +950,8 @@ this list: a change that adds, moves or removes a file updates it.
      (or `constraint-finding-parts.ts`, `index-finding-parts.ts`), its finding in
      `review/review.fixtures.ts`, its row in `findings/severity.unit.spec.ts` and its parts in
      `report/finding-parts.unit.spec.ts`.
-  3. By the specs: its section of `manual/cli/findings.md` (with its `- Severity:` line), the
+  3. By the specs: its section of `manual/cli/findings.md` (with its `- Severity:` line) and its line in the
+     "All findings" contents, in the order of the sections and with the same severity, the
      counts in `findings/registry.unit.spec.ts` (the total and each group's). The specs that run over every code
      (`FINDING_CODES`) read the table, so they need no edit.
   4. A danger only: its keys in `acceptance/constants.ts` (`DANGER_KEYS`, the compiler), its

@@ -7,8 +7,21 @@ and blocks a dangerous change. It never changes your database.
 
 ## Start here
 
-- [The Bfloo CLI manual](manual/cli/README.md)
-- [Getting started](manual/cli/getting-started.md)
+What do you want to do?
+
+- Review every pull request: [the GitHub Action](manual/cli/github-action.md).
+- Stop a deploy when the database has drifted or a danger is in the way:
+  [`bfloo gate` in a GitHub workflow](manual/cli/gate.md#a-gate-in-a-github-workflow).
+- A pull request got a red comment: [Findings](manual/cli/findings.md).
+- See what your branch's migrations do, on your own machine: [Install](manual/cli/install.md) the
+  `bfloo` command, then run `bfloo review` with
+  [the command for your tool](manual/cli/migrate-command.md#one-command-for-each-tool).
+
+A review and a gate need a `bfloo/config.yaml` in your project. `bfloo init` writes it, once the
+`bfloo` command is there.
+
+More jobs, and the rest of the manual, are in [The Bfloo CLI manual](manual/cli/README.md). To
+learn it step by step, see [Getting started](manual/cli/getting-started.md).
 
 ## Contributing
 

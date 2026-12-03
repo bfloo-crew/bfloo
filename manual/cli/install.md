@@ -71,7 +71,12 @@ bfloo --version
 0.1.0
 ```
 
-`bfloo --help` lists the commands. Next, try it on a project: [Getting started](getting-started.md).
+`bfloo --help` lists the commands. Next:
+
+- In a project of your own, run [`bfloo init`](init.md) to write its `bfloo/config.yaml`, then
+  `bfloo review` with [the command for your tool](migrate-command.md#one-command-for-each-tool).
+- To try it on a small example first, follow [Getting started](getting-started.md).
+- For anything else, see [What do you want to do?](README.md#what-do-you-want-to-do)
 
 ## Install a given version
 

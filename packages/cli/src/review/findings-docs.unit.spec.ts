@@ -1,6 +1,7 @@
 // A drift check: `manual/cli/findings.md` holds a section for every finding code, no section for a
 // code that does not exist, the severity the code has, and the cases the findings' sentences leave
-// to it, so a code or a severity added, renamed or removed is caught here
+// to it, and its contents hold one entry for each section, in order, linked, with the section's
+// severity and under its heading, so a code or a severity added, renamed or removed is caught here
 
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -42,17 +43,51 @@ const sections: string[] = [];
 // The text of each section by its code
 const bodies = new Map<string, string>();
 
+// The level-2 heading each section is under, by the section's code
+const groups = new Map<string, string>();
+
+// One entry of the contents ("All findings"): the code in a link's text, the anchor the link goes
+// to, the severity words after it, and the bold line the entry is under
+interface ContentsEntry {
+  code: string;
+  anchor: string;
+  severity: string;
+  group: string;
+}
+
+// The contents' entries, in order
+const contents: ContentsEntry[] = [];
+
+// The list lines of the contents that are no entry, as they are written
+const malformed: string[] = [];
+
 beforeAll(() => {
   // 1. The page
   page = readFileSync(PAGE_PATH, 'utf8');
 
-  // 2. Its blocks: each level-1 to 3 heading with the text up to the next one. The level-3
-  // headings that are a code in a code span are the sections
+  // 2. The contents: in the "All findings" section, a bold line for each group and a list line for
+  // each code, with its link, its severity and what happened between middle dots
+  const contentsText = /^## All findings\n([\s\S]*?)(?=^## )/m.exec(page)?.[1] ?? '';
+  let group = '';
+  for (const line of contentsText.split('\n')) {
+    group = /^\*\*(.+)\*\*$/.exec(line)?.[1] ?? group;
+    if (!line.startsWith('- ')) continue;
+    const [, code, anchor, severity] =
+      /^- \[`([^`]+)`\]\(#([^)]+)\) · ([^·]+) · \S/.exec(line) ?? [];
+    if (code === undefined || anchor === undefined || severity === undefined) malformed.push(line);
+    else contents.push({ code, anchor, severity, group });
+  }
+
+  // 3. Its blocks: each level-1 to 3 heading with the text up to the next one. The level-3
+  // headings that are a code in a code span are the sections, under the last level-2 heading
+  let above = '';
   for (const block of page.split(/^(?=#{1,3} )/m)) {
+    above = /^## (.+)\n/.exec(block)?.[1] ?? above;
     const heading = /^### `([^`]+)`\n/.exec(block);
     const code = heading?.[1];
     if (heading === null || code === undefined) continue;
     sections.push(code);
+    groups.set(code, above);
     bodies.set(code, block.slice(heading[0].length));
   }
 });
@@ -78,6 +113,31 @@ describe('manual/cli/findings.md', () => {
       const stated = /^- Severity: (.+)$/m.exec(bodies.get(code) ?? '')?.[1];
 
       expect(stated).toBe(VARIABLE_SEVERITY.get(code) ?? severityOf(code));
+    }
+  );
+
+  test('lists each code once in the contents, in the order of the sections', () => {
+    expect(contents.map((entry) => entry.code)).toEqual(sections);
+  });
+
+  test('has no list line in the contents that is not an entry', () => {
+    expect(malformed).toEqual([]);
+  });
+
+  test('links each contents entry to the section of its code', () => {
+    expect(contents.filter((entry) => entry.anchor !== entry.code)).toEqual([]);
+  });
+
+  test('puts each contents entry under the heading its section is under', () => {
+    expect(contents.filter((entry) => entry.group !== groups.get(entry.code))).toEqual([]);
+  });
+
+  test.each(FINDING_CODES.map((code) => ({ code })))(
+    'gives $code in the contents the severity its section states',
+    ({ code }) => {
+      const stated = /^- Severity: (.+)$/m.exec(bodies.get(code) ?? '')?.[1];
+
+      expect(contents.find((entry) => entry.code === code)?.severity).toBe(stated);
     }
   );
 
