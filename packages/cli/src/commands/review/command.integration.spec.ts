@@ -4382,6 +4382,230 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).not.toContain('made no tables');
     });
 
+    // A pull request whose migrations folder is empty at the base and whose head adds this one
+    // migration, in a project whose config lists these schemas: a first migration
+    function firstMigration(sql: string, listed: string): string {
+      return repoWith(
+        { 'migrations/.gitkeep': '', 'bfloo/config.yaml': schemasConfigOf(listed) },
+        { 'migrations/001.sql': sql }
+      );
+    }
+
+    // The enum type a first migration of types makes
+    const STATUS_TYPE = "CREATE TYPE app.status AS ENUM ('open', 'done');";
+
+    test('reviews a first migration that makes only an enum type in a listed schema', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const repo = firstMigration(STATUS_TYPE, 'app');
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo review · passed · no destructive or risky steps found in what was checked',
+          '',
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '  from where main branched off main~1',
+          '',
+          '  Schemas',
+          '    ✓ compared (1)       app   (bfloo/config.yaml)',
+          '    – not compared (1)   public',
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + type app.status   added with open, done',
+          '',
+          `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
+          '',
+          '  Checked: tables, columns, constraints, indexes and enum types.',
+          '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+        ),
+        stderr: ''
+      });
+    });
+
+    test('reviews a first migration of an enum type in public as it reviews any change', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/.gitkeep': '' },
+        { 'migrations/001.sql': "CREATE TYPE status AS ENUM ('open', 'done');" }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo review · passed · no destructive or risky steps found in what was checked',
+          '',
+          ...directionOf(repo),
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + type status   added with open, done',
+          '',
+          ...FOOTER_LINES
+        ),
+        stderr: ''
+      });
+    });
+
+    test('says that review with --json as an added enum type, with the schema compared', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const repo = firstMigration(STATUS_TYPE, 'app');
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout)).toMatchObject({
+        schemas: { compared: ['app'] },
+        changes: [{ type: 'enum-added' }]
+      });
+    });
+
+    test('reviews a first migration that makes only a listed schema, with no change listed', async () => {
+      const { connection } = await freshDatabase();
+      const repo = firstMigration('CREATE SCHEMA app;', 'app');
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo review · passed · no changes found in what was checked',
+          '',
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '  from where main branched off main~1',
+          '',
+          '  Schemas',
+          '    ✓ compared (1)       app   (bfloo/config.yaml)',
+          '    – not compared (1)   public',
+          '',
+          '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
+          '',
+          '  Checked: tables, columns, constraints, indexes and enum types.',
+          '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+        ),
+        stderr: ''
+      });
+    });
+
+    test('reviews a first migration that makes only the tool’s own table, when the config lists its schema', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const repo = firstMigration(
+        'CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id int);',
+        'app, drizzle'
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain('0 changes');
+      expect(outcome.stdout).toContain(
+        "Not compared: drizzle.__drizzle_migrations (Drizzle's own table)"
+      );
+    });
+
+    test('refuses a first migration that makes only a schema the config does not list, naming it', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const repo = firstMigration('CREATE SCHEMA drizzle;', 'app');
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo review could not be made: the migrate command made no tables',
+          '',
+          `  command   ${MIGRATE}`,
+          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended     exit code 0 at both',
+          '  made      schema drizzle, which the config does not list',
+          '',
+          '  Next: the command ran, but made nothing in the schemas the config lists (app). Check that it found your migrations. If they make things in drizzle, list it under schemas in bfloo/config.yaml.',
+          `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+        )
+      });
+    });
+
+    test('says that refusal as a replay_failed problem with --json, with the made field', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const repo = firstMigration('CREATE SCHEMA drizzle;', 'app');
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(4);
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'replay_failed',
+            message: `bfloo review could not be made: the migrate command made no tables. command: ${MIGRATE}. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. made: schema drizzle, which the config does not list. The command ran, but made nothing in the schemas the config lists (app). Check that it found your migrations. If they make things in drizzle, list it under schemas in bfloo/config.yaml. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+          }
+        ]
+      });
+    });
+
+    test('says that refusal in the comment of a review that could not run, with the made line', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const out = tempFolder();
+      const repo = firstMigration('CREATE SCHEMA drizzle;', 'app');
+
+      await review(argsOf('--comment', join(out, 'comment.md')), repo, shellOf(connection));
+
+      expect(readFileSync(join(out, 'comment.md'), 'utf8')).toBe(
+        [
+          '<!-- bfloo:review -->',
+          bannerOf('not-run', 'bfloo review could not run'),
+          '',
+          '**Could not review:** the migrate command made no tables.',
+          '',
+          comparedOf(`\`${shortOf(repo, 'main')}\``, `\`${shortOf(repo, 'main~1')}\``),
+          '',
+          `- Command: \`${MIGRATE}\``,
+          `- Commits: main\\~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '- Ended: exit code 0 at both',
+          '- Made: schema `drizzle`, which the config does not list',
+          '',
+          '**Next:** the command ran, but made nothing in the schemas the config lists (`app`). Check that it found your migrations. If they make things in `drizzle`, list it under `schemas` in `bfloo/config.yaml`.',
+          `See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`,
+          ''
+        ].join('\n')
+      );
+    });
+
+    test('does not count a listed schema the database had already: today’s refusal, word for word', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE SCHEMA app');
+      const repo = firstMigration('CREATE SCHEMA IF NOT EXISTS app;', 'app');
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo review could not be made: the migrate command made no tables',
+          '',
+          `  command   ${MIGRATE}`,
+          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended     exit code 0 at both',
+          '',
+          '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
+          `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+        )
+      });
+    });
+
     test('says that refusal as a config problem with --json, with the same exit code', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATableWith(schemasConfigOf('pubic'));

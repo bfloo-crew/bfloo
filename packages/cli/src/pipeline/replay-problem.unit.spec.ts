@@ -436,6 +436,47 @@ describe('noTablesProblem', () => {
     expect(fieldsOf(problem)[1]).toEqual(['commits', '8db28d1 and change 8d71a90']);
   });
 
+  test('says what the command made that the config does not list, between how it ended and the environment', () => {
+    const gate = noTablesProblem({
+      ...NO_TABLES,
+      given: GIVEN,
+      made: { unlisted: ['drizzle'], listed: ['public'] }
+    });
+
+    expect(fieldsOf(gate).map(([label]) => label)).toEqual([
+      'command',
+      'commits',
+      'ended',
+      'made',
+      'environment'
+    ]);
+    expect(fieldsOf(gate)[3]).toEqual(['made', 'schema drizzle, which the config does not list']);
+  });
+
+  test('marks each schema made as a name, and reads several as a list ending in or in the next step', () => {
+    const problem = noTablesProblem({
+      ...NO_TABLES,
+      made: { unlisted: ['audit', 'drizzle'], listed: ['app', 'public'] }
+    });
+
+    expect(problem.fields?.[3]?.value).toContainEqual({ text: 'audit', style: 'name' });
+    expect(plain(problem.next)).toBe(
+      'the command ran, but made nothing in the schemas the config lists (app and public). Check that it found your migrations. If they make things in audit or drizzle, list them under schemas in bfloo/config.yaml.'
+    );
+    expect(problem.next).toContainEqual({ text: 'bfloo/config.yaml', style: 'path' });
+    expect(problem.next).toContainEqual({ text: 'schemas', style: 'key' });
+  });
+
+  test('does not claim the migrations ran, only the command', () => {
+    const problem = noTablesProblem({
+      ...NO_TABLES,
+      made: { unlisted: ['drizzle'], listed: ['public'] }
+    });
+
+    expect(plain(problem.next)).not.toMatch(/migrations ran|ran your migrations/);
+    expect(plain(problem.next)).toMatch(/^the command ran, but made nothing/);
+  });
+
   test('says what a gate’s command had after how it ended, and nothing of it for a review', () => {
     const gate = noTablesProblem({ ...NO_TABLES, given: GIVEN });
 

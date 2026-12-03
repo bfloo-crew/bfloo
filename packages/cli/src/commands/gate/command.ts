@@ -249,10 +249,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     );
   }
 
-  // 11. A migrate command that made no tables in the schemas compared is no pass: the run could
-  // not be made (exit 4). It is said here, after the target is read and the refusal of step 10,
-  // so a target that has a listed schema is not shown as all drift against a command that did
-  // nothing
+  // 11. A migrate command that made no table, enum type or schema in the schemas compared is no
+  // pass: the run could not be made (exit 4). It is said here, after the target is read and the
+  // refusal of step 10, so a target that has a listed schema is not shown as all drift against a
+  // command that did nothing
   const noTables = noTablesRefusal({
     replayed,
     schemas,
@@ -389,7 +389,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * make is. The record's `schemas` says which schemas were compared and which were not. A run in
  * which none of the listed schemas is in the deployed commit's database, the head's or the
  * target is refused after the target is read, as a problem of the config (exit 4); then a run whose
- * migrate command made no tables in the schemas listed, as one that could not be made.
+ * migrate command made no table, enum type or schema in the schemas listed
+ * (`madeNothingToCompare`), as one that could not be made.
  *
  * The throwaway bfloo starts is from `--engine-image`, else the `image` the config gives the
  * target's database, else the pinned image of the target's major (as of 2026-11-28). The footer
@@ -453,11 +454,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * 2026-11-23), a throwaway on a PostgreSQL major other than the target's (read once it answers,
  * before any command runs, and kept in the record as `engine_version`; as of 2026-11-25), a
  * command that failed or timed out, a migrate command that ended with exit code 0 and made no
- * tables in the schemas compared at either commit (`noTablesRefusal`, after the target is read and
- * after the refusal of a run with none of the listed schemas, so a target that holds a listed
- * schema is never drift against a command that did nothing; as of 2026-11-28), or a record that
- * can't be written (after the report is printed; with `--json`, the problem is printed instead of
- * the record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check
+ * table, enum type or schema in the schemas compared at either commit (`noTablesRefusal`, after
+ * the target is read and after the refusal of a run with none of the listed schemas, so a target
+ * that holds a listed schema is never drift against a command that did nothing; as of
+ * 2026-11-28), or a record that can't be written (after the report is printed; with `--json`, the
+ * problem is printed instead of the record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check
  * it (4).
  *
  * `--json` prints the gate record as one line of JSON instead of the text, with the same exit

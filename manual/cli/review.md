@@ -1005,11 +1005,12 @@ The review could not be made (`4`) when:
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
   by a signal. The error names the command, the commit and the last 20 lines of its output;
 - your migrate command ends with exit code 0 at both commits and made no tables in the schemas
-  compared: neither commit has a table there, nor a migration tool's own table
-  (`schema_migrations`, `_prisma_migrations`) if the tool keeps it in one of them. A command that
-  does nothing would otherwise pass for ever. A first migration (no tables at the base, tables at
-  the head) and a project whose tool made only its own table in a schema compared are not this. A
-  run in which none of the listed schemas exists is refused before it, as a wrong call;
+  compared: neither commit has a table there, nor an enum type, nor a migration tool's own table
+  (`schema_migrations`, `_prisma_migrations`) if the tool keeps it in one of them, and the command
+  made none of those schemas itself. A command that does nothing would otherwise pass for ever. A
+  first migration (nothing at the base, tables, enum types or a schema at the head) and a project
+  whose tool made only its own table in a schema compared are not this. A run in which none of the
+  listed schemas exists is refused before it, as a wrong call;
 - a file asked for with `--comment`, `--summary` or `--record` cannot be written. The review is
   still printed, and the other files are still written.
 
@@ -1497,11 +1498,17 @@ bfloo review --base main --migrate 'true'
 ```
 
 The command ran at both commits and ended with exit code 0, but left the schemas compared with no
-table (and none of a migration tool's own that is kept in one of them): there is nothing to
-compare, and a review that passed would say nothing. A project whose tables are all in a schema the
-config does not list meets it too: add the schema to `schemas`. The usual causes are a command that
-reads another variable than the one the Bfloo CLI gives the address in (the `DATABASE_URL` in the
-step is the variable `--url-variable` names), and one that only generates files.
+table or enum type (and none of a migration tool's own table that is kept in one of them), and made
+none of those schemas: there is nothing to compare, and a review that passed would say nothing. A
+project whose tables are all in a schema the config does not list meets it too: add the schema to
+`schemas`. When the command made such a schema, the error names it in a `made` line and says to
+check that the command found your migrations, and to list the schema if they make things in it (an
+example is on
+[the migrate command page](migrate-command.md#a-migrate-command-that-made-no-tables)). A first
+migration that makes only an enum type is reviewed with the type listed as added, and one that
+makes only a schema passes with no change listed. The usual causes are a command that reads another
+variable than the one the Bfloo CLI gives the address in (the `DATABASE_URL` in the step is the
+variable `--url-variable` names), and one that only generates files.
 [Writing a migrate command](migrate-command.md#a-migrate-command-that-made-no-tables) lists them.
 The exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
 

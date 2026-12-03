@@ -441,10 +441,13 @@ this list: a change that adds, moves or removes a file updates it.
   programs run with and the environment the team's commands start from apart, and, for a gate,
   the names it gave as data, which an error that names a command says: `EnvironmentGiven`, in
   `types.ts`; as of 2026-11-23); `noTablesRefusal`, which each command asks once every database is
-  read, after its refusal of a run with none of the listed schemas: a migrate command that made no
-  tables at either commit (`madeNoTables`: neither snapshot holds a table or a left-out table in
-  the schemas compared), so the gate reads its target first (as of 2026-11-28); and `judge`, pure,
-  the two snapshots compared as one database, the findings, the accepted dangers matched to them
+  read, after its refusal of a run with none of the listed schemas: a migrate command that made
+  nothing to compare at either commit (`madeNothingToCompare`: neither snapshot holds a table, a
+  left-out table or an enum type in the schemas compared that the throwaway did not hold before,
+  and none of those schemas is one the migrations made, `schemasMade`, as of 2026-12-03; its
+  words say too the schemas made that the config does not list, name every schema the config
+  lists, and say to check that the command found the migrations before listing one), so the gate
+  reads its target first (as of 2026-11-28); and `judge`, pure, the two snapshots compared as one database, the findings, the accepted dangers matched to them
   through `acceptance` (the gate asks for a match by the final type of a type change, as data
   given to `judge`; as of 2026-11-23), each snapshot's left-out tables, the two snapshots
   themselves (`Judged.snapshots`, which the SQL of each change is written from) and the server's
@@ -813,9 +816,9 @@ this list: a change that adds, moves or removes a file updates it.
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of
   2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables in the
   schemas compared, every one named in the problem, a migration tool's and an extension's included,
-  as of
-  2026-11-28; the base and head checked out, the team's install and migrate commands run at each,
-  a snapshot read after each, of the schemas compared and bfloo's own namespace; a table in
+  as of 2026-11-28, and the schemas and enum types it held kept as `Replayed.existed`, so what the
+  migrations made is told from what a database given had, as of 2026-12-03; the base and head
+  checked out, the team's install and migrate commands run at each, a snapshot read after each, of the schemas compared and bfloo's own namespace; a table in
   another schema, a type, view or function the database holds besides is not looked for; an
   `onStart` the caller gives is told as each commit's run begins, which is how `pipeline` shows a
   step of the checklist for each; the checkouts of a killed run swept first, by

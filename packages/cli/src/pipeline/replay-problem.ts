@@ -1,12 +1,14 @@
 // A replay that stopped, said in a person's words as a problem of the run (`RunProblem`): which of
 // the team's commands failed and how it ended, a database that isn't empty or can't be read, a
-// commit git can't check out; and a replay that ran and made no tables (as of 2026-11-23)
+// commit git can't check out; and a replay that ran and made no tables, which says too what a
+// command made that the config does not list (as of 2026-12-03)
 
 import { withoutEscapes } from '@bfloo/terminal';
 import {
   asCommand,
   asKey,
   asName,
+  asPath,
   asVariable,
   joinedWords,
   say,
@@ -15,6 +17,7 @@ import {
 } from '@bfloo/words';
 
 import { commitWords, shortCommit } from '../lib/git.ts';
+import { CONFIG_FILE } from '../project/constants.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
 import type { Ended, NotEmptyProblem, ReplayProblem } from '../replay/types.ts';
 import { commaWords } from './compared-schemas.ts';
@@ -140,15 +143,23 @@ function environmentFields(given: EnvironmentGiven | undefined): RunField[] {
  * @param input.head - The head: the name the report gives it and its commit.
  * @param input.given - What a gate's commands were given; left out for a review's, which
  * says nothing of it.
+ * @param input.made - The schemas the command made that the config does not list (as of
+ * 2026-12-03): `unlisted`, at least one, and `listed`, every schema the config lists, which the
+ * next step says it made nothing in; left out when it made none, which keeps the text above.
  * @returns The problem: the command, both commits, how it ended (`exit code 0 at both`, as a
- * command that failed is a problem of its own), what a gate's command had (`environment`), to
- * check that it runs the migrations on the database in the variable, and the page that tells what
- * a migrate command must do.
+ * command that failed is a problem of its own), the schemas made that the config does not list
+ * (`made`) when there are some, what a gate's command had (`environment`), and the page that tells
+ * what a migrate command must do. Its next step is to check that the command runs the migrations
+ * on the database in the variable; when `made` is given it is to check that the command found the
+ * migrations, and to list the schema if they make things in it. It never tells anyone to list a
+ * schema because the tool keeps its own table there: that table would count as made, and a command
+ * that found no migrations would pass for ever.
  */
 export function noTablesProblem(input: {
   command: string;
   urlVariable?: string;
   given?: EnvironmentGiven;
+  made?: { unlisted: readonly string[]; listed: readonly string[] };
   base: { name: string; commit: string };
   head: { name: string; commit: string };
 }): RunProblem {
@@ -163,11 +174,36 @@ export function noTablesProblem(input: {
         ]
       },
       { label: 'ended', value: say`exit code 0 at both` },
+      ...(input.made === undefined
+        ? []
+        : [{ label: 'made', value: madeWords(input.made.unlisted) }]),
       ...environmentFields(input.given)
     ],
-    next: say`check that the command runs your migrations on the database in ${asVariable(input.urlVariable ?? DEFAULT_URL_VARIABLE)}.`,
+    next:
+      input.made === undefined
+        ? say`check that the command runs your migrations on the database in ${asVariable(input.urlVariable ?? DEFAULT_URL_VARIABLE)}.`
+        : listNext(input.made),
     see: { see: MIGRATE_COMMAND_SEE, url: MIGRATE_COMMAND_DOCS }
   };
+}
+
+// The value of the `made` field: the schemas the command made that the config does not list, each
+// marked as a name, with the reason it made nothing to compare
+function madeWords(unlisted: readonly string[]): Words {
+  const names = joinedWords(unlisted.map(asName));
+  return say`${unlisted.length === 1 ? 'schema' : 'schemas'} ${names}, which the config does not list`;
+}
+
+// What to do when the command made schemas the config does not list: it ran, so first check that
+// it found the migrations, then list the schema if they make things in it. It never tells anyone
+// to list a schema because the tool keeps its own table there: that table would count as made, and
+// a command that found no migrations would pass for ever. The parentheses name every schema the
+// config lists, so they are never empty
+function listNext(made: { unlisted: readonly string[]; listed: readonly string[] }): Words {
+  const one = made.unlisted.length === 1;
+  const listed = joinedWords(made.listed.map(asName));
+  const where = joinedWords(made.unlisted.map(asName), 'or');
+  return say`the command ran, but made nothing in the schemas the config lists (${listed}). Check that it found your migrations. If they make things in ${where}, list ${one ? 'it' : 'them'} under ${asKey('schemas')} in ${asPath(CONFIG_FILE)}.`;
 }
 
 /**

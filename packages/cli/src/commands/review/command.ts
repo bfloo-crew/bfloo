@@ -249,8 +249,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return shown?.shows() === true ? { ...wrong, stderr: [[], ...wrong.stderr] } : wrong;
   }
 
-  // 11. A migrate command that made no tables in the schemas compared is no pass: the run could
-  // not be made (exit 4), said after the refusal of step 10, which names a misspelt schema first
+  // 11. A migrate command that made no table, enum type or schema in the schemas compared is no
+  // pass: the run could not be made (exit 4), said after the refusal of step 10, which names a
+  // misspelt schema first
   const noTables = noTablesRefusal({
     replayed,
     schemas,
@@ -419,11 +420,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * 2026-11-23), a throwaway on a PostgreSQL major other than the one chosen, or a database given on
  * one bfloo has no image for (its version is read once it answers, before any command runs, and
  * kept in the record as `engine_version`; as of 2026-11-25), a command that failed or timed out, a
- * migrate command that ended with exit code 0 and made no tables in the schemas compared at either
- * commit (`noTablesRefusal`: `replay_failed`, so a command that does nothing is no pass, said
- * after the refusal of a run with none of the listed schemas; as of 2026-11-28), or a file that
- * can't be written (after the review is printed and the other file written; with `--json`, the
- * problem is printed instead of the record). A pipeline thus tells a migration that is dangerous
+ * migrate command that ended with exit code 0 and made no table, enum type or schema in the
+ * schemas compared at either commit (`noTablesRefusal`: `replay_failed`, so a command that does
+ * nothing is no pass, said after the refusal of a run with none of the listed schemas; as of
+ * 2026-11-28), or a file that can't be written (after the review is printed and the other file
+ * written; with `--json`, the problem is printed instead of the record). A pipeline thus tells a migration that is dangerous
  * (1) from a tool that could not check it (4).
  *
  * A run that could not be made from the moment it has resolved the two commits (the database's
