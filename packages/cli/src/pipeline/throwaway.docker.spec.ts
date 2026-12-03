@@ -15,6 +15,7 @@
 // tested with a shortened limit, and the 5-minute sentence it builds from the limit is not
 // checked in minutes
 
+import { SQL } from 'bun';
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -82,6 +83,20 @@ async function startedOn(shell: Record<string, string>, image: string): Promise<
     throw new Error(textOf(started.problem));
   }
   return started;
+}
+
+// Connects to an address with Bun's own client, which reads `sslmode` from it as a migrate tool
+// does, and runs one query: `answered`, or the error's message
+async function connectionTo(address: string): Promise<string> {
+  const client = new SQL(address, { max: 1, connectionTimeout: 15 });
+  try {
+    await client`select 1`;
+    return 'answered';
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  } finally {
+    await client.close();
+  }
 }
 
 // A problem as plain text, a line for each part: what failed, each field as `label: value`, the
@@ -318,13 +333,31 @@ describePostgres('startThrowaway', () => {
       const left = await throwawayContainers();
 
       expect(started.url).toMatch(
-        /^postgresql:\/\/postgres:[0-9a-f]{48}@127\.0\.0\.1:\d+\/postgres$/
+        /^postgresql:\/\/postgres:[0-9a-f]{48}@127\.0\.0\.1:\d+\/postgres\?sslmode=disable$/
       );
       expect(started.settings.host).toBe('127.0.0.1');
       expect(started.settings.tls).toEqual({ mode: 'disable', chosen: true });
       expect('server' in answered).toBe(true);
       expect(running).toEqual([{ id: expect.any(String), process: String(process.pid) }]);
       expect(left).toEqual([]);
+    },
+    START
+  );
+
+  test(
+    'answers a client given its address, and refuses one that asks for sslmode=require, as the container does no TLS',
+    async () => {
+      const started = await startedOn(dockerShell(), PINNED_IMAGE);
+      const asRequired = started.url.replace('sslmode=disable', 'sslmode=require');
+
+      // The address as it is handed to a tool, and the same address asking for TLS
+      const given = await connectionTo(started.url);
+      const required = await connectionTo(asRequired);
+      await started.remove();
+
+      expect(asRequired).not.toBe(started.url);
+      expect(given).toBe('answered');
+      expect(required).not.toBe('answered');
     },
     START
   );

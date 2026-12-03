@@ -203,3 +203,58 @@ describe('blankOut', () => {
     expect(blankOut(text, secrets)).toBe(blanked);
   });
 });
+
+// The address of a database bfloo started, ending with the parameter that says no TLS, and the
+// password in it
+const STARTED = {
+  password: 'ab12'.repeat(12),
+  url: `postgresql://postgres:${'ab12'.repeat(12)}@127.0.0.1:49152/postgres?sslmode=disable`
+};
+
+describe('an address that ends with a query string', () => {
+  const input = inputWith({
+    url: STARTED.url,
+    settings: settingsOf({
+      host: '127.0.0.1',
+      port: 49_152,
+      user: 'postgres',
+      password: STARTED.password,
+      major: 16,
+      database: 'postgres'
+    })
+  });
+
+  test('is given to the command exactly as it is, in the variable', () => {
+    expect(commandEnvironment(input)).toEqual({ DATABASE_URL: STARTED.url });
+  });
+
+  test.each([
+    'postgresql://u:pw@127.0.0.1:5432/replay',
+    'postgresql://u:pw@127.0.0.1:5432/replay?sslmode=disable',
+    'postgresql://u:pw@127.0.0.1:5432/replay?application_name=x&sslmode=disable',
+    'postgresql://u:pw@db.example.com:5432/replay?sslmode=verify-full&sslrootcert=ca.pem'
+  ])('is given exactly as written when a person gave it: %s', (url) => {
+    expect(commandEnvironment(inputWith({ url })).DATABASE_URL).toBe(url);
+  });
+
+  test('is one secret, with the password listed on its own', () => {
+    expect(secretsOf(input)).toEqual([STARTED.url, STARTED.password]);
+  });
+
+  test('is blanked whole from output that prints it, query and all', () => {
+    const output = `could not connect to ${STARTED.url}`;
+
+    expect(blankOut(output, secretsOf(input))).toBe('could not connect to ***');
+  });
+
+  test('has its password hidden when a tool prints the address without the query', () => {
+    const printed = `dial postgresql://postgres:${STARTED.password}@127.0.0.1:49152/postgres failed`;
+
+    expect(blankOut(printed, secretsOf(input))).toBe(
+      'dial postgresql://postgres:***@127.0.0.1:49152/postgres failed'
+    );
+    expect(blankOut(`password ${STARTED.password} rejected`, secretsOf(input))).toBe(
+      'password *** rejected'
+    );
+  });
+});

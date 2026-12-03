@@ -339,7 +339,9 @@ this list: a change that adds, moves or removes a file updates it.
   `bfloo.throwaway` whose bfloo process is gone (asked through `lib/process.ts`'s `isRunning`, the
   one check the worktrees' sweep asks too), starts one with a random password given through
   docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
-  hands back a way to remove it and the repository digest Docker lists for its image, `imageDigestOf`, as
+  hands back its address (`startedAddress`, which ends with `?sslmode=disable`, the container
+  doing no TLS; a given address is never changed), a way to remove it and the repository digest
+  Docker lists for its image, `imageDigestOf`, as
   of 2026-11-30; Docker missing or stopped is a problem with the image and both
   ways out),
   `checklist.ts` (the checklist a person watches on stderr: started for the text format only, as

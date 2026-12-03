@@ -25,6 +25,7 @@ import {
   READY_RETRY,
   READY_TIME_LIMIT,
   START_TIME_LIMIT,
+  STARTED_ADDRESS_QUERY,
   THROWAWAY_LABEL
 } from './constants.ts';
 import { type Labelled, labelledIn, leftoversOf, portOf, runArguments } from './containers.ts';
@@ -52,6 +53,19 @@ type Shell = Readonly<Record<string, string | undefined>>;
 // How long a pause lasts, in milliseconds
 function pause(milliseconds: number): Promise<void> {
   return new Promise((done) => setTimeout(done, milliseconds));
+}
+
+/**
+ * Builds the address of a database bfloo started, which the team's migrate command is given: the
+ * container's own user and database on `127.0.0.1`, ending with `?sslmode=disable` because the
+ * container does no TLS (`STARTED_ADDRESS_QUERY`).
+ *
+ * @param password - The generated password, hex digits that need no percent-encoding.
+ * @param port - The port Docker published on localhost.
+ * @returns The address, which holds the password.
+ */
+export function startedAddress(password: string, port: number): string {
+  return `postgresql://postgres:${password}@127.0.0.1:${String(port)}/postgres${STARTED_ADDRESS_QUERY}`;
 }
 
 // The two ways out of having no usable Docker: start it, or give an address
@@ -319,7 +333,7 @@ export async function startThrowaway(
 
   // 6. The repository digest of the image the container runs, which the record keeps
   return {
-    url: `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`,
+    url: startedAddress(password, port),
     settings,
     digest: await imageDigestOf(id, shell),
     remove

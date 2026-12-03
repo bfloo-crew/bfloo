@@ -14,9 +14,10 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    no untracked files, no `.env` that is not committed, and no `node_modules`.
 2. **It reads the database address from one variable.** The variable is `DATABASE_URL`, or the one
    you name with `--url-variable`. The Bfloo CLI sets it to the throwaway database's address,
-   whatever it held in your shell. The libpq variables (`PGHOST`, `PGDATABASE`, `PGPASSWORD` and
-   the others that start with `PG` and a capital) are removed, so your tool cannot reach your own
-   database through them. Everything else in your shell's environment is passed on by
+   whatever it held in your shell. For a database the Bfloo CLI starts, the address
+   [ends with `?sslmode=disable`](#a-tool-that-asks-for-tls-or-rejects-sslmode). The libpq
+   variables (`PGHOST`, `PGDATABASE`, `PGPASSWORD` and the others that start with `PG` and a
+   capital) are removed, so your tool cannot reach your own database through them. Everything else in your shell's environment is passed on by
    `bfloo review`. At `bfloo gate` the command is given only the variables
    [listed and named there](gate.md#what-your-commands-are-given): a small environment, and the
    ones you name with `--pass-env`. A command that needs `NPM_TOKEN` to install its dependencies
@@ -84,6 +85,42 @@ ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--tim
 that printed nothing has the line `printed   nothing` and no output block.
 The Bfloo CLI keeps the last 64 KB of the output. The throwaway database's address and password
 are replaced by `***` wherever they appear in it.
+
+### A tool that asks for TLS, or rejects `sslmode`
+
+The PostgreSQL the Bfloo CLI starts does no TLS: it listens on `127.0.0.1` only, so nothing
+crosses a network. A migrate tool whose driver asks for TLS when the address says nothing could
+not connect to it, so the address the Bfloo CLI gives a command for a database it started always
+ends with `?sslmode=disable`, and has no other query:
+
+```text
+postgresql://postgres:<password>@127.0.0.1:<port>/postgres?sslmode=disable
+```
+
+This form is kept: a change to it is announced in the changelog. Your command needs no `sslmode`
+of its own. If you named another variable with `--url-variable`, use its name in place of
+`DATABASE_URL` below.
+
+- **Tools that ask for TLS by default**, such as dbmate and golang-migrate, connect with this
+  address as it is ([their commands](#dbmate-and-golang-migrate)).
+- **A database you gave** in `BFLOO_REPLAY_DATABASE_URL` is passed to your command exactly as you
+  wrote it, with nothing added. If it does no TLS and your tool asks for TLS by default, add
+  `?sslmode=disable` to it yourself.
+- **A command that adds its own parameters** to the address must join them with `&`, because the
+  address already has a `?`: `"$DATABASE_URL&x-migrations-table=my_migrations"`.
+- **A command that already adds `?sslmode=disable`** must stop doing so. The address would have it
+  twice, and dbmate, for example, then fails with
+  `wrong value for "sslmode": "disable?sslmode=disable" is not supported`.
+- **A tool that rejects `sslmode`** in an address needs it cut off. This does so in `sh` and in
+  `bash`, and leaves an address without it, such as one you gave, as it is:
+
+  ```bash
+  --migrate 'DATABASE_URL="${DATABASE_URL%\?sslmode=disable}" your-tool up'
+  ```
+
+  Keep the backslash wherever you write the command: it makes `?` a plain character in the pattern.
+
+For a tool not named here, its own documentation says whether its address takes `sslmode`.
 
 ### When the address is a transaction pooler
 
@@ -236,6 +273,25 @@ bfloo review --base main --install 'bundle install' --migrate 'bin/rails db:migr
 unless `database.yml` sets a `url` key: with one, Rails ignores `DATABASE_URL`, and the replay
 would not reach the throwaway database. The tables `schema_migrations` and
 `ar_internal_metadata` are left out of the comparison.
+
+### dbmate and golang-migrate
+
+Both are one program, which must be on the `PATH` of the machine that runs the review: they need no
+`--install`. With dbmate, whose migrations are in `db/migrations` unless you say otherwise:
+
+```bash
+bfloo review --base main --migrate 'dbmate up'
+```
+
+With golang-migrate, which is told the folder and the address:
+
+```bash
+bfloo review --base main --migrate 'migrate -path db/migrations -database "$DATABASE_URL" up'
+```
+
+Both were run this way with dbmate 2.38.2 and golang-migrate 4.20.1. The table each keeps its
+record in, `schema_migrations`, is left out of the comparison. For what the address holds, see
+[A tool that asks for TLS, or rejects `sslmode`](#a-tool-that-asks-for-tls-or-rejects-sslmode).
 
 ### Django
 

@@ -749,6 +749,9 @@ from that environment. They start from a small one, made in this order:
 2. The variables you name with `--pass-env`, again only when the shell has them.
 3. The throwaway's address, in `--url-variable` (`DATABASE_URL` when left out). Nothing overrides
    it: a variable of that name in the shell, or named in `--pass-env`, never reaches the commands.
+   For a database the Bfloo CLI started, the address ends with `?sslmode=disable`, and one you gave
+   is passed on exactly as you wrote it
+   ([more](migrate-command.md#a-tool-that-asks-for-tls-or-rejects-sslmode)).
 
 Nothing else of the shell is given. A tool that needs a token to install its dependencies, or a
 proxy to reach the registry, gets it by name:
