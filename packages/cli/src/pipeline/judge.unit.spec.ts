@@ -1,11 +1,12 @@
-// `judge`, `madeNoTables`, `noTablesRefusal` and `replayOrRefuse`: what both commands do between
-// finding the commits and building their record: the snapshots compared as one database, the
-// findings, the accepted dangers matched to them and each snapshot's left-out tables and the
-// server's version carried along; a replay that made no tables in the schemas compared, in all the
-// combinations of tables and left-out tables at the two commits, and the refusal it ends with; and
-// a replay that can't be made, or a throwaway on another major than the one expected, ends the run
-// as a refusal, in the form asked for, the checklist finished first; and the image a started
-// throwaway comes from, the person's or the expected major's
+// `judge`, `madeNothingToCompare`, `schemasMade`, `noTablesRefusal` and `replayOrRefuse`: what both
+// commands do between finding the commits and building their record: the snapshots compared as one
+// database, the findings, the accepted dangers matched to them and each snapshot's left-out tables
+// and the server's version carried along; a replay that made no table, enum type or schema in the
+// schemas compared, in all the combinations of them at the two commits and on a throwaway that held
+// some already, and the refusal it ends with, which names a schema made that the config does not
+// list; a replay that can't be made, or a throwaway on another major than the one expected, ends
+// the run as a refusal, in the form asked for, the checklist finished first; and the image a
+// started throwaway comes from, the person's or the expected major's
 
 import { describe, expect, test } from 'bun:test';
 
@@ -15,15 +16,21 @@ import { plain } from '@bfloo/words';
 import { entryFor } from '../acceptance/match.fixtures.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
-import type { Replayed, ReplayedCommit } from '../replay/types.ts';
-import type { Snapshot, SnapshotLeftOut, SnapshotTable } from '../snapshot/types.ts';
+import type { Existing, Replayed, ReplayedCommit } from '../replay/types.ts';
+import type { Snapshot, SnapshotEnum, SnapshotLeftOut, SnapshotTable } from '../snapshot/types.ts';
 import { fakeDocker } from '../test/docker.fixtures.ts';
 import { alwaysHeld } from '../test/lock.fixtures.ts';
 import { recordedProgress } from '../test/progress.fixtures.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import { checklistOf } from './checklist.ts';
 import { POSTGRES_IMAGES } from './constants.ts';
-import { judge, madeNoTables, noTablesRefusal, replayOrRefuse } from './judge.ts';
+import {
+  judge,
+  madeNothingToCompare,
+  noTablesRefusal,
+  replayOrRefuse,
+  schemasMade
+} from './judge.ts';
 import type { ReplayedOn, ServerReader } from './replaying.ts';
 import { throwawayOf } from './repository.ts';
 import type { ExpectedMajor, Refused } from './types.ts';
@@ -66,6 +73,9 @@ function leftOutNamed(name: string): SnapshotLeftOut {
   return { namespace: 'public', name, why: 'bookkeeping', tool: 'Prisma' };
 }
 
+// What a fresh throwaway holds before anything runs: the schema `public` and no enum type
+const FRESH: Existing = { schemas: ['public'], enums: [] };
+
 // What a replay ran at one commit: the snapshot, and nothing else a judgment reads
 function ranWith(snapshot: Snapshot): ReplayedCommit {
   return { snapshot, exit: 0, output: '' };
@@ -76,6 +86,7 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 const DROPPED: ReplayedOn = {
   engineVersion: '16.11',
   image: null,
+  existed: FRESH,
   before: ranWith({
     tables: [USERS],
     enums: [],
@@ -97,6 +108,42 @@ function snapshotOf(tables: SnapshotTable[], leftOut: SnapshotLeftOut[]): Snapsh
   return { tables, enums: [], leftOut, schemas: [], references: [] };
 }
 
+// What a snapshot of a spec holds besides its references: each list left out is empty
+interface Contents {
+  tables?: SnapshotTable[];
+  leftOut?: SnapshotLeftOut[];
+  enums?: SnapshotEnum[];
+  schemas?: string[];
+}
+
+// A snapshot that holds what is given
+function snapshotWith(contents: Contents): Snapshot {
+  return {
+    tables: contents.tables ?? [],
+    enums: contents.enums ?? [],
+    leftOut: contents.leftOut ?? [],
+    schemas: contents.schemas ?? [],
+    references: []
+  };
+}
+
+// A replay whose snapshots hold what is given at each commit, on a throwaway that held `existed`
+function replayWith(base: Contents, head: Contents, existed: Existing = FRESH): Replayed {
+  return { existed, before: ranWith(snapshotWith(base)), after: ranWith(snapshotWith(head)) };
+}
+
+// The enum type `public.status`, as a first migration of types makes it
+const STATUS: SnapshotEnum = {
+  oid: 16_500,
+  arrayOid: 16_499,
+  namespace: 'public',
+  name: 'status',
+  labels: [
+    { oid: 16_501, label: 'open' },
+    { oid: 16_502, label: 'done' }
+  ]
+};
+
 // An accepted-dangers file with the entries given, at the repository's root
 function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
   return {
@@ -116,6 +163,7 @@ function narrowedId(): ReplayedOn {
   return {
     engineVersion: '16.11',
     image: null,
+    existed: FRESH,
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
     after: ranWith(snapshotOf([USERS], []))
   };
@@ -136,6 +184,7 @@ describe('judge', () => {
     const renamed: ReplayedOn = {
       engineVersion: '16.11',
       image: null,
+      existed: FRESH,
       before: DROPPED.before,
       after: ranWith({
         tables: [{ ...USERS, name: 'people' }],
@@ -374,25 +423,59 @@ function refusedOnVersion(
   return refusedRead(() => Promise.resolve({ server: serverOf(version) }), format, shown);
 }
 
-describe('madeNoTables', () => {
-  // A replay with the tables and the left-out tables given at each commit
-  function replayWith(
-    base: { tables?: SnapshotTable[]; leftOut?: SnapshotLeftOut[] },
-    head: { tables?: SnapshotTable[]; leftOut?: SnapshotLeftOut[] }
-  ): Replayed {
-    return {
-      before: ranWith(snapshotOf(base.tables ?? [], base.leftOut ?? [])),
-      after: ranWith(snapshotOf(head.tables ?? [], head.leftOut ?? []))
-    };
-  }
-
-  // `madeNoTables` for the schemas compared, `public` unless given
+describe('madeNothingToCompare', () => {
+  // `madeNothingToCompare` for the schemas compared, `public` unless given
   function noTables(replayed: Replayed, schemas: readonly string[] = ['public']): boolean {
-    return madeNoTables(replayed, schemas);
+    return madeNothingToCompare(replayed, schemas);
   }
 
   test('is true when neither commit holds a table or a left-out table', () => {
     expect(noTables(replayWith({}, {}))).toBe(true);
+  });
+
+  test('is false for a first migration that makes only an enum type in a schema compared', () => {
+    expect(noTables(replayWith({}, { enums: [STATUS] }))).toBe(false);
+  });
+
+  test('is false for an enum type at the base alone, as for a table', () => {
+    expect(noTables(replayWith({ enums: [STATUS] }, {}))).toBe(false);
+  });
+
+  test('does not count an enum type in a schema that is not compared', () => {
+    expect(noTables(replayWith({}, { enums: [{ ...STATUS, namespace: 'other' }] }))).toBe(true);
+  });
+
+  test('does not count an enum type the throwaway held before anything ran', () => {
+    const existed = { schemas: ['public'], enums: [{ namespace: 'public', name: 'status' }] };
+
+    expect(noTables(replayWith({ enums: [STATUS] }, { enums: [STATUS] }, existed))).toBe(true);
+  });
+
+  test('is false for a first migration that makes only a schema compared', () => {
+    expect(noTables(replayWith({}, { schemas: ['app', 'public'] }), ['app', 'public'])).toBe(false);
+  });
+
+  test('is false for a schema made at the base alone', () => {
+    expect(noTables(replayWith({ schemas: ['app', 'public'] }, {}), ['app'])).toBe(false);
+  });
+
+  test('is true when the only schema compared is the one every fresh database has', () => {
+    expect(noTables(replayWith({ schemas: ['public'] }, { schemas: ['public'] }))).toBe(true);
+  });
+
+  test('does not count a schema a database given had already, listed', () => {
+    const existed = { schemas: ['app', 'public'], enums: [] };
+
+    expect(
+      noTables(
+        replayWith({ schemas: ['app', 'public'] }, { schemas: ['app', 'public'] }, existed),
+        ['app']
+      )
+    ).toBe(true);
+  });
+
+  test('does not count a schema the config does not list: the command made no table in any listed', () => {
+    expect(noTables(replayWith({}, { schemas: ['drizzle', 'public'] }))).toBe(true);
   });
 
   test('is false for a first migration: nothing at the base, a table at the head', () => {
@@ -449,9 +532,19 @@ describe('noTablesRefusal', () => {
     format: 'text' | 'json' = 'text',
     checklistShown = false
   ): Refused | undefined {
+    return refusedWith(replayWith({}, { tables: after }), ['public'], format, checklistShown);
+  }
+
+  // What the refusal is for any replay, with the schemas the config lists
+  function refusedWith(
+    replayed: Replayed,
+    schemas: readonly string[],
+    format: 'text' | 'json' = 'text',
+    checklistShown = false
+  ): Refused | undefined {
     return noTablesRefusal({
-      replayed: { before: ranWith(snapshotOf([], [])), after: ranWith(snapshotOf(after, [])) },
-      schemas: ['public'],
+      replayed,
+      schemas,
       options: { start: 'main', migrate: 'true' },
       startCommit: 'a'.repeat(40),
       headCommit: 'b'.repeat(40),
@@ -499,6 +592,112 @@ describe('noTablesRefusal', () => {
     const outcome = refusalFor([], 'json');
 
     expect(outcome?.stdout.join('\n')).toContain('"kind":"replay_failed"');
+  });
+
+  test('gives nothing for a first migration that makes only an enum type', () => {
+    expect(refusedWith(replayWith({}, { enums: [STATUS] }), ['public'])).toBeUndefined();
+  });
+
+  test('gives nothing for a first migration that makes a listed schema and an unlisted one', () => {
+    const made = replayWith({}, { schemas: ['app', 'drizzle', 'public'] });
+
+    expect(refusedWith(made, ['app', 'public'])).toBeUndefined();
+  });
+
+  test('says nothing of a schema made when a listed one was, or when the command made none', () => {
+    expect(refusedFor([])?.problem.fields?.map(({ label }) => label)).toEqual([
+      'command',
+      'commits',
+      'ended'
+    ]);
+  });
+
+  describe('when the command made a schema the config does not list', () => {
+    // A replay whose migrations made the schemas given and nothing in `public`
+    const madeOnly = (...schemas: string[]) =>
+      replayWith({}, { schemas: [...schemas, 'public'].sort() });
+
+    test('names it in a field after how the command ended', () => {
+      const problem = refusedWith(madeOnly('drizzle'), ['public'])?.problem;
+
+      expect(problem?.fields?.map(({ label }) => label)).toEqual([
+        'command',
+        'commits',
+        'ended',
+        'made'
+      ]);
+      expect(plain(problem?.fields?.[3]?.value ?? [])).toBe(
+        'schema drizzle, which the config does not list'
+      );
+    });
+
+    test('keeps the summary and the page, and says in the next step what to list', () => {
+      const problem = refusedWith(madeOnly('drizzle'), ['public'])?.problem;
+
+      expect(plain(problem?.what ?? [])).toBe('the migrate command made no tables');
+      expect(plain(problem?.next ?? [])).toBe(
+        'the command ran, but made nothing in the schemas the config lists (public). Check that it found your migrations. If they make things in drizzle, list it under schemas in bfloo/config.yaml.'
+      );
+      expect(problem?.see?.url).toContain('migrate-command.md');
+    });
+
+    test('reads several as a list, in byte order, in the field and the next step', () => {
+      const problem = refusedWith(madeOnly('supabase_migrations', 'audit'), ['public'])?.problem;
+
+      expect(plain(problem?.fields?.[3]?.value ?? [])).toBe(
+        'schemas audit and supabase_migrations, which the config does not list'
+      );
+      expect(plain(problem?.next ?? [])).toBe(
+        'the command ran, but made nothing in the schemas the config lists (public). Check that it found your migrations. If they make things in audit or supabase_migrations, list them under schemas in bfloo/config.yaml.'
+      );
+    });
+
+    test('names every schema the config lists, one no snapshot has included, never none', () => {
+      const problem = refusedWith(madeOnly('drizzle'), ['missing', 'public'])?.problem;
+
+      expect(plain(problem?.next ?? [])).toContain(
+        'the schemas the config lists (missing and public).'
+      );
+    });
+
+    test('names a schema made alone, the checklist shown or not, with --json too', () => {
+      const outcome = refusedWith(madeOnly('drizzle'), ['public'], 'json', true)?.outcome;
+
+      expect(outcome?.stdout.join('\n')).toContain(
+        'made: schema drizzle, which the config does not list'
+      );
+    });
+
+    test('does not name a schema a database given had already', () => {
+      const existed = { schemas: ['drizzle', 'public'], enums: [] };
+      const had = replayWith({}, { schemas: ['drizzle', 'public'] }, existed);
+
+      expect(refusedWith(had, ['public'])?.problem.fields?.map(({ label }) => label)).toEqual([
+        'command',
+        'commits',
+        'ended'
+      ]);
+    });
+  });
+});
+
+describe('schemasMade', () => {
+  test('lists the schemas a snapshot has that the throwaway did not hold before, once each', () => {
+    const replayed = replayWith({ schemas: ['b', 'public'] }, { schemas: ['a', 'b', 'public'] });
+
+    expect(schemasMade(replayed)).toEqual(['a', 'b']);
+  });
+
+  test('lists a schema made at the base and dropped at the head, after the head’s', () => {
+    const replayed = replayWith({ schemas: ['gone', 'public'] }, { schemas: ['kept', 'public'] });
+
+    expect(schemasMade(replayed)).toEqual(['kept', 'gone']);
+  });
+
+  test('lists none when the throwaway held them all', () => {
+    const existed = { schemas: ['a', 'public'], enums: [] };
+
+    expect(schemasMade(replayWith({}, { schemas: ['a', 'public'] }, existed))).toEqual([]);
   });
 });
 

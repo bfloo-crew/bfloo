@@ -80,8 +80,41 @@ export interface ReplayedCommit {
   output: string;
 }
 
-/** What a replay gave: the database after the base's migrations and after the head's. */
+/**
+ * What the throwaway held before the replay ran anything, which the first read of the replay
+ * gives (as of 2026-12-03): the schemas and the enum types, so a judgment can tell what the
+ * migrations made from what a database given had already.
+ */
+export interface Existing {
+  /**
+   * Every schema the database had, empty ones included, PostgreSQL's own and bfloo's never
+   * (`Snapshot.schemas`), in byte order.
+   */
+  schemas: string[];
+  /** The enum types it held in the schemas compared (`Snapshot.enums`), by schema and name. */
+  enums: EnumPlace[];
+}
+
+/** Where an enum type sits: its schema and its name. */
+export interface EnumPlace {
+  /** The name of the type's schema. */
+  namespace: string;
+  /** The type's name. */
+  name: string;
+}
+
+/**
+ * What a replay gave: what the database held before it, and the database after the base's
+ * migrations and after the head's.
+ */
 export interface Replayed {
+  /**
+   * What the database held before any command ran. A schema or an enum type listed here was not
+   * made by the migrations, so it never counts as made (as of 2026-12-03); it matters for a
+   * database given in `BFLOO_REPLAY_DATABASE_URL`, which may hold some, while one the Bfloo CLI
+   * starts holds `public` alone.
+   */
+  existed: Existing;
   /** The run at the base commit. */
   before: ReplayedCommit;
   /** The run at the head commit, on the same database: only the head's new migrations ran. */

@@ -877,6 +877,28 @@ describePostgres(
 
         expect(before.snapshot.tables.map((table) => table.name)).toEqual(['users']);
       });
+
+      test('keeps the schemas and the enum types the database held before anything ran, not what the migrations made', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE SCHEMA auth; CREATE TYPE mood AS ENUM ('a')");
+        const repo = repoWith(
+          { 'migrations/001.sql': "CREATE SCHEMA app; CREATE TYPE app.status AS ENUM ('open')" },
+          {}
+        );
+        const where = join(tempFolder(), 'where');
+
+        const replayed = runsOf(
+          await replayMigrations(inputFor(connection, repo, where, { schemas: ['public', 'app'] }))
+        );
+
+        // What was there before, and the schema the migrations made only after the base's run
+        expect(replayed.existed).toEqual({
+          schemas: ['auth', 'public'],
+          enums: [{ namespace: 'public', name: 'mood' }]
+        });
+        expect(replayed.before.snapshot.schemas).toEqual(['app', 'auth', 'public']);
+        expect(replayed.before.snapshot.enums.map(({ name }) => name)).toEqual(['status', 'mood']);
+      });
     });
   },
   { versions: 'every' }

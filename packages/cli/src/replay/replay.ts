@@ -12,7 +12,14 @@ import { readSnapshot } from '../snapshot/read.ts';
 import type { LeftOutPlace, Snapshot } from '../snapshot/types.ts';
 import { commandEnvironment, secretsOf } from './environment.ts';
 import { runStep, type StepContext } from './step.ts';
-import type { Replayed, ReplayedCommit, ReplayInput, ReplayProblem, Side } from './types.ts';
+import type {
+  Existing,
+  Replayed,
+  ReplayedCommit,
+  ReplayInput,
+  ReplayProblem,
+  Side
+} from './types.ts';
 
 // The schemas every snapshot of a replay reads: the ones compared, and bfloo's own namespace
 // beside them, so bfloo's tables are listed as left out
@@ -102,10 +109,12 @@ async function replayAt(
  * migrations run and `diffSnapshots(before, after, { sameDatabase: true })` tells what they did.
  * The database must hold no tables in the schemas compared (`input.schemas`): a table of a
  * migration tool or an extension counts, and so does a partition; a table in another schema, a
- * type, a view or a function it holds besides is not looked for (as of 2026-11-28). The checkouts
- * are git worktrees in a temporary folder, removed whatever happens, an interrupt through
- * `input.signal` included; those of an earlier run that was killed, which could remove nothing,
- * are swept first (`sweepCheckouts`, as of 2026-11-23). The team's commands start from
+ * type, a view or a function it holds besides is not looked for (as of 2026-11-28). The schemas
+ * and the enum types it held before anything ran are kept in `existed` (the first read, which
+ * checks this, as of 2026-12-03), so a judgment tells what the migrations made from what a
+ * database given had already. The checkouts are git worktrees in a temporary folder, removed
+ * whatever happens, an interrupt through `input.signal` included; those of an earlier run that was
+ * killed, which could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The team's commands start from
  * `input.environment` less its libpq variables, and get the extra variables and the address in
  * `urlVariable`; git, which checks the commits out, runs with `input.shell`, never with what the
  * commands are given (as of 2026-11-23). The address and the password are blanked out of the
@@ -113,10 +122,10 @@ async function replayAt(
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins, and `stop` is asked at each step's edge (as of 2026-11-28).
- * @returns The run at each commit; or why the replay stopped, as data ({@link ReplayProblem}): the
- * database holds a table in the schemas compared or can't be read, a ref names no commit, or a
- * command failed, timed out, was interrupted or was ended by a signal, with the end of its output,
- * or the caller's `stop` ended it (`stopped`).
+ * @returns What the database held before, and the run at each commit; or why the replay stopped,
+ * as data ({@link ReplayProblem}): the database holds a table in the schemas compared or can't be
+ * read, a ref names no commit, or a command failed, timed out, was interrupted or was ended by a
+ * signal, with the end of its output, or the caller's `stop` ended it (`stopped`).
  * @throws {unknown} What starting git or a command throws besides their absence or failure, such
  * as a shell that can't be started: a bug. Also an Error when a checkout was not made for each
  * commit: a bug.
@@ -150,7 +159,14 @@ export async function replayMigrations(
     };
   }
 
-  // 3. What every command runs with
+  // 3. What the database held before anything ran, kept from this read, so what the migrations
+  // made can be told from what a database given had already
+  const existed: Existing = {
+    schemas: first.snapshot.schemas,
+    enums: first.snapshot.enums.map(({ namespace, name }) => ({ namespace, name }))
+  };
+
+  // 4. What every command runs with
   const context: StepContext = {
     env: commandEnvironment(input),
     secrets: secretsOf(input),
@@ -158,7 +174,7 @@ export async function replayMigrations(
     ...(input.signal === undefined ? {} : { signal: input.signal })
   };
 
-  // 4. The base and the head checked out, and the base's migrations run, then the head's
+  // 5. The base and the head checked out, and the base's migrations run, then the head's
   const checked = await withCheckouts(
     input.repo,
     [input.base, input.head],
@@ -173,10 +189,10 @@ export async function replayMigrations(
         return before;
       }
       const after = await replayAt('head', input.head, headFolder, input, context);
-      return 'problem' in after ? after : { before, after };
+      return 'problem' in after ? after : { existed, before, after };
     }
   );
 
-  // 5. The checkouts' problem, or what the work gave
+  // 6. The checkouts' problem, or what the work gave
   return 'problem' in checked ? { problem: checkoutProblem(checked.problem) } : checked.result;
 }

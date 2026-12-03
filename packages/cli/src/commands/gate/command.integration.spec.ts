@@ -3005,6 +3005,151 @@ describePostgres("the run's server", () => {
       });
     });
 
+    // A deploy of a first migration, none at the deployed commit and this one at the head, in a
+    // project that lists `app` (or these schemas), which the throwaway and the target both hold
+    // before anything runs
+    const firstMigration = async (sql: string, listed = 'app') => {
+      const made = await deploy(
+        { 'migrations/.gitkeep': '' },
+        { 'migrations/001.sql': sql },
+        listing(listed)
+      );
+      await made.throwaway.sql.query('CREATE SCHEMA app');
+      await made.target.sql.query('CREATE SCHEMA app');
+      return made;
+    };
+
+    test('passes a first migration that makes only an enum type in a listed schema, listing the type as added', async () => {
+      const { repo, shell } = await firstMigration(
+        "CREATE TYPE app.status AS ENUM ('open', 'done');"
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo gate · passed · nothing blocks this deploy',
+          '',
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '',
+          '  Schemas',
+          '    ✓ compared (1)       app   (bfloo/config.yaml)',
+          '    – not compared (1)   public',
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + type app.status   added with open, done',
+          '',
+          `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
+          '',
+          '  Checked: tables, columns, constraints, indexes and enum types.',
+          '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+        ),
+        stderr: ''
+      });
+    });
+
+    test('passes a first migration that makes only a listed schema, with no change listed', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/.gitkeep': '' },
+        { 'migrations/001.sql': 'CREATE SCHEMA app;' },
+        listing('app')
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo gate · passed · nothing blocks this deploy',
+          '',
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '',
+          '  Schemas',
+          '    ✓ compared (1)       app   (bfloo/config.yaml)',
+          '    – not compared (1)   public',
+          '',
+          '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
+          '',
+          '  Checked: tables, columns, constraints, indexes and enum types.',
+          '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+        ),
+        stderr: ''
+      });
+    });
+
+    test('refuses a first migration that makes only a schema the config does not list, naming it, once the target is read', async () => {
+      const { repo, shell } = await firstMigration('CREATE SCHEMA drizzle;');
+
+      const outcome = await refusedGate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate could not be made: the migrate command made no tables',
+          '',
+          `  command       ${MIGRATE}`,
+          `  commits       main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended         exit code 0 at both',
+          '  made          schema drizzle, which the config does not list',
+          '  environment   PATH and DATABASE_URL; pass more with --pass-env',
+          '',
+          '  Next: the command ran, but made nothing in the schemas the config lists (app). Check that it found your migrations. If they make things in drizzle, list it under schemas in bfloo/config.yaml.',
+          `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+        ),
+        wrote: false
+      });
+    });
+
+    test('names every schema the config lists in that refusal, one only the target holds included', async () => {
+      const { repo, shell, target } = await deploy(
+        { 'migrations/.gitkeep': '' },
+        { 'migrations/001.sql': 'CREATE SCHEMA drizzle;' },
+        listing('app')
+      );
+      await target.sql.query('CREATE SCHEMA app');
+
+      const outcome = await refusedGate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain(
+        '  Next: the command ran, but made nothing in the schemas the config lists (app). Check that it found your migrations.'
+      );
+    });
+
+    test('passes a first migration that makes only the tool’s own table, when the config lists its schema', async () => {
+      const { repo, shell } = await firstMigration(
+        'CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id int);',
+        'app, drizzle'
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain('0 changes');
+      expect(outcome.stdout).toContain(
+        "Not compared: drizzle.__drizzle_migrations (Drizzle's own table)"
+      );
+    });
+
+    test('does not count a listed schema the throwaway held before the replay, with today’s words', async () => {
+      const { repo, shell } = await firstMigration('CREATE SCHEMA IF NOT EXISTS app;');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).not.toContain('  made ');
+      expect(outcome.stderr).toContain(
+        '  Next: check that the command runs your migrations on the database in DATABASE_URL.\n'
+      );
+    });
+
     // A deploy that adds `profiles`, whose key refers to `auth.users`, which the throwaway holds
     // before the replay, as a platform's image does
     const referringToAuth = async () => {

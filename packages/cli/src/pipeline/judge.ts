@@ -1,10 +1,10 @@
 // What `bfloo review` and `bfloo gate` both do between finding the commits and building their
 // record, in the halves the gate's target read separates (as of 2026-11-23): the migrations
 // replayed, or the run ended as one that could not be made (a replay that stopped); the run ended
-// when the replay made no tables, which a command asks once every database is read (as of
-// 2026-11-28); and what the head's migrations did judged. Each command's own steps (the gate
-// reaching its target first and reading it after, the review's merge base, files and comment) stay
-// in the command, around these
+// when the replay made nothing to compare (no table, enum type or schema, as of 2026-12-03),
+// which a command asks once every database is read (as of 2026-11-28); and what the head's
+// migrations did judged. Each command's own steps (the gate reaching its target first and reading
+// it after, the review's merge base, files and comment) stay in the command, around these
 
 import { type Acceptance, acceptingOf } from '../acceptance/accepting.ts';
 import { diffSnapshots } from '../diff/compare.ts';
@@ -51,36 +51,67 @@ export interface Judged extends Acceptance {
 }
 
 /**
- * Tells a replay that made nothing to compare: neither snapshot, the base's or the head's, holds a
- * table or a table left out, in the schemas compared (a migration tool's own bookkeeping table is
- * one when it is kept in one of them, so a project whose tool made only that is not this; a table
- * in a schema the config does not list is not seen, and nor is one in bfloo's own namespace, which
- * every read takes beside the list and which a throwaway given may hold). A migrate command that
- * does nothing, or one that migrates a database other than the one it was given, ends like this at
- * both commits with exit code 0 and would pass for ever. A first migration (tables at the head
- * alone) and tables dropped (at the base alone) are not this. Enum types are not looked at: a
- * migrate command whose only work is `CREATE TYPE` is refused too (a choice, as of 2026-11-23: a
- * project's migrations make tables). Pure.
+ * Lists the schemas the migrations made: the ones a snapshot after the base's migrations or after
+ * the head's has and the throwaway did not hold before anything ran (`Replayed.existed`), so a
+ * schema a database given had already is never one. PostgreSQL's own schemas and bfloo's are never
+ * in a snapshot's list. Pure.
  *
- * @param replayed - The database after each commit (`replayShown`).
- * @param schemas - The schemas compared: the config's list for the run's database.
- * @returns `true` when the four lists, the tables and the left-out tables at each commit, are all
- * empty once only the tables in `schemas` are counted.
+ * @param replayed - What the database held before, and after each commit (`replayShown`).
+ * @returns The schemas' names, listed or not: those the head's snapshot has, in the byte order a
+ * snapshot lists them in, then those only the base's has (made at the base and dropped at the
+ * head).
  */
-export function madeNoTables(replayed: Replayed, schemas: readonly string[]): boolean {
-  // A table counts when its schema is one of those compared
-  const compared = new Set(schemas);
-  return [replayed.before, replayed.after].every(
-    ({ snapshot }) =>
-      !snapshot.tables.some(({ namespace }) => compared.has(namespace)) &&
-      !snapshot.leftOut.some(({ namespace }) => compared.has(namespace))
-  );
+export function schemasMade(replayed: Replayed): string[] {
+  // The schemas the database had before anything ran are not made by the migrations
+  const had = new Set(replayed.existed.schemas);
+  const after = [...replayed.after.snapshot.schemas, ...replayed.before.snapshot.schemas];
+  return [...new Set(after.filter((name) => !had.has(name)))];
 }
 
 /**
- * Ends a run whose migrate command made no tables in the schemas compared (`madeNoTables`) as one
- * that could not be made: exit 4, `replay_failed`, since a command that does nothing is no pass
- * and there is nothing to compare. A command calls it after `replayOrRefuse` and after its own
+ * Tells a replay that made nothing to compare: the migrations made no table, no table left out
+ * and no enum type in the schemas compared, and no schema that is listed. A table counts when
+ * either snapshot, the base's or the head's, holds it (a migration tool's own bookkeeping table is
+ * one when it is kept in a listed schema, so a project whose tool made only that is not this); an
+ * enum type counts when either holds one the throwaway did not hold before (`Replayed.existed`;
+ * one an extension made is not in a snapshot); a listed schema counts when either holds it and
+ * the throwaway did not before (`schemasMade`: `public`, which every fresh database has, or any
+ * schema a database given had already, is never one). What is in a schema the config does not list
+ * is not seen, and nor is anything in bfloo's own namespace, which every read takes beside the
+ * list and which a throwaway given may hold. A migrate command that does nothing, or one that
+ * migrates a database other than the one it was given, ends like this at both commits with exit
+ * code 0 and would pass for ever. A first migration (something at the head alone) and tables
+ * dropped (at the base alone) are not this; a migration that makes only an enum type or only a
+ * schema is not this either, though the diff lists no change for a schema (as of 2026-12-03).
+ * Domains, roles, functions, views and the like are not tracked, so a command whose only work is
+ * one of those is this. Pure.
+ *
+ * @param replayed - What the database held before, and after each commit (`replayShown`).
+ * @param schemas - The schemas compared: the config's list for the run's database.
+ * @returns `true` when, in the schemas in `schemas` alone, neither commit made a table, a left-out
+ * table, an enum type or a schema.
+ */
+export function madeNothingToCompare(replayed: Replayed, schemas: readonly string[]): boolean {
+  // Something counts when its schema is one of those compared
+  const compared = new Set(schemas);
+  const hadEnum = ({ namespace, name }: { namespace: string; name: string }) =>
+    replayed.existed.enums.some((had) => had.namespace === namespace && had.name === name);
+  const madeSomething = [replayed.before, replayed.after].some(
+    ({ snapshot }) =>
+      snapshot.tables.some(({ namespace }) => compared.has(namespace)) ||
+      snapshot.leftOut.some(({ namespace }) => compared.has(namespace)) ||
+      snapshot.enums.some((made) => compared.has(made.namespace) && !hadEnum(made))
+  );
+  return !madeSomething && !schemasMade(replayed).some((name) => compared.has(name));
+}
+
+/**
+ * Ends a run whose migrate command made nothing to compare in the schemas compared
+ * (`madeNothingToCompare`: no table, no enum type and no schema) as one that could not be made:
+ * exit 4, `replay_failed`, since a command that does nothing is no pass and there is nothing to
+ * compare. When the command made a schema the config does not list, the problem names it and every
+ * schema the config lists, and says to check that the command found the migrations before listing
+ * it (as of 2026-12-03). A command calls it after `replayOrRefuse` and after its own
  * refusal of a run in which none of the schemas listed is in a database read (a name misspelt, or
  * a schema never made), so that refusal comes first; a gate calls it once its target is read too,
  * so a target that holds a listed schema does not turn a command that does nothing into drift (as
@@ -99,7 +130,8 @@ export function madeNoTables(replayed: Replayed, schemas: readonly string[]): bo
  * @param input.command - The command that is running.
  * @param input.checklistShown - Whether a checklist was shown, so the error follows a blank line.
  * @returns The refusal, said in the form asked for, with its problem as data (`Refused`, as of
- * 2026-11-30); or `undefined` when the replay made tables in the schemas compared.
+ * 2026-11-30); or `undefined` when the replay made a table, an enum type or a schema in the
+ * schemas compared.
  */
 export function noTablesRefusal(input: {
   replayed: Replayed;
@@ -113,13 +145,19 @@ export function noTablesRefusal(input: {
   command: RunCommand;
   checklistShown: boolean;
 }): Refused | undefined {
-  // Tables were made: nothing to refuse
-  if (!madeNoTables(input.replayed, input.schemas)) return undefined;
+  // 1. Something was made: nothing to refuse
+  const { options, replayed, schemas } = input;
+  if (!madeNothingToCompare(replayed, schemas)) return undefined;
 
-  // A command that made none is the run's problem, said as a replay that failed
-  const { options } = input;
+  // 2. The schemas the command made that the config does not list; the next step names every
+  // schema the config lists, so a listed schema only a target holds never leaves it empty
+  const listed = new Set(schemas);
+  const unlisted = schemasMade(replayed).filter((name) => !listed.has(name));
+
+  // 3. A command that made nothing is the run's problem, said as a replay that failed
   const problem = noTablesProblem({
     command: options.migrate,
+    ...(unlisted.length === 0 ? {} : { made: { unlisted, listed: schemas } }),
     base: { name: options.start, commit: input.startCommit },
     head: { name: input.headName, commit: input.headCommit },
     ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable }),
@@ -170,8 +208,8 @@ export function noTablesRefusal(input: {
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
  * ends with: a run that could not be made, said in the form asked for, as a replay that stopped or
  * a throwaway on another PostgreSQL major than expected, with its problem as data (`Refused`, as
- * of 2026-11-30). A migrate command that made no tables is
- * not judged here: the command does it once every database is read (`noTablesRefusal`).
+ * of 2026-11-30). A migrate command that made nothing to compare is not judged here: the command
+ * does it once every database is read (`noTablesRefusal`).
  */
 export async function replayOrRefuse(input: {
   options: Pick<

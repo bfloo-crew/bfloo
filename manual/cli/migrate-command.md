@@ -51,10 +51,10 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    `the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise`.
    While `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one connection open on that
    database, so a migrate command that drops it fails with "being accessed by other users".
-10. **It makes tables.** Run at the base commit and at the head commit, it must leave at least one
-    table in the schemas the config lists, a migration tool's own table included when it is kept
-    in one of them. A command that ends with exit code 0 and made none is not a pass, as there is
-    nothing to compare: see
+10. **It makes something to compare.** Run at the base commit and at the head commit, it must make
+    at least one table or enum type in the schemas the config lists, or one of those schemas
+    itself, a migration tool's own table included when it is kept in one of them. A command that
+    ends with exit code 0 and made none is not a pass, as there is nothing to compare: see
     [A migrate command that made no tables](#a-migrate-command-that-made-no-tables).
 
 ## What you see when it fails
@@ -119,10 +119,14 @@ CLI's tests did not run Neon's pooler or Supabase's.
 
 ## A migrate command that made no tables
 
-A command that ends with exit code 0 but leaves the schemas compared (the ones the config lists)
-with no table, at the base commit and at the head commit alike (a migration tool's own table, such
-as `schema_migrations` or `_prisma_migrations`, counts as a table when it is kept in one of those
-schemas; for `bfloo gate`, the base commit is the deployed commit), stops the run with exit code 4:
+A command that ends with exit code 0 but makes nothing the Bfloo CLI reads in the schemas compared
+(the ones the config lists), at the base commit and at the head commit alike, stops the run with
+exit code 4. What counts as made there is a table, an enum type, or the schema itself when the
+command created it. A migration tool's own table, such as `schema_migrations` or
+`_prisma_migrations`, counts as a table when it is kept in one of those schemas. A schema the
+database already had before the command ran never counts, `public` included, as every new
+PostgreSQL database has it. Nor does an enum type it already held. For `bfloo gate`, the base commit
+is the deployed commit.
 
 ```text
 ✗ bfloo review could not be made: the migrate command made no tables
@@ -138,6 +142,32 @@ schemas; for `bfloo gate`, the base commit is the deployed commit), stops the ru
 `bfloo gate` says the same, as `bfloo gate could not be made`, after it reads your target. The
 variable in the step is the one the run gave the address in: `DATABASE_URL`, or the name
 `--url-variable` gave. With `--json` the problem has the kind `replay_failed`.
+
+When the command made a schema that the config does not list, and nothing in the schemas compared,
+the error says so in a `made` line and its next step is about the config, as the command ran. Here
+the config lists `public`, and the migrations make the schema `drizzle`, where Drizzle keeps its own
+table:
+
+```text
+✗ bfloo review could not be made: the migrate command made no tables
+
+  command   npx drizzle-kit migrate
+  commits   main bd31f06 and change cd1e642
+  ended     exit code 0 at both
+  made      schema drizzle, which the config does not list
+
+  Next: the command ran, but made nothing in the schemas the config lists (public). Check that it found your migrations. If they make things in drizzle, list it under schemas in bfloo/config.yaml.
+  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md
+```
+
+Several such schemas are listed in the `made` line, and the next step names them all. If your
+migrations make things in that schema, list it under `schemas` and run again. Listing a schema
+makes the Bfloo CLI compare it: for `bfloo gate`, a table that production holds there and your
+migrations never make is drift. If it is only where your tool keeps its own table, first check that
+the command found your migrations (the usual causes are below). Listing it ends the error, but from
+then on the tool's own table counts as made, so this check no longer tells a command that found no
+migrations from one that did; do it only for a project whose migrations make nothing the Bfloo CLI
+reads yet.
 
 A run in which none of the schemas the config lists exists in the databases it read (a name
 misspelt, or a command that made nothing while the config lists a schema nobody made) is refused
@@ -160,14 +190,21 @@ later one. The usual causes:
 - **The tables are in a schema the config does not list.** The Bfloo CLI reads the schemas in
   `schemas` and no others: add the schema the migrations make their tables in. A tool that keeps
   its own table in a schema of its own (Drizzle's `drizzle`) does not make a table in the schemas
-  compared by that alone.
-- **The migrations make no tables at all.** A project whose migrations only create views or
-  functions has nothing the Bfloo CLI reads, and its tool's own table passes only when it is kept
-  in a schema the config lists: this error means not even that table was made there.
+  compared by that alone: the error names that schema in its `made` line. List it only if your
+  migrations make things in it: listing it for the tool's table alone ends the error, but this
+  check then no longer tells a command that found no migrations from one that did.
+- **The migrations make nothing the Bfloo CLI reads.** It reads tables, columns, constraints,
+  indexes and enum types. A project whose migrations only create views, functions, domains or
+  roles has nothing for it to read, and this error says so. A migration that makes an enum type or
+  a schema is not this: see below.
 
-A first migration is not this error: nothing at the base commit and tables at the head commit
-passes. Neither is tables at the base and none at the head, which is a change like any other, with
-its findings (`table-dropped`). For `bfloo gate`, read the deployed commit for the base commit.
+A first migration is not this error: nothing at the base commit and a table, an enum type or a
+schema at the head commit passes. A migration that makes only an enum type is reviewed like any
+change, with the type listed as added (`enum-added`). A migration that makes only a schema passes
+with no change listed, as the comparison does not look at schemas themselves; the record's
+`schemas.compared` names the schema, so the run is not empty. Neither is tables at the base and
+none at the head this error, which is a change like any other, with its findings
+(`table-dropped`). For `bfloo gate`, read the deployed commit for the base commit.
 
 ## One command for each tool
 
@@ -196,7 +233,13 @@ export default defineConfig({
 ```
 
 The migration log is a table, `__drizzle_migrations`, which Drizzle keeps in its own schema,
-`drizzle`. The config does not list that schema, so the Bfloo CLI never reads it.
+`drizzle`. The config does not list that schema, so the Bfloo CLI never reads it. A first
+migration that makes nothing in the schemas you list ends with
+[the error that names the schema](#a-migrate-command-that-made-no-tables). Listing `drizzle` ends
+it: the log is a table of a migration tool, which every comparison leaves out, so it adds nothing
+to compare, but it does count as made, so from then on this check no longer tells a command that
+found no migrations from one that did. List it only for a project whose migrations make nothing
+else the Bfloo CLI reads yet.
 
 ### Prisma
 

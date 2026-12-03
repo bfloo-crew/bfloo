@@ -33,9 +33,11 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees
    what the base left, so it applies only the migrations the pull request added. It reads a second
    snapshot.
-6. It compares the two snapshots, and judges the difference. If neither snapshot holds a table, nor
-   a migration tool's own table, your migrate command made nothing to compare, and the run could not
-   be made ([why](migrate-command.md#a-migrate-command-that-made-no-tables)).
+6. It compares the two snapshots, and judges the difference. If neither snapshot holds a table, an
+   enum type or a migration tool's own table in the schemas compared, and your migrate command made
+   none of those schemas itself (a schema or an enum type the database already had does not
+   count), it made nothing to compare, and the run could not be made
+   ([why](migrate-command.md#a-migrate-command-that-made-no-tables)).
 
 The commands of `bfloo review` run with your shell's environment, less every variable that starts
 with `PG` and a capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects

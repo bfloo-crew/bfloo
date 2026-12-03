@@ -290,7 +290,7 @@ Migration `20261130_drop_nickname` failed to apply cleanly
 
 The Bfloo CLI writes this itself from the moment it has found the two commits, for whatever stops
 the review after that: the install or migrate command failing or running past its time limit, a
-migrate command that makes no tables, Docker or the throwaway database, the database you gave, a
+migrate command that made no tables, Docker or the throwaway database, the database you gave, a
 `bfloo/accepted-dangers.yaml` that breaks a rule. The list holds what the error says (the command
 and how it ended, why, the image, the database's address with its password blanked), the next
 step is the error's own, and the dropdown holds the last lines the command printed, the

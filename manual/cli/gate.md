@@ -820,11 +820,12 @@ The gate could not be made (`4`) when:
   the environment `--env` names), and what to change;
 - your install or migrate command fails, runs past `--time-limit` or is ended by a signal;
 - your migrate command ends with exit code 0 at both commits and made no tables in the schemas
-  compared, not even a migration tool's own kept in one of them: there is nothing to compare, and
-  the gate would pass for ever. It is said after the target is read, and after the refusal above
-  of a run in which none of the listed schemas exists, which comes first, so a target that holds a
-  listed schema is never shown as drift against a command that did nothing. A first migration and a
-  project whose tool made only its own table in a schema compared are not this; see
+  compared, not even an enum type, a migration tool's own table kept in one of them, or one of
+  those schemas itself: there is nothing to compare, and the gate would pass for ever. It is said
+  after the target is read, and after the refusal above of a run in which none of the listed
+  schemas exists, which comes first, so a target that holds a listed schema is never shown as drift
+  against a command that did nothing. A first migration (of tables, of enum types or of a schema)
+  and a project whose tool made only its own table in a schema compared are not this; see
   [A migrate command that made no tables](migrate-command.md#a-migrate-command-that-made-no-tables);
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
