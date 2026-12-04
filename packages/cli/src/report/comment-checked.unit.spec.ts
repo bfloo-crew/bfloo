@@ -9,10 +9,11 @@ import { recordOf, revision } from '../review/review.fixtures.ts';
 import type { RecordReference, ReviewInput } from '../review/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { checkedFold } from './comment-checked.ts';
+import { NO_PLACE } from './comment-place.ts';
 import type { RunWords } from './comment-run.ts';
 
-// The words "How it was run" is told: no branch, no repository
-const BARE: RunWords = { names: {}, notes: {}, configPath: 'bfloo/config.yaml' };
+// The words "How it was run" is told: no branch, no repository, no database and no folder
+const BARE: RunWords = { names: {}, notes: {}, place: NO_PLACE };
 
 // A record on PostgreSQL 18.7 of the given parts, the commits `a…` and `b…`
 function recordFor(parts: Partial<ReviewInput> = {}) {

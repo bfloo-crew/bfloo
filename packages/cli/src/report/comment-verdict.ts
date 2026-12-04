@@ -5,7 +5,7 @@ import { plain } from '@bfloo/words';
 
 import { inlineCode } from '../review/inline-code.ts';
 import type { ReviewRecord } from '../review/types.ts';
-import { NOT_CHECKED_ANCHOR } from './constants.ts';
+import { type CommentPlace, NO_PLACE, notCheckedAnchor } from './comment-place.ts';
 import { howMany } from './plural.ts';
 import { acceptedTally } from './review-words.ts';
 import { checkedKindsWords } from './scope-words.ts';
@@ -85,17 +85,23 @@ function toRead(record: ReviewRecord): string {
  *   tables, columns, constraints, indexes and enum types.`;
  * - a pass with no change, `**Passed:** no change to the tables, columns, constraints, indexes and
  *   enum types compared. [What it does not check](#user-content-bfloo-not-checked)`, a link to the
- *   anchor before "Not checked" in the last dropdown (`NOT_CHECKED_ANCHOR`, which says why the
- *   link carries GitHub's `user-content-` prefix; as of 2026-12-04).
+ *   anchor before "Not checked" in the last dropdown (`notCheckedAnchor`; `NOT_CHECKED_ANCHOR` says
+ *   why the link carries GitHub's `user-content-` prefix; as of 2026-12-04).
  *
  * The five kinds are those a snapshot reads (`SNAPSHOT_CHECKED`): a pass speaks for them alone.
  *
  * @param record - The review record.
  * @param file - The file that accepted dangers as the comment names it: its path from the
  * repository's root.
+ * @param place - The database and the folder the comment is about, which the link's anchor holds
+ * ({@link CommentPlace}); left out: neither.
  * @returns The sentence, ending with a stop.
  */
-export function verdictMarkdown(record: ReviewRecord, file: string): string {
+export function verdictMarkdown(
+  record: ReviewRecord,
+  file: string,
+  place: CommentPlace = NO_PLACE
+): string {
   // 1. A failure: what blocks, never what an entry accepted
   const { danger, accepted } = record.counts;
   if (record.outcome === 'failed') {
@@ -116,6 +122,6 @@ export function verdictMarkdown(record: ReviewRecord, file: string): string {
 
   // 4. A pass with nothing to read: changes that hold nothing risky, or no change
   return record.changes.length === 0
-    ? `**Passed:** no change to the ${kinds} compared. [What it does not check](#user-content-${NOT_CHECKED_ANCHOR})`
+    ? `**Passed:** no change to the ${kinds} compared. [What it does not check](#user-content-${notCheckedAnchor(place)})`
     : `**Passed:** nothing destructive or risky found in ${kinds}.`;
 }

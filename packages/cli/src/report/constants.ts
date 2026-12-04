@@ -15,7 +15,9 @@ import type {
 
 /**
  * The first line of the pull request comment, an HTML comment GitHub does not show. A later run
- * finds the comment by it and edits that one instead of adding another.
+ * finds the comment by it and edits that one instead of adding another. The GitHub Action, which
+ * posts the comment, adds the project's folder and the database to the line (`action.yml`, as of
+ * 2026-12-04), so each has a comment of its own; what the CLI writes is always this line.
  */
 export const COMMENT_MARKER = '<!-- bfloo:review -->';
 
@@ -272,7 +274,8 @@ export const COMMENT_RULE = '---';
  * which the sentence of a pass with no change links to. GitHub gives every name in a comment the
  * prefix `user-content-`, so the link is `#user-content-bfloo-not-checked`, never
  * `#bfloo-not-checked`: tried on GitHub, the link without the prefix leaves the dropdown closed,
- * and the one with it opens the dropdown and goes to the list.
+ * and the one with it opens the dropdown and goes to the list. A comment about a folder or a
+ * database adds them to the name (`notCheckedAnchor`), as one page must not have a name twice.
  */
 export const NOT_CHECKED_ANCHOR = 'bfloo-not-checked';
 

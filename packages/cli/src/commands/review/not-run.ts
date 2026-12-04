@@ -18,9 +18,11 @@ import type { ReviewOptions } from './options.ts';
  *
  * @param input - What the run has.
  * @param input.refused - The run's ending and the problem it could not be made for.
- * @param input.options - The checked options: the two files, the branches' names and the
- * repository's address the comment's compared line shows.
+ * @param input.options - The checked options: the two files, and the branches' names, the
+ * repository's address and the database the comment's compared line shows.
  * @param input.cwd - The folder the run is in, that a relative path is taken from.
+ * @param input.folder - The project's folder from the repository's root, which the compared line
+ * shows too; empty for the root.
  * @param input.commits - The two commits as full hashes: the merge base the replay starts from, and
  * the head.
  * @returns What the run ends with.
@@ -29,9 +31,10 @@ export function notRunOutcome(input: {
   refused: Refused;
   options: Pick<
     ReviewOptions,
-    'comment' | 'summary' | 'headBranch' | 'baseBranch' | 'repositoryUrl'
+    'comment' | 'summary' | 'headBranch' | 'baseBranch' | 'repositoryUrl' | 'database'
   >;
   cwd: string;
+  folder: string;
   commits: { base: string; head: string };
 }): Outcome {
   // 1. The files asked for; a run asked for none says only what the run says
@@ -48,7 +51,8 @@ export function notRunOutcome(input: {
       ...(options.baseBranch === undefined ? {} : { baseBranch: options.baseBranch }),
       ...(options.repositoryUrl === undefined ? {} : { repositoryUrl: options.repositoryUrl })
     },
-    VERSION
+    VERSION,
+    { database: options.database ?? null, folder: input.folder }
   );
   const unwritten = files.flatMap((path) => {
     const failed = writeOutput(input.cwd, path, text);

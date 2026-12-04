@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { IMAGE_DIGEST, recordOf, revision, STARTED_RUN } from '../review/review.fixtures.ts';
 import type { RecordRun, ReviewRecord } from '../review/types.ts';
+import { NO_PLACE } from './comment-place.ts';
 import { runLines, type RunWords } from './comment-run.ts';
 
 // The head commit of the record the lines are told of
@@ -35,11 +36,11 @@ function recordFor(run: Partial<RecordRun>): ReviewRecord {
 const NAMED: RunWords = {
   names: { headBranch: 'step-2', baseBranch: 'main', repositoryUrl: REPOSITORY },
   notes: { variable: 'BFLOO_REPLAY_DATABASE_URL' },
-  configPath: 'bfloo/config.yaml'
+  place: NO_PLACE
 };
 
 // The words with nothing told beyond the record
-const BARE: RunWords = { names: {}, notes: {}, configPath: 'bfloo/config.yaml' };
+const BARE: RunWords = { names: {}, notes: {}, place: NO_PLACE };
 
 describe('runLines', () => {
   test('tells a run in the config’s version and image, each with its digest and link', () => {
@@ -200,7 +201,7 @@ describe('runLines', () => {
   test('links the config of a project in a folder at its path from the repository’s root', () => {
     const lines = runLines(recordFor({ majorFrom: 'config' }), {
       ...NAMED,
-      configPath: 'apps/api/bfloo/config.yaml'
+      place: { database: null, folder: 'apps/api' }
     });
 
     expect(lines[0]).toBe(

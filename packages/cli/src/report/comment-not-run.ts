@@ -12,6 +12,7 @@ import { inlineCode } from '../review/inline-code.ts';
 import { commitMarkdown, comparedMarkdown, type ComparedNames } from './comment-compared.ts';
 import { foldLines, htmlText } from './comment-fold.ts';
 import { bannerMarkdown } from './comment-images.ts';
+import { type CommentPlace, NO_PLACE } from './comment-place.ts';
 import {
   COMMENT_MARKER,
   COMMENT_MAX_CHARS,
@@ -112,13 +113,16 @@ function outputFold(output: ToolOutput | undefined): string[] {
  * @param commits - The two commits the run resolved, as full hashes: the base is the merge base.
  * @param names - The branches and the repository's address ({@link ComparedNames}).
  * @param version - The CLI's version, which decides the ref the images are read at.
+ * @param place - The database and the folder the comment is about, which the compared line ends
+ * with ({@link CommentPlace}); left out: neither.
  * @returns The Markdown, ending with a newline.
  */
 export function notRunComment(
   problem: NotRunProblem,
   commits: { base: string; head: string },
   names: ComparedNames,
-  version: string
+  version: string,
+  place: CommentPlace = NO_PLACE
 ): string {
   // 1. The text with each field's value cut to a number of characters, or whole
   const draw = (valueLimit: number | undefined): string => {
@@ -143,7 +147,8 @@ export function notRunComment(
       comparedMarkdown(
         { head: { commit: commits.head }, base: { commit: commits.base } },
         names,
-        version
+        version,
+        place
       ),
       '',
       ...(list.length === 0 ? [] : [...list, '']),

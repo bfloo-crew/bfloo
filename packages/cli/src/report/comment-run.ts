@@ -4,9 +4,11 @@
 // version, one fact a line, each name in a code span and the config's file a link when the
 // repository's address is known
 
+import { CONFIG_FILE } from '../project/constants.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { MajorFrom, RecordImage, ReviewRecord } from '../review/types.ts';
 import { commitMarkdown, type ComparedNames, fileMarkdown } from './comment-compared.ts';
+import type { CommentPlace } from './comment-place.ts';
 import type { FooterNotes } from './footer.ts';
 import { markdownText } from './markdown-words.ts';
 
@@ -19,14 +21,16 @@ export interface RunWords {
   names: ComparedNames;
   /** What the command adds: the variable that gave the database and the image not used. */
   notes: FooterNotes;
-  /** The config's path from the repository's root, which the links to the config point at. */
-  configPath: string;
+  /** What the comment is about; its folder is the one the links to the config point into. */
+  place: CommentPlace;
 }
 
-// The config's file as the lines name it: a link to the file at the head commit when the
-// repository's address is known, else only its path in a code span
+// The config's file as the lines name it, by its path from the repository's root: a link to the
+// file at the head commit when the repository's address is known, else only the path in a code span
 function configMarkdown(record: ReviewRecord, words: RunWords): string {
-  return fileMarkdown(words.configPath, record.head.commit, words.names.repositoryUrl);
+  const { folder } = words.place;
+  const path = folder === '' ? CONFIG_FILE : `${folder}/${CONFIG_FILE}`;
+  return fileMarkdown(path, record.head.commit, words.names.repositoryUrl);
 }
 
 // The database that was given, named by its variable when the command says it
