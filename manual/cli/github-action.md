@@ -160,8 +160,8 @@ and not for a fork's pull request, whose token cannot write, nor for a run that 
 newer run, with `cancel-in-progress`, may already have posted its own). The whole message is in the log of the
 "Review the migrations" step.
 
-The Action can be used more than once in a job (two migration tools, two folders): each use gets
-its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the
+The Action can be used more than once in a job (two databases, two folders: [each has its own
+comment](#more-than-one-database-or-project)): each use gets its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the
 Action starts from `engine-image` goes with `BFLOO_REPLAY_DATABASE_URL` emptied afterwards). A
 database you provide yourself through that variable is left alone.
 
@@ -232,6 +232,53 @@ The rule has one limit. A project that keeps its migrations in another kind of f
 that are not `.sql`, gets no comment for a pull request that changes only what the Bfloo CLI does
 not compare. The check and the job summary are there all the same.
 
+## More than one database or project
+
+Use the Action once for each database of your config, with the `database` input, or once for each
+project of the repository, with `working-directory`. Each use has a comment of its own on the pull
+request, which only its own later runs update, so one result never replaces another:
+
+```yaml
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false # a danger in one database does not stop the review of the other
+      matrix:
+        database: [app, billing]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit's history is needed
+          persist-credentials: false
+
+      - uses: bfloo-crew/bfloo@v0.1.0
+        with:
+          migrate: npm run migrate:${{ matrix.database }}
+          install: npm ci
+          database: ${{ matrix.database }}
+```
+
+This workflow has two checks, `review (app)` and `review (billing)`:
+[make both required](#making-it-a-required-check).
+
+The line of the comment that says what was compared ends with what the comment is about:
+
+| The inputs                                            | The line                                                                      |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `database: billing`                                   | Compared `drop-nickname` with `main` for the database `billing`               |
+| `working-directory: apps/api`                         | Compared `drop-nickname` with `main` in `apps/api`                            |
+| `database: billing` and `working-directory: apps/api` | Compared `drop-nickname` with `main` for the database `billing` in `apps/api` |
+| Neither                                               | Compared `drop-nickname` with `main`                                          |
+
+- **After a rename**, of the database in the config or of the folder, the next run posts a new
+  comment. The one under the old name stays as it was on the pull requests that are open then:
+  delete it there. So does the "could not review" comment of a mistyped `database`, once the name
+  is put right.
+- **Two uses for the same database and folder share one comment**, such as a review on PostgreSQL 16
+  and another on 17. It says the result of the one that ended last. Each has its own check and job
+  summary, which say its own.
+
 ## What the comment looks like
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes (the
@@ -250,7 +297,10 @@ two commits and the Bfloo CLI's version). The Action gives the Bfloo CLI the pul
 and base branch names and the repository's address (`--head-branch`, `--base-branch` and
 `--repository-url`), which the compared line names and links; the address only when it is a plain
 `http` or `https` address, and the head branch only when it is in your repository, so the line
-never links a page that is not there (it shows the head's commit then). For a pull request that
+never links a page that is not there (it shows the head's commit then). The first line, which
+GitHub does not show, is how a later run finds the comment; the Action adds the folder and the
+database to it when the run has them, as in `<!-- bfloo:review dir=apps/api database=billing -->`.
+For a pull request that
 drops a column:
 
 ````text
@@ -528,8 +578,8 @@ same text.
 For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
 Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
 starting the throwaway database) the Action writes the same form itself: the grey banner, a
-sentence that names the step that failed, a link to the run's log and, when the Bfloo CLI printed
-something, the last 40 lines of it in the dropdown, with the password of any address of the form
+sentence that names the step that failed, the database and the folder the review is for when the
+run has them, a link to the run's log and, when the Bfloo CLI printed something, the last 40 lines of it in the dropdown, with the password of any address of the form
 `scheme://user:password@` replaced with `***`. In the case of a step before the review there is
 nothing to print, so there is no dropdown. The banner is read at the tag of the release the Action
 is used at (`uses: bfloo-crew/bfloo@v0.1.0`), and on `main` when it is used at a branch or a commit.
@@ -556,7 +606,7 @@ head branch.
 | `time-limit`        | `10`                           | Minutes each command may run, 1 to 35791                                                                    |
 | `base`              | the pull request's base commit | The base; the review starts where the head branched off it (merge base)                                     |
 | `head`              | the pull request's head commit | The commit the pull request ends at                                                                         |
-| `working-directory` | the workspace                  | The folder holding your repository                                                                          |
+| `working-directory` | the workspace                  | The folder the Bfloo CLI runs in: your repository, or a project's folder in it                              |
 | `comment`           | `true`                         | `true` posts a comment when there is something to say, and updates an earlier one; anything else posts none |
 | `engine-image`      | none                           | An image the Action starts as the throwaway database (see below)                                            |
 | `engine-version`    | none (the config's, else 16)   | The PostgreSQL major to replay on, 15 to 18 (`--engine-version`)                                            |

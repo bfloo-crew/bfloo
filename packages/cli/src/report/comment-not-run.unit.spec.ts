@@ -284,6 +284,20 @@ describe('notRunComment, what a person’s or a tool’s words can do', () => {
     );
   });
 
+  test('says the database and the folder the review was for, after what was compared', () => {
+    const comment = notRunComment(
+      FAILED,
+      { base: BASE, head: HEAD },
+      { headBranch: 'step-2', baseBranch: 'main' },
+      '0.0.0-dev',
+      { database: 'billing', folder: 'apps/api' }
+    );
+
+    expect(comment).toContain(
+      `\n${COMPARED} Compared \`step-2\` with \`main\` for the database \`billing\` in \`apps/api\`\n`
+    );
+  });
+
   test('starts with the marker, so a later run edits it as it does any other comment', () => {
     expect(commentFor(FAILED)).toStartWith(`${COMMENT_MARKER}\n<picture>`);
   });

@@ -98,6 +98,7 @@ export function wrongCall(
       ...(index === problems.length - 1 ? { next } : {})
     })
   );
+
   return {
     exitCode: 2,
     stdout: [],

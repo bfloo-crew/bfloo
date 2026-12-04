@@ -39,6 +39,7 @@ import { unknownTarget } from '../../program/unknown-target.ts';
 import { VERSION } from '../../program/version.ts';
 import { withoutConfig } from '../../program/without-config.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
+import { folderInRepository } from '../../project/in-repository.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { commentOf } from '../../report/comment.ts';
@@ -164,12 +165,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const { mergeBase } = branch;
 
   // From here the two commits are known, so a run that could not be made is also said in the
-  // comment and the summary asked for, as a review that could not run (`notRunOutcome`)
+  // comment and the summary asked for, as a review that could not run (`notRunOutcome`). A config
+  // above the repository has no folder in it to name
   const notRun = (ending: Refused): Outcome =>
     notRunOutcome({
       refused: ending,
       options,
       cwd,
+      folder: folderInRepository(root, project) ?? '',
       commits: { base: mergeBase, head: commits.headCommit }
     });
 

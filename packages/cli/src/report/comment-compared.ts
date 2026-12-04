@@ -5,6 +5,7 @@
 import { shortCommit } from '../lib/git.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import { iconMarkdown } from './comment-images.ts';
+import { type CommentPlace, NO_PLACE, placeMarkdown } from './comment-place.ts';
 import { REPOSITORY_URL } from './constants.ts';
 
 /**
@@ -92,20 +93,24 @@ function sideMarkdown(
  * Writes the compared line: the small `compared` icon, then `Compared <head> with <base>`, each
  * name in a code span. A name is the branch when the run was given it, else the commit as seven
  * characters (the base's is the merge base, where the head branched off), and a link to GitHub
- * when the repository's address is given: to the branch, or to the whole commit.
+ * when the repository's address is given: to the branch, or to the whole commit. The line ends with
+ * the database and the folder the comment is about, where there is one (`placeMarkdown`).
  *
  * @param record - The review record, or any value whose `head` and `base` hold the two commits
  * (a review that could not run has no record, as of 2026-11-30).
  * @param names - The branches and the repository's address, ({@link ComparedNames}).
  * @param version - The CLI's version, which decides the ref the icon is read at.
+ * @param place - The database and the folder the comment is about ({@link CommentPlace}); left out:
+ * neither.
  * @returns The line.
  */
 export function comparedMarkdown(
   record: { head: { commit: string }; base: { commit: string } },
   names: ComparedNames,
-  version: string
+  version: string,
+  place: CommentPlace = NO_PLACE
 ): string {
   const head = sideMarkdown(names.headBranch, record.head.commit, names.repositoryUrl);
   const base = sideMarkdown(names.baseBranch, record.base.commit, names.repositoryUrl);
-  return `${iconMarkdown('compared.svg', version)} Compared ${head} with ${base}`;
+  return `${iconMarkdown('compared.svg', version)} Compared ${head} with ${base}${placeMarkdown(place)}`;
 }

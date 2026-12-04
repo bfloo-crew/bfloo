@@ -116,6 +116,19 @@ describe('comparedMarkdown', () => {
     expect(comparedMarkdown(odd, {}, '0.0.0-dev')).toContain('with `not<a>hash`');
   });
 
+  test('ends with the database and the folder the comment is about', () => {
+    const line = comparedMarkdown(
+      RECORD,
+      { headBranch: 'step-2', baseBranch: 'main' },
+      '0.0.0-dev',
+      { database: 'billing', folder: 'apps/api' }
+    );
+
+    expect(line).toBe(
+      `${ICON} Compared \`step-2\` with \`main\` for the database \`billing\` in \`apps/api\``
+    );
+  });
+
   test('reads the icon at the tag of a release', () => {
     expect(comparedMarkdown(RECORD, {}, '0.1.0')).toContain(
       'https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg'

@@ -76,6 +76,7 @@ for (const [signal, code] of SIGNAL_EXIT_CODES) {
     }
   });
 }
+
 process.on('exit', stopProgress);
 
 // 6. What a command shows and asks with. A progress starts on stderr, as stderr can show it, and is
@@ -83,6 +84,7 @@ process.on('exit', stopProgress);
 const progress = (options?: ProgressOptions) => {
   const made = progressOn(process.stderr, process.env, options);
   shown.add(made);
+
   return made;
 };
 
@@ -95,6 +97,7 @@ const ask =
         if ([...shown].some((made) => made.running())) {
           throw new Error('A command asks only once its progress has finished or stopped.');
         }
+
         return prompter.ask(question);
       };
 

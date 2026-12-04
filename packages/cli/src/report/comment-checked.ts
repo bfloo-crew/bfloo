@@ -11,8 +11,8 @@ import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts
 import type { SnapshotLeftOut, SnapshotScopeItem } from '../snapshot/types.ts';
 import { foldLines, htmlText } from './comment-fold.ts';
 import { moreLine } from './comment-more.ts';
+import { type CommentPlace, notCheckedAnchor } from './comment-place.ts';
 import { runLines, type RunWords } from './comment-run.ts';
-import { NOT_CHECKED_ANCHOR } from './constants.ts';
 import { wordFor } from './plural.ts';
 
 // What the lines say of a repository that has git submodules, the last line of what was not checked
@@ -34,8 +34,8 @@ function titled(title: string, lines: readonly string[]): string[] {
 
 // The title "Not checked" with the anchor the sentence of a pass with no change links to, on a line
 // of its own with a blank line after it, so Markdown still reads the heading
-function notCheckedTitled(lines: readonly string[]): string[] {
-  return [`<a name="${NOT_CHECKED_ANCHOR}"></a>`, '', ...titled('Not checked', lines)];
+function notCheckedTitled(lines: readonly string[], place: CommentPlace): string[] {
+  return [`<a name="${notCheckedAnchor(place)}"></a>`, '', ...titled('Not checked', lines)];
 }
 
 // A count with its noun: `1 schema`, `5 schemas`
@@ -109,7 +109,7 @@ function referencesLines(record: ReviewRecord): string[] {
  * unchanged; the tables not compared, each with why; Checked, a bullet for each kind with its word
  * and what it covers (`- tables: plain and partitioned tables, and their partitions`; a name the
  * snapshot's table lacks, from a record of another version, as the name alone); Not checked, drawn
- * the same way, with an anchor before its title (`NOT_CHECKED_ANCHOR`), which the verdict's
+ * the same way, with an anchor before its title (`notCheckedAnchor`), which the verdict's
  * sentence for a pass with no change links to, and the git submodules line last when the
  * repository has some; and How it was run
  * (`runLines`). A schema, reference or table part with nothing in it is left out; Checked, Not
@@ -118,7 +118,8 @@ function referencesLines(record: ReviewRecord): string[] {
  * never cut.
  *
  * @param record - The review record.
- * @param words - What "How it was run" is told beyond the record ({@link RunWords}).
+ * @param words - What "How it was run" is told beyond the record ({@link RunWords}); its place is
+ * the anchor's too.
  * @param shown - How many names of the two cut lists to show.
  * @param runUrl - The run's address, which a closing line links to; left out: plain words.
  * @param inSummary - Whether the text is the job summary's, whose closing lines only count; left
@@ -168,10 +169,13 @@ export function checkedFold(
             : [])
         ])),
     ...titled('Checked', scopeLines(record.checked, SNAPSHOT_CHECKED)),
-    ...notCheckedTitled([
-      ...scopeLines(record.notChecked, SNAPSHOT_NOT_CHECKED),
-      ...(record.submodules ? [`- ${SUBMODULES_LINE}`] : [])
-    ]),
+    ...notCheckedTitled(
+      [
+        ...scopeLines(record.notChecked, SNAPSHOT_NOT_CHECKED),
+        ...(record.submodules ? [`- ${SUBMODULES_LINE}`] : [])
+      ],
+      words.place
+    ),
     ...titled('How it was run', runLines(record, words))
   ];
 

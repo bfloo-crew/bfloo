@@ -48,7 +48,9 @@ inputs:
     required: false
     default: ${{ github.event.pull_request.head.sha }}
   working-directory:
-    description: The folder holding your repository, where bfloo runs.
+    description: >-
+      The folder the Bfloo CLI runs in: your repository, or a project's folder in it. Each folder
+      has a comment of its own on the pull request.
     required: false
     default: ${{ github.workspace }}
   comment:
@@ -80,7 +82,7 @@ inputs:
     description: >-
       The database this run checks, by its name in the project's config; its schemas, version and
       image are the ones the review uses, and only accepted dangers naming it, or no database,
-      apply.
+      apply. Each database has a comment of its own on the pull request.
     required: false
     default: ''
   github-token:
@@ -129,6 +131,53 @@ runs:
         # 2. The banner as the CLI writes it (`bannerMarkdown`), at that ref
         images="https://raw.githubusercontent.com/bfloo-crew/bfloo/$ref/assets/comment"
         echo "line=<picture><source media=\"(max-width: 1219px)\" srcset=\"$images/banner-not-run-narrow.svg\" width=\"280\" height=\"48\"><img src=\"$images/banner-not-run.svg\" width=\"720\" height=\"48\" alt=\"bfloo review could not run\"></picture>" >> "$GITHUB_OUTPUT"
+
+    # Which comment of the pull request is this run's (as of 2026-12-04): one for each project folder
+    # and database, so two uses of the Action on one pull request never replace each other's. It is
+    # known by its first line, which GitHub does not show: the line the CLI writes
+    # (`COMMENT_MARKER`), and before its `-->` the folder and the database, each only when there is
+    # one, so a project at the repository's root that names no database keeps the CLI's own line.
+    # Made from the inputs alone, as a run whose build fails has a comment to find too
+    - name: Choose the comment of this run
+      id: own
+      shell: bash
+      env:
+        WORKSPACE: ${{ github.workspace }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        DATABASE: ${{ inputs.database }}
+      run: |
+        set -euo pipefail
+        # 1. The folder from the workspace, the same however the workflow spells it (`apps/api`,
+        # `./apps/api/`, the whole path), with its characters encoded, so none can end the line; a
+        # folder outside the workspace keeps its whole path
+        folder="$(jq -rn --arg workspace "$WORKSPACE" --arg directory "$WORKING_DIRECTORY" '
+          def parts: split("/") | reduce .[] as $part ([];
+            if $part == "" or $part == "." then . elif $part == ".." then .[:-1] else . + [$part] end);
+          def encoded: map(@uri) | join("/");
+          ($workspace | parts) as $root
+          | (if $directory | startswith("/") then $directory else $workspace + "/" + $directory end
+            | parts) as $at
+          | if $at[:($root | length)] == $root then $at[($root | length):] | encoded
+            else "/" + ($at | encoded) end')"
+
+        # 2. The database, when the config could hold its name (`NAME_PATTERN` in
+        # `packages/cli/src/config/schema/mappings.ts`); any other is a typing mistake, which the
+        # CLI refuses, and `_`, which no database is called, so it has a comment of its own
+        database="$(jq -rn --arg database "$DATABASE" '
+          if $database == "" then "" elif $database | test("\\A[a-z][a-z0-9_-]*\\z") then $database
+          else "_" end')"
+
+        # 3. The line, and the sentence for the comments the Action writes itself, which says what
+        # the CLI says in its own; empty when there is neither
+        marker="<!-- bfloo:review${folder:+ dir=$folder}${database:+ database=$database} -->"
+        about=
+        if [ -n "$database" ] && [ "$database" != _ ]; then
+          about="This review is for the database \`$database\`${folder:+ in \`$folder\`}."
+        elif [ -n "$folder" ]; then
+          about="This review is for the project in \`$folder\`."
+        fi
+        echo "marker=$marker" >> "$GITHUB_OUTPUT"
+        echo "about=$about" >> "$GITHUB_OUTPUT"
 
     # The Bun version package.json's packageManager pins, which the build below needs
     - name: Read the Bun version bfloo is built with
@@ -254,7 +303,8 @@ runs:
         REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         BANNER: ${{ steps.release.outputs.line }}
-        MARKER: '<!-- bfloo:review -->'
+        MARKER: ${{ steps.own.outputs.marker }}
+        ABOUT: ${{ steps.own.outputs.about }}
       run: |
         set -euo pipefail
         # 1. Where the comment, the summary and the record go, a folder of the run's own
@@ -303,8 +353,9 @@ runs:
         # problems, a crash, an error before the two commits were resolved) gets the form the CLI
         # writes for a review that could not run (`notRunComment`, as of 2026-11-30): the marker,
         # so it replaces an earlier run's comment (a stale "passed"), the grey banner (`BANNER`,
-        # built by the first step), a sentence naming this step and how it ended, a link to the
-        # run, and the end of stderr in a closed dropdown: forty lines, so an error that shows
+        # built by the first step), a sentence naming this step and how it ended, the database and
+        # the folder the review is for (`ABOUT`, when there is one), a link to the run, and the end
+        # of stderr in a closed dropdown: forty lines, so an error that shows
         # twenty lines of a failed command's output keeps its summary on top, each cut to 500
         # characters, with its backticks removed so the text can't end the block, and the password
         # of any `scheme://user:password@` address replaced with `***`, the mark the CLI blanks a
@@ -327,6 +378,10 @@ runs:
             echo
             echo "**Could not review:** $what, in the step \"Review the migrations\" (exit code $code)."
             echo
+            if [ -n "$ABOUT" ]; then
+              echo "$ABOUT"
+              echo
+            fi
             if [[ "$RUN_URL" =~ $url_shape ]]; then
               echo "[The run's log]($RUN_URL) has the whole output."
               echo
@@ -377,7 +432,7 @@ runs:
         REPOSITORY: ${{ github.repository }}
         HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         PULL_NUMBER: ${{ github.event.pull_request.number }}
-        MARKER: '<!-- bfloo:review -->'
+        MARKER: ${{ steps.own.outputs.marker }}
       run: |
         set -euo pipefail
         # 1. Only a pull request of this repository: a fork's token can't write
@@ -394,16 +449,19 @@ runs:
           exit 0
         fi
 
-        # 2. The body as the JSON GitHub takes, read from a file so no text reaches a command line
+        # 2. The body as the JSON GitHub takes, read from a file so no text reaches a command line,
+        # with this run's marker in the place of the one line the CLI always writes first
         body="$(dirname "$COMMENT_FILE")/body.json"
-        jq --raw-input --slurp '{body: .}' < "$COMMENT_FILE" > "$body"
+        jq --raw-input --slurp --arg marker "$MARKER" \
+          '{body: sub("\\A<!-- bfloo:review -->"; $marker)}' < "$COMMENT_FILE" > "$body"
 
-        # 3. The comment an earlier run posted, found by the marker it starts with, in all the
-        # pages read as one list. A refusal to read (a token without pull-requests access) is a
-        # warning too, and ends the step
+        # 3. The comment an earlier run posted, found by its whole first line, so the database `app`
+        # never finds the comment of `app2`, in all the pages read as one list. A refusal to read (a
+        # token without pull-requests access) is a warning too, and ends the step
         if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
           | jq -rs --arg marker "$MARKER" \
-            '[.[][] | select(.body | startswith($marker)) | .id] | first // empty')"; then
+            '[.[][] | select((.body // "" | split("\n")[0] // "" | rtrimstr("\r")) == $marker) | .id]
+              | first // empty')"; then
           echo "::warning::The Bfloo CLI could not read the pull request's comments (does the job have pull-requests: write?). The review is in the job summary."
           exit 0
         fi
@@ -479,11 +537,17 @@ runs:
         PULL_NUMBER: ${{ github.event.pull_request.number }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         BANNER: ${{ steps.release.outputs.line }}
-        MARKER: '<!-- bfloo:review -->'
+        MARKER: ${{ steps.own.outputs.marker }}
+        ABOUT: ${{ steps.own.outputs.about }}
       run: |
         set -euo pipefail
         # 1. Nothing to replace when this run posted its comment, nor when it wrote one that could
-        # not be posted (a token that can't write fails the same here)
+        # not be posted (a token that can't write fails the same here). With no marker, as when the
+        # step that makes it failed, no comment can be known as this run's, so none is touched
+        if [ -z "$MARKER" ]; then
+          echo "::warning::The Bfloo CLI could not tell which comment is this run's. An earlier comment may be out of date."
+          exit 0
+        fi
         if [ "$POSTED" = true ]; then
           echo "This run posted its comment: no earlier comment is left to replace."
           exit 0
@@ -511,8 +575,9 @@ runs:
         done
 
         # 3. The comment in the form of a review that could not run: the marker, the grey banner
-        # (`BANNER`, built by the first step), the sentence naming the step, and a link to the run
-        # when its address has the shape the CLI links from. The job summary has the same text
+        # (`BANNER`, built by the first step), the sentence naming the step, the database and the
+        # folder the review is for (`ABOUT`, when there is one), and a link to the run when its
+        # address has the shape the CLI links from. The job summary has the same text
         url_shape='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$'
         out="$(mktemp -d "$RUNNER_TEMP/bfloo-stale.XXXXXX")"
         {
@@ -521,6 +586,10 @@ runs:
           echo
           echo "**Could not review:** $what."
           echo
+          if [ -n "$ABOUT" ]; then
+            echo "$ABOUT"
+            echo
+          fi
           if [[ "$RUN_URL" =~ $url_shape ]]; then
             echo "[The run's log]($RUN_URL) has the details."
           fi
@@ -528,13 +597,14 @@ runs:
         cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
         jq --raw-input --slurp '{body: .}' < "$out/comment.md" > "$out/body.json"
 
-        # 4. The comment an earlier run posted, found by the marker it starts with in all the pages
-        # read as one list, and replaced; when there is none, this one is posted, so the pull
-        # request says the review could not run. A refusal (a token without pull-requests access)
-        # is a warning, as in the step that comments
+        # 4. The comment an earlier run posted, found by its whole first line in all the pages read
+        # as one list, as in the step that comments, and replaced; when there is none, this one is
+        # posted, so the pull request says the review could not run. A refusal (a token without
+        # pull-requests access) is a warning, as there
         if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
           | jq -rs --arg marker "$MARKER" \
-            '[.[][] | select(.body | startswith($marker)) | .id] | first // empty')"; then
+            '[.[][] | select((.body // "" | split("\n")[0] // "" | rtrimstr("\r")) == $marker) | .id]
+              | first // empty')"; then
           echo "::warning::The Bfloo CLI could not read the pull request's comments (does the job have pull-requests: write?). An earlier comment may be out of date."
           exit 0
         fi

@@ -531,6 +531,45 @@ describe('commentOf', () => {
     );
   });
 
+  test.each([
+    {
+      of: 'a database',
+      record: recordOf({ database: 'billing' }),
+      folder: '',
+      words: ' for the database `billing`',
+      anchor: 'bfloo-not-checked-database-billing'
+    },
+    {
+      of: 'a project in a folder',
+      record: recordOf(),
+      folder: 'apps/api/',
+      words: ' in `apps/api`',
+      anchor: 'bfloo-not-checked-dir-apps_2f_api'
+    },
+    {
+      of: 'a database of a project in a folder',
+      record: recordOf({ database: 'billing' }),
+      folder: 'apps/api/',
+      words: ' for the database `billing` in `apps/api`',
+      anchor: 'bfloo-not-checked-dir-apps_2f_api-database-billing'
+    }
+  ])(
+    'says in the compared line that it is about $of, and links to an anchor of its own',
+    ({ record, folder, words, anchor }) => {
+      const comment = commentOf(
+        record,
+        { ...NO_ACCEPTING, file: `${folder}bfloo/accepted-dangers.yaml` },
+        {},
+        { headBranch: 'step-2', baseBranch: 'main' }
+      );
+
+      expect(comment).toStartWith('<!-- bfloo:review -->\n');
+      expect(comment).toContain(`${compared('`step-2`', '`main`')}${words}\n`);
+      expect(comment).toContain(`[What it does not check](#user-content-${anchor})\n`);
+      expect(comment).toContain(`\n<a name="${anchor}"></a>\n\n#### Not checked\n`);
+    }
+  );
+
   test('draws a pass that changes nothing with no group and no SQL, and the last dropdown kept', () => {
     expect(commentOf(recordOf({ base: BASE, head: HEAD }), NO_ACCEPTING, {}, NAMES)).toBe(
       [

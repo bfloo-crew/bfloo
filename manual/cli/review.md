@@ -709,8 +709,9 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 
 Its parts, in order:
 
-- The first line is the marker the Bfloo CLI and the [GitHub Action](github-action.md) find the
-  comment by, which GitHub does not show.
+- The first line is the marker the [GitHub Action](github-action.md) finds the comment by, which
+  GitHub does not show. The Action adds the project's folder and the database to it, so that
+  [each has a comment of its own](github-action.md#more-than-one-database-or-project).
 - The banner, a picture of the outcome: green and a tick for a pass, amber and an exclamation mark
   for a pass that let dangers through (`bfloo review passed with dangers accepted`), red and a
   cross for a failure. It is two files, a narrow one for a window up to 1219 pixels wide (a phone)
@@ -732,7 +733,8 @@ Its parts, in order:
 
   The pass with no change ends with a link, `What it does not check`, that opens the closed
   dropdown at its `Not checked` list (it points at an anchor written before that list, which
-  GitHub prefixes with `user-content-`). The [GitHub Action](github-action.md#when-it-comments)
+  GitHub prefixes with `user-content-`; the anchor's name also holds the folder and the database
+  the comment is about, when there are any). The [GitHub Action](github-action.md#when-it-comments)
   posts this comment only when a migration file changed or something else is worth saying.
 
   A failure counts the dangers no entry accepts (`1 danger blocks`, in the singular). A pass with
@@ -744,7 +746,9 @@ Its parts, in order:
 - The compared line: a small `compared` icon, then `Compared` and the two sides, each name in a
   code span. A side is the branch `--head-branch` or `--base-branch` gave, else the commit as seven
   characters (the head's, and for the base the commit where the head branched off it). With
-  `--repository-url`, a name is a link: to the branch, or to the whole commit.
+  `--repository-url`, a name is a link: to the branch, or to the whole commit. The line ends with
+  what the comment is about: the database `--db` named, the project's folder when it is not the
+  repository's root, or both, as in `` for the database `billing` in `apps/api` ``.
 - The warning boxes, when they apply, GitHub's own alert (`> [!WARNING]`), one for each: a schema
   in the config's `schemas` list that no migration makes, and a pull request that moves a git
   submodule. One schema or submodule is told in a sentence, several as a list in the one box:
