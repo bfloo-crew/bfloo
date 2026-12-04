@@ -2,8 +2,8 @@
 // bare number inside a function
 
 /**
- * The most letters `nearest` lets a mistyped word differ by from a known one: added, removed or
- * changed. Two catches a slip of the fingers (`adress`, `mian`) and leaves an unrelated word
- * alone.
+ * The most edits `nearest` lets a mistyped word be from a known one: a letter added, removed or
+ * changed, or two neighbours swapped. Two catches a slip of the fingers (`adress`, `mian`) and
+ * leaves an unrelated word alone.
  */
 export const MOST_EDITS = 2;

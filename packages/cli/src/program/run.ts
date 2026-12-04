@@ -61,21 +61,19 @@ export async function run(
 ): Promise<Outcome> {
   // 1. No arguments: a bare `bfloo`
   const [name, ...rest] = args;
-  if (name === undefined) {
-    return bare(commands, context);
-  }
+  if (name === undefined) return bare(commands, context);
 
   // 2. `bfloo`'s own options, with no command: the version when it is asked for alone, the help
   // otherwise
   if (name.startsWith('-')) {
     const parsed = parse(args, GLOBAL_OPTIONS);
-    if ('problem' in parsed) {
-      return wrongCall([parsed.problem], parsed.next);
-    }
+    if ('problem' in parsed) return wrongCall([parsed.problem], parsed.next);
+
     const { values } = parsed;
     if (values.version === true && values.help !== true) {
       return { exitCode: 0, stdout: [[VERSION]], stderr: [] };
     }
+
     return { exitCode: 0, stdout: help(commands), stderr: [] };
   }
 
@@ -85,6 +83,7 @@ export async function run(
     // The command it likely meant, if one is close
     const meant = nearest(name, [...commands.keys()]);
     const summary = say`${asCommand('bfloo')} has no command ${asCommand(name)}`;
+
     return wrongCall(
       [
         {
@@ -98,9 +97,8 @@ export async function run(
 
   // 4. Its options: its help when asked for, its run otherwise
   const parsed = parse(rest, commandOptions(command), name, command.misnamed);
-  if ('problem' in parsed) {
-    return wrongCall([parsed.problem], parsed.next);
-  }
+  if ('problem' in parsed) return wrongCall([parsed.problem], parsed.next);
+
   if (parsed.values.help === true) {
     return { exitCode: 0, stdout: commandHelp(name, command), stderr: [] };
   }
@@ -126,6 +124,7 @@ function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome
   const loaded = loadConfig(cwd);
   if (loaded.found === 'config') {
     const fine = hung([mark('ok'), ' '], say`${asPath(relative(cwd, loaded.file))} is fine`);
+
     return { exitCode: 0, stdout: [fine, [], ...help(commands)], stderr: [] };
   }
 
