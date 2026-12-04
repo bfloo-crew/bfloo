@@ -545,7 +545,7 @@ describe('changeSql, columns', () => {
     const change: Change = {
       type: 'column-changed',
       table: ORDERS,
-      column: 'lot_count',
+      column: { name: 'lot_count' },
       fields: { type: { before: 'integer', after: 'smallint' } }
     };
 
@@ -558,7 +558,7 @@ describe('changeSql, columns', () => {
     const change: Change = {
       type: 'column-changed',
       table: ORDERS,
-      column: 'lot_count',
+      column: { name: 'lot_count' },
       fields: { type: { before: 'integer', after: 'smallint' } }
     };
 
@@ -569,7 +569,7 @@ describe('changeSql, columns', () => {
     const change: Change = {
       type: 'column-changed',
       table: ORDERS,
-      column: 'id',
+      column: { name: 'id' },
       fields: { default: { before: null, after: "nextval('trading.ids'::regclass)" } }
     };
     const context = ordersWith(

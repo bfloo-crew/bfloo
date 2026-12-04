@@ -244,7 +244,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: BILLING_LABEL_TEMPLATE,
-    column: 'id',
+    column: { name: 'id' },
     fields: { identity: { before: 'by default', after: null } }
   },
   {
@@ -282,13 +282,13 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: ACCOUNTS,
-    column: 'full_name',
+    column: { name: 'full_name' },
     fields: { notNull: { before: true, after: false } }
   },
   {
     type: 'column-changed',
     table: ACCOUNTS,
-    column: 'loyalty_points',
+    column: { name: 'loyalty_points' },
     fields: { default: { before: '0', after: '10' } }
   },
   { type: 'column-renamed', table: ADDRESSES, attnum: 4, before: 'line2', after: 'unit' },
@@ -320,13 +320,13 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: DEPOTS,
-    column: 'region',
+    column: { name: 'region' },
     fields: { collation: { before: '"C"', after: '"POSIX"' } }
   },
   {
     type: 'column-changed',
     table: DEPOTS,
-    column: 'capacity',
+    column: { name: 'capacity' },
     fields: { default: { before: '5000', after: null } }
   },
   {
@@ -342,7 +342,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: DISCOUNTS,
-    column: 'slot',
+    column: { name: 'slot' },
     fields: { identity: { before: null, after: 'by default' } }
   },
   {
@@ -393,7 +393,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: PARCELS,
-    column: 'volume_l',
+    column: { name: 'volume_l' },
     fields: {
       generated: {
         before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
@@ -405,7 +405,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: PARCELS,
-    column: 'description',
+    column: { name: 'description' },
     fields: { default: { before: null, after: "''::text" } }
   },
   {
@@ -494,7 +494,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: ROUTES,
-    column: 'distance_km',
+    column: { name: 'distance_km' },
     fields: { type: { before: 'integer', after: 'numeric(8,1)' } },
     notNull: false
   },
@@ -529,7 +529,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: STOPS,
-    column: 'planned_arrival',
+    column: { name: 'planned_arrival' },
     fields: { notNull: { before: false, after: true } }
   },
   // By hand in the migration: a foreign key dropped and added again as it was, which checked its
@@ -701,7 +701,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: BILLING_INVOICES,
-    column: 'state',
+    column: { name: 'state' },
     fields: {
       type: { before: 'public.invoice_state', after: 'billing.invoice_state' },
       default: {
@@ -880,13 +880,13 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: DEPOTS,
-    column: 'region',
+    column: { name: 'region' },
     fields: { collation: { before: '"C"', after: '"POSIX"' } }
   },
   {
     type: 'column-changed',
     table: DEPOTS,
-    column: 'capacity',
+    column: { name: 'capacity' },
     fields: { default: { before: '5000', after: null } }
   },
   {
@@ -902,7 +902,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: DISCOUNTS,
-    column: 'slot',
+    column: { name: 'slot' },
     fields: { identity: { before: null, after: 'by default' } }
   },
   {
@@ -976,7 +976,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PARCELS,
-    column: 'speed',
+    column: { name: 'speed' },
     fields: {
       type: { before: 'public.delivery_speed', after: 'public.service_level' },
       default: {
@@ -989,7 +989,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PARCELS,
-    column: 'volume_l',
+    column: { name: 'volume_l' },
     fields: {
       generated: {
         before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
@@ -1001,7 +1001,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PARCELS,
-    column: 'description',
+    column: { name: 'description' },
     fields: { default: { before: null, after: "''::text" } }
   },
   {
@@ -1130,7 +1130,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: ROUTES,
-    column: 'distance_km',
+    column: { name: 'distance_km' },
     fields: { type: { before: 'integer', after: 'numeric(8,1)' } },
     notNull: false
   },
@@ -1165,7 +1165,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: STOPS,
-    column: 'planned_arrival',
+    column: { name: 'planned_arrival' },
     fields: { notNull: { before: false, after: true } }
   },
   {

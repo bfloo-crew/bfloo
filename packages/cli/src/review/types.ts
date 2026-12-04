@@ -85,7 +85,7 @@ export interface ReviewRevision {
 /** Whether the check passes: the pull request can't merge while it is `failed`. */
 export type ReviewOutcome = 'passed' | 'failed';
 
-/** What a record adds to each finding: the words a person reads and where the page tells it. */
+/** What a record adds to each finding: its sentence, in Markdown, and where the page tells it. */
 export interface FindingWords {
   /**
    * The sentence the record tells the finding in, as `findingSentence` tells it, every name in a

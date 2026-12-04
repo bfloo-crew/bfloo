@@ -142,7 +142,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: APPOINTMENT,
-    column: 'durationMinutes',
+    column: { name: 'durationMinutes' },
     fields: { type: { before: 'integer', after: 'bigint' } },
     notNull: true
   },
@@ -204,7 +204,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: PET,
-    column: 'weightKg',
+    column: { name: 'weightKg' },
     fields: { notNull: { before: false, after: true } }
   },
   {
@@ -276,13 +276,13 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: PRESCRIPTION,
-    column: 'drug',
+    column: { name: 'drug' },
     fields: { notNull: { before: true, after: false } }
   },
   {
     type: 'column-changed',
     table: PRESCRIPTION,
-    column: 'refills',
+    column: { name: 'refills' },
     fields: { default: { before: '0', after: '1' } }
   },
   {
@@ -302,13 +302,13 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: STAFF,
-    column: 'hourlyRate',
+    column: { name: 'hourlyRate' },
     fields: { default: { before: null, after: '0' } }
   },
   {
     type: 'column-changed',
     table: STAFF,
-    column: 'order',
+    column: { name: 'order' },
     fields: { default: { before: '0', after: null } }
   },
   {
@@ -480,7 +480,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: APPOINTMENT,
-    column: 'durationMinutes',
+    column: { name: 'durationMinutes' },
     fields: { type: { before: 'integer', after: 'bigint' } },
     notNull: true
   },
@@ -537,7 +537,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PET,
-    column: 'allergies',
+    column: { name: 'allergies' },
     fields: {
       type: { before: 'public."Allergen"[]', after: 'public."Allergy"[]' },
       default: {
@@ -550,7 +550,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PET,
-    column: 'weightKg',
+    column: { name: 'weightKg' },
     fields: { notNull: { before: false, after: true } }
   },
   {
@@ -647,13 +647,13 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PRESCRIPTION,
-    column: 'drug',
+    column: { name: 'drug' },
     fields: { notNull: { before: true, after: false } }
   },
   {
     type: 'column-changed',
     table: PRESCRIPTION,
-    column: 'refills',
+    column: { name: 'refills' },
     fields: { default: { before: '0', after: '1' } }
   },
   {
@@ -673,13 +673,13 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: STAFF,
-    column: 'hourlyRate',
+    column: { name: 'hourlyRate' },
     fields: { default: { before: null, after: '0' } }
   },
   {
     type: 'column-changed',
     table: STAFF,
-    column: 'order',
+    column: { name: 'order' },
     fields: { default: { before: '0', after: null } }
   },
   {

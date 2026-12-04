@@ -175,7 +175,8 @@ From then on the last step of the workflow moves the tag at each deploy.
 | `--json`          |             |                                                                 | Prints the gate record as JSON, for scripts and agents.                                                                                                                                                                                                        |
 | `-h`, `--help`    |             |                                                                 | Shows the help.                                                                                                                                                                                                                                                |
 
-An empty text counts as left out for every option except `--time-limit`, which refuses it.
+An empty text counts as left out for every option except `--time-limit` and `--pass-env`, which
+refuse it.
 
 `--base` is the option of [`bfloo review`](review.md), where it names a pull request's base. A gate
 has no such option: given `--base`, it ends with exit code 2 and says

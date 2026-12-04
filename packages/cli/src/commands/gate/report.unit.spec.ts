@@ -427,7 +427,7 @@ describe('renderGate: the drift', () => {
         {
           type: 'column-changed',
           table: at('users'),
-          column: 'email',
+          column: { name: 'email' },
           fields: { notNull: { before: true, after: false } }
         },
         CHANGES['column-added']

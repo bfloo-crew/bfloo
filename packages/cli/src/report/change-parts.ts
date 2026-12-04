@@ -172,7 +172,7 @@ export function changeParts(change: Change, marks: Marks = PLAIN_MARKS): ChangeP
     case 'column-renamed':
       return inTable(change.table, '~', change.after, `renamed from ${marks.text(change.before)}`);
     case 'column-changed':
-      return inTable(change.table, '~', change.column, columnFieldWords(change, marks));
+      return inTable(change.table, '~', change.column.name, columnFieldWords(change, marks));
     case 'enum-added':
       return inType(change.enumType, '+', null, `added with ${labelList(change.labels, marks)}`);
     case 'enum-removed':

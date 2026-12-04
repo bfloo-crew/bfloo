@@ -247,7 +247,7 @@ describe('changeParts', () => {
     const changed: Change = {
       type: 'column-changed',
       table: at('users'),
-      column: 'email',
+      column: { name: 'email' },
       fields: {
         type: { before: 'text', after: 'varchar(255)' },
         default: { before: "'a'", after: null },
@@ -272,7 +272,7 @@ describe('changeParts', () => {
     const dropped: Change = {
       type: 'column-changed',
       table: at('users'),
-      column: 'age',
+      column: { name: 'age' },
       fields: { notNull: { before: true, after: false } }
     };
     const added: Change = { type: 'column-added', table: at('users'), column: column('n', 'text') };
@@ -286,7 +286,7 @@ describe('changeParts', () => {
     const changed = (extra: Partial<Extract<Change, { type: 'column-changed' }>>): Change => ({
       type: 'column-changed',
       table: at('users'),
-      column: 'total',
+      column: { name: 'total' },
       fields: {},
       ...extra
     });
@@ -370,7 +370,7 @@ describe('changeParts', () => {
       const changed: Change = {
         type: 'column-changed',
         table: at('users'),
-        column: 'age',
+        column: { name: 'age' },
         fields: {
           type: { before: 'text', after: 'integer' },
           default: { before: null, after: '0' }
@@ -495,7 +495,7 @@ describe('changeParts, from the words of a change', () => {
       const parts = changeParts({
         type: 'column-changed',
         table: at('users', 'audit'),
-        column: 'id',
+        column: { name: 'id' },
         fields: {
           notNull: { before: true, after: false },
           default: { before: '0', after: null },
@@ -517,7 +517,7 @@ describe('changeParts, from the words of a change', () => {
       const change: Change = {
         type: 'column-changed',
         table: at('t'),
-        column: 'c',
+        column: { name: 'c' },
         fields: {
           default: { before: '1', after: HOSTILE },
           generated: { before: 'a', after: HOSTILE },
@@ -565,7 +565,7 @@ describe('changeParts, from the words of a change', () => {
 
     test('tells an expression added or dropped as virtual where the column is, and one changed plainly', () => {
       const generated = (fields: Extract<Change, { type: 'column-changed' }>['fields']): string =>
-        told({ type: 'column-changed', table: at('orders'), column: 'total', fields });
+        told({ type: 'column-changed', table: at('orders'), column: { name: 'total' }, fields });
 
       expect(
         generated({

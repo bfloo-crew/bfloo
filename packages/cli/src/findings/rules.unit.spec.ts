@@ -98,7 +98,7 @@ function constraintWith(
 // A kept column of `users` whose fields changed; `generation` is what the diff says of it when the
 // later column is generated
 function changed(fields: ColumnFieldChanges, name = 'qty', generation?: ColumnGeneration): Change {
-  const change: Change = { type: 'column-changed', table: at('users'), column: name, fields };
+  const change: Change = { type: 'column-changed', table: at('users'), column: { name }, fields };
   return generation === undefined ? change : { ...change, generation };
 }
 
@@ -484,7 +484,7 @@ describe('findingsOf', () => {
     const change: Change = {
       type: 'column-changed',
       table: at('users'),
-      column: 'qty',
+      column: { name: 'qty' },
       fields: { notNull: { before: false, after: true } },
       notNullNotValid: true
     };
@@ -789,7 +789,7 @@ describe('findingsOf', () => {
       const change: Change = {
         type: 'column-changed',
         table: at('users'),
-        column: 'qty',
+        column: { name: 'qty' },
         fields: { type: { before: 'integer', after: 'bigint' } },
         notNull: true
       };
@@ -989,7 +989,7 @@ describe('findingsOf', () => {
       {
         type: 'column-changed',
         table: at('people'),
-        column: 'qty',
+        column: { name: 'qty' },
         fields: {
           type: { before: 'integer', after: 'bigint' },
           notNull: { before: false, after: true },

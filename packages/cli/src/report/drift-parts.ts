@@ -81,7 +81,7 @@ export function driftParts(change: Change, target: string): DriftParts {
     case 'column-changed':
       return inTable(
         change.table,
-        change.column,
+        change.column.name,
         `differs: ${columnClauses(change, target, PLAIN_MARKS).join('; ')}`
       );
     case 'enum-added':

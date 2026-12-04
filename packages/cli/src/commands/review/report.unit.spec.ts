@@ -771,7 +771,7 @@ describe('renderReview: the changes, when there is no finding', () => {
         {
           type: 'column-changed',
           table: at('users'),
-          column: 'email',
+          column: { name: 'email' },
           fields: { type: { before: 'text', after: 'varchar(255)' } }
         }
       ]

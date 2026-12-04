@@ -605,10 +605,10 @@ The comment and the job summary end each finding with its code as a link to its 
 step.
 
 The record is the review's data: the commits, every change, every finding with its code, severity,
-`sentence` (the words a person reads, as the terminal prints them) and `docs` (the link to its
-section of the findings page), and the outcome. Every key in it, at every depth, is snake_case
-(`format_version`, `bfloo_version`, `left_out`, `not_null`). [The JSON page](json.md) lists its
-fields. Upload it as an artifact if you want to keep it:
+`sentence` (one sentence in Markdown, each name in a code span; its words are not kept between
+releases) and `docs` (the link to its section of the findings page), and the outcome. Every key in
+it, at every depth, is snake_case (`format_version`, `bfloo_version`, `left_out`, `not_null`). [The
+JSON page](json.md) lists its fields. Upload it as an artifact if you want to keep it:
 
 ```yaml
 - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

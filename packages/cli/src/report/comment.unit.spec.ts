@@ -1352,7 +1352,7 @@ describe('commentOf', () => {
         {
           type: 'column-changed',
           table: hostileTable,
-          column: hostile,
+          column: { name: hostile },
           fields: {
             type: { before: hostile, after: hostile + 'x' },
             default: { before: hostile, after: hostile + 'x' },
@@ -1504,7 +1504,7 @@ describe('commentOf', () => {
       const changed: Change = {
         type: 'column-changed',
         table: at('t'),
-        column: 'c',
+        column: { name: 'c' },
         fields: { default: { before, after: null } }
       };
       const comment = commentOf(recordOf({ changes: [changed] }));

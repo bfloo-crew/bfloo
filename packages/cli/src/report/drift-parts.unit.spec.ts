@@ -92,8 +92,10 @@ const FALLBACK_TYPES: Change['type'][] = [
 // The words of the column `c` of `t` that differs by the given fields, with the target called
 // `production`
 function told(fields: ColumnFieldChanges): string {
-  return driftParts({ type: 'column-changed', table: at('t'), column: 'c', fields }, 'production')
-    .text;
+  return driftParts(
+    { type: 'column-changed', table: at('t'), column: { name: 'c' }, fields },
+    'production'
+  ).text;
 }
 
 describe('driftParts', () => {
@@ -253,7 +255,7 @@ describe('driftParts', () => {
   test('tells a column whose NOT NULL, generation kind or virtual expression differs', () => {
     const told = (change: Extract<Change, { type: 'column-changed' }>) =>
       driftParts(change, 'production').text;
-    const column = { type: 'column-changed', table: at('t'), column: 'c' } as const;
+    const column = { type: 'column-changed', table: at('t'), column: { name: 'c' } } as const;
 
     expect(
       told({
@@ -309,7 +311,7 @@ describe('driftParts', () => {
       {
         type: 'column-changed',
         table: at('users', 'audit'),
-        column: 'id',
+        column: { name: 'id' },
         fields: {
           identity: { before: 'always', after: 'by default' },
           generated: { before: null, after: 'a + 1' },

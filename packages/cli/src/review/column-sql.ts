@@ -137,7 +137,7 @@ function madeAgainSteps(change: ColumnChanged, column: SnapshotColumn): SqlStep[
 // only a type change sets), the default set again, NOT NULL, identity, and the expression
 function actionsOf(change: ColumnChanged, column: SnapshotColumn): string[] {
   const { fields } = change;
-  const name = quoteIdent(change.column);
+  const name = quoteIdent(change.column.name);
   const actions: string[] = [];
 
   // 1. A column whose type changes loses its default for the change and gets it back after, as
@@ -225,7 +225,7 @@ function actionsOf(change: ColumnChanged, column: SnapshotColumn): string[] {
  */
 export function columnChangedSteps(change: ColumnChanged, context: SqlContext): SqlStep[] {
   // 1. The column as the later snapshot has it, which holds what the change's fields do not
-  const column = laterColumn(context, change.table, change.column);
+  const column = laterColumn(context, change.table, change.column.name);
   if (column === undefined) {
     return cannotWrite(SQL_PHASES.alterColumn, 'the later schema holds no such column');
   }
