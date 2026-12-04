@@ -3781,6 +3781,35 @@ describe('bfloo review, a file of accepted dangers that breaks a rule', () => {
     expect(existsSync(join(out, 'record.json'))).toBe(false);
   });
 
+  test('says in that comment the database --db named and the project’s folder, not the one it ran in', async () => {
+    const out = tempFolder();
+
+    const outcome = await badFile(
+      {
+        'migrations/002.sql': 'SELECT 1;',
+        'apps/api/src/.keep': '',
+        'apps/api/bfloo/config.yaml': SOUND,
+        'apps/api/bfloo/accepted-dangers.yaml': BAD_TEXT
+      },
+      [
+        '--db',
+        'main',
+        '--head-branch',
+        'step-2',
+        '--base-branch',
+        'main',
+        '--comment',
+        join(out, 'comment.md')
+      ],
+      'apps/api/src'
+    );
+
+    expect(outcome.exitCode).toBe(4);
+    expect(readFileSync(join(out, 'comment.md'), 'utf8')).toContain(
+      ' Compared `step-2` with `main` for the database `main` in `apps/api`\n'
+    );
+  });
+
   test('says a file that is not even YAML as the one problem it is, nothing else read', async () => {
     const outcome = await badFile({
       'migrations/002.sql': 'SELECT 1;',

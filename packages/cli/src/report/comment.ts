@@ -10,7 +10,6 @@
 
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
-import { CONFIG_FILE } from '../project/constants.ts';
 import type { ReviewRecord, ScriptLine } from '../review/types.ts';
 import { warningBoxes } from './comment-boxes.ts';
 import { checkedFold } from './comment-checked.ts';
@@ -20,6 +19,7 @@ import { afterDangersLines, entryTotal } from './comment-dangers.ts';
 import { groupLines } from './comment-groups.ts';
 import { bannerMarkdown } from './comment-images.ts';
 import { type CommentItems, commentItems } from './comment-items.ts';
+import type { CommentPlace } from './comment-place.ts';
 import { sqlFold, sqlStatements, sqlUnitCount } from './comment-sql.ts';
 import { commentVerdict, verdictMarkdown } from './comment-verdict.ts';
 import { COMMENT_MARKER, COMMENT_MAX_CHARS, COMMENT_RULE, SUMMARY_MAX_BYTES } from './constants.ts';
@@ -48,13 +48,12 @@ export interface CommentExtras {
   summary?: boolean;
 }
 
-// The folder of the project in the repository, with its trailing slash, read from where the file
-// of accepted dangers is (`apps/api/bfloo/accepted-dangers.yaml` is in `apps/api/`); empty for a
-// project at the repository's root or a file named some other way
+// The folder of the project in the repository, read from where the file of accepted dangers is
+// (`apps/api/bfloo/accepted-dangers.yaml` is in `apps/api`); empty for a project at the repository's
+// root or a file named some other way
 function projectFolder(file: string): string {
-  return file.endsWith(ACCEPTED_DANGERS_FILE)
-    ? file.slice(0, file.length - ACCEPTED_DANGERS_FILE.length)
-    : '';
+  const inFolder = `/${ACCEPTED_DANGERS_FILE}`;
+  return file.endsWith(inFolder) ? file.slice(0, -inFolder.length) : '';
 }
 
 // How many items a group has; none for a group the comment does not have
@@ -71,7 +70,8 @@ function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
  *   verdict where the image does not load (`verdictMarkdown`);
  * - the compared line, `Compared `feat/orders` with `main`` with the `compared` icon before it, the
  *   names the branches the run was given and links to GitHub when it was given the repository's
- *   address, else the two commits as seven characters (`comparedMarkdown`);
+ *   address, else the two commits as seven characters, and after them the database the run named
+ *   and the project's folder, `` for the database `billing` in `apps/api` `` (`comparedMarkdown`);
  * - the warning boxes (`warningBoxes`), GitHub's `> [!WARNING]` alerts: a schema the config lists
  *   that no migration makes, and the git submodules the pull request moves;
  * - the groups, in this order: Dangers, Warnings, Notes, a `---`, then Removed, Changed, Added (the
@@ -105,8 +105,8 @@ function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
  *
  * @param record - The review record. Its `bflooVersion` decides the ref the images are read at.
  * @param accepting - What is told of the project's accepted dangers beyond the record, see
- * {@link Accepting}; its file is a path from the repository's root, which a project in a
- * subfolder has (`apps/api/bfloo/accepted-dangers.yaml`).
+ * {@link Accepting}; its file is a path from the repository's root, which tells the folder of a
+ * project in one (`apps/api/bfloo/accepted-dangers.yaml`).
  * @param notes - What the run adds beyond the record (as of 2026-11-25): the image the config
  * named that a given database made unused, and the variable that gives the database, both said in
  * "How it was run" ({@link FooterNotes}; the other notes are the terminal's alone); left out:
@@ -126,17 +126,21 @@ export function commentOf(
   compared: ComparedNames = {},
   extras: CommentExtras = {}
 ): string {
-  // 1. The top of the comment: the marker, the banner, the verdict, what was compared and the
-  // warning boxes
+  // 1. The top of the comment: the marker, the banner, the verdict, what was compared, with the
+  // database and the folder the comment is about, and the warning boxes
+  const place: CommentPlace = {
+    database: record.database,
+    folder: projectFolder(accepting.file)
+  };
   const version = record.bflooVersion;
   const boxes = warningBoxes(record);
   const head = [
     COMMENT_MARKER,
     bannerMarkdown(commentVerdict(record), version),
     '',
-    verdictMarkdown(record, accepting.file),
+    verdictMarkdown(record, accepting.file, place),
     '',
-    comparedMarkdown(record, compared, version),
+    comparedMarkdown(record, compared, version, place),
     '',
     ...(boxes.length === 0 ? [] : [...boxes, ''])
   ];
@@ -149,11 +153,7 @@ export function commentOf(
   const added = record.references.filter((reference) => reference.added === true);
   const items = referenceItems(added);
   const unchanged = record.references.length - added.length;
-  const runWords = {
-    names: compared,
-    notes,
-    configPath: `${projectFolder(accepting.file)}${CONFIG_FILE}`
-  };
+  const runWords = { names: compared, notes, place };
 
   // 3. How many items each cut list holds
   const totals: CommentTotals = {

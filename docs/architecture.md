@@ -609,16 +609,20 @@ this list: a change that adds, moves or removes a file updates it.
   names, "Checked" and "Not checked" a line for each name of the snapshot's two lists with its
   word and what it covers (`- views: views and materialized views, …`; a name the lists lack, from
   a record of another version, as the name alone), never cut, and an anchor before "Not checked",
-  `NOT_CHECKED_ANCHOR` in `constants.ts`, which the
+  `notCheckedAnchor`, which the
   verdict's sentence for a pass with no change links to, as of 2026-12-04) and `comment-run.ts`
   (its last part, "How it was run": the version and where its major came from, the image and its
   digest or the database given, the schemas, the two commits and the CLI's version),
+  `comment-place.ts` (what a comment is about, `CommentPlace`: the database the run named and the
+  project's folder, as the words the compared line ends with, `placeMarkdown`, and in the name of
+  the anchor, `notCheckedAnchor`, so two comments on one page never share it, as of 2026-12-04),
   `comment-images.ts` (a banner as a `<picture>` of a narrow and a wide file
   and a small icon as a `<picture>`, from the table of images), `comment-verdict.ts` (which
   banner a record gets, `commentVerdict`, and the sentence under it, `verdictMarkdown`: a failure,
   the three cases of dangers accepted, a pass with warnings or notes, a pass with changes and
   none, which links to the anchor of "Not checked"), `comment-compared.ts` (the compared line from
-  the branches the run was given and the repository's address, `ComparedNames`; the shape of an
+  the branches the run was given and the repository's address, `ComparedNames`, ending with what
+  the comment is about; the shape of an
   address it links from,
   `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for a listed schema no migration makes
   and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
@@ -1083,7 +1087,11 @@ is at`, which also outputs the tag's version, empty for any other ref: the build
   step before the outcome's, `Replace a stale comment`, which runs after a failure but not when the
   run was cancelled (a newer run may have posted already), on a pull request of
   the repository with `comment` true, replaces the earlier comment, or posts one, when this run
-  posted none, naming the step before the review that failed),
+  posted none, naming the step before the review that failed; which comment is this run's is
+  chosen by the second step, `Choose the comment of this run`, from the `working-directory` and
+  `database` inputs alone: the comment's first line, `COMMENT_MARKER` with the two before its end,
+  which the Action puts in the place of the CLI's and finds an earlier comment by, whole, as of
+  2026-12-04),
   self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
   CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,

@@ -16,7 +16,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { nameProblem } from '../../cli/src/config/schema/mappings.ts';
 import { bannerMarkdown } from '../../cli/src/report/comment-images.ts';
+import { COMMENT_MARKER } from '../../cli/src/report/constants.ts';
 import { ROOT } from './test/checks.ts';
 
 // What a step needs to run: its script, its `if` and the expressions of its `env:`, as written
@@ -175,7 +177,9 @@ afterEach(() => {
 
 // Runs a step's script under bash with the variables given and the stand-ins first on the PATH
 function runStep(step: Step, env: Record<string, string>): StepRun {
-  // 1. The job's files, empty
+  // 1. The job's files, empty, in the test's folder: outside a test there is none, and they would be
+  // written into the repository
+  if (work === '') throw new Error('A step is run inside a test, where its folder exists');
   const files = {
     GITHUB_OUTPUT: join(work, 'output'),
     GITHUB_ENV: join(work, 'env'),
@@ -292,6 +296,136 @@ describe('Read the release the Action is at', () => {
   test('comes first, so every step after it can read what it chose', () => {
     expect(stepNames()[0]).toBe('Read the release the Action is at');
     expect(stepIdOf('Read the release the Action is at')).toBe('release');
+  });
+});
+
+// What the step that chooses this run's comment hands on, for the two inputs it reads and the
+// folder the runner checked the repository out in
+function chosenFor(inputs: { directory?: string; database?: string; workspace?: string }): {
+  marker: string;
+  about: string;
+} {
+  // 1. The step, run with the inputs as the Action gives them: the folder's default is the workspace
+  const workspace = inputs.workspace ?? '/home/runner/work/shop/shop';
+  const run = runStep(stepNamed('Choose the comment of this run'), {
+    WORKSPACE: workspace,
+    WORKING_DIRECTORY: inputs.directory ?? workspace,
+    DATABASE: inputs.database ?? ''
+  });
+
+  // 2. Its two outputs, each one line: a name that could add a line could set an output of its own
+  const outputs = /^marker=(.*)\nabout=(.*)\n$/u.exec(run.outputs);
+  if (outputs === null) throw new Error(`Not the two outputs: ${run.outputs}${run.stderr}`);
+  return { marker: outputs[1] ?? '', about: outputs[2] ?? '' };
+}
+
+describe('Choose the comment of this run', () => {
+  const step = stepNamed('Choose the comment of this run');
+
+  test('takes the folder and the database through env: and writes none into its script', () => {
+    expect(step.run).not.toContain('${{');
+    expect(step.env).toEqual({
+      WORKSPACE: '${{ github.workspace }}',
+      WORKING_DIRECTORY: '${{ inputs.working-directory }}',
+      DATABASE: '${{ inputs.database }}'
+    });
+  });
+
+  test('comes before any step that can fail, so a failed build still finds its comment', () => {
+    expect(stepNames()[1]).toBe('Choose the comment of this run');
+    expect(stepIdOf('Choose the comment of this run')).toBe('own');
+  });
+
+  test('keeps the line the CLI writes for a project at the root that names no database', () => {
+    expect(COMMENT_MARKER).toBe(MARKER);
+    expect(chosenFor({})).toEqual({ marker: COMMENT_MARKER, about: '' });
+  });
+
+  test.each([
+    [
+      { database: 'billing' },
+      '<!-- bfloo:review database=billing -->',
+      'This review is for the database `billing`.'
+    ],
+    [
+      { directory: 'apps/api' },
+      '<!-- bfloo:review dir=apps/api -->',
+      'This review is for the project in `apps/api`.'
+    ],
+    [
+      { directory: 'apps/api', database: 'billing' },
+      '<!-- bfloo:review dir=apps/api database=billing -->',
+      'This review is for the database `billing` in `apps/api`.'
+    ]
+  ])('holds the folder and the database of %j', (inputs, marker, about) => {
+    expect(chosenFor(inputs)).toEqual({ marker, about });
+  });
+
+  test.each([
+    'apps/api',
+    'apps/api/',
+    './apps/api',
+    './/apps//./api/',
+    'apps/web/../api',
+    '/home/runner/work/shop/shop/apps/api',
+    '/home/runner/work/shop/shop/apps/api/'
+  ])('writes the folder the same when the workflow spells it %s', (directory) => {
+    expect(chosenFor({ directory }).marker).toBe('<!-- bfloo:review dir=apps/api -->');
+  });
+
+  test.each(['', '.', './', '/home/runner/work/shop/shop/', 'apps/..'])(
+    'names no folder for the repository’s root, spelled %j',
+    (directory) => {
+      expect(chosenFor({ directory })).toEqual({ marker: MARKER, about: '' });
+    }
+  );
+
+  test.each([
+    ['/srv/other', '/srv/other'],
+    ['..', '/home/runner/work/shop'],
+    ['/home/runner/work/shop/shop2', '/home/runner/work/shop/shop2']
+  ])('keeps the whole path of a folder outside the workspace, %s', (directory, written) => {
+    expect(chosenFor({ directory }).marker).toBe(`<!-- bfloo:review dir=${written} -->`);
+  });
+
+  test('encodes what a folder’s name could end the line, the output or a code span with', () => {
+    const { marker, about } = chosenFor({ directory: 'a --> b\nmarker=x`é' });
+
+    expect(marker).toBe('<!-- bfloo:review dir=a%20--%3E%20b%0Amarker%3Dx%60%C3%A9 -->');
+    expect(about).toBe('This review is for the project in `a%20--%3E%20b%0Amarker%3Dx%60%C3%A9`.');
+  });
+
+  test.each(['billing', 'a', 'app-2_x'])(
+    'writes the database %j, a name the config can hold',
+    (database) => {
+      expect(nameProblem(database)).toBeUndefined();
+      expect(chosenFor({ database })).toEqual({
+        marker: `<!-- bfloo:review database=${database} -->`,
+        about: `This review is for the database \`${database}\`.`
+      });
+    }
+  );
+
+  test.each([
+    'Billing',
+    '2app',
+    '_',
+    '-a',
+    'a b',
+    'a.b',
+    'é',
+    'billing -->',
+    'billing\n',
+    'billing\nx',
+    'billing\nmarker=x'
+  ])('writes the database %j, a name the config can not hold, as _ and says none', (database) => {
+    expect(nameProblem(database)).toBe(
+      "A name is lowercase letters, digits, '-' and '_', starting with a letter."
+    );
+    expect(chosenFor({ database })).toEqual({
+      marker: '<!-- bfloo:review database=_ -->',
+      about: ''
+    });
   });
 });
 
@@ -450,7 +584,8 @@ describe('Review the migrations', () => {
       REPOSITORY_URL: '',
       RUN_URL: '',
       BANNER: NOT_RUN_BANNER,
-      MARKER
+      MARKER,
+      ABOUT: ''
     };
   }
 
@@ -493,6 +628,24 @@ describe('Review the migrations', () => {
         '</details>',
         ''
       ].join('\n')
+    );
+  });
+
+  test('starts that form with this run’s own line and says what the review is for', () => {
+    const { marker, about } = chosenFor({ directory: 'apps/api', database: 'billing' });
+    const run = runStep(step, {
+      ...reviewEnv('echo x >&2\nexit 4'),
+      MARKER: marker,
+      ABOUT: about
+    });
+
+    expect(step.env).toMatchObject({
+      MARKER: '${{ steps.own.outputs.marker }}',
+      ABOUT: '${{ steps.own.outputs.about }}'
+    });
+    expect(commentOf(run)).toStartWith(`${marker}\n${NOT_RUN_BANNER}\n\n**Could not review:** `);
+    expect(commentOf(run)).toContain(
+      '(exit code 4).\n\nThis review is for the database `billing` in `apps/api`.\n\n<details>\n'
     );
   });
 
@@ -1019,6 +1172,78 @@ describe('Comment on the pull request', () => {
     expect(run.calls).not.toContain('POST');
   });
 
+  // The body the step sent to GitHub, read from the file it handed to `gh`
+  function bodySent(): string {
+    const sent: unknown = JSON.parse(readFileSync(join(work, 'body.json'), 'utf8'));
+    return isRecord(sent) && typeof sent.body === 'string' ? sent.body : '';
+  }
+
+  test('puts this run’s own line in the place of the one the CLI wrote, and changes nothing else', () => {
+    const { marker } = chosenFor({ directory: 'apps/api', database: 'billing' });
+    const file = join(work, 'comment.md');
+    const env = commentEnv({ MARKER: marker });
+    writeFileSync(file, `${MARKER}\nbody\n${MARKER}\n`);
+
+    runStep(step, env);
+
+    expect(step.env.MARKER).toBe('${{ steps.own.outputs.marker }}');
+    expect(bodySent()).toBe(`${marker}\nbody\n${MARKER}\n`);
+  });
+
+  test('leaves the first line of a comment the Action wrote itself, which has its own line already', () => {
+    const { marker } = chosenFor({ database: 'billing' });
+    const env = commentEnv({ MARKER: marker });
+    writeFileSync(join(work, 'comment.md'), `${marker}\nbody\n`);
+
+    runStep(step, env);
+
+    expect(bodySent()).toBe(`${marker}\nbody\n`);
+  });
+
+  // The comments of a pull request that four uses of the Action posted: a project at the root, two
+  // databases whose names start alike, and one of them in a folder. GitHub ends a line of a comment
+  // edited in the browser with `\r\n`
+  const FOUR = [
+    { id: 10, body: null },
+    { id: 11, body: '<!-- bfloo:review database=app2 -->\nold' },
+    { id: 12, body: '<!-- bfloo:review dir=apps/api database=app -->\r\nold' },
+    { id: 13, body: '<!-- bfloo:review database=app -->\nold' },
+    { id: 14, body: `${MARKER}\r\nold` },
+    { id: 15, body: `> ${MARKER}\nquoted` }
+  ];
+
+  describe.each([
+    ['as they were posted', FOUR],
+    ['in the other order', FOUR.toReversed()]
+  ])('with the comments %s', (_order, comments) => {
+    test.each([
+      [{}, 14],
+      [{ database: 'app' }, 13],
+      [{ database: 'app2' }, 11],
+      [{ directory: 'apps/api', database: 'app' }, 12]
+    ])('updates the comment of %j alone', (inputs, id) => {
+      const run = runStep(
+        step,
+        commentEnv({ MARKER: chosenFor(inputs).marker, STUB_PAGES: JSON.stringify(comments) })
+      );
+
+      expect(run.calls).toContain(`--method PATCH repos/o/r/issues/comments/${id} --input`);
+    });
+  });
+
+  test.each([{ database: 'ap' }, { directory: 'apps' }, { directory: 'apps/api' }])(
+    'posts a comment of its own for %j, when only others’ are there',
+    (inputs) => {
+      const run = runStep(
+        step,
+        commentEnv({ MARKER: chosenFor(inputs).marker, STUB_PAGES: JSON.stringify(FOUR) })
+      );
+
+      expect(run.calls).toContain('--method POST');
+      expect(run.calls).not.toContain('PATCH');
+    }
+  );
+
   test('creates the comment when no earlier run posted one', () => {
     const run = runStep(step, commentEnv({ STUB_PAGES: '[{"id":1,"body":"other"}]' }));
 
@@ -1085,6 +1310,7 @@ describe('Replace a stale comment', () => {
       RUN_URL: 'https://github.com/o/r/actions/runs/42',
       BANNER: NOT_RUN_BANNER,
       MARKER,
+      ABOUT: '',
       ...overrides
     };
   }
@@ -1160,6 +1386,40 @@ describe('Replace a stale comment', () => {
         ''
       ].join('\n')
     );
+  });
+
+  test('replaces only the comment of its own database, and says what the review is for', () => {
+    const { marker, about } = chosenFor({ database: 'app' });
+    const comments = [
+      { id: 20, body: `${chosenFor({ database: 'app2' }).marker}\n**Passed:** nothing risky.` },
+      { id: 21, body: `${MARKER}\n**Passed:** nothing risky.` },
+      { id: 22, body: `${marker}\n**Passed:** nothing risky.` }
+    ];
+    const run = runStep(
+      step,
+      staleEnv({ MARKER: marker, ABOUT: about, STUB_PAGES: JSON.stringify(comments) })
+    );
+
+    expect(step.env).toMatchObject({
+      MARKER: '${{ steps.own.outputs.marker }}',
+      ABOUT: '${{ steps.own.outputs.about }}'
+    });
+    expect(run.calls).toContain('--method PATCH repos/o/r/issues/comments/22 --input');
+    expect(run.summary).toStartWith(`${marker}\n`);
+    expect(run.summary).toContain(
+      'failed before the review was made.\n\nThis review is for the database `app`.\n\n[The run'
+    );
+  });
+
+  test('touches no comment when it was not told which is this run’s', () => {
+    const run = runStep(
+      step,
+      staleEnv({ MARKER: '', STUB_PAGES: '[{"id":1,"body":"\\nsomeone else"}]' })
+    );
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::warning::The Bfloo CLI could not tell which comment');
+    expect(run.calls).toBe('');
   });
 
   test('posts the comment when the pull request has none of the earlier runs', () => {
