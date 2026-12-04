@@ -198,11 +198,11 @@ On each run, in your job:
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
 
-If the Action cannot start the review: a repository with no `bfloo/config.yaml` ends the review at once as
-[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
-[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
-lists different schemas for its databases does too, unless the `database` input names one
-([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
+If the Action cannot start the review, the step fails with the reason listed. A repository with
+[no `bfloo/config.yaml`](review.md#a-review-needs-a-config), or with one that
+[has problems](review.md#a-config-with-problems), ends the review at once with code 4. A config that
+lists different schemas for its databases is a wrong call (code 2), unless the `database` input
+names one ([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
 [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## When it comments
@@ -575,9 +575,9 @@ step is the error's own, and the dropdown holds the last lines the command print
 password of the database and of any address in them replaced with `***`. The job summary holds the
 same text.
 
-For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
-Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
-starting the throwaway database) the Action writes the same form itself: the grey banner, a
+For whatever stops the Action before that (a wrong call, no `bfloo/config.yaml`, a
+`bfloo/config.yaml` with problems, the Bfloo CLI crashing, or a step before the review such as
+setting up Bun, building the Bfloo CLI or starting the throwaway database) the Action writes the same form itself: the grey banner, a
 sentence that names the step that failed, the database and the folder the review is for when the
 run has them, a link to the run's log and, when the Bfloo CLI printed something, the last 40 lines of it in the dropdown, with the password of any address of the form
 `scheme://user:password@` replaced with `***`. In the case of a step before the review there is

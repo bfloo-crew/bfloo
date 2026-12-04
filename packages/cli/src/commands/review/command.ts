@@ -3,13 +3,13 @@
 // record. The repository and the files are handled here, around the pure report (`renderReview`)
 // and the checked options (`optionsOf`)
 
+import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
-import { noneListedProblem } from '../../pipeline/compared-schemas.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
-import { judge, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
+import { judge, noneListedRefusal, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal, refused } from '../../pipeline/refusal.ts';
 import {
   branchPointOf,
@@ -24,11 +24,7 @@ import {
   databaseKeysOf,
   majorSourceWords
 } from '../../pipeline/review-major.ts';
-import {
-  chooseReviewSchemas,
-  databaseSchemasOf,
-  needsConfig
-} from '../../pipeline/review-schemas.ts';
+import { chooseReviewSchemas, databaseSchemasOf } from '../../pipeline/review-schemas.ts';
 import { runOf } from '../../pipeline/run-facts.ts';
 import { hasSubmodules } from '../../pipeline/submodules.ts';
 import type { Refused, RunProblem } from '../../pipeline/types.ts';
@@ -64,19 +60,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return wrongCall(options.problems, optionsHelp('review'), format);
   }
 
-  // 2. The project's config, which a review needs: it lists the schemas to compare. A folder with
-  // no project is a wrong call (`needsConfig`); so is a config it can't use, with problems or that
-  // can't be read, said as every command says it (`withoutConfig`), before anything slow starts, as
-  // a key it holds, such as a database's `version`, would not be followed. The database `--db`
-  // names must be one the config covers, and the names the accepted dangers give are checked
-  // against its databases
+  // 2. The project's config, which a review needs: it lists the schemas to compare. With none, or
+  // one that has problems or can't be read, the review could not be made (exit 4, as for a gate),
+  // said as every command says it and before anything slow starts, as a key it holds, such as a
+  // database's `version`, would not be followed. The database `--db` names must be one the config
+  // covers, and the names the accepted dangers give are checked against its databases
   const loaded = loadConfig(cwd);
-  if (loaded.found === 'none') {
-    const needed = needsConfig();
-    return wrongCall([needed.problem], needed.next, format);
-  }
   if (loaded.found !== 'config') {
-    return withoutConfig(loaded, cwd, format, 2);
+    return withoutConfig(loaded, cwd, format, COULD_NOT_BE_MADE);
   }
   const { config, root: project } = loaded;
   const databases = Object.keys(config.databases);
@@ -229,28 +220,20 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
   // 10. The schemas the run compared and did not, from the schemas the base and the head have. A
   // run in which no listed schema is in either made nothing to compare: the migrations ran, and a
-  // name is misspelt or a schema is never made, so it is a wrong call, said after the checklist
+  // name is misspelt or a schema is never made, so the run could not be made (exit 4), said after
+  // the checklist and in the comment too
   const compared = schemasOf(schemas, [
     replayed.before.snapshot.schemas,
     replayed.after.snapshot.schemas
   ]);
-  if (compared.compared.length === 0) {
-    const none = noneListedProblem(schemas);
-    const wrong = wrongCall(
-      [
-        {
-          summary: none.summary,
-          fields: none.fields,
-          messages: [none.message],
-          see: none.see,
-          kind: 'config'
-        }
-      ],
-      none.next,
-      format
-    );
-    return shown?.shows() === true ? { ...wrong, stderr: [[], ...wrong.stderr] } : wrong;
-  }
+  const noneListed = noneListedRefusal({
+    listed: schemas,
+    compared: compared.compared,
+    format,
+    command: 'review',
+    checklistShown: shown?.shows() === true
+  });
+  if (noneListed !== undefined) return notRun(noneListed);
 
   // 11. A migrate command that made no table, enum type or schema in the schemas compared is no
   // pass: the run could not be made (exit 4), said after the refusal of step 10, which names a
@@ -407,18 +390,18 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * minutes from 1 to 35791, `--engine-version` is no whole number from 15 to 18 (its value
  * echoed), the `version` of the databases the run replays are set to different majors and
  * no `--engine-version` is given, their `image` names different images and no `--engine-image`
- * is given, their `schemas` name different schemas, there is no config, or
- * none of the schemas listed is in the databases the replay made (as of 2026-11-28), `--db` is no
- * name by the config's rule or names a database it doesn't cover, two of `--comment`,
- * `--summary` and `--record` are one file, `--repository-url` or `--run-url` is no web address of
- * the shape the comment links from, or the project's config has problems or can't be read (said
- * as every command says it, with its problems and the link to the config's page, before anything
- * starts; as of 2026-11-27);
- * 4 when the review could not be made: no git repository, the database's variable
- * unusable, or unset with Docker not installed or not running or an image that can't be started,
- * a ref that names no commit or two with no commit in common, a `bfloo/accepted-dangers.yaml` at
- * the head commit that breaks a rule (read and checked before the throwaway database starts or a
- * migration runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that
+ * is given, their `schemas` name different schemas, `--db` is no name by the config's rule or names
+ * a database it doesn't cover, two of `--comment`, `--summary` and `--record` are one file, or
+ * `--repository-url` or `--run-url` is no web address of the shape the comment links from: a wrong
+ * call, which other options would put right;
+ * 4 when the review could not be made: there is no config, or it has problems or can't be read
+ * (`withoutConfig`, before anything starts; as of 2026-12-04), none of the schemas listed is in the
+ * databases the replay made (`noneListedRefusal`, said after the checklist), no git repository, the
+ * database's variable unusable, or unset with Docker not installed or not running or an image that
+ * can't be started, a ref that names no commit or two with no commit in common, a
+ * `bfloo/accepted-dangers.yaml` at the head commit that breaks a rule (read and checked before the
+ * throwaway database starts or a migration runs; as of 2026-11-23; a file of more than 1 MiB is
+ * such a problem), a database that
  * isn't empty, a given database another bfloo run holds the lock of (`no_database`; as of
  * 2026-11-23), a throwaway on a PostgreSQL major other than the one chosen, or a database given on
  * one bfloo has no image for (its version is read once it answers, before any command runs, and
@@ -427,27 +410,29 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * schemas compared at either commit (`noTablesRefusal`: `replay_failed`, so a command that does
  * nothing is no pass, said after the refusal of a run with none of the listed schemas; as of
  * 2026-11-28), or a file that can't be written (after the review is printed and the other file
- * written; with `--json`, the problem is printed instead of the record). A pipeline thus tells a migration that is dangerous
- * (1) from a tool that could not check it (4).
+ * written; with `--json`, the problem is printed instead of the record). A pipeline thus tells a
+ * migration that is dangerous (1) from a tool that could not check it (4).
  *
  * A run that could not be made from the moment it has resolved the two commits (the database's
  * variable, the accepted dangers' file, the replay: the install or migrate command failing, a
- * migrate command that made no tables, Docker or the throwaway, the database given, a time limit)
- * also writes the comment of a review that could not run to `--comment` and, the same text, to
- * `--summary` (`notRunOutcome`, as of 2026-11-30), and no record; a run that failed before (a
- * wrong call, a config with problems, no repository, an unknown ref) writes none, and the Action
- * writes its own (`action.yml`).
+ * migrate command that made no tables, none of the listed schemas found, Docker or the throwaway,
+ * the database given, a time limit) also writes the comment of a review that could not run to
+ * `--comment` and, the same text, to `--summary` (`notRunOutcome`, as of 2026-11-30), and no
+ * record; a run that failed before (a wrong call, no config, a config with problems, no repository,
+ * an unknown ref) writes none, and the Action writes its own (`action.yml`).
  *
  * The project's config is needed (as of 2026-11-28): each database of it lists the `schemas` the
  * review compares, which every snapshot of the replay reads, and the emptiness check counts the
- * tables of those schemas alone. A folder with no config is a wrong call whose next step is
- * `bfloo init`; the databases the review replays (all, or the one `--db` names) must list the same
- * schemas, as sets, else it is a wrong call naming each list; and a run in which none of the
- * listed schemas is in the base's or the head's database (the migrations ran, so the names may be
- * misspelt) is a wrong call too, said after the replay. The record's `schemas` says which schemas
- * were compared and which were not. `--db` and the `database` of each accepted danger are checked
- * against the config's databases. The accepted dangers are read from the project's folder at the
- * head commit: the folder that holds the `bfloo/config.yaml` the review read, as the gate does.
+ * tables of those schemas alone. A folder with no config, or a config it can't use, ends the run
+ * as it does every command (`withoutConfig`, exit 4; the next step of no config is `bfloo init`);
+ * the databases the review replays (all, or the one `--db` names) must list the same schemas, as
+ * sets, else it is a wrong call naming each list; and a run in which none of the listed schemas
+ * is in the base's or the head's database (the migrations ran, so the names may be misspelt)
+ * could not be made, said after the replay (`noneListedRefusal`, exit 4). The record's `schemas`
+ * says which schemas were compared and which were not. `--db` and the `database` of each accepted
+ * danger are checked against the config's databases. The accepted dangers are read from the
+ * project's folder at the head commit: the folder that holds the `bfloo/config.yaml` the review
+ * read, as the gate does.
  *
  * `--json` prints the review record as one line of JSON instead of the text, with the same exit
  * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a

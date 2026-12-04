@@ -1,10 +1,11 @@
 // What `bfloo review` and `bfloo gate` both do between finding the commits and building their
 // record, in the halves the gate's target read separates (as of 2026-11-23): the migrations
 // replayed, or the run ended as one that could not be made (a replay that stopped); the run ended
-// when the replay made nothing to compare (no table, enum type or schema, as of 2026-12-03),
-// which a command asks once every database is read (as of 2026-11-28); and what the head's
-// migrations did judged. Each command's own steps (the gate reaching its target first and reading
-// it after, the review's merge base, files and comment) stay in the command, around these
+// when no listed schema was found or the replay made nothing to compare (no table, enum type or
+// schema, as of 2026-12-03), which a command asks once every database is read (as of
+// 2026-11-28); and what the head's migrations did judged. Each command's own steps (the gate
+// reaching its target first and reading it after, the review's merge base, files and comment) stay
+// in the command, around these
 
 import { type Acceptance, acceptingOf } from '../acceptance/accepting.ts';
 import { diffSnapshots } from '../diff/compare.ts';
@@ -16,6 +17,7 @@ import type { Replayed } from '../replay/types.ts';
 import type { RunSnapshots } from '../review/types.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import type { Checklist } from './checklist.ts';
+import { noneListedProblem } from './compared-schemas.ts';
 import { replayImageOf } from './expected-major.ts';
 import type { PipelineOptions } from './options.ts';
 import { refused } from './refusal.ts';
@@ -103,6 +105,42 @@ export function madeNothingToCompare(replayed: Replayed, schemas: readonly strin
       snapshot.enums.some((made) => compared.has(made.namespace) && !hadEnum(made))
   );
   return !madeSomething && !schemasMade(replayed).some((name) => compared.has(name));
+}
+
+/**
+ * Ends a run in which none of the schemas the config lists is in the databases it read as one that
+ * could not be made: exit 4, `config`. The migrations ran, so a name is misspelt or a schema is
+ * never made, and there is nothing to compare. A command calls it once every database is read,
+ * and before `noTablesRefusal`, which would otherwise say a misspelt schema holds no table. The
+ * checklist is finished by the command first. Pure.
+ *
+ * @param input - What the run has.
+ * @param input.listed - The schemas the config lists for the run's database, in its order.
+ * @param input.compared - The listed schemas some database read has (`RecordSchemas.compared`).
+ * @param input.format - `text` for a person, `json` when the command was given `--json`.
+ * @param input.command - The command that is running.
+ * @param input.checklistShown - Whether a checklist was shown, so the error follows a blank line.
+ * @returns The refusal, said in the form asked for, with its problem as data (`Refused`); or
+ * `undefined` when at least one listed schema was compared.
+ */
+export function noneListedRefusal(input: {
+  listed: readonly string[];
+  compared: readonly string[];
+  format: Format;
+  command: RunCommand;
+  checklistShown: boolean;
+}): Refused | undefined {
+  // 1. A schema was compared: nothing to refuse
+  if (input.compared.length > 0) return undefined;
+
+  // 2. None of the listed names is in a database read: the run's problem, said as a config's
+  return refused(
+    'config',
+    noneListedProblem(input.listed),
+    input.format,
+    input.command,
+    input.checklistShown
+  );
 }
 
 /**

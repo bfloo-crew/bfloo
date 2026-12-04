@@ -92,7 +92,7 @@ Every `kind`:
 
 | `kind`                | When                                                                                                                                                                                                                                                                                                                                                          |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it (a `review` needs one: it says which schemas to compare)                                                                                                                                                                                                                                          |
+| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                                                                                                                                                                                                                                                                   |
 | `unreadable`          | The config, or a folder on the way to it, can't be read                                                                                                                                                                                                                                                                                                       |
 | `config`              | The config breaks a rule, or none of the schemas it lists is in the databases a `review` or `gate` replayed and read (the migrations ran)                                                                                                                                                                                                                     |
 | `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                                                                                                                                                                                                     |
@@ -109,11 +109,10 @@ Every `kind`:
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                                                                                                                         |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`invalid_option`) ends with `2`, and so does a `no_project`, `config` or `unreadable` problem of
-`review`, which a config it can't use or can't find makes a wrong call. Any other problem of
-`review` or `gate`, `invalid_acceptances` and a `gate`'s `config` problem included, ends with `4`,
-and of the other commands with `1`. A script should treat a `kind` it doesn't know as a problem,
-not as a crash: more kinds may be added.
+`invalid_option`) ends with `2`: the call is what is wrong, and other options would put it right.
+Any other problem of `review` or `gate`, `no_project`, `config`, `unreadable` and
+`invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script should
+treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
 
 ## The review record
 

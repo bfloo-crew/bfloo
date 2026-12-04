@@ -272,16 +272,17 @@ this list: a change that adds, moves or removes a file updates it.
   files written; the problems from the address on (the database's variable, the accepted
   dangers' file, the replay, a migrate command that made no tables) end through `notRunOutcome`;
   the head's name shown is the current branch for a head given as `HEAD`; its checklist on
-  stderr is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28; a folder with
-  none is a wrong call, `pipeline`'s `review-schemas.ts`): it checks `--db` and the databases the
-  accepted dangers name (as of 2026-11-23, with the option `--db` in `options.ts`) and supplies
+  stderr is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28): it
+  checks `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
+  `--db` in `options.ts`) and supplies
   each database's `version`, which `pipeline`'s `review-major.ts` chooses the major from
   (`options.ts` also holds `--engine-version`; as of 2026-11-25), and its `schemas`, which
-  `review-schemas.ts` chooses the list from, and which every snapshot of the run reads; a config
-  with problems or that can't be read ends the run at once as a wrong call,
-  exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
-  accepted dangers are read and checked after the commits are found and before the replay. What
-  its text shares with the gate's is in `report` (as of 2026-11-20).
+  `review-schemas.ts` chooses the list from, and which every snapshot of the run reads; a folder
+  with no config, and a config with problems or that can't be read, end the run at once as a run
+  that could not be made, exit code 4 as for the gate, said as every command says it
+  (`program/without-config.ts`; as of 2026-12-04). The accepted dangers are read and checked after
+  the commits are found and before the replay. What its text shares with the gate's is in `report`
+  (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
   top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
@@ -406,17 +407,16 @@ this list: a change that adds, moves or removes a file updates it.
   the schemas' choices say too),
   `review-schemas.ts` (pure, beside it, the same shape: which schemas a review compares, the
   `schemas` of the databases it replays taken as sets, lists that differ a wrong call naming each
-  database and its list, and a review with no config a wrong call whose next step is `bfloo init`;
-  `chooseReviewSchemas`, `databaseSchemasOf`, `needsConfig`; as of 2026-11-28),
+  database and its list; `chooseReviewSchemas`, `databaseSchemasOf`; as of 2026-11-28),
   `review-image.ts` (pure, beside them, the same shape: which image the throwaway starts from, the
   option, else the `image` of the databases a review replays, which must agree, a disagreement a
   wrong call naming each database and its image, else none, so the pinned image of the major
   stands; a gate reads its target's key itself; `chooseReviewImage`, `databaseImagesOf`; as of
   2026-11-28),
   `compared-schemas.ts` (what both commands say of the schemas compared as words: a list of names
-  said whole with commas, `commaWords`, and `noneListedProblem`, the refusal of a run in which none
-  of the listed schemas is in any database it read, which the review says as a wrong call and the
-  gate as a run that could not be made; as of 2026-11-28), `types.ts`
+  said whole with commas, `commaWords`, and `noneListedProblem`, the problem of a run in which none
+  of the listed schemas is in any database it read, which `judge.ts`'s `noneListedRefusal` says for
+  both commands; as of 2026-12-04), `types.ts`
   (`PostgresMajor`, the four majors; `ExpectedMajor`, the major a replay must run on and its
   `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
   major is read when it answers; as of 2026-11-25; `RunProblem`: a run
@@ -457,8 +457,10 @@ this list: a change that adds, moves or removes a file updates it.
   `accepted-dangers.ts`'s `acceptedDangersOf` return it too), with the checklist finished (it is given the shell bfloo's own
   programs run with and the environment the team's commands start from apart, and, for a gate,
   the names it gave as data, which an error that names a command says: `EnvironmentGiven`, in
-  `types.ts`; as of 2026-11-23); `noTablesRefusal`, which each command asks once every database is
-  read, after its refusal of a run with none of the listed schemas: a migrate command that made
+  `types.ts`; as of 2026-11-23); `noneListedRefusal`, which each command asks once every database
+  is read, for a run in which none of the listed schemas is in any database it read, as a
+  `Refused` (the review's `notRunOutcome` writes it into the comment too; as of 2026-12-04);
+  `noTablesRefusal`, which each command asks after it: a migrate command that made
   nothing to compare at either commit (`madeNothingToCompare`: neither snapshot holds a table, a
   left-out table or an enum type in the schemas compared that the throwaway did not hold before,
   and none of those schemas is one the migrations made, `schemasMade`, as of 2026-12-03; its
@@ -1077,9 +1079,9 @@ this list: a change that adds, moves or removes a file updates it.
   (a composite action: build bfloo, start a throwaway PostgreSQL only when its `engine-image`
   input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
   `bfloo review` (with `--engine-version` from its `engine-version` input), write the
-  job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
-  input; a review the CLI wrote no comment for (a wrong call, a config with problems, a crash)
-  gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
+  job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its
+  `database` input; a review the CLI wrote no comment for (a wrong call, no config or a config with
+  problems, a crash) gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
   sentence naming its step, a link to the run and the end of stderr in a dropdown, a password of an
   address in it masked as the CLI masks it; the banner, built once by the first step from
   `github.action_ref` (a release's tag, else main) by the first step, `Read the release the Action

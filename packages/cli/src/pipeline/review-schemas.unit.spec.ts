@@ -1,6 +1,5 @@
-// `databaseSchemasOf`, `chooseReviewSchemas` and `needsConfig`: the schemas a review compares, the
-// lists compared as sets, the wrong call naming each database and its list, and the wrong call of
-// a review with no config
+// `databaseSchemasOf` and `chooseReviewSchemas`: the schemas a review compares, the lists compared
+// as sets, and the wrong call naming each database and its list
 
 import { describe, expect, test } from 'bun:test';
 
@@ -8,7 +7,7 @@ import { plain } from '@bfloo/words';
 
 import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import { render } from '../output/terminal.ts';
-import { chooseReviewSchemas, databaseSchemasOf, needsConfig } from './review-schemas.ts';
+import { chooseReviewSchemas, databaseSchemasOf } from './review-schemas.ts';
 
 // The databases a config lists, each with its schemas
 const DATABASES = {
@@ -101,17 +100,5 @@ describe('chooseReviewSchemas', () => {
 
   test('throws for no database, which is a bug and no list to compare', () => {
     expect(() => chooseReviewSchemas([])).toThrow('no database');
-  });
-});
-
-describe('needsConfig', () => {
-  test('says a review needs the config, which says which schemas to compare, with its next step', () => {
-    const needed = needsConfig();
-
-    expect(plain(needed.problem.summary)).toBe(
-      'bfloo review needs bfloo/config.yaml: it says which schemas to compare'
-    );
-    expect(plain(needed.next)).toBe('bfloo init writes one.');
-    expect(needed.problem.see).toEqual(CONFIG_PROBLEM_DOCS);
   });
 });

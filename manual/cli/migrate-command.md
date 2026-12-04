@@ -212,7 +212,7 @@ reads yet.
 
 A run in which none of the schemas the config lists exists in the databases it read (a name
 misspelt, or a command that made nothing while the config lists a schema nobody made) is refused
-first, as a problem of the config: exit code 2 for `bfloo review`, 4 for `bfloo gate`, naming the
+first, as a problem of the config (exit code 4, for `bfloo review` and `bfloo gate`), naming the
 schemas listed. This error comes after it.
 
 Without this, a command that does nothing would end the review as `passed`, and so would every

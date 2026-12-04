@@ -13,9 +13,8 @@ import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
-import { noneListedProblem } from '../../pipeline/compared-schemas.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
-import { judge, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
+import { judge, noneListedRefusal, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
 import { runOf } from '../../pipeline/run-facts.ts';
@@ -238,16 +237,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     replayed.after.snapshot.schemas,
     read.snapshot.schemas
   ]);
-  if (compared.compared.length === 0) {
-    const none = noneListedProblem(schemas);
-    return refusal(
-      'config',
-      [{ what: none.summary, fields: none.fields, next: none.next, see: none.see }],
-      format,
-      'gate',
-      shown?.shows() === true
-    );
-  }
+  const noneListed = noneListedRefusal({
+    listed: schemas,
+    compared: compared.compared,
+    format,
+    command: 'gate',
+    checklistShown: shown?.shows() === true
+  });
+  if (noneListed !== undefined) return noneListed.outcome;
 
   // 11. A migrate command that made no table, enum type or schema in the schemas compared is no
   // pass: the run could not be made (exit 4). It is said here, after the target is read and the
