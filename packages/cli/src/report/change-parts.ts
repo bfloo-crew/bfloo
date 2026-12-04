@@ -1,8 +1,8 @@
 // A change told in short words for a report's list of changes, which `bfloo review` shows when a
 // pull request has changes and no findings, and the pull request comment lists in full: where it
 // sits, a sign for whether something was added, removed or changed, and a few words. The terminal
-// shows its names as plain text, the comment in code spans (as of 2026-11-22). The longer line the
-// record's readers get is `change-words.ts`'s
+// shows its names as plain text, the comment in code spans (as of 2026-11-22). The words it shares
+// with the gate's drift are `change-words.ts`'s
 
 import type { Change, ColumnChanged, EnumName, TableName } from '../diff/types.ts';
 import { addedAs, constraintNoun } from '../review/constraint-words.ts';
@@ -123,14 +123,9 @@ function columnFieldWords(change: ColumnChanged, marks: Marks): string {
 export function changeParts(change: Change, marks: Marks = PLAIN_MARKS): ChangeParts {
   switch (change.type) {
     case 'table-added':
-      return inTable(change.table, '+', null, `${kindNoun(change.tableKind).toLowerCase()} added`);
+      return inTable(change.table, '+', null, `${kindNoun(change.tableKind)} added`);
     case 'table-removed':
-      return inTable(
-        change.table,
-        '-',
-        null,
-        `${kindNoun(change.tableKind).toLowerCase()} removed`
-      );
+      return inTable(change.table, '-', null, `${kindNoun(change.tableKind)} removed`);
     case 'table-renamed':
       return inTable(change.after, '~', null, `renamed from ${marks.table(change.before)}`);
     case 'table-moved':

@@ -489,21 +489,23 @@ this list: a change that adds, moves or removes a file updates it.
   it, and what happens to it with no name repeated, the names shown as the `Marks` given show
   them, plain for the terminal's tree and in code spans for the comment; the constraint and index
   findings' are in `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their
-  effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (a line for
-  every type of change, constraints, indexes and enum types included; a changed constraint or
-  index is named by its kind, and each flag that differs says which way it moved, a constraint's
-  enforcement by the state it ends in (NOT ENFORCED, enforced again); a column shown whole says
-  NOT NULL (NOT VALID) and generated, virtual; a constraint made again says so, and says dropped
-  and added again, with its new name, only under two names; as of 2026-11-25),
+  effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (the words
+  `change-parts.ts` and the gate's drift share: a list of labels, a table kind as a noun and as a
+  phrase, the noun of a generated column's expression, a column shown whole with NOT NULL (NOT
+  VALID) and generated, virtual, and what a changed constraint or index comes to, where each flag
+  that differs says which way it moved, a constraint's enforcement by the state it ends in (NOT
+  ENFORCED, enforced again), as of 2026-11-25),
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
-  of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
+  of changes of a review with no finding and the comment's lists of changes, a constraint made
+  again told as such, and as dropped and added again, with its earlier name, only under two
+  names), `drift-clauses.ts`
   (the clauses the gate's drift is told in, from what the deployed commit makes to the target
   across two databases: what only the target has, what it lacks and where it differs from what is
   expected, one state per side for a constraint's enforcement and a column's NOT NULL and
   generation, as of 2026-11-25),
-  `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
-  and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
-  with no Markdown), `report-words.ts` (a left-out table told in short words for the footer: its
+  `drift-parts.ts` (every type of change as drift in short parts for the terminal's tree, naming
+  the environment, with no Markdown; the types that never appear across two databases are told as
+  changes), `report-words.ts` (a left-out table told in short words for the footer: its
   name and why, a bookkeeping table's tools joined with `or`; the comment words it in its own
   part, `comment-checked.ts`, as of 2026-11-30),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
@@ -1019,7 +1021,7 @@ this list: a change that adds, moves or removes a file updates it.
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
   the finding's facts are read by `finding-facts.ts`),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
-  which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
+  which both a change's parts and a finding's sentence tell), `shown-definition.ts` (a definition
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence, or as plain text
   for the tree), `finding-marks.ts` (`Marks`, how the words of a finding or a change show what a
   team wrote, and `CODE_MARKS`, every name in a code span, for the sentence and the comment; the

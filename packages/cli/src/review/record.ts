@@ -44,10 +44,11 @@ function recordChangeOf(change: Change, context: SqlContext): RecordChange {
 }
 
 // A finding with the sentence a person reads, the link to its section of the findings page and how
-// it was accepted: the one place the sentence of a finding is made, for the record, the comment
-// and the gate's text. The entry that accepts it is found among the input's by the finding's
-// identity: the run's findings are the very objects `matchDangers` was given, and a finding has no
-// key of its own that two findings never share. Its changes carry their SQL as the record's do
+// it was accepted: the one place the sentence of a finding is made, for the record (the comment
+// and the terminal's text tell a finding in parts, `findingParts`). The entry that accepts it is
+// found among the input's by the finding's identity: the run's findings are the very objects
+// `matchDangers` was given, and a finding has no key of its own that two findings never share.
+// Its changes carry their SQL as the record's do
 function recordFindingOf(
   finding: Finding,
   acceptances: readonly FileAcceptance[] | undefined,

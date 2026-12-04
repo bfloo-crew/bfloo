@@ -1,12 +1,17 @@
 // `changeParts`: every type of change told in the short words the terminal's tree of changes shows,
-// where it sits, a sign and a few words, with no Markdown
+// where it sits, a sign and a few words, with no Markdown; and the words of `change-words.ts` it is
+// made from: the traits of a column shown whole, a constraint's or index's change told by its
+// flags and its stored causes, a list of labels and a table's kind, held here through the parts
 
 import { describe, expect, test } from 'bun:test';
 
-import type { Change } from '../diff/types.ts';
+import { diffSnapshots } from '../diff/compare.ts';
+import type { Change, ConstraintField } from '../diff/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
 import { at, CHANGES, column, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
+import type { Snapshot, SnapshotColumn, SnapshotConstraint } from '../snapshot/types.ts';
 import { changeParts, type ChangeParts } from './change-parts.ts';
+import { withTable } from './drift.fixtures.ts';
 
 // A table's group
 const table = (name: string): ChangeParts['group'] => ({ kind: 'table', name });
@@ -402,6 +407,809 @@ describe('changeParts', () => {
         sign: '~',
         text: 'renamed from ``a`b\\nc``'
       });
+    });
+  });
+});
+
+// The words of a change as the terminal's tree shows them
+function told(change: Change): string {
+  return changeParts(change).text;
+}
+
+// The words of every change between two snapshots, in the order the diff gives them; the two are
+// one database's before and after a migration unless `sameDatabase` says they are two databases
+function toldBetween(before: Snapshot, after: Snapshot, sameDatabase = true): string[] {
+  return diffSnapshots(before, after, { sameDatabase }).map(told);
+}
+
+// A unique constraint `c` of `pet` changed, whose printed definition is the same before and
+// after: the earlier one and the later one are given the parts that differ
+function samePrinted(
+  fields: ConstraintField[],
+  before: Partial<SnapshotConstraint> = {},
+  after: Partial<SnapshotConstraint> = {}
+): Change {
+  return {
+    type: 'constraint-changed',
+    table: at('pet'),
+    before: constraint('c', 'D', before),
+    after: constraint('c', 'D', after),
+    fields
+  };
+}
+
+// Every kind of constraint, with the noun the words tell it by
+const KINDS = [
+  ['primary-key', 'primary key'],
+  ['unique', 'unique constraint'],
+  ['foreign-key', 'foreign key'],
+  ['check', 'check constraint'],
+  ['exclusion', 'exclusion constraint']
+] as const;
+
+// What a team wrote that holds a backtick, a newline, a heading and a mention
+const HOSTILE = 'a`b\n# @x';
+
+// The code span `HOSTILE` is shown in
+const SPAN = '``a`b\\n# @x``';
+
+// The code span of `HOSTILE` with an `x` added
+const SPAN_X = '``a`b\\n# @xx``';
+
+describe('changeParts, from the words of a change', () => {
+  describe('of a table and an enum type', () => {
+    test('tells a partitioned table added, and a table that stops being partitioned', () => {
+      expect(told({ type: 'table-added', table: at('e'), tableKind: 'partitioned' })).toBe(
+        'partitioned table added'
+      );
+      expect(
+        told({
+          type: 'table-kind-changed',
+          table: at('e'),
+          tableKind: { before: 'partitioned', after: 'table' }
+        })
+      ).toBe('changes from a partitioned table to a plain table');
+    });
+
+    test('tells an enum type with no labels, in another schema', () => {
+      const added = changeParts({
+        type: 'enum-added',
+        enumType: enumAt('status', 'billing'),
+        labels: []
+      });
+
+      expect(added).toEqual({
+        group: type('billing.status'),
+        object: null,
+        sign: '+',
+        text: 'added with no labels'
+      });
+      expect(
+        changeParts({ type: 'enum-added', enumType: enumAt('s'), labels: [] }, CODE_MARKS).text
+      ).toBe('added with no labels');
+    });
+  });
+
+  describe('of a column', () => {
+    test('tells every other field of a changed column, under a table of another schema', () => {
+      const parts = changeParts({
+        type: 'column-changed',
+        table: at('users', 'audit'),
+        column: 'id',
+        fields: {
+          notNull: { before: true, after: false },
+          default: { before: '0', after: null },
+          identity: { before: 'always', after: 'by default' },
+          generated: { before: 'a + 1', after: 'a + 2' },
+          collation: { before: null, after: '"C"' }
+        }
+      });
+
+      expect(parts).toEqual({
+        group: table('audit.users'),
+        object: 'id',
+        sign: '~',
+        text: 'NOT NULL dropped; default dropped: 0; identity changed: always to by default; expression changed: a + 1 to a + 2; collation added: "C"'
+      });
+    });
+
+    test('keeps the hostile fields of a changed column in code spans', () => {
+      const change: Change = {
+        type: 'column-changed',
+        table: at('t'),
+        column: 'c',
+        fields: {
+          default: { before: '1', after: HOSTILE },
+          generated: { before: 'a', after: HOSTILE },
+          collation: { before: '"C"', after: HOSTILE }
+        }
+      };
+
+      expect(changeParts(change, CODE_MARKS).text).toBe(
+        `default changed: \`1\` to ${SPAN}; expression changed: \`a\` to ${SPAN}; collation changed: \`"C"\` to ${SPAN}`
+      );
+    });
+
+    test('shows a column added by its traits: NOT NULL (NOT VALID), virtual, both, or stored', () => {
+      const added = (extra: Partial<SnapshotColumn>): string =>
+        told({ type: 'column-added', table: at('users'), column: { ...column('c'), ...extra } });
+
+      expect(added({ notNull: true, notNullValidated: false })).toBe(
+        'column added (integer, NOT NULL (NOT VALID))'
+      );
+      expect(added({ generated: 'a + b', generatedKind: 'virtual' })).toBe(
+        'column added (integer, generated, virtual)'
+      );
+      expect(
+        added({
+          notNull: true,
+          notNullValidated: false,
+          generated: 'a + b',
+          generatedKind: 'virtual'
+        })
+      ).toBe('column added (integer, NOT NULL (NOT VALID), generated, virtual)');
+      expect(added({ generated: 'a + b', generatedKind: 'stored' })).toBe('column added (integer)');
+    });
+
+    test('shows the traits of a column added in code spans for the comment', () => {
+      const added: Change = {
+        type: 'column-added',
+        table: at('users'),
+        column: { ...column('age'), notNull: true, default: '0' }
+      };
+
+      expect(changeParts(added, CODE_MARKS).text).toBe(
+        'column added (`integer`, NOT NULL, default `0`)'
+      );
+    });
+
+    test('tells an expression added or dropped as virtual where the column is, and one changed plainly', () => {
+      const generated = (fields: Extract<Change, { type: 'column-changed' }>['fields']): string =>
+        told({ type: 'column-changed', table: at('orders'), column: 'total', fields });
+
+      expect(
+        generated({
+          generated: { before: null, after: 'a + b' },
+          generatedKind: { before: null, after: 'virtual' }
+        })
+      ).toBe('virtual expression added: a + b');
+      expect(
+        generated({
+          generated: { before: 'a + b', after: null },
+          generatedKind: { before: 'virtual', after: null }
+        })
+      ).toBe('virtual expression dropped: a + b');
+      expect(
+        generated({
+          generated: { before: null, after: 'a + b' },
+          generatedKind: { before: null, after: 'stored' }
+        })
+      ).toBe('expression added: a + b');
+      expect(generated({ generated: { before: 'a + b', after: 'a * b' } })).toBe(
+        'expression changed: a + b to a * b'
+      );
+      expect(
+        generated({
+          generated: { before: 'a + b', after: 'a * b' },
+          generatedKind: { before: 'stored', after: 'virtual' }
+        })
+      ).toBe('expression changed: a + b to a * b; generation changed: stored to virtual');
+    });
+
+    // Each change of the column `a`, from one state to another, as the diff tells it: the diff
+    // must hold one change and its words must say something, never be empty
+    test.each([
+      {
+        name: 'a NOT NULL validated',
+        before: { notNull: true, notNullValidated: false },
+        after: { notNull: true },
+        text: 'NOT NULL validated'
+      },
+      {
+        name: 'a NOT NULL that becomes NOT VALID',
+        before: { notNull: true },
+        after: { notNull: true, notNullValidated: false },
+        text: 'NOT NULL made NOT VALID'
+      },
+      {
+        name: 'a NOT NULL added NOT VALID, with no second change of its validity',
+        before: {},
+        after: { notNull: true, notNullValidated: false },
+        text: 'NOT NULL added as NOT VALID'
+      },
+      {
+        name: 'a NOT NULL dropped from a column that was NOT VALID',
+        before: { notNull: true, notNullValidated: false },
+        after: {},
+        text: 'NOT NULL dropped'
+      },
+      {
+        name: 'a stored column made virtual with the same expression',
+        before: { generated: '(a * 2)', generatedKind: 'stored' as const },
+        after: { generated: '(a * 2)', generatedKind: 'virtual' as const },
+        text: 'generation changed: stored to virtual'
+      },
+      {
+        name: 'a column made virtual generated',
+        before: {},
+        after: { generated: '(a * 2)', generatedStored: '{A}', generatedKind: 'virtual' as const },
+        text: 'virtual expression added: (a * 2)'
+      }
+    ])('tells $name as its words, from the diff of two snapshots', ({ before, after, text }) => {
+      const words = toldBetween(
+        withTable({ columns: [{ ...column('a'), ...before }] }),
+        withTable({ columns: [{ ...column('a'), ...after }] })
+      );
+
+      expect(words).toEqual([text]);
+    });
+  });
+
+  describe('of a constraint', () => {
+    test.each(KINDS)('tells a %s added, removed and made again by its noun', (kind, noun) => {
+      const made = constraint('c', 'D', { kind });
+
+      expect(told({ type: 'constraint-added', table: at('pet'), constraint: made })).toBe(
+        `${noun} added`
+      );
+      expect(told({ type: 'constraint-removed', table: at('pet'), constraint: made })).toBe(
+        `${noun} removed`
+      );
+      expect(
+        told({
+          type: 'constraint-made-again',
+          table: at('pet'),
+          before: constraint('c', 'D', { kind, oid: 1 }),
+          after: constraint('c', 'D', { kind, oid: 2 })
+        })
+      ).toBe(`${noun} made again, the same rule`);
+    });
+
+    test('tells a unique constraint made again under two names as dropped and added again', () => {
+      const words = told({
+        type: 'constraint-made-again',
+        table: at('t'),
+        before: constraint('u', 'D', { kind: 'unique', oid: 1 }),
+        after: constraint('v', 'D', { kind: 'unique', oid: 2 })
+      });
+
+      expect(words).toBe('unique constraint dropped and added again, the same rule (it was u)');
+    });
+
+    test('says NOT ENFORCED for a constraint added, as that and not as NOT VALID, and not for one removed', () => {
+      const notEnforced = constraint('ck', 'CHECK ((a > 0)) NOT ENFORCED', {
+        kind: 'check',
+        enforced: false,
+        validated: false
+      });
+
+      expect(told({ type: 'constraint-added', table: at('t'), constraint: notEnforced })).toBe(
+        'check constraint added as NOT ENFORCED'
+      );
+      expect(told({ type: 'constraint-removed', table: at('t'), constraint: notEnforced })).toBe(
+        'check constraint removed'
+      );
+    });
+
+    test('says NOT VALID for a constraint added, not for one removed, whose definition has it', () => {
+      const notValid = constraint('fk', 'FOREIGN KEY (p) REFERENCES p(id) NOT VALID', {
+        kind: 'foreign-key',
+        validated: false
+      });
+
+      expect(told({ type: 'constraint-added', table: at('t'), constraint: notValid })).toBe(
+        'foreign key added as NOT VALID'
+      );
+      expect(told({ type: 'constraint-removed', table: at('t'), constraint: notValid })).toBe(
+        'foreign key removed'
+      );
+    });
+
+    test('names the way each changed flag moved, not the stored fields beside it', () => {
+      const change = samePrinted(
+        ['deferrable', 'deferred', 'validated', 'columns'],
+        {},
+        { deferrable: true, deferred: true, validated: false }
+      );
+
+      expect(told(change)).toBe(
+        'unique constraint changes: it becomes deferrable; it becomes initially deferred; it becomes NOT VALID'
+      );
+    });
+
+    test.each([
+      {
+        flag: 'validated, false to true',
+        field: 'validated',
+        before: { validated: false },
+        after: {},
+        text: 'it is validated'
+      },
+      {
+        flag: 'validated, true to false',
+        field: 'validated',
+        before: {},
+        after: { validated: false },
+        text: 'it becomes NOT VALID'
+      },
+      {
+        flag: 'deferrable, false to true',
+        field: 'deferrable',
+        before: {},
+        after: { deferrable: true },
+        text: 'it becomes deferrable'
+      },
+      {
+        flag: 'deferrable, true to false',
+        field: 'deferrable',
+        before: { deferrable: true },
+        after: {},
+        text: 'it is no longer deferrable'
+      },
+      {
+        flag: 'deferred, false to true',
+        field: 'deferred',
+        before: {},
+        after: { deferred: true },
+        text: 'it becomes initially deferred'
+      },
+      {
+        flag: 'deferred, true to false',
+        field: 'deferred',
+        before: { deferred: true },
+        after: {},
+        text: 'it becomes initially immediate'
+      }
+    ] as const)('tells the flag $flag', ({ field, before, after, text }) => {
+      expect(told(samePrinted([field], before, after))).toBe(`unique constraint changes: ${text}`);
+    });
+
+    test.each(KINDS)('tells a %s by its kind, with a flag after the definition', (kind, noun) => {
+      const change: Change = {
+        type: 'constraint-changed',
+        table: at('pet'),
+        before: constraint('c', 'D', { kind }),
+        after: constraint('c', 'E', { kind, validated: false }),
+        fields: ['definition', 'validated']
+      };
+
+      expect(told(change)).toBe(
+        `${noun} changes: definition changes from D to E; it becomes NOT VALID`
+      );
+    });
+
+    test.each([
+      ['references', 'the table or column it points at is another one of the same name'],
+      ['columns', 'a column it covers is another one of the same name'],
+      ['onUpdate', 'its ON UPDATE action changes'],
+      ['onDelete', 'its ON DELETE action changes'],
+      ['match', 'its match type changes'],
+      ['check', 'its check expression changes']
+    ] as const)(
+      'names the cause of a constraint whose %s differs under the same printed definition',
+      (field, cause) => {
+        expect(told(samePrinted([field]))).toBe(`unique constraint changes: ${cause}`);
+      }
+    );
+
+    test('tells more than one stored cause in the order a constraint is written', () => {
+      expect(told(samePrinted(['references', 'columns']))).toBe(
+        'unique constraint changes: a column it covers is another one of the same name; the table or column it points at is another one of the same name'
+      );
+    });
+
+    test('tells the bare stored form when no field has a cause to name', () => {
+      expect(told(samePrinted(['definition']))).toBe(
+        'unique constraint changes: its stored form changes'
+      );
+    });
+
+    test('tells the definition and then the flag when a field that is no flag differs too', () => {
+      const change: Change = {
+        type: 'constraint-changed',
+        table: at('pet'),
+        before: constraint('c', 'UNIQUE (a)', { columns: [1] }),
+        after: constraint('c', 'UNIQUE (b) DEFERRABLE', { columns: [2], deferrable: true }),
+        fields: ['columns', 'deferrable']
+      };
+
+      expect(told(change)).toBe(
+        'unique constraint changes: definition changes from UNIQUE (a) to UNIQUE (b) DEFERRABLE; it becomes deferrable'
+      );
+    });
+
+    // The flag-only changes of a constraint whose printed definitions differ because they print
+    // the flag, each told by its flag words alone
+    test.each([
+      {
+        flag: 'validated, false to true',
+        field: 'validated',
+        before: ['FOREIGN KEY (a) REFERENCES t(id) NOT VALID', { validated: false }],
+        after: ['FOREIGN KEY (a) REFERENCES t(id)', {}],
+        text: 'it is validated'
+      },
+      {
+        flag: 'validated, true to false',
+        field: 'validated',
+        before: ['FOREIGN KEY (a) REFERENCES t(id)', {}],
+        after: ['FOREIGN KEY (a) REFERENCES t(id) NOT VALID', { validated: false }],
+        text: 'it becomes NOT VALID'
+      },
+      {
+        flag: 'deferrable, false to true',
+        field: 'deferrable',
+        before: ['UNIQUE (a)', {}],
+        after: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+        text: 'it becomes deferrable'
+      },
+      {
+        flag: 'deferrable, true to false',
+        field: 'deferrable',
+        before: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+        after: ['UNIQUE (a)', {}],
+        text: 'it is no longer deferrable'
+      },
+      {
+        flag: 'deferred, false to true',
+        field: 'deferred',
+        before: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+        after: ['UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', { deferrable: true, deferred: true }],
+        text: 'it becomes initially deferred'
+      },
+      {
+        flag: 'deferred, true to false',
+        field: 'deferred',
+        before: ['UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', { deferrable: true, deferred: true }],
+        after: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+        text: 'it becomes initially immediate'
+      }
+    ] as const)(
+      'tells the flag $flag without the definition, which only prints it',
+      ({ field, before, after, text }) => {
+        // Only the flag is a field that differs: the printed definitions differ by the flag's words
+        const change: Change = {
+          type: 'constraint-changed',
+          table: at('pet'),
+          before: constraint('c', before[0], before[1]),
+          after: constraint('c', after[0], after[1]),
+          fields: [field]
+        };
+
+        expect(told(change)).toBe(`unique constraint changes: ${text}`);
+      }
+    );
+
+    test('tells a foreign key made again to a table made again, from the diff of two snapshots', () => {
+      // A snapshot of the table `t` with a foreign key of the oid given, to the table `pointsAt`
+      const withKey = (keyOid: number, pointsAt: number): Snapshot =>
+        withTable({
+          columns: [column('clinic_id')],
+          constraints: [
+            constraint('fk', 'FOREIGN KEY (clinic_id) REFERENCES public.clinic(id)', {
+              oid: keyOid,
+              kind: 'foreign-key',
+              references: {
+                tableOid: pointsAt,
+                namespace: 'public',
+                name: 'clinic',
+                columns: [1],
+                onUpdate: 'no action',
+                onDelete: 'no action',
+                onDeleteColumns: [],
+                match: 'simple'
+              }
+            })
+          ]
+        });
+
+      expect(toldBetween(withKey(7, 50), withKey(8, 51))).toEqual([
+        'foreign key changes: the table or column it points at is another one of the same name'
+      ]);
+    });
+
+    test('tells a NOT VALID foreign key validated, from the diff of two snapshots', () => {
+      const notValid = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id) NOT VALID', {
+        oid: 7,
+        kind: 'foreign-key',
+        validated: false
+      });
+      const validated = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id)', {
+        oid: 7,
+        kind: 'foreign-key'
+      });
+
+      expect(
+        toldBetween(withTable({ constraints: [notValid] }), withTable({ constraints: [validated] }))
+      ).toEqual(['foreign key changes: it is validated']);
+    });
+
+    // The constraint `c`, from one state to another, told by the state it ends in
+    test.each([
+      {
+        name: 'a foreign key turned NOT ENFORCED',
+        before: {},
+        after: { enforced: false, validated: false },
+        text: 'it becomes NOT ENFORCED'
+      },
+      {
+        name: 'a foreign key enforced again',
+        before: { enforced: false, validated: false },
+        after: {},
+        text: 'it is enforced again'
+      },
+      {
+        name: 'a NOT ENFORCED constraint made enforced and NOT VALID',
+        before: { enforced: false, validated: false },
+        after: { validated: false },
+        text: 'it is enforced again and NOT VALID'
+      },
+      {
+        name: 'a NOT VALID constraint turned NOT ENFORCED',
+        before: { validated: false },
+        after: { enforced: false, validated: false },
+        text: 'it becomes NOT ENFORCED'
+      }
+    ])('tells $name by the state it ends in, from the diff of two snapshots', (row) => {
+      const base = { oid: 7, kind: 'foreign-key' as const };
+      const earlier = constraint('c', 'FOREIGN KEY (a) REFERENCES t(id)', {
+        ...base,
+        ...row.before
+      });
+      const later = constraint('c', 'FOREIGN KEY (a) REFERENCES t(id) NOT ENFORCED', {
+        ...base,
+        ...row.after
+      });
+
+      expect(
+        toldBetween(withTable({ constraints: [earlier] }), withTable({ constraints: [later] }))
+      ).toEqual([`foreign key changes: ${row.text}`]);
+    });
+
+    test('tells a unique constraint made again DEFERRABLE, from the diff of two snapshots', () => {
+      const plain = constraint('u', 'UNIQUE (a)', { oid: 7 });
+      const deferrable = constraint('u', 'UNIQUE (a) DEFERRABLE', { oid: 8, deferrable: true });
+
+      expect(
+        toldBetween(withTable({ constraints: [plain] }), withTable({ constraints: [deferrable] }))
+      ).toEqual(['unique constraint changes: it becomes deferrable']);
+    });
+
+    test('tells a constraint NOT VALID on one of two databases by the flag alone', () => {
+      const notValid = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id) NOT VALID', {
+        oid: 7,
+        kind: 'foreign-key',
+        validated: false
+      });
+      const validated = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id)', {
+        oid: 70,
+        kind: 'foreign-key'
+      });
+
+      expect(
+        toldBetween(
+          withTable({ constraints: [validated] }),
+          withTable({ constraints: [notValid] }),
+          false
+        )
+      ).toEqual(['foreign key changes: it becomes NOT VALID']);
+    });
+  });
+
+  describe('of an index', () => {
+    test('tells a unique index added, and one added or removed that PostgreSQL holds invalid', () => {
+      const invalid = indexOf('inv', 'CREATE UNIQUE INDEX inv', { unique: true, valid: false });
+
+      expect(
+        told({
+          type: 'index-added',
+          table: at('pet'),
+          index: indexOf('i', 'CREATE UNIQUE INDEX i', { unique: true })
+        })
+      ).toBe('unique index added');
+      expect(told({ type: 'index-added', table: at('t'), index: invalid })).toBe(
+        'unique index added as INVALID'
+      );
+      expect(told({ type: 'index-removed', table: at('t'), index: invalid })).toBe(
+        'unique index removed as INVALID'
+      );
+    });
+
+    test('tells a changed index by its validity, its stored form, or the definition and then its validity', () => {
+      const changed = (
+        before: Parameters<typeof indexOf>[2],
+        after: Parameters<typeof indexOf>[2],
+        fields: Extract<Change, { type: 'index-changed' }>['fields'],
+        definitions = ['D', 'D']
+      ): string =>
+        told({
+          type: 'index-changed',
+          table: at('pet'),
+          before: indexOf('i', definitions[0] ?? '', before),
+          after: indexOf('i', definitions[1] ?? '', after),
+          fields
+        });
+
+      expect(changed({}, { valid: false }, ['valid'])).toBe('index changes: it becomes INVALID');
+      expect(changed({}, { options: ['fillfactor=70'] }, ['options'])).toBe(
+        'index changes: its stored form changes'
+      );
+      expect(
+        changed(
+          { unique: true, valid: false },
+          { unique: true },
+          ['definition', 'valid'],
+          ['D', 'E']
+        )
+      ).toBe('unique index changes: definition changes from D to E; it becomes valid');
+    });
+
+    test('tells an index renamed and made INVALID in one migration by the flag words alone', () => {
+      const valid = indexOf('old_i', 'CREATE INDEX old_i ON public.pet USING btree (a)', {
+        oid: 7
+      });
+      const invalid = indexOf('new_i', 'CREATE INDEX new_i ON public.pet USING btree (a)', {
+        oid: 7,
+        valid: false
+      });
+
+      expect(
+        told({
+          type: 'index-changed',
+          table: at('pet'),
+          before: valid,
+          after: invalid,
+          fields: ['valid']
+        })
+      ).toBe('index changes: it becomes INVALID');
+    });
+
+    test('tells an index made again that comes back INVALID, from the diff of two snapshots', () => {
+      const valid = indexOf('i', 'CREATE INDEX i ON public.t USING btree (a)', { oid: 7 });
+      const invalid = indexOf('i', 'CREATE INDEX i ON public.t USING btree (a)', {
+        oid: 8,
+        valid: false
+      });
+
+      expect(
+        toldBetween(withTable({ indexes: [valid] }), withTable({ indexes: [invalid] }))
+      ).toEqual(['index changes: it becomes INVALID']);
+    });
+
+    test('tells a kept index that goes INVALID, from the diff of two snapshots', () => {
+      const valid = indexOf('i', 'CREATE INDEX i ON public.t USING btree (a)', { oid: 7 });
+      const invalid = indexOf('i', 'CREATE INDEX i ON public.t USING btree (a)', {
+        oid: 7,
+        valid: false
+      });
+
+      expect(
+        toldBetween(withTable({ indexes: [valid] }), withTable({ indexes: [invalid] }))
+      ).toEqual(['index changes: it becomes INVALID']);
+    });
+  });
+
+  describe('of a rename and a change together', () => {
+    // A change made after a rename holds the earlier name in `before`; the parts name the object
+    // by the later name in `after`
+    test('names a renamed and changed constraint or index by its later name', () => {
+      const changes = diffSnapshots(
+        withTable({
+          constraints: [constraint('old_u', 'UNIQUE (a)', { oid: 7 })],
+          indexes: [indexOf('old_i', 'D', { oid: 8 })]
+        }),
+        withTable({
+          constraints: [constraint('new_u', 'UNIQUE (a)', { oid: 7, deferrable: true })],
+          indexes: [indexOf('new_i', 'D', { oid: 8, valid: false })]
+        }),
+        { sameDatabase: true }
+      );
+
+      expect(changes.map((change) => [changeParts(change).object, told(change)])).toEqual([
+        ['new_u', 'constraint renamed from old_u'],
+        ['new_u', 'unique constraint changes: it becomes deferrable'],
+        ['new_i', 'index renamed from old_i'],
+        ['new_i', 'index changes: it becomes INVALID']
+      ]);
+    });
+
+    test('names a changed constraint and index by the later name, given the earlier one first', () => {
+      const constraintChanged: Change = {
+        type: 'constraint-changed',
+        table: at('pet'),
+        before: constraint('old', 'D'),
+        after: constraint('new', 'D', { deferrable: true }),
+        fields: ['deferrable']
+      };
+      const indexChanged: Change = {
+        type: 'index-changed',
+        table: at('pet'),
+        before: indexOf('old', 'D'),
+        after: indexOf('new', 'D', { valid: false }),
+        fields: ['valid']
+      };
+
+      expect(changeParts(constraintChanged).object).toBe('new');
+      expect(changeParts(indexChanged).object).toBe('new');
+    });
+  });
+
+  describe('with a hostile name', () => {
+    test('keeps what a team wrote in a code span for the comment, and the group and object plain', () => {
+      const status = enumAt(HOSTILE);
+      const changes: Change[] = [
+        { type: 'enum-added', enumType: status, labels: [HOSTILE] },
+        { type: 'enum-label-removed', enumType: status, label: HOSTILE, index: 0 },
+        {
+          type: 'constraint-renamed',
+          table: at(HOSTILE),
+          oid: 1,
+          before: HOSTILE,
+          after: HOSTILE
+        },
+        {
+          type: 'constraint-added',
+          table: at(HOSTILE),
+          constraint: constraint(HOSTILE, HOSTILE)
+        },
+        {
+          type: 'constraint-made-again',
+          table: at(HOSTILE),
+          before: constraint(HOSTILE, HOSTILE),
+          after: constraint(HOSTILE, HOSTILE, { oid: 2 })
+        },
+        { type: 'index-added', table: at(HOSTILE), index: indexOf(HOSTILE, HOSTILE) },
+        {
+          type: 'constraint-changed',
+          table: at(HOSTILE),
+          before: constraint(HOSTILE, HOSTILE),
+          after: constraint(HOSTILE, `${HOSTILE}x`, { deferrable: true }),
+          fields: ['definition', 'deferrable']
+        },
+        {
+          type: 'index-changed',
+          table: at(HOSTILE),
+          before: indexOf(HOSTILE, HOSTILE),
+          after: indexOf(HOSTILE, `${HOSTILE}x`, { valid: false }),
+          fields: ['definition', 'valid']
+        }
+      ];
+
+      const shown = changes.map((change) => changeParts(change, CODE_MARKS));
+
+      expect(shown.map((parts) => parts.text)).toEqual([
+        `added with ${SPAN}`,
+        'label removed',
+        `constraint renamed from ${SPAN}`,
+        'unique constraint added',
+        'unique constraint made again, the same rule',
+        'index added',
+        `unique constraint changes: definition changes from ${SPAN} to ${SPAN_X}; it becomes deferrable`,
+        `index changes: definition changes from ${SPAN} to ${SPAN_X}; it becomes INVALID`
+      ]);
+      expect(shown.map((parts) => parts.group.name)).toEqual(Array(8).fill(HOSTILE));
+      expect(shown.map((parts) => parts.object)).toEqual([
+        null,
+        HOSTILE,
+        HOSTILE,
+        HOSTILE,
+        HOSTILE,
+        HOSTILE,
+        HOSTILE,
+        HOSTILE
+      ]);
+    });
+
+    test('keeps the earlier name of a constraint dropped and added again in a code span', () => {
+      const change: Change = {
+        type: 'constraint-made-again',
+        table: at('t'),
+        before: constraint(HOSTILE, 'D'),
+        after: constraint('new', 'D', { oid: 2 })
+      };
+
+      expect(changeParts(change, CODE_MARKS).text).toBe(
+        `unique constraint dropped and added again, the same rule (it was ${SPAN})`
+      );
     });
   });
 });
