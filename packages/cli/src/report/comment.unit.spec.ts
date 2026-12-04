@@ -85,7 +85,8 @@ const OWN_LINES = [
   /^<summary>What was checked: \d+ of \d+ schemas?, on PostgreSQL [\d.]+<\/summary>$/,
   /^#### \d+ (schemas?|tables?) (compared|not compared|not found)$/,
   /^#### \d+ references? into schemas not compared$/,
-  /^#### (Checked|Not checked|How it was run)$/
+  /^#### (Checked|Not checked|How it was run)$/,
+  /^<a name="bfloo-not-checked"><\/a>$/
 ];
 
 // A finding with its table, schema, column and every text fact replaced by the given text
@@ -154,6 +155,8 @@ const CHECKED_AND_RUN = [
   '- constraints',
   '- indexes',
   '- enum types',
+  '',
+  '<a name="bfloo-not-checked"></a>',
   '',
   '#### Not checked',
   '',
@@ -516,7 +519,7 @@ describe('commentOf', () => {
         '<!-- bfloo:review -->',
         banner('passed', 'bfloo review passed'),
         '',
-        '**Passed:** no change to the tables, columns, constraints, indexes and enum types compared.',
+        '**Passed:** no change to the tables, columns, constraints, indexes and enum types compared. [What it does not check](#user-content-bfloo-not-checked)',
         '',
         compared(
           '[`step-2`](https://github.com/bfloo-crew/bfloo/tree/step-2)',

@@ -5,7 +5,8 @@
 // `showFile`: a file's text at a commit, and its absence told from a failure; and
 // `differsFromCommit`: whether a file of the working folder differs from a commit's; and
 // `submodulesAt`: the submodules a commit's tree holds (as of 2026-11-30); and `filesAt`: the paths
-// of every file a commit's tree holds (as of 2026-12-04)
+// of every file a commit's tree holds (as of 2026-12-04); and `changedPaths`: the paths that differ
+// between two commits (as of 2026-12-04)
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,7 @@ import { join } from 'node:path';
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
 import {
+  changedPaths,
   commitOf,
   currentBranchOf,
   differsFromCommit,
@@ -618,5 +620,160 @@ describe('filesAt', () => {
     const { repo, commit } = committedWith({ 'a.txt': 'a' });
 
     expect(filesAt(repo, commit, { PATH: tempFolder() })).toBeUndefined();
+  });
+});
+
+describe('changedPaths', () => {
+  // A repository whose first commit holds the `before` files and whose second writes the `after`
+  // ones, a `null` removing the file: the repository, and its two commits' hashes
+  function twoCommits(
+    before: Readonly<Record<string, string>>,
+    after: Readonly<Record<string, string | null>>
+  ) {
+    const repo = repoWith(before);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'one');
+    for (const [path, text] of Object.entries(after)) {
+      if (text === null) rmSync(join(repo, path));
+      else {
+        mkdirSync(join(repo, path, '..'), { recursive: true });
+        writeFileSync(join(repo, path), text);
+      }
+    }
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'two');
+    return {
+      repo,
+      base: commitOf(repo, 'main~1', gitEnvironment()) ?? '',
+      head: commitOf(repo, 'main', gitEnvironment()) ?? ''
+    };
+  }
+
+  test('lists a file added, one changed and one removed', () => {
+    const { repo, base, head } = twoCommits(
+      { 'keep.txt': 'k', 'edit.sql': 'a', 'gone.sql': 'g' },
+      { 'edit.sql': 'b', 'gone.sql': null, 'new.sql': 'n' }
+    );
+
+    expect(changedPaths(repo, base, head, gitEnvironment())?.sort()).toEqual([
+      'edit.sql',
+      'gone.sql',
+      'new.sql'
+    ]);
+  });
+
+  test('lists a file that moved by both its paths', () => {
+    const { repo, base, head } = twoCommits(
+      { 'old/0001.sql': 'same text, long enough for git to see a rename\n' },
+      {
+        'old/0001.sql': null,
+        'db/migrations/0001.sql': 'same text, long enough for git to see a rename\n'
+      }
+    );
+
+    expect(changedPaths(repo, base, head, gitEnvironment())?.sort()).toEqual([
+      'db/migrations/0001.sql',
+      'old/0001.sql'
+    ]);
+  });
+
+  test('keeps a path with a space, a quote or a non-ASCII letter as it is', () => {
+    const { repo, base, head } = twoCommits({ 'a.txt': 'a' }, { 'my "dir"/ü file.sql': 'x' });
+
+    expect(changedPaths(repo, base, head, gitEnvironment())).toEqual(['my "dir"/ü file.sql']);
+  });
+
+  test('lists the paths from the root when asked from a subfolder', () => {
+    const { repo, base, head } = twoCommits({ 'src/a.txt': 'a' }, { 'db/migrations/1.sql': 'x' });
+
+    expect(changedPaths(join(repo, 'src'), base, head, gitEnvironment())).toEqual([
+      'db/migrations/1.sql'
+    ]);
+  });
+
+  test('lists what a merge brought, compared with its first parent', () => {
+    const repo = repoWith({ 'a.txt': 'a' });
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'one');
+    git(repo, 'switch', '-q', '-c', 'side');
+    writeFileSync(join(repo, 'side.sql'), 'x');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'side');
+    git(repo, 'switch', '-q', 'main');
+    writeFileSync(join(repo, 'main.txt'), 'm');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'main');
+    git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'side');
+
+    expect(changedPaths(repo, 'main^1', 'main', gitEnvironment())).toEqual(['side.sql']);
+  });
+
+  test.each([
+    { key: 'diff.relative', value: 'true' },
+    { key: 'diff.renames', value: 'copies' },
+    { key: 'diff.noprefix', value: 'true' },
+    { key: 'diff.ignoreSubmodules', value: 'all' },
+    { key: 'core.quotePath', value: 'true' }
+  ])('says the same with $key set to $value, asked from a subfolder', ({ key, value }) => {
+    const { repo, base, head } = twoCommits(
+      { 'sub/a.sql': 'text of a, long enough for git to see a rename\n' },
+      { 'sub/a.sql': null, 'ü/b.sql': 'text of a, long enough for git to see a rename\n' }
+    );
+    git(repo, 'config', key, value);
+
+    expect(changedPaths(join(repo, 'sub'), base, head, gitEnvironment())?.sort()).toEqual([
+      'sub/a.sql',
+      'ü/b.sql'
+    ]);
+  });
+
+  test('lists a submodule whose commit moved, though the person’s settings ignore submodules', () => {
+    const repo = createRepo();
+    git(repo, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},lib`);
+    git(repo, 'commit', '-q', '-m', 'one');
+    git(repo, 'update-index', '--cacheinfo', `160000,${'2'.repeat(40)},lib`);
+    git(repo, 'commit', '-q', '-m', 'two');
+    git(repo, 'config', 'diff.ignoreSubmodules', 'all');
+
+    expect(changedPaths(repo, 'main~1', 'main', gitEnvironment())).toEqual(['lib']);
+  });
+
+  test('lists a submodule whose commit moved, though .gitmodules says to ignore it', () => {
+    const repo = repoWith({
+      '.gitmodules': '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n'
+    });
+    git(repo, 'add', '.gitmodules');
+    git(repo, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},lib`);
+    git(repo, 'commit', '-q', '-m', 'one');
+    git(repo, 'update-index', '--cacheinfo', `160000,${'2'.repeat(40)},lib`);
+    git(repo, 'commit', '-q', '-m', 'two');
+
+    expect(changedPaths(repo, 'main~1', 'main', gitEnvironment())).toEqual(['lib']);
+  });
+
+  test('gives an empty list for two commits of the same tree', () => {
+    const repo = repoWith({ 'a.txt': 'a' });
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'one');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'two');
+
+    expect(changedPaths(repo, 'main~1', 'main', gitEnvironment())).toEqual([]);
+  });
+
+  test('gives nothing outside a repository, for a commit it lacks or reads as an option', () => {
+    const { repo, base, head } = twoCommits({ 'a.txt': 'a' }, { 'b.txt': 'b' });
+    const nowhere = 'a'.repeat(40);
+
+    expect(changedPaths(tempFolder(), base, head, gitEnvironment())).toBeUndefined();
+    expect(changedPaths(repo, nowhere, head, gitEnvironment())).toBeUndefined();
+    expect(changedPaths(repo, base, nowhere, gitEnvironment())).toBeUndefined();
+    expect(changedPaths(repo, '--all', head, gitEnvironment())).toBeUndefined();
+    expect(changedPaths(repo, base, '--all', gitEnvironment())).toBeUndefined();
+  });
+
+  test('gives nothing when git is not on the PATH', () => {
+    const { repo, base, head } = twoCommits({ 'a.txt': 'a' }, { 'b.txt': 'b' });
+
+    expect(changedPaths(repo, base, head, { PATH: tempFolder() })).toBeUndefined();
   });
 });

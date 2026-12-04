@@ -1,8 +1,10 @@
 // How a run was made, as the record's `run` says it (as of 2026-11-30): where the PostgreSQL major
 // came from, the image the throwaway was started from, whether the database was started or given,
-// and the submodules whose commit moved. Built once for `bfloo review` and `bfloo gate`
+// the submodules whose commit moved, and whether a migration file changed (as of 2026-12-04).
+// Built once for `bfloo review` and `bfloo gate`
 
 import type { MajorFrom, RecordRun } from '../review/types.ts';
+import { migrationFilesChanged } from './migration-files.ts';
 import type { ReplayedOn } from './replaying.ts';
 import { submodulesMoved } from './submodules.ts';
 import type { ReplayExpectation } from './types.ts';
@@ -36,8 +38,8 @@ export function majorFromOf(expected: ReplayExpectation): MajorFrom {
 
 /**
  * Builds the record's `run`: where the major came from, the image the replay started the
- * throwaway from and whether it started one, and the submodules that moved between the replay's
- * two commits.
+ * throwaway from and whether it started one, the submodules that moved between the replay's two
+ * commits, and whether a migration file changed between them.
  *
  * @param input - What the run has.
  * @param input.expected - What the replay was told of the major.
@@ -62,6 +64,7 @@ export function runOf(input: {
     majorFrom: majorFromOf(input.expected),
     image: input.replayed.image,
     database: input.replayed.image === null ? 'given' : 'started',
-    submodulesMoved: submodulesMoved(input.root, input.base, input.head, input.shell)
+    submodulesMoved: submodulesMoved(input.root, input.base, input.head, input.shell),
+    migrationFilesChanged: migrationFilesChanged(input.root, input.base, input.head, input.shell)
   };
 }

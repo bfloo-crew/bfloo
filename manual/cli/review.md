@@ -656,6 +656,8 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 - indexes
 - enum types
 
+<a name="bfloo-not-checked"></a>
+
 #### Not checked
 
 - views
@@ -697,12 +699,17 @@ Its parts, in order:
   ```text
   **Failed:** 4 dangers block this pull request.
   **Passed:** nothing destructive or risky found in tables, columns, constraints, indexes and enum types.
-  **Passed:** no change to the tables, columns, constraints, indexes and enum types compared.
+  **Passed:** no change to the tables, columns, constraints, indexes and enum types compared. [What it does not check](#user-content-bfloo-not-checked)
   **Passed:** no dangers in tables, columns, constraints, indexes and enum types; 2 warnings and 1 note to read.
   **Passed:** 1 danger accepted by `bfloo/accepted-dangers.yaml`. Approve this pull request only if its reason holds.
   **Passed:** 1 danger accepted by an entry from before this pull request. Check that its reason still holds.
   **Passed:** 2 dangers accepted, 1 of them by an entry from before this pull request. Approve it only if each reason holds.
   ```
+
+  The pass with no change ends with a link, `What it does not check`, that opens the closed
+  dropdown at its `Not checked` list (it points at an anchor written before that list, which
+  GitHub prefixes with `user-content-`). The [GitHub Action](github-action.md#when-it-comments)
+  posts this comment only when a migration file changed or something else is worth saying.
 
   A failure counts the dangers no entry accepts (`1 danger blocks`, in the singular). A pass with
   warnings or notes names only the kinds there are. The five kinds are what a snapshot reads
@@ -1047,7 +1054,8 @@ that drops one column, formatted here for reading:
       "from": "pinned"
     },
     "database": "started",
-    "submodules_moved": []
+    "submodules_moved": [],
+    "migration_files_changed": true
   },
   "schemas": {
     "compared": ["public"],
@@ -1149,7 +1157,7 @@ that drops one column, formatted here for reading:
 | `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`) and `submodules_moved`, the git submodules whose commit moved ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                                                                                    |
+| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`), `submodules_moved`, the git submodules whose commit moved, and `migration_files_changed`, whether a migration file changed ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                      |
 | `schemas`        | The schemas the run compared and did not: `compared`, the config's listed schemas that the base's or the head's database has; `not_compared`, every other schema they have; `not_found`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                               |
 | `references`     | The references into schemas not compared: the head's, each with its `target`, `from`, `kind` and, in a review, `added` ([JSON output](json.md#the-references-into-schemas-not-compared)).                                                                                                                                                                                                                                                                                                                                                               |
 | `changes`        | Every change between the two structures, each with a `type`, what it is about and the `sql` that makes it ([JSON output](json.md#the-sql-of-a-change)).                                                                                                                                                                                                                                                                                                                                                                                                 |

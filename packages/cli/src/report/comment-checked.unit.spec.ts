@@ -50,6 +50,8 @@ const CHECKED = [
   '- indexes',
   '- enum types',
   '',
+  '<a name="bfloo-not-checked"></a>',
+  '',
   '#### Not checked',
   '',
   '- views',
@@ -98,6 +100,17 @@ describe('checkedFold', () => {
     expect(lines[1]).toBe(
       '<summary>What was checked: 1 of 2 schemas, on PostgreSQL 18.7</summary>'
     );
+  });
+
+  test('puts the anchor the verdict links to on a line of its own, a blank line after it, then the title', () => {
+    const lines = checkedFold(recordFor(), BARE, { schemas: 0, tables: 0 });
+    const at = lines.indexOf('<a name="bfloo-not-checked"></a>');
+
+    expect(lines.slice(at, at + 3)).toEqual([
+      '<a name="bfloo-not-checked"></a>',
+      '',
+      '#### Not checked'
+    ]);
   });
 
   test('says schema for one', () => {

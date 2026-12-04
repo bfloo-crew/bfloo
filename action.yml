@@ -53,8 +53,10 @@ inputs:
     default: ${{ github.workspace }}
   comment:
     description: >-
-      `true` to post the review as a comment on the pull request, or update the one it posted
-      before. Any other value posts nothing; the job summary is always written.
+      `true` to post the review as a comment on the pull request when there is something to say
+      (a migration file changed, or a finding, a change or a warning to show), and to update the
+      one it posted before, whatever it says now. A review with nothing to say posts no new
+      comment. Any other value posts nothing; the job summary is always written.
     required: false
     default: 'true'
   engine-image:
@@ -369,6 +371,8 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         COMMENT_FILE: ${{ steps.review.outputs.comment }}
+        RECORD_FILE: ${{ steps.review.outputs.record }}
+        EXIT_CODE: ${{ steps.review.outputs.exit-code }}
         EVENT_NAME: ${{ github.event_name }}
         REPOSITORY: ${{ github.repository }}
         HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
@@ -404,7 +408,25 @@ runs:
           exit 0
         fi
 
-        # 4. Updated if there is one, else created, and said as posted, which the last step reads
+        # 4. Nothing to say, and no earlier comment to bring up to date: no new comment, so a pull
+        # request that changes nothing the review compares gets none (the check and the job
+        # summary are there all the same), and the output `skipped` tells the last step. Nothing
+        # to say means the review ran (exit code 0) and its record reads exactly: passed, no
+        # change, no finding, no new reference into a schema not compared, no listed schema
+        # missing, no submodule moved and no migration file touched. `jq -e` is true only when each
+        # field is there with that value, so a record that is missing, unreadable, cut or of
+        # another form never counts
+        if [ -z "$existing" ] && [ "${EXIT_CODE:-}" = 0 ] && [ -n "$RECORD_FILE" ] && [ -s "$RECORD_FILE" ] \
+          && jq -e '.outcome == "passed" and .changes == [] and .findings == []
+            and all(.references[]; .added == false)
+            and .schemas.not_found == [] and .run.submodules_moved == []
+            and .run.migration_files_changed == false' "$RECORD_FILE" > /dev/null 2>&1; then
+          echo "The review has nothing to say, so no comment is posted. The review is in the job summary."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # 5. Updated if there is one, else created, and said as posted, which the last step reads
         # to leave an earlier comment alone. A refusal (a read-only token) is a warning: the
         # check's verdict is the exit code, not the comment
         if [ -n "$existing" ]; then
@@ -446,6 +468,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         POSTED: ${{ steps.comment.outputs.posted }}
+        SKIPPED: ${{ steps.comment.outputs.skipped }}
         COMMENT_FILE: ${{ steps.review.outputs.comment }}
         BUN_VERSION_OUTCOME: ${{ steps.bun-version.outcome }}
         SETUP_BUN_OUTCOME: ${{ steps.setup-bun.outcome }}
@@ -463,6 +486,10 @@ runs:
         # not be posted (a token that can't write fails the same here)
         if [ "$POSTED" = true ]; then
           echo "This run posted its comment: no earlier comment is left to replace."
+          exit 0
+        fi
+        if [ "$SKIPPED" = true ]; then
+          echo "This run had nothing to say and posted no comment: no earlier comment is left to replace."
           exit 0
         fi
         if [ -n "$COMMENT_FILE" ] && [ -s "$COMMENT_FILE" ]; then

@@ -265,6 +265,13 @@ export interface RecordRun {
    * `submodules` says only whether a `.gitmodules` file is there.
    */
   submodulesMoved: string[];
+  /**
+   * Whether a migration file (by its path, `isMigrationFile`) was added, changed, removed or moved
+   * between the base and the head, the two commits the run replayed (as of 2026-12-04): `true`
+   * when one was, and `true` when git can't say, so that the Action stays silent only when it is
+   * sure.
+   */
+  migrationFilesChanged: boolean;
 }
 
 /**

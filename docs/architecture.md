@@ -379,10 +379,14 @@ this list: a change that adds, moves or removes a file updates it.
   `constants.ts`; and `areFirstMigrations`: whether the start commit holds none and the head holds
   some, read from the two trees through `lib/git.ts`'s `filesAt`; `replaying.ts` asks it only for
   a command that failed at the start commit with an exit code, and the error then says the start
-  commit may have none to run yet and links the manual's section on it, as of 2026-12-04),
+  commit may have none to run yet and links the manual's section on it, as of 2026-12-04; and
+  `migrationFilesChanged`: whether a migration file was added, changed, removed or moved between the
+  two commits, read from the paths that differ through `lib/git.ts`'s `changedPaths`, and `true`
+  when git can't say, so that the Action stays silent only when it is sure, as of 2026-12-04),
   `run-facts.ts` (`runOf`, how a run was made, the record's `run`: `majorFromOf` says where the
-  major came from, with the image the replay started, whether the database was started or given and
-  the submodules moved; both commands use it, as of 2026-11-30), `throwaway-version.ts` (pure:
+  major came from, with the image the replay started, whether the database was started or given,
+  the submodules moved and whether a migration file changed; both commands use it, as of
+  2026-12-04), `throwaway-version.ts` (pure:
   the throwaway on another
   major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
   environment's name, the option, the config's key with the databases that say it, or the default,
@@ -601,14 +605,17 @@ this list: a change that adds, moves or removes a file updates it.
   once it has found the two commits, and the Action writes the same form for what is before),
   `comment-checked.ts` (the last dropdown, `What was checked`, a part for each count with its
   title and one name a line, the lists of schemas and tables not compared cut to their first
-  names) and `comment-run.ts` (its last part, "How it was run": the version and where its major
-  came from, the image and its digest or the database given, the schemas, the two commits and the
-  CLI's version), `comment-images.ts` (a banner as a `<picture>` of a narrow and a wide file
+  names, and an anchor before "Not checked", `NOT_CHECKED_ANCHOR` in `constants.ts`, which the
+  verdict's sentence for a pass with no change links to, as of 2026-12-04) and `comment-run.ts`
+  (its last part, "How it was run": the version and where its major came from, the image and its
+  digest or the database given, the schemas, the two commits and the CLI's version),
+  `comment-images.ts` (a banner as a `<picture>` of a narrow and a wide file
   and a small icon as a `<picture>`, from the table of images), `comment-verdict.ts` (which
   banner a record gets, `commentVerdict`, and the sentence under it, `verdictMarkdown`: a failure,
   the three cases of dangers accepted, a pass with warnings or notes, a pass with changes and
-  none), `comment-compared.ts` (the compared line from the branches the run was given and the
-  repository's address, `ComparedNames`; the shape of an address it links from,
+  none, which links to the anchor of "Not checked"), `comment-compared.ts` (the compared line from
+  the branches the run was given and the repository's address, `ComparedNames`; the shape of an
+  address it links from,
   `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for a listed schema no migration makes
   and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
   finding or a change as one item's sentence, in `finding-parts.ts`'s and `change-parts.ts`'s
