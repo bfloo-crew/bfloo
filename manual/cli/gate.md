@@ -1002,7 +1002,7 @@ here for reading:
         "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
         "unique": false
       },
-      "sentence": "Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.",
+      "sentence": "Index `users_email_idx` on `users` is added: if it is not built CONCURRENTLY, writes to `users` wait until it is done.",
       "docs": "https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#index-added",
       "accepted": null
     }
@@ -1099,7 +1099,7 @@ bfloo gate · blocked · 1 danger is not accepted
 
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
 
@@ -1220,7 +1220,7 @@ bfloo gate · passed · 1 danger accepted
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
@@ -1253,7 +1253,7 @@ bfloo gate · passed · 1 danger accepted
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
@@ -1286,7 +1286,7 @@ bfloo gate · passed · 1 danger accepted earlier
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
   │                      the entry was already deployed: check that its reason still holds
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
@@ -1329,7 +1329,7 @@ bfloo gate · blocked · production has drifted from what main deploys
   Findings
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main 7ecf845, give the commit deployed there with --deployed.
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md

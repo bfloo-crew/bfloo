@@ -414,7 +414,7 @@ describe('commentOf', () => {
         '',
         '#### Changes to `trading` schema',
         '',
-        `1. Index **\`fills_order_id_idx\`** on \`fills\` added: writes to \`fills\` wait while it is built, unless it is built CONCURRENTLY. ${chip('index-added')}`,
+        `1. Index **\`fills_order_id_idx\`** on \`fills\` added: if it is not built CONCURRENTLY, writes to \`fills\` wait until it is done. ${chip('index-added')}`,
         '',
         '---',
         '',

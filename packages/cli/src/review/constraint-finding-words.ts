@@ -35,9 +35,9 @@ export function addedEffect(finding: ConstraintFinding, marks: Marks = CODE_MARK
   const table = marks.table(finding.table);
   switch (fact(finding, 'kind')) {
     case 'primary-key':
-      return `the migration fails if a row holds NULL or two rows share a value. Reads and writes of ${table} wait while its index is built (unless built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).`;
+      return `the migration fails if a row holds NULL or two rows share a value. Reads and writes of ${table} wait while its index is built (if not built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).`;
     case 'unique':
-      return `the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built.`;
+      return `the migration fails if two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of ${table} wait until its index is built.`;
     case 'foreign-key':
       return `the migration fails if a row points at no row of ${marks.table(referencedOf(finding))}. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked.`;
     case 'check':
@@ -64,7 +64,7 @@ export function onNewColumnsEffect(finding: ConstraintFinding, marks: Marks = CO
   if (fact(finding, 'kind') === 'foreign-key') {
     return `a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while ${table} is scanned.`;
   }
-  return `two rows can share a value only if the migration fills them first. Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built.`;
+  return `two rows can share a value only if the migration fills them first. If it was not added from an index built CONCURRENTLY, reads and writes of ${table} wait until its index is built.`;
 }
 
 // The sentence of a constraint made again as the same rule: the migration cannot fail on a row,
@@ -129,7 +129,7 @@ export function madeAgainRenamedWait(
     case 'exclusion':
       return `Reads and writes of ${table} wait while its index is built again.`;
     default:
-      return `Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built again.`;
+      return `If it was not added from an index built CONCURRENTLY, reads and writes of ${table} wait until its index is built again.`;
   }
 }
 

@@ -5,7 +5,7 @@
 
 import type { IndexFinding, IndexFindingCode } from '../findings/types.ts';
 import type { Marks } from '../review/finding-marks.ts';
-import { replacedRest } from '../review/index-finding-words.ts';
+import { builtEffect, replacedRest } from '../review/index-finding-words.ts';
 import { unstopped } from './plain-marks.ts';
 
 // What an index replaced says: its kind, and what happens to it
@@ -19,9 +19,9 @@ function replacedPredicate(finding: IndexFinding, marks: Marks): string {
 const INDEX_PREDICATES: Record<IndexFindingCode, (finding: IndexFinding, marks: Marks) => string> =
   {
     'unique-index-added': (finding, marks) =>
-      `unique index added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to ${marks.table(finding.table)} wait while it is built`,
+      `unique index added: the migration fails if two rows share a value. ${builtEffect(marks.table(finding.table), true)}`,
     'index-added': (finding, marks) =>
-      `${finding.facts.unique === true ? 'unique index' : 'index'} added: writes to ${marks.table(finding.table)} wait while it is built, unless it is built CONCURRENTLY`,
+      `${finding.facts.unique === true ? 'unique index' : 'index'} added: ${builtEffect(marks.table(finding.table))}`,
     'index-invalid': () =>
       "index is INVALID: queries do not use it. If a CONCURRENTLY build failed, drop it and build it again; if it is a partitioned table's ON ONLY index, attach an index for every partition",
     'unique-index-removed': () =>
@@ -36,8 +36,8 @@ const INDEX_PREDICATES: Record<IndexFindingCode, (finding: IndexFinding, marks: 
  * @param finding - The finding.
  * @param marks - How the table and the definitions in it are shown: plain for the terminal's tree,
  * in code spans for the comment.
- * @returns The predicate, such as `index added: writes to users wait while it is built, unless it
- * is built CONCURRENTLY`, without the index's name or a closing stop.
+ * @returns The predicate, such as `index added: if it is not built CONCURRENTLY, writes to users
+ * wait until it is done`, without the index's name or a closing stop.
  */
 export function indexPredicate(finding: IndexFinding, marks: Marks): string {
   return INDEX_PREDICATES[finding.code](finding, marks);

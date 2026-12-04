@@ -543,7 +543,7 @@ describe('findingEntries with the comment’s marks', () => {
     );
     expect(coded.map(({ text }) => text)).toEqual([
       ['renamed from `users`: code that still uses the old name fails'],
-      ['index added: writes to `users` wait while it is built, unless it is built CONCURRENTLY']
+      ['index added: if it is not built CONCURRENTLY, writes to `users` wait until it is done']
     ]);
   });
 });

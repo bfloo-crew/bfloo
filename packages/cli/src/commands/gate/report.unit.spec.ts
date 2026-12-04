@@ -1391,10 +1391,10 @@ describe('renderGate: on a terminal', () => {
 
     expect(lines).toContain('  users');
     expect(lines).toContain(
-      '  └─ • users_email_idx   index added: writes to users wait while it is built,'
+      '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to'
     );
     expect(lines).toContain(
-      '                         unless it is built CONCURRENTLY             index-added'
+      '                         users wait until it is done                 index-added'
     );
   });
 

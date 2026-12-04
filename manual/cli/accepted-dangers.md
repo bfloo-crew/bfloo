@@ -142,7 +142,7 @@ bfloo review · failed · 1 danger blocks this pull request
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   │                      bfloo/accepted-dangers.yaml:5 accepts this for the database analytics; this run named no database (--db)
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.
 
@@ -192,7 +192,7 @@ bfloo review · passed · 1 danger accepted
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
@@ -220,7 +220,7 @@ bfloo gate · passed · 1 danger accepted
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
@@ -290,7 +290,7 @@ bfloo review · failed · 1 danger blocks this pull request
 
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.
 
@@ -345,7 +345,7 @@ bfloo review · failed · 1 danger blocks this pull request
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   │                      bfloo/accepted-dangers.yaml:5 names 'nikname': did you mean nickname?
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.
 
@@ -434,7 +434,7 @@ bfloo review · passed · 1 danger accepted earlier
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
   │                      the entry is older than this pull request: check that its reason still holds
-  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
 
