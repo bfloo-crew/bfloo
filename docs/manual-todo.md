@@ -48,6 +48,8 @@ and the item leaves this list.
 ## Migrate commands (`migrate-command.md`)
 
 - Prisma 8 and Drizzle 1.0, once the CLI is tried with them.
+- A quick start for Rails and for Django, each run as written, with a workflow in this repository
+  that runs every quick start.
 - Examples for more tools (Flyway, Liquibase, Knex, Kysely, goose, Alembic, Sequelize), whose
   bookkeeping tables the CLI already leaves out.
 

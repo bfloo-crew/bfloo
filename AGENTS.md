@@ -159,14 +159,16 @@ notes are made from).
   factory's members.
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
 - The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
-  `how-it-works.md`, a page for each command (`init.md`, `env.md`, `ping.md`, `review.md`,
-  `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md`,
-  `migrate-command.md` and `versioning.md` (what a `0.x` release keeps). Every page is for users,
-  not contributors: `docs/` is for the people who work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
-  JSON field, a finding, the config, the Action) changes its page in the same commit. A page says
-  what is true today and holds no plan or TODO: what the manual is planned to gain is listed in
-  `docs/manual-todo.md`, and an item leaves it in the commit that does it. Every CLI
-  message about the config links to `config.md`, and each finding links to its section of
+  a quick start for each migration tool it was run with (`quick-start-drizzle.md`,
+  `quick-start-prisma.md`, `quick-start-dbmate.md`), `how-it-works.md`, a page for each command
+  (`init.md`, `env.md`, `ping.md`, `review.md`, `gate.md`), `config.md`, `github-action.md`,
+  `findings.md`, `accepted-dangers.md`, `exit-codes.md`, `json.md`, `migrate-command.md` and
+  `versioning.md` (what a `0.x` release keeps). Every page is for users, not contributors: `docs/`
+  is for the people who work on the code. A change to what a user sees (an option, a message's
+  meaning, an exit code, a JSON field, a finding, the config, the Action) changes its page in the
+  same commit. A page says what is true today and holds no plan or TODO: what the manual is planned
+  to gain is listed in `docs/manual-todo.md`, and an item leaves it in the commit that does it.
+  Every CLI message about the config links to `config.md`, and each finding links to its section of
   `findings.md`. Specs hold the manual to the code: a command page's options against its help
   (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
   (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes
@@ -180,7 +182,12 @@ notes are made from).
   the error for that case against the page's headings
   (`pipeline/first-migrations-docs.unit.spec.ts`), and every action in an example's `yaml`
   against the pin the repository's workflows give it (`packages/verify`,
-  `manual-workflows.integration.spec.ts`). What `versioning.md` says a `0.x` release keeps (the
+  `manual-workflows.integration.spec.ts`), and each quick start against the others' headings, the
+  config and the options the CLI reads, the tool's command in `migrate-command.md`, the Action's
+  inputs, the workflow and deploy job of `github-action.md` and `gate.md`, the tag and the secret
+  the job names, and the CLI's list of bookkeeping tables (`packages/verify`,
+  `quick-start.integration.spec.ts`; a new tool's page adds a row to the table in
+  `quick-start.ts`). What `versioning.md` says a `0.x` release keeps (the
   exit codes, the Action's inputs and outputs, the JSON record's fields) is a committed list,
   `packages/verify/src/kept-surface-list.ts`, which `kept-surface.integration.spec.ts` holds to the
   code: a name the code adds goes on the list, and a name the list has that the code lacks needs

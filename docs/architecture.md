@@ -102,6 +102,13 @@ the migrate command page shows for a base with no migrations yet, read from the 
 its forms; `manual-workflows.integration.spec.ts` holds every action
 in a page's `yaml` blocks to the pin the repository's workflows give it (`manual-workflows.ts`,
 `manual-workflows.unit.spec.ts`), so a bump of a pin is followed in the pages in the same change;
+`quick-start.integration.spec.ts` holds each `quick-start-<tool>.md` to the others' headings, to
+the config and the options the CLI reads, to the tool's command in `migrate-command.md`, to the
+Action's inputs, to the workflow and the deploy job that `github-action.md` and `gate.md` show, to
+the tag and the secret that job names, and to the CLI's list of bookkeeping tables
+(`quick-start.ts`, with its table of the tools, `quick-start.unit.spec.ts`, and
+`test/quick-start.fixtures.ts`, which hands the rules what they need of the CLI, as of
+2026-12-04);
 `kept-surface.integration.spec.ts` holds what `versioning.md` says a `0.x` release keeps, and the
 Action page's input and output tables, to the code). What the manual is planned to gain is listed
 in `docs/manual-todo.md`, never in a page.

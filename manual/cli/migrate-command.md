@@ -364,8 +364,9 @@ bfloo review --base main --install 'npm ci' --migrate 'npx drizzle-kit migrate'
 ```
 
 `drizzle-kit migrate` runs the SQL files of your migrations folder that the database's migration
-log does not list yet. It takes the connection from `drizzle.config.ts` (or from `--url` on its
-command line), so the config must read the variable:
+log does not list yet. It takes the connection from `drizzle.config.ts` and has no option for it
+on its command line, so the config must read the variable
+([Quick start with Drizzle](quick-start-drizzle.md) goes from here to a gate in the deploy job):
 
 ```ts
 import { defineConfig } from 'drizzle-kit';
@@ -387,6 +388,11 @@ to compare, but it does count as made, so from then on this check no longer tell
 found no migrations from one that did. List it only for a project whose migrations make nothing
 else the Bfloo CLI reads yet.
 
+drizzle-kit skips a migration whose time in the journal (`drizzle/meta/_journal.json`) is older
+than the newest one the database already holds, with no error. The review then shows no change for
+it, and a deploy that runs the same command would skip it too. The review was run this way with
+drizzle-kit 0.31.11.
+
 ### Prisma
 
 ```bash
@@ -394,11 +400,14 @@ bfloo review --base main --install 'npm ci' --migrate 'npx prisma migrate deploy
 ```
 
 `prisma migrate deploy` applies the migrations that are pending, and no others, and does not
-generate the client or use a shadow database. This is the command for Prisma 5, 6 and 7. It is not
-tried with Prisma 8.
+generate the client or use a shadow database. It was run this way with Prisma 7.10.1 and 6.19.3.
+Prisma 5 has the same command and was not run. It is not tried with Prisma 8, whose command for
+this is `prisma db migrate`
+([Quick start with Prisma](quick-start-prisma.md) goes from here to a gate in the deploy job).
 
 The tool must read the variable. In Prisma 5 and 6, the `datasource` block of `schema.prisma`
-reads `url = env("DATABASE_URL")`. In Prisma 7 the address is set in `prisma.config.ts`:
+reads `url = env("DATABASE_URL")`. In Prisma 7 the address is set in `prisma.config.ts`, which
+`prisma init` of 7.10.1 names `prisma7.config.ts`:
 
 ```ts
 import { defineConfig, env } from 'prisma/config';
@@ -434,6 +443,8 @@ Both are one program, which must be on the `PATH` of the machine that runs the r
 ```bash
 bfloo review --base main --migrate 'dbmate up'
 ```
+
+[Quick start with dbmate](quick-start-dbmate.md) goes from here to a gate in the deploy job.
 
 With golang-migrate, which is told the folder and the address:
 

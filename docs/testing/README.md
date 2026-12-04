@@ -60,8 +60,15 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     made-up release (`install-docs.integration.spec.ts`, in `packages/verify`), the guard the
     migrate command page shows for a base with no migrations yet, read from the page in both of
     its forms and run through `sh` (`migrate-guard-docs.integration.spec.ts`, in
-    `packages/verify`), and the link a failed command's error gives for that case against a
+    `packages/verify`), the link a failed command's error gives for that case against a
     heading of the page (`pipeline/first-migrations-docs.unit.spec.ts`);
+  - each quick start of the manual (`quick-start-<tool>.md`, held by
+    `quick-start.integration.spec.ts` in `packages/verify`). All of them have the same headings.
+    Each has a config the CLI reads, and commands whose options the CLI takes. Its migrate command
+    is the one `migrate-command.md` gives, and is the same in the shell, the Action and the gate.
+    Its workflow and deploy job are those of `github-action.md` and `gate.md`, but for the tool's
+    own lines. The tag and the secret a person types are the ones the job names, and the
+    bookkeeping table it names is on the CLI's list;
   - what `manual/cli/versioning.md` says a `0.x` release keeps: the exit codes, the Action's inputs
     and outputs and the JSON record's fields, as a committed list against the code (the CLI's
     constants, `action.yml`, records the CLI's code builds), where a name the list has and the code

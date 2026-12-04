@@ -6,7 +6,9 @@ throwaway PostgreSQL, compares the database's structure before and after, and co
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
 The Action runs [`bfloo review`](review.md) for you. It needs two files in your repository: the
-workflow below and the project's config ([What to commit](#what-to-commit)).
+workflow below and the project's config ([What to commit](#what-to-commit)). The quick starts for
+[Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) and
+[dbmate](quick-start-dbmate.md) go through both files step by step, each with its tool's commands.
 
 ## An example for a Prisma project
 
@@ -46,9 +48,10 @@ Prisma reads `DATABASE_URL`, the Action's default `url-variable`. The Bfloo CLI 
 for your migrate command, to the throwaway database's address, so you set nothing in the workflow. A
 tool that reads another variable names it in `url-variable`.
 
-For Drizzle, Rails, Django, plain SQL files or a Prisma 8 project, take the two commands from
+For Drizzle, dbmate, Rails, Django or plain SQL files, take the two commands from
 [One command for each tool](migrate-command.md#one-command-for-each-tool): what `--migrate` and
-`--install` hold there goes in `migrate` and `install` here.
+`--install` hold there goes in `migrate` and `install` here. The Bfloo CLI is not tried with
+Prisma 8, whose command for this differs.
 
 If your pull request adds the first migrations, the base has none to run yet: see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
