@@ -118,9 +118,22 @@ export function virtualReplacedTail(finding: TableFinding, show: (text: string) 
 }
 
 /**
- * The expression a column that gets NOT NULL is computed from: the part after `gets NOT NULL` of
- * the sentence of `not-null-added` (and `not-null-added-not-valid`) and of its row in the tree, up
- * to the colon.
+ * Whether a finding is about a column the migration adds, as against one that already exists: the
+ * finding's own changes tell, a `column-added` change for a new column and a `column-changed` one
+ * for an existing one (`addedFindings` and `changedFindings` in `findings/rules.ts`). A finding
+ * read with no changes is told as an existing column.
+ *
+ * @param finding - A table finding.
+ * @returns `true` when one of its changes adds the column.
+ */
+export function isNewColumn(finding: TableFinding): boolean {
+  return finding.changes.some((change) => change.type === 'column-added');
+}
+
+/**
+ * The expression a column that gets NOT NULL is computed from: the part after `NOT NULL` of the
+ * sentence of `not-null-added` (and `not-null-added-not-valid`) and of its row in the tree, up to
+ * the colon.
  *
  * @param finding - A `not-null-added` or `not-null-added-not-valid` finding.
  * @param show - How an expression is shown, as in {@link virtualReplacedTail}.
@@ -132,16 +145,20 @@ export function computedFrom(finding: TableFinding, show: (text: string) => stri
 }
 
 /**
- * What a NOT NULL added to a column does, when the column is generated: the part after the colon of
- * the sentence of `not-null-added`, which a row that computes NULL fails.
+ * What a NOT NULL added to a column does: the part after the colon of the sentence of
+ * `not-null-added`. A generated column fails on a row that computes NULL; a new column with no
+ * default is empty in every row already there, unless the migration fills it first (the Bfloo CLI
+ * sees only the structure before and after); an existing column fails on a row that holds NULL.
  *
  * @param finding - A `not-null-added` finding.
+ * @param table - The finding's table as the report shows it.
  * @returns What fails, without its stop.
  */
-export function notNullAddedEffect(finding: TableFinding): string {
-  return fact(finding, 'expression') === ''
-    ? 'the migration fails if any row holds NULL'
-    : 'the migration fails if any row computes NULL';
+export function notNullAddedEffect(finding: TableFinding, table: string): string {
+  if (fact(finding, 'expression') !== '') return 'the migration fails if any row computes NULL';
+  return isNewColumn(finding)
+    ? `the migration fails if ${table} has any row, unless it fills the column itself`
+    : 'the migration fails if any row holds NULL';
 }
 
 /**
@@ -255,6 +272,43 @@ function identityAdded(finding: TableFinding): string {
 export const NOT_NULL_NOT_VALID_EFFECT =
   'new rows may not hold NULL, and an update of a row that still holds NULL fails until it holds a value; the rows already there are not checked until it is validated';
 
+/**
+ * What a NOT NULL added says after the column's name, for the sentence of `not-null-added` and
+ * `not-null-added-not-valid` and for their row in the tree: a new column is `added as NOT NULL`
+ * (`without a default`, or `computed from` its expression), an existing one `gets NOT NULL`.
+ *
+ * @param finding - A `not-null-added` or `not-null-added-not-valid` finding.
+ * @param show - How an expression is shown, as in {@link virtualReplacedTail}.
+ * @param table - The finding's table as the report shows it.
+ * @returns Whether the column is new, which the sentence's `is` goes before, and the words, without
+ * a stop.
+ */
+export function notNullAddedWords(
+  finding: TableFinding,
+  show: (text: string) => string,
+  table: string
+): { added: boolean; words: string } {
+  // 1. What the NOT NULL is, and what it does
+  const notValid = finding.code === 'not-null-added-not-valid';
+  const constraint = notValid ? 'NOT NULL NOT VALID' : 'NOT NULL';
+  const effect = notValid ? NOT_NULL_NOT_VALID_EFFECT : notNullAddedEffect(finding, table);
+
+  // 2. An existing column gets it
+  const added = isNewColumn(finding);
+  const computed = computedFrom(finding, show);
+  if (!added) return { added, words: `gets ${constraint}${computed}: ${effect}` };
+
+  // 3. A new column is added with it: computed from its expression, or with no default
+  const how = computed === '' ? ' without a default' : computed;
+  return { added, words: `added as ${constraint}${how}: ${effect}` };
+}
+
+// The sentence of a NOT NULL added, from its words: `is` goes before a column added
+function notNullAdded(finding: TableFinding): string {
+  const { added, words } = notNullAddedWords(finding, inlineCode, tableCode(finding.table));
+  return `${subject(finding)} ${added ? 'is ' : ''}${words}.`;
+}
+
 // The sentences of the findings about a table or column, one function per code. A `Record` over
 // every code, so a code added to the findings without words here is a type error, and a test holds
 // each one's sentence
@@ -278,10 +332,8 @@ const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => strin
         : `, its type changing from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}`;
     return `${subject(finding)} is dropped and added again${typed}: its data is lost.`;
   },
-  'not-null-added': (finding) =>
-    `${subject(finding)} gets NOT NULL${computedFrom(finding, inlineCode)}: ${notNullAddedEffect(finding)}.`,
-  'not-null-added-not-valid': (finding) =>
-    `${subject(finding)} gets NOT NULL NOT VALID${computedFrom(finding, inlineCode)}: ${NOT_NULL_NOT_VALID_EFFECT}.`,
+  'not-null-added': notNullAdded,
+  'not-null-added-not-valid': notNullAdded,
   'not-null-validated': (finding) =>
     `${subject(finding)}'s NOT NULL is validated: the migration fails if any row holds NULL.`,
   'type-changed': typeChanged,

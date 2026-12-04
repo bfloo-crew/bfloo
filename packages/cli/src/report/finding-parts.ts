@@ -14,13 +14,11 @@ import type {
 import { fact } from '../review/finding-facts.ts';
 import type { Marks } from '../review/finding-marks.ts';
 import {
-  computedFrom,
   DROPPED_VIRTUAL_EFFECT,
   generatedChangedEffect,
   generatedRemovedEffect,
   identityEffect,
-  NOT_NULL_NOT_VALID_EFFECT,
-  notNullAddedEffect,
+  notNullAddedWords,
   typeEffect,
   virtualReplacedTail
 } from '../review/finding-words.ts';
@@ -71,6 +69,11 @@ function renamedFrom(finding: { facts: FindingFacts }, marks: Marks): string {
   return `renamed from ${marks.text(fact(finding, 'before'))}: code that still uses the old name fails`;
 }
 
+// What a NOT NULL added says: a new column is added as NOT NULL, an existing one gets it
+function notNullAddedPredicate(finding: TableFinding, marks: Marks): string {
+  return notNullAddedWords(finding, marks.text, marks.table(finding.table)).words;
+}
+
 // The predicates of the findings about a table or column, one function per code, told with the
 // given marks. A `Record` over every code, so a code added to the findings without words here is
 // a type error, and a test holds each one's two parts
@@ -95,10 +98,8 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
           : `, its type changing from ${marks.text(before)} to ${marks.text(after)}`;
       return `dropped and added again${typed}: its data is lost`;
     },
-    'not-null-added': (finding, marks) =>
-      `gets NOT NULL${computedFrom(finding, marks.text)}: ${notNullAddedEffect(finding)}`,
-    'not-null-added-not-valid': (finding, marks) =>
-      `gets NOT NULL NOT VALID${computedFrom(finding, marks.text)}: ${NOT_NULL_NOT_VALID_EFFECT}`,
+    'not-null-added': notNullAddedPredicate,
+    'not-null-added-not-valid': notNullAddedPredicate,
     'not-null-validated': () =>
       'has its NOT NULL validated: the migration fails if any row holds NULL',
     'type-changed': (finding, marks) =>

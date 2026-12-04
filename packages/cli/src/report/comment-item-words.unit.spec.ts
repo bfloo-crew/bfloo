@@ -217,13 +217,59 @@ describe('findingWords', () => {
     );
   });
 
+  test('tells a NOT NULL on a new column as added, and on an existing one as gotten', () => {
+    const plain = { expression: null };
+    const orders = at('orders', 'trading');
+    const added = (name: string): Change => ({
+      type: 'column-added',
+      table: orders,
+      column: column(name, 'text')
+    });
+    const changed: Change = {
+      type: 'column-changed',
+      table: orders,
+      column: 'channel',
+      fields: { notNull: { before: false, after: true } }
+    };
+
+    // A new column: its change is a column added
+    expect(
+      sentenceOf(found('not-null-added', 'danger', 'channel', plain, orders), [added('channel')])
+    ).toBe(
+      'Column **`orders.channel`** added as NOT NULL without a default: the migration fails if `orders` has any row, unless it fills the column itself.'
+    );
+    expect(
+      sentenceOf(found('not-null-added', 'danger', 'total', { expression: '(a + 1)' }, orders), [
+        added('total')
+      ])
+    ).toBe(
+      'Column **`orders.total`** added as NOT NULL, computed from `(a + 1)`: the migration fails if any row computes NULL.'
+    );
+
+    // An existing column: its change is a column changed
+    expect(sentenceOf(found('not-null-added', 'danger', 'channel', plain, orders), [changed])).toBe(
+      'Column **`orders.channel`** gets NOT NULL: the migration fails if any row holds NULL.'
+    );
+  });
+
+  test('tells a NOT NULL NOT VALID on a new column as added, and on an existing one as gotten', () => {
+    const notValid = found('not-null-added-not-valid', 'note', 'channel', { expression: null });
+
+    expect(sentenceOf(notValid, [CHANGES['column-added']])).toStartWith(
+      'Column **`users.channel`** added as NOT NULL NOT VALID without a default: '
+    );
+    expect(sentenceOf(notValid, [CHANGES['column-changed']])).toStartWith(
+      'Column **`users.channel`** gets NOT NULL NOT VALID: '
+    );
+  });
+
   test('tells an index with its kind, its name and its table', () => {
     expect(
       sentenceOf(
         foundIndex('index-added', 'note', { unique: false }, 'fills_idx', at('fills', 'trading'))
       )
     ).toBe(
-      'Index **`fills_idx`** on `fills` added: writes to `fills` wait while it is built, unless it is built CONCURRENTLY.'
+      'Index **`fills_idx`** on `fills` added: if it is not built CONCURRENTLY, writes to `fills` wait until it is done.'
     );
     expect(
       sentenceOf(
@@ -236,7 +282,7 @@ describe('findingWords', () => {
         )
       )
     ).toBe(
-      'Unique index **`candles_instrument_id_open_time_idx`** on `candles` added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to `candles` wait while it is built.'
+      'Unique index **`candles_instrument_id_open_time_idx`** on `candles` added: the migration fails if two rows share a value. If it is not built CONCURRENTLY, writes to `candles` wait until it is done.'
     );
     expect(sentenceOf(FINDINGS['index-replaced'])).toStartWith(
       'Index **`i`** on `users` changes from '
