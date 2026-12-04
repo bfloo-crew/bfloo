@@ -1,7 +1,8 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
-// `bfloo env`, `bfloo init` from a pipe, and a folder's `.env` and `bunfig.toml` kept out, each
-// beside plain Bun's behaviour, and the build script's `--version`, `--outfile`, `--target` and
-// `--compile-executable-path`, with a wrong call and a failed compile ended as they should
+// `bfloo env`, `bfloo init` from a pipe, a review that passes and a gate that blocks, a run ended by
+// a signal, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour, and
+// the build script's `--version`, `--outfile`, `--target` and `--compile-executable-path`, with a
+// wrong call and a failed compile ended as they should
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -663,6 +664,105 @@ function migratingRepo(): string {
   commit('migrations/002.sql', 'CREATE TABLE posts (id integer PRIMARY KEY);');
   return repo;
 }
+
+// The command that runs the test migrator, with the bun that runs the tests
+const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, 'test', 'migrator.fixtures.ts')}"`;
+
+// The two commands a CI runs, from their arguments to their verdict, the throwaway a database the
+// test made (so no container starts). What each verdict says is the commands' own specs'; these
+// hold that the compiled build reaches one, and puts it on the right stream with its exit code
+describePostgres('a run that reaches its verdict', () => {
+  test('passes a review of a pull request that adds a table, its comment and record written', async () => {
+    const { connection } = await freshDatabase();
+    const out = tempFolder();
+    const comment = join(out, 'comment.md');
+    const record = join(out, 'record.json');
+
+    const run = await runBfloo(
+      [
+        'review',
+        '--base',
+        'main~1',
+        '--head',
+        'main',
+        '--migrate',
+        MIGRATE,
+        '--comment',
+        comment,
+        '--record',
+        record
+      ],
+      {
+        cwd: migratingRepo(),
+        env: {
+          ...gitEnvironment(),
+          TMPDIR: tempFolder(),
+          BFLOO_REPLAY_DATABASE_URL: addressOf(connection)
+        },
+        timeout: 60_000
+      }
+    );
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: expect.stringMatching(/^bfloo review · passed · [^]*\n {2}\+ posts {3}table added\n/),
+      stderr: ''
+    });
+    expect(run.stdout).toEndWith(
+      `\n  Wrote the comment to ${comment}.\n  Wrote the record to ${record}.\n`
+    );
+    expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
+    expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
+      bfloo_version: '0.0.0-dev',
+      changes: [{ type: 'table-added' }],
+      outcome: 'passed'
+    });
+  }, 90_000);
+
+  // The target is empty, where the deployed commit makes `users`: drift, which blocks
+  test('blocks a gate whose target has drifted, as one line of JSON with exit code 1', async () => {
+    const target = await freshDatabase();
+    const throwaway = await freshDatabase();
+
+    const run = await runBfloo(
+      [
+        'gate',
+        '--json',
+        '--env',
+        'local',
+        '--deployed',
+        'main~1',
+        '--head',
+        'main',
+        '--migrate',
+        MIGRATE
+      ],
+      {
+        cwd: migratingRepo(),
+        env: {
+          ...gitEnvironment(),
+          TMPDIR: tempFolder(),
+          DATABASE_URL: addressOf(target.connection),
+          BFLOO_REPLAY_DATABASE_URL: addressOf(throwaway.connection)
+        },
+        timeout: 60_000
+      }
+    );
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: expect.stringMatching(/^\{.*\}\n$/),
+      stderr: ''
+    });
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      drift: [{ type: 'table-removed', table: { name: 'users' } }],
+      changes: [{ type: 'table-added' }],
+      outcome: 'blocked'
+    });
+  }, 90_000);
+});
 
 // The pid in a file, or `NaN` while the file is not there or holds none
 function pidIn(file: string): number {
