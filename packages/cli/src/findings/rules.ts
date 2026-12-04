@@ -305,10 +305,19 @@ function findingsOfChange(
     case 'index-renamed':
     case 'index-changed':
       return indexFindingsOf(change, unfilled);
-    default:
-      // A table or enum type added or removed, an enum label added, and a table of another kind:
-      // no risk to a deploy of their own (as of 2026-11-13)
+    case 'table-added':
+    case 'table-kind-changed':
+    case 'enum-added':
+    case 'enum-removed':
+    case 'enum-label-added':
+      // No risk to a deploy of their own (as of 2026-11-13)
       return [];
+    default: {
+      // A change type added without a decision here is a type error, so that none passes a review
+      // in silence
+      const unreachable: never = change;
+      return unreachable;
+    }
   }
 }
 
