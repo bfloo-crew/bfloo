@@ -895,7 +895,7 @@ describePostgres("the run's server", () => {
           '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 1 note',
           '',
           '  users',
-          '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+          '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added',
           '',
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
@@ -1014,6 +1014,48 @@ describePostgres(
       });
     });
 
+    describe('bfloo review, a new column added NOT NULL', () => {
+      // The migrations that give the same diff: the column with no default, and the column with a
+      // default that is dropped again, as Django writes it. The Bfloo CLI compares the database
+      // before and after, so both are told the same (only the first fails on a table with rows)
+      const NO_DEFAULT = 'ALTER TABLE users ADD COLUMN channel text NOT NULL;';
+      const DROPPED_DEFAULT = [
+        "ALTER TABLE users ADD COLUMN channel text DEFAULT 'web' NOT NULL;",
+        'ALTER TABLE users ALTER COLUMN channel DROP DEFAULT;'
+      ].join('\n');
+
+      test.each([
+        ['with no default', NO_DEFAULT],
+        ['with a default dropped again', DROPPED_DEFAULT]
+      ])(
+        'tells a column added %s as a new column, in the record and the comment',
+        async (_, sql) => {
+          const { connection } = await freshDatabase();
+          const repo = changingWith(sql);
+          const comment = join(tempFolder(), 'comment.md');
+
+          const outcome = await review(
+            argsOf('--json', '--comment', comment),
+            repo,
+            shellOf(connection)
+          );
+          const printed = recordIn(outcome.stdout);
+
+          expect(outcome.exitCode).toBe(1);
+          expect(printed.findings).toMatchObject([
+            {
+              code: 'not-null-added',
+              sentence:
+                '`users.channel` is added as NOT NULL without a default: the migration fails if `users` has any row, unless it fills the column itself.'
+            }
+          ]);
+          expect(readFileSync(comment, 'utf8')).toContain(
+            `1. Column **\`users.channel\`** added as NOT NULL without a default: the migration fails if \`users\` has any row, unless it fills the column itself. ${codeLink('not-null-added')}\n`
+          );
+        }
+      );
+    });
+
     describe('bfloo review, indexes, constraints and enum types', () => {
       // The base: two enum types, a unique constraint to drop, a column over one of the types
       const BASE = [
@@ -1093,7 +1135,7 @@ describePostgres(
             '',
             '#### Changes to `public` schema',
             '',
-            `1. Index **\`pet_species_idx\`** on \`pet\` added: writes to \`pet\` wait while it is built, unless it is built CONCURRENTLY. ${codeLink('index-added')}`,
+            `1. Index **\`pet_species_idx\`** on \`pet\` added: if it is not built CONCURRENTLY, writes to \`pet\` wait until it is done. ${codeLink('index-added')}`,
             '',
             '---',
             '',
@@ -1207,7 +1249,7 @@ describePostgres(
           '\n**Passed:** no dangers in tables, columns, constraints, indexes and enum types; 1 warning and 1 note to read.\n'
         );
         expect(written).toContain(
-          `1. Unique constraint **\`users_email_key\`** on \`users\` added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of \`users\` wait while its index is built. ${codeLink('constraint-added')}\n`
+          `1. Unique constraint **\`users_email_key\`** on \`users\` added: the migration fails if two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of \`users\` wait until its index is built. ${codeLink('constraint-added')}\n`
         );
         expect(written).toContain(
           `1. Foreign key **\`users_team_id_fkey\`** on \`users\` added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while \`users\` is scanned. ${codeLink('constraint-added-on-new-columns')}\n`

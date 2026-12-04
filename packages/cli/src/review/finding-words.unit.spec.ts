@@ -4,8 +4,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { severityOf } from '../findings/severity.ts';
 import type { FindingCode, FindingFacts } from '../findings/types.ts';
-import { findingSentence } from './finding-words.ts';
-import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
+import { findingSentence, NOT_NULL_NOT_VALID_EFFECT } from './finding-words.ts';
+import { at, CHANGES, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
 
 // The sentence of `constraint-added` for a constraint of the given kind (and a reference)
 function addedSentence(kind: string, facts: Record<string, string> = {}): string {
@@ -78,12 +78,12 @@ const MADE_AGAIN_KINDS: [string, string, string][] = [
   [
     'primary-key',
     'Primary key',
-    'Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built again.'
+    'If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built again.'
   ],
   [
     'unique',
     'Unique constraint',
-    'Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built again.'
+    'If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built again.'
   ],
   [
     'exclusion',
@@ -171,7 +171,7 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'constraint-added',
-    'Unique constraint `c` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+    'Unique constraint `c` on `users` is added: the migration fails if two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built.'
   ],
   [
     'constraint-added-on-new-columns',
@@ -215,7 +215,7 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'constraint-made-again',
-    'Unique constraint `c` on `users`, before `b`, is dropped and added again under a new name, the same rule. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built again.'
+    'Unique constraint `c` on `users`, before `b`, is dropped and added again under a new name, the same rule. If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built again.'
   ],
   [
     'constraint-removed',
@@ -223,11 +223,11 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'unique-index-added',
-    'Unique index `i` on `users` is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+    'Unique index `i` on `users` is added: the migration fails if two rows share a value. If it is not built CONCURRENTLY, writes to `users` wait until it is done.'
   ],
   [
     'index-added',
-    'Index `i` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+    'Index `i` on `users` is added: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
   ],
   [
     'index-invalid',
@@ -240,7 +240,7 @@ const ROWS: [FindingCode, string][] = [
   ['index-removed', 'Index `i` on `users` is removed: queries that used it may get slower.'],
   [
     'index-replaced',
-    'Index `i` on `users` changes from `CREATE INDEX i ON public.users USING btree (email)` to `CREATE INDEX i ON public.users USING btree (name)`: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+    'Index `i` on `users` changes from `CREATE INDEX i ON public.users USING btree (email)` to `CREATE INDEX i ON public.users USING btree (name)`: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
   ],
   [
     'enum-labels-reordered',
@@ -674,6 +674,84 @@ describe('findingSentence', () => {
       );
     });
 
+    // A NOT NULL added to a column the migration adds, as against one that exists: told by the
+    // finding's own change
+    test('tells a NOT NULL on a new column as added, and on an existing one as gotten', () => {
+      const newColumn = { changes: [CHANGES['column-added']] };
+      const oldColumn = { changes: [CHANGES['column-changed']] };
+
+      // 1. A new column, plain: empty in every row already there, unless the migration fills it
+      expect(
+        findingSentence({
+          ...found('not-null-added', 'danger', 'channel', { expression: null }),
+          ...newColumn
+        })
+      ).toBe(
+        '`users.channel` is added as NOT NULL without a default: the migration fails if `users` has any row, unless it fills the column itself.'
+      );
+
+      // 2. A new generated column: its rows hold values, so only a NULL computed fails
+      expect(
+        findingSentence({
+          ...found('not-null-added', 'danger', 'total', { expression: '(a + 1)' }),
+          ...newColumn
+        })
+      ).toBe(
+        '`users.total` is added as NOT NULL, computed from `(a + 1)`: the migration fails if any row computes NULL.'
+      );
+
+      // 3. An existing column, plain and generated
+      expect(
+        findingSentence({
+          ...found('not-null-added', 'danger', 'age', { expression: null }),
+          ...oldColumn
+        })
+      ).toBe('`users.age` gets NOT NULL: the migration fails if any row holds NULL.');
+      expect(
+        findingSentence({
+          ...found('not-null-added', 'danger', 'total', { expression: '(a + 1)' }),
+          ...oldColumn
+        })
+      ).toBe(
+        '`users.total` gets NOT NULL, computed from `(a + 1)`: the migration fails if any row computes NULL.'
+      );
+    });
+
+    test('tells a NOT NULL NOT VALID on a new column as added, with the same effect', () => {
+      const newColumn = { changes: [CHANGES['column-added']] };
+      const oldColumn = { changes: [CHANGES['column-changed']] };
+      const fixture = FINDINGS['not-null-added-not-valid'];
+
+      // 1. A new column, plain and generated
+      expect(
+        findingSentence({
+          ...found('not-null-added-not-valid', 'note', 'channel', { expression: null }),
+          ...newColumn
+        })
+      ).toBe(
+        `\`users.channel\` is added as NOT NULL NOT VALID without a default: ${NOT_NULL_NOT_VALID_EFFECT}.`
+      );
+      expect(
+        findingSentence({
+          ...found('not-null-added-not-valid', 'note', 'total', { expression: '(a + 1)' }),
+          ...newColumn
+        })
+      ).toBe(
+        `\`users.total\` is added as NOT NULL NOT VALID, computed from \`(a + 1)\`: ${NOT_NULL_NOT_VALID_EFFECT}.`
+      );
+
+      // 2. An existing column, and a finding read with no changes at all: told as before
+      expect(
+        findingSentence({
+          ...found('not-null-added-not-valid', 'note', 'age', { expression: null }),
+          ...oldColumn
+        })
+      ).toBe(`\`users.age\` gets NOT NULL NOT VALID: ${NOT_NULL_NOT_VALID_EFFECT}.`);
+      expect(findingSentence({ ...fixture, changes: [] })).toStartWith(
+        '`users.age` gets NOT NULL NOT VALID: '
+      );
+    });
+
     test('tells a type change as a note when no read can fail', () => {
       const finding = found('type-changed', 'note', 'total', {
         before: 'integer',
@@ -747,13 +825,13 @@ describe('findingSentence', () => {
   describe('a constraint added', () => {
     test('tells a primary key', () => {
       expect(addedSentence('primary-key')).toBe(
-        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. Reads and writes of `users` wait while its index is built (unless built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).'
+        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. Reads and writes of `users` wait while its index is built (if not built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).'
       );
     });
 
     test('tells a unique constraint', () => {
       expect(addedSentence('unique')).toBe(
-        'Unique constraint `x` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+        'Unique constraint `x` on `users` is added: the migration fails if two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built.'
       );
     });
 
@@ -797,7 +875,7 @@ describe('findingSentence', () => {
       );
 
       expect(findingSentence(finding)).toBe(
-        'Unique constraint `x` on `users` is added over only new columns: two rows can share a value only if the migration fills them first. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+        'Unique constraint `x` on `users` is added over only new columns: two rows can share a value only if the migration fills them first. If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built.'
       );
     });
 
@@ -1207,7 +1285,7 @@ describe('findingSentence', () => {
       });
 
       expect(findingSentence(finding)).toBe(
-        'Index `i` on `users` changes, because its stored form changes: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+        'Index `i` on `users` changes, because its stored form changes: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
       );
     });
 

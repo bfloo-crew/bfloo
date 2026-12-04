@@ -14,6 +14,19 @@ function subject(finding: IndexFinding): string {
 }
 
 /**
+ * What building a plain index does, as a condition, as the Bfloo CLI sees only the two snapshots
+ * and not how the index was built: the effect of the sentence of `index-added` and of its row in
+ * the tree, and the plain-index effect of `index-replaced`.
+ *
+ * @param table - The index's table, as the report shows it.
+ * @param afterStop - Whether the effect follows a full stop and starts with a capital.
+ * @returns The effect, without its stop.
+ */
+export function builtEffect(table: string, afterStop = false): string {
+  return `${afterStop ? 'If' : 'if'} it is not built CONCURRENTLY, writes to ${table} wait until it is done`;
+}
+
+/**
  * What an index replaced says after its name: the definition before and after, or, where those
  * print the same (a column made again under its name), that only its stored form changes; then
  * what it does: a unique one fails on rows that share a value, one that stops being unique no
@@ -48,7 +61,7 @@ export function replacedRest(
   if (unique) effect = 'the migration fails if two rows share a value under the new one';
   else if (wasUnique) effect = 'the database no longer refuses rows that share a value';
   else {
-    effect = `unless it is built CONCURRENTLY, writes to ${marks.table(finding.table)} wait while it is built`;
+    effect = builtEffect(marks.table(finding.table));
   }
   return { noun, rest: `changes${told}: ${effect}.` };
 }
@@ -62,9 +75,9 @@ function replaced(finding: IndexFinding): string {
 // The sentences of the findings about an index, one function per code, held as the constraints' are
 const INDEX_SENTENCES: Record<IndexFindingCode, (finding: IndexFinding) => string> = {
   'unique-index-added': (finding) =>
-    `Unique index ${subject(finding)} is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built.`,
+    `Unique index ${subject(finding)} is added: the migration fails if two rows share a value. ${builtEffect(tableCode(finding.table), true)}.`,
   'index-added': (finding) =>
-    `${finding.facts.unique === true ? 'Unique index' : 'Index'} ${subject(finding)} is added: unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built.`,
+    `${finding.facts.unique === true ? 'Unique index' : 'Index'} ${subject(finding)} is added: ${builtEffect(tableCode(finding.table))}.`,
   'index-invalid': (finding) =>
     `Index ${subject(finding)} is INVALID: queries do not use it. If a CONCURRENTLY build failed, drop it and build it again; if it is a partitioned table's ON ONLY index, attach an index for every partition.`,
   'unique-index-removed': (finding) =>
