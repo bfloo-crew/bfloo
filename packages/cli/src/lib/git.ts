@@ -1,10 +1,10 @@
 // What git says of a file: whether its folder is in a repository, whether the file is tracked, and
 // which rule ignores it, if any; and of commits: the one a ref names, and where two branched
 // apart, a file's text at a commit (`showFile`, as of 2026-11-23), the submodules a commit's tree
-// holds (`submodulesAt`, as of 2026-11-30), and how a commit is shown to a
-// person (`shortCommit`). git is run as a program, as the person has it installed, through
-// `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
-// `node:child_process`
+// holds (`submodulesAt`, as of 2026-11-30), the paths of every file it holds (`filesAt`, as of
+// 2026-12-04), and how a commit is shown to a person (`shortCommit`). git is run as a program, as
+// the person has it installed, through `runGit`, which `lib/worktree.ts` uses too; with
+// `lib/command.ts` it is a home of `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -358,6 +358,41 @@ export function submodulesAt(
     if (matched?.[1] !== undefined && matched[2] !== undefined) found.set(matched[2], matched[1]);
   }
   return found;
+}
+
+/**
+ * Lists the paths of every file a commit's tree holds, as the tree holds them, from the
+ * repository's root whatever folder it is asked from (`--full-tree`). A submodule is listed by
+ * its own path, as one entry. Whatever the working folder holds is not read.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param commit - The commit's full hash, or a ref git reads as a commit. One that starts with `-`
+ * is read as no commit, as git would read it as an option.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The paths, written with `/`, in the order git lists them; empty for an empty tree;
+ * `undefined` when git can't say: no git, no such commit, or a listing longer than the runtime
+ * can hold as one string (as of 2026-12-04).
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function filesAt(
+  folder: string,
+  commit: string,
+  env: Readonly<Record<string, string | undefined>>
+): string[] | undefined {
+  // 1. The tree listed whole, its names ended by a NUL so that no path is quoted; a commit read as
+  // an option names nothing. A listing too long for a string is an answer too: git can't be asked
+  if (commit.startsWith('-')) return undefined;
+  let listed: ReturnType<typeof runGit>;
+  try {
+    listed = runGit(folder, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit], env);
+  } catch (error) {
+    if (errorCode(error) === 'ERR_STRING_TOO_LONG') return undefined;
+    throw error;
+  }
+  if (listed === undefined || listed.status !== 0) return undefined;
+
+  // 2. The paths, without the empty text after the last NUL
+  return listed.stdout.split('\0').filter((path) => path !== '');
 }
 
 /**

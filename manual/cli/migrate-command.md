@@ -80,6 +80,10 @@ error together), then what to do:
 `bfloo gate` calls the first commit "the deployed commit" in these messages, as in `the migrate
 command failed at the deployed commit`.
 
+In a project's first pull request with migrations, the base has none to run, and the next step says
+that this may be why: see
+[When the base has no migrations yet](#when-the-base-has-no-migrations-yet).
+
 A command that runs too long ends `past its time limit of 1 minute`, and one that a signal ended
 ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--time-limit`. A command
 that printed nothing has the line `printed   nothing` and no output block.
@@ -224,6 +228,8 @@ later one. The usual causes:
   them (`prisma migrate deploy`, `drizzle-kit migrate`, `rails db:migrate`).
 - **The command runs where there are no migrations.** A monorepo project in a subfolder needs a
   `cd` first (rule 1), and a command that reads a folder that is not committed finds it empty.
+- **A guard that skips the tool at both commits.** Its path is misspelt, or git failed inside it:
+  see [When the base has no migrations yet](#when-the-base-has-no-migrations-yet).
 - **The tables are in a schema the config does not list.** The Bfloo CLI reads the schemas in
   `schemas` and no others: add the schema the migrations make their tables in. A tool that keeps
   its own table in a schema of its own (Drizzle's `drizzle`) does not make a table in the schemas
@@ -242,6 +248,109 @@ with no change listed, as the comparison does not look at schemas themselves; th
 `schemas.compared` names the schema, so the run is not empty. Neither is tables at the base and
 none at the head this error, which is a change like any other, with its findings
 (`table-dropped`). For `bfloo gate`, read the deployed commit for the base commit.
+
+## When the base has no migrations yet
+
+In a project's first pull request with migrations, the base commit has none. `bfloo review` runs your
+`--install` and `--migrate` commands there first (`bfloo gate` runs them at the deployed commit), and
+many tools end with an error when their migrations folder or their lock file is not there. The run
+then stops with exit code 4:
+
+```text
+✗ bfloo review could not be made: the migrate command failed at the base commit
+
+  command   dbmate up
+  commit    74cc725 (main)
+  ended     exit code 2
+
+  The end of its output
+  │ Error: could not find migrations directory `./db/migrations`
+
+  Next: run the command in a clean checkout of main to see why. If these are your first migrations, main has none to run yet.
+  See what to do when the base has no migrations yet: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet
+```
+
+The sentence about first migrations and the link to this section are shown when three things are
+true: the install or the migrate command ended with an exit code at the base commit, that commit has
+no migration file, and the head has at least one. A migration file is a `.sql` file, or a file in a
+folder whose name has `migrat`, `drizzle`, `alembic` or `changelog` in it. A file whose name starts
+with a dot, such as `.gitkeep`, and `__init__.py` are not counted.
+
+### The guard
+
+Run the migrate tool only when the project has had a migration, and the install command only when
+its lock file is there. Write the path of your migrations in place of `drizzle/*.sql`
+([the path for each tool](#the-path-to-write)):
+
+```bash
+bfloo review --base main \
+  --install 'if [ -f package-lock.json ]; then npm ci; fi' \
+  --migrate 'if [ -n "$(git log -1 --format=%h -- "drizzle/*.sql")" ]; then npx drizzle-kit migrate; fi'
+```
+
+In the GitHub Action, the same two commands go in `install` and `migrate`. A block (`|-`) needs no
+escaping:
+
+```yaml
+- uses: bfloo-crew/bfloo@v0.1.0
+  with:
+    install: |-
+      if [ -f package-lock.json ]; then npm ci; fi
+    migrate: |-
+      if [ -n "$(git log -1 --format=%h -- "drizzle/*.sql")" ]; then npx drizzle-kit migrate; fi
+```
+
+The guard asks git whether any commit, up to the one that is checked out, changed a file with that
+path. At a base before the first migration the answer is empty, and the tool is skipped. From the
+commit that adds the first migration on, the tool runs. So once the base branch has a migration, the
+guard changes nothing, and it can stay.
+
+For another install command, test for the file it reads, such as `Gemfile` for `bundle install` or
+`requirements.txt` for `pip install -r requirements.txt`.
+
+**Do not test for the folder** (`[ -d drizzle ]`). When a later pull request moves the folder, that
+test skips the tool at the head, and the review passes with no changes, whatever the moved
+migrations do. The guard on git's history still runs the tool there, as if there were no guard:
+dbmate and Drizzle then end with an error that shows the mistake. Prisma does not: `prisma migrate
+deploy` ends with exit code 0 when it finds no migrations, with a guard or without one. If you move
+Prisma's folder, check that the command still finds it.
+
+### The path to write
+
+In a git path, `*` also matches across folders, so one path covers the folders below it.
+
+| Tool            | Where its migrations usually are         | The path to write         |
+| --------------- | ---------------------------------------- | ------------------------- |
+| Drizzle         | `drizzle/0000_name.sql`                  | `drizzle/*.sql`           |
+| Prisma          | `prisma/migrations/<name>/migration.sql` | `prisma/migrations/*.sql` |
+| Rails           | `db/migrate/<timestamp>_name.rb`         | `db/migrate/*.rb`         |
+| dbmate          | `db/migrations/<timestamp>_name.sql`     | `db/migrations/*.sql`     |
+| golang-migrate  | the folder you give to `-path`           | `db/migrations/*.sql`     |
+| Django          | `<app>/migrations/0001_initial.py`       | `*/migrations/0*.py`      |
+| Plain SQL files | the folder your script reads             | `migrations/*.sql`        |
+
+For another tool or another folder, write the path of the files your tool runs. It must not match a
+file that is there before the first migration, such as `.gitkeep` or `__init__.py`.
+
+The path is read from the folder the command is in. In a monorepo, write it from where the `cd`
+goes:
+
+```bash
+--migrate 'cd packages/api && if [ -n "$(git log -1 --format=%h -- "db/migrations/*.sql")" ]; then dbmate up; fi'
+```
+
+If the path is misspelt, or git itself fails, the tool is skipped at both commits, and the run ends
+with [`the migrate command made no tables`](#a-migrate-command-that-made-no-tables). A shallow clone
+does not cause this.
+
+### What to know before you rely on it
+
+- **Moving the folder and changing the command in one pull request.** The base has no migration at
+  the new path, so the tool is skipped there, and every table reads as added.
+- **What was tried.** Reviews with dbmate 2.38.2, Drizzle (drizzle-kit 0.31.11) and Prisma 7.10.1,
+  on 2026-12-04: the tool and its migrations both new, the tool there without the folder, and a
+  folder with only `.gitkeep`. With the guard, all of them passed. The other tools in the table were
+  not run this way.
 
 ## One command for each tool
 

@@ -50,6 +50,9 @@ For Drizzle, Rails, Django, plain SQL files or a Prisma 8 project, take the two 
 [One command for each tool](migrate-command.md#one-command-for-each-tool): what `--migrate` and
 `--install` hold there goes in `migrate` and `install` here.
 
+If your pull request adds the first migrations, the base has none to run yet: see
+[When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
+
 ## Pinning the Action
 
 Pin the Action to a release's tag, `uses: bfloo-crew/bfloo@v0.1.0`. A release's tag never moves, so

@@ -57,7 +57,11 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`manual.integration.spec.ts` in `packages/verify`), every action in a `yaml` block against the
     pin the repository's workflows give it (`manual-workflows.integration.spec.ts`, in
     `packages/verify`), and the install page's two checksum commands, run as written against a
-    made-up release (`install-docs.integration.spec.ts`, in `packages/verify`);
+    made-up release (`install-docs.integration.spec.ts`, in `packages/verify`), the guard the
+    migrate command page shows for a base with no migrations yet, read from the page in both of
+    its forms and run through `sh` (`migrate-guard-docs.integration.spec.ts`, in
+    `packages/verify`), and the link a failed command's error gives for that case against a
+    heading of the page (`pipeline/first-migrations-docs.unit.spec.ts`);
   - what `manual/cli/versioning.md` says a `0.x` release keeps: the exit codes, the Action's inputs
     and outputs and the JSON record's fields, as a committed list against the code (the CLI's
     constants, `action.yml`, records the CLI's code builds), where a name the list has and the code

@@ -39,7 +39,9 @@ environments:
 
 This job is an example to adapt: the migrate command is that of a Prisma project, and `./deploy.sh`
 stands for what deploys yours, its migrations included. For another tool, take `--install` and
-`--migrate` from [One command for each tool](migrate-command.md#one-command-for-each-tool).
+`--migrate` from [One command for each tool](migrate-command.md#one-command-for-each-tool). If the
+deployed commit has no migrations yet, see
+[When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
 
 - It installs the Bfloo CLI with the install script of a pinned release, taken from that release
   (see [Install a given version](install.md#install-a-given-version)), so a later release does not
