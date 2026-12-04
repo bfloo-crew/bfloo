@@ -271,7 +271,8 @@ The line of the comment that says what was compared ends with what the comment i
 
 - **After a rename**, of the database in the config or of the folder, the next run posts a new
   comment. The one under the old name stays as it was on the pull requests that are open then:
-  delete it there.
+  delete it there. So does the "could not review" comment of a mistyped `database`, once the name
+  is put right.
 - **Two uses for the same database and folder share one comment**, such as a review on PostgreSQL 16
   and another on 17. It says the result of the one that ended last. Each has its own check and job
   summary, which say its own.
