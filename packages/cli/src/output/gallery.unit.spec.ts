@@ -86,7 +86,7 @@ const REVIEW: Text = [
           mark: 'note',
           name: 'users_email_idx',
           text: [
-            'index added: writes to users wait while it is built, unless it is built CONCURRENTLY'
+            'index added: if it is not built CONCURRENTLY, writes to users wait until it is done'
           ],
           code: 'index-added'
         }
@@ -149,7 +149,7 @@ const ACCEPTED_REVIEW: Text = [
           mark: 'note',
           name: 'users_email_idx',
           text: [
-            'index added: writes to users wait while it is built, unless it is built CONCURRENTLY'
+            'index added: if it is not built CONCURRENTLY, writes to users wait until it is done'
           ],
           code: 'index-added'
         }
@@ -958,7 +958,7 @@ describe('the gallery', () => {
         '',
         '  users',
         '  ├─ ✗ nickname          dropped: its data is lost  column-dropped',
-        '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added',
         '',
         '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.',
         `  What each finding means: ${FINDINGS}`,
@@ -984,7 +984,7 @@ describe('the gallery', () => {
         '',
         '  users',
         '  ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped',
-        '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added',
         '',
         `  What each finding means: ${FINDINGS}`,
         ''
@@ -1134,8 +1134,8 @@ describe('the gallery', () => {
         '',
         '  users',
         '  ├─ ✗ nickname          dropped: its data is lost                column-dropped',
-        '  └─ • users_email_idx   index added: writes to users wait while it is built,',
-        '                         unless it is built CONCURRENTLY             index-added',
+        '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to',
+        '                         users wait until it is done                 index-added',
         '',
         '  Next: fix the danger, or accept it: add this entry to',
         '        bfloo/accepted-dangers.yaml.',
@@ -1168,8 +1168,8 @@ describe('the gallery', () => {
         '',
         '  \x1b[1musers\x1b[22m',
         '  \x1b[2m├─ \x1b[22m\x1b[31m✗\x1b[39m \x1b[1mnickname\x1b[22m          dropped: its data is lost                \x1b[2mcolumn-dropped\x1b[22m',
-        '  \x1b[2m└─ \x1b[22m\x1b[90m•\x1b[39m \x1b[1musers_email_idx\x1b[22m   index added: writes to users wait while it is built,',
-        '                         unless it is built CONCURRENTLY             \x1b[2mindex-added\x1b[22m',
+        '  \x1b[2m└─ \x1b[22m\x1b[90m•\x1b[39m \x1b[1musers_email_idx\x1b[22m   index added: if it is not built CONCURRENTLY, writes to',
+        '                         users wait until it is done                 \x1b[2mindex-added\x1b[22m',
         '',
         '  Next: fix the danger, or accept it: add this entry to',
         '        bfloo/accepted-dangers.yaml.',

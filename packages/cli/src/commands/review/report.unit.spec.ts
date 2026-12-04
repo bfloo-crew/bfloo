@@ -470,7 +470,7 @@ describe('renderReview: the findings', () => {
     });
 
     expect(treeOf(record)[2]).toBe(
-      '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added'
+      '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added'
     );
   });
 
@@ -537,10 +537,10 @@ describe('renderReview: the findings', () => {
 
     expect(lines).toContain('  users');
     expect(lines).toContain(
-      '  └─ • users_email_idx   index added: writes to users wait while it is built,'
+      '  └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to'
     );
     expect(lines).toContain(
-      '                         unless it is built CONCURRENTLY             index-added'
+      '                         users wait until it is done                 index-added'
     );
   });
 });
@@ -566,7 +566,7 @@ describe('renderReview: the dangers the file accepts', () => {
         '',
         '  users',
         '  ├─ ✗ nickname   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped',
-        '  └─ • i          index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '  └─ • i          index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added',
         '',
         DOCS_LINE,
         '',
@@ -598,7 +598,7 @@ describe('renderReview: the dangers the file accepts', () => {
         '  users',
         '  ├─ ✗ nickname   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped',
         '  │               the entry is older than this pull request: check that its reason still holds',
-        '  └─ • i          index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '  └─ • i          index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added',
         '',
         DOCS_LINE,
         '',

@@ -5,10 +5,17 @@
 import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
-import type { FindingCode, FindingFacts } from '../findings/types.ts';
+import type { Finding, FindingCode, FindingFacts } from '../findings/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
-import { findingSentence } from '../review/finding-words.ts';
-import { at, FINDINGS, found, foundConstraint, foundIndex } from '../review/review.fixtures.ts';
+import { findingSentence, NOT_NULL_NOT_VALID_EFFECT } from '../review/finding-words.ts';
+import {
+  at,
+  CHANGES,
+  FINDINGS,
+  found,
+  foundConstraint,
+  foundIndex
+} from '../review/review.fixtures.ts';
 import { findingParts, type FindingParts } from './finding-parts.ts';
 
 // A table's group
@@ -156,7 +163,7 @@ const PARTS: Record<FindingCode, FindingParts> = {
     group: table('users'),
     object: 'c',
     predicate:
-      'unique constraint added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of users wait while its index is built'
+      'unique constraint added: the migration fails if two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of users wait until its index is built'
   },
   'constraint-added-on-new-columns': {
     group: table('users'),
@@ -220,7 +227,7 @@ const PARTS: Record<FindingCode, FindingParts> = {
     group: table('users'),
     object: 'c',
     predicate:
-      'unique constraint dropped and added again under a new name, the same rule (it was b). Unless it was added from an index built CONCURRENTLY, reads and writes of users wait while its index is built again'
+      'unique constraint dropped and added again under a new name, the same rule (it was b). If it was not added from an index built CONCURRENTLY, reads and writes of users wait until its index is built again'
   },
   'constraint-removed': {
     group: table('users'),
@@ -231,13 +238,12 @@ const PARTS: Record<FindingCode, FindingParts> = {
     group: table('users'),
     object: 'i',
     predicate:
-      'unique index added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to users wait while it is built'
+      'unique index added: the migration fails if two rows share a value. If it is not built CONCURRENTLY, writes to users wait until it is done'
   },
   'index-added': {
     group: table('users'),
     object: 'i',
-    predicate:
-      'index added: writes to users wait while it is built, unless it is built CONCURRENTLY'
+    predicate: 'index added: if it is not built CONCURRENTLY, writes to users wait until it is done'
   },
   'index-invalid': {
     group: table('users'),
@@ -259,7 +265,7 @@ const PARTS: Record<FindingCode, FindingParts> = {
     group: table('users'),
     object: 'i',
     predicate:
-      'index changes from CREATE INDEX i ON public.users USING btree (email) to CREATE INDEX i ON public.users USING btree (name): unless it is built CONCURRENTLY, writes to users wait while it is built'
+      'index changes from CREATE INDEX i ON public.users USING btree (email) to CREATE INDEX i ON public.users USING btree (name): if it is not built CONCURRENTLY, writes to users wait until it is done'
   }
 };
 
@@ -269,7 +275,6 @@ const SENTENCE_FORMS: ReadonlyMap<FindingCode, string> = new Map<FindingCode, st
   ['partition-detached', 'the sentence names the partition where the tree says "here"'],
   ['partition-attached', 'the sentence names the partition where the tree says "the table"'],
   ['partition-bound-changed', 'the sentence names the partition where the tree says "a row"'],
-  ['index-added', 'the sentence leads with the CONCURRENTLY condition, the tree ends with it'],
   ['constraint-made-again', 'the sentence leaves out the earlier name the tree adds']
 ]);
 
@@ -456,6 +461,82 @@ describe('findingParts', () => {
       );
     });
 
+    // A new column is told from an existing one by the finding's own change
+    const plain = { expression: null };
+    const generated = { expression: '(a + 1)' };
+    const notNullRows: [
+      'not-null-added' | 'not-null-added-not-valid',
+      FindingFacts,
+      boolean,
+      string
+    ][] = [
+      [
+        'not-null-added',
+        plain,
+        true,
+        'added as NOT NULL without a default: the migration fails if users has any row, unless it fills the column itself'
+      ],
+      [
+        'not-null-added',
+        generated,
+        true,
+        'added as NOT NULL, computed from (a + 1): the migration fails if any row computes NULL'
+      ],
+      ['not-null-added', plain, false, 'gets NOT NULL: the migration fails if any row holds NULL'],
+      [
+        'not-null-added',
+        generated,
+        false,
+        'gets NOT NULL, computed from (a + 1): the migration fails if any row computes NULL'
+      ],
+      [
+        'not-null-added-not-valid',
+        plain,
+        true,
+        `added as NOT NULL NOT VALID without a default: ${NOT_NULL_NOT_VALID_EFFECT}`
+      ],
+      [
+        'not-null-added-not-valid',
+        generated,
+        true,
+        `added as NOT NULL NOT VALID, computed from (a + 1): ${NOT_NULL_NOT_VALID_EFFECT}`
+      ],
+      [
+        'not-null-added-not-valid',
+        plain,
+        false,
+        `gets NOT NULL NOT VALID: ${NOT_NULL_NOT_VALID_EFFECT}`
+      ]
+    ];
+
+    // The finding of a NOT NULL, from a change that adds the column or one that changes it
+    function notNullFinding(
+      code: 'not-null-added' | 'not-null-added-not-valid',
+      facts: FindingFacts,
+      isNew: boolean
+    ): Finding {
+      const change = isNew ? CHANGES['column-added'] : CHANGES['column-changed'];
+      return { ...found(code, 'danger', 'channel', facts), changes: [change] };
+    }
+
+    test.each(notNullRows)(
+      'tells %s with the facts %o, new column %p, as its own words',
+      (code, facts, isNew, predicate) => {
+        expect(findingParts(notNullFinding(code, facts, isNew)).predicate).toBe(predicate);
+      }
+    );
+
+    test('tells a NOT NULL in the comment with its table in a code span', () => {
+      const finding = {
+        ...found('not-null-added', 'danger', 'channel', { expression: null }),
+        changes: [CHANGES['column-added']]
+      };
+
+      expect(findingParts(finding, CODE_MARKS).predicate).toBe(
+        'added as NOT NULL without a default: the migration fails if `users` has any row, unless it fills the column itself'
+      );
+    });
+
     test('tells a type change as a note, or a warning where a read can fail', () => {
       const facts = { before: 'integer', after: 'bigint', rewrites: false, canLoseData: false };
       const widened = found('type-changed', 'note', 'total', {
@@ -531,7 +612,7 @@ describe('findingParts', () => {
       const replaced = FINDINGS['constraint-replaced'];
 
       expect(findingParts(index, CODE_MARKS).predicate).toBe(
-        'index added: writes to `users` wait while it is built, unless it is built CONCURRENTLY'
+        'index added: if it is not built CONCURRENTLY, writes to `users` wait until it is done'
       );
       expect(findingParts(renamed, CODE_MARKS).predicate).toBe(
         'renamed from `users`: code that still uses the old name fails'

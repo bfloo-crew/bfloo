@@ -102,9 +102,10 @@ No constraint, index or partition finding is a danger.
 
 The Bfloo CLI sees the structure of the database after the migrations ran, not the statements that
 ran. It cannot tell `CREATE INDEX` from `CREATE INDEX CONCURRENTLY`, or `ADD CONSTRAINT` from
-`ADD CONSTRAINT ... NOT VALID` followed by `VALIDATE CONSTRAINT`: the outcome is the same. So a
-sentence says what waits or fails unless the step was written the safe way, and this page tells
-that way.
+`ADD CONSTRAINT ... NOT VALID` followed by `VALIDATE CONSTRAINT`: the outcome is the same. It cannot
+tell a new NOT NULL column that the migration fills from one it does not (see
+[`not-null-added`](#not-null-added)). So a sentence says what waits or fails if the step was not
+written the safe way, and this page tells that way.
 
 It reads the structure of a throwaway database, not the rows of yours. It cannot tell whether a
 row would break a new rule, only that one could.
@@ -223,11 +224,40 @@ A stored generated column that is dropped and added again holds data, so it is a
 
 - Severity: danger
 
-The migration fails if any row holds NULL in the column, and `SET NOT NULL` scans the table under
-ACCESS EXCLUSIVE, so reads and writes wait. Safe way: fill the NULLs first. To skip the long scan,
-on PostgreSQL 15 to 17 add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` it, then
-`SET NOT NULL` (PostgreSQL sees the valid check and skips the scan), then drop the check in a later
-command:
+**A new required column.** This is the most common case. The migration adds a column that did not
+exist, with NOT NULL and no default:
+
+```sql
+ALTER TABLE orders ADD COLUMN channel text NOT NULL;
+```
+
+The migration fails as soon as the table has one row, because the new column is empty in every row
+already there. The quickest fix is to give the column a default in the same step:
+
+```sql
+ALTER TABLE orders ADD COLUMN channel text NOT NULL DEFAULT 'web';
+```
+
+The default fills the rows already there, so the review raises no finding. For a constant default,
+PostgreSQL does not rewrite the table. If the column must have no default after the migration, do
+it in separate deploys:
+
+1. Add the column as nullable, and deploy code that writes it.
+2. Fill the rows already there, in batches.
+3. Set NOT NULL, with the steps below.
+
+The Bfloo CLI sees only the structure of the database before and after the migrations, not the
+statements. So a migration that fills the column itself gets the same finding: an `UPDATE` before
+`SET NOT NULL`, or a default that is dropped again, as Django writes it. So does a column whose type
+is a domain with a default, which PostgreSQL fills from the domain: the Bfloo CLI does not read a
+domain's default. If the column is filled, accept the finding with an entry in
+`bfloo/accepted-dangers.yaml` (see [Accepted dangers](accepted-dangers.md)).
+
+**A column that already exists.** The migration fails if any row holds NULL in the column, and
+`SET NOT NULL` scans the table under ACCESS EXCLUSIVE, so reads and writes wait. Safe way: fill the
+NULLs first. To skip the long scan, on PostgreSQL 15 to 17 add `CHECK (col IS NOT NULL) NOT VALID`,
+`VALIDATE CONSTRAINT` it, then `SET NOT NULL` (PostgreSQL sees the valid check and skips the scan),
+then drop the check in a later command:
 
 ```sql
 ALTER TABLE t ADD CONSTRAINT t_c_nn CHECK (c IS NOT NULL) NOT VALID;
@@ -250,11 +280,6 @@ ALTER TABLE t VALIDATE CONSTRAINT t_c_nn;
 The first step shows up as [`not-null-added-not-valid`](#not-null-added-not-valid), and the second
 as [`not-null-validated`](#not-null-validated).
 
-The finding is also raised for a column added NOT NULL with no default or identity to fill it: the
-migration fails on any table that has rows, as the new column holds NULL in each. Safe way: add the
-column as nullable, fill it, then follow the steps above. Adding the column with a constant
-default needs no recipe: the default is a fill and raises no finding.
-
 A generated column, stored or virtual, added NOT NULL or given NOT NULL later, is raised too, on
 every supported version of PostgreSQL: its expression does not fill the column, as PostgreSQL checks
 the NOT NULL against the value the expression computes for each row, and the migration fails if one
@@ -273,11 +298,11 @@ update of a row that still holds NULL fails, even an update of another column, u
 a value. The rows already there are not checked until the constraint is validated, so the
 migration does not fail on them. It is a note and not the danger of
 [`not-null-added`](#not-null-added) because no row is checked. A column added with no default or
-identity, and with its NOT NULL added NOT VALID in the same statement, gets this finding too; so
-does a generated column, whose sentence then names its expression. Safe way: fill the NULLs of the
-rows already there, in batches, before the step that validates; until then, code that updates old
-rows must expect the failure. Validating shows up as
-[`not-null-validated`](#not-null-validated).
+identity, and with its NOT NULL added NOT VALID in the same statement, gets this finding too, and
+the sentence says the column is added as NOT NULL NOT VALID; so does a generated column, whose
+sentence then names its expression. Safe way: fill the NULLs of the rows already there, in batches,
+before the step that validates; until then, code that updates old rows must expect the failure.
+Validating shows up as [`not-null-validated`](#not-null-validated).
 
 ### `not-null-validated`
 
@@ -733,9 +758,9 @@ ACCESS EXCLUSIVE.
 
 - Severity: warning
 
-The migration fails if two rows share a value. `CREATE INDEX` takes SHARE, so writes wait while it
-is built, unless it is built CONCURRENTLY, which takes SHARE UPDATE EXCLUSIVE. CONCURRENTLY cannot
-run in a transaction; see
+The migration fails if two rows share a value. If the index is not built CONCURRENTLY, `CREATE INDEX`
+takes SHARE, and writes wait until it is done; CONCURRENTLY takes SHARE UPDATE EXCLUSIVE, and writes
+go on. CONCURRENTLY cannot run in a transaction; see
 [Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction). A failed
 concurrent build leaves an INVALID index (see `index-invalid`). On a partitioned table CONCURRENTLY
 is refused on the parent: create the index on the parent ON ONLY, build each partition's index
@@ -747,9 +772,10 @@ holds NULL there and NULL passes (unless the index counts NULLs as equal, `NULLS
 
 - Severity: note
 
-An index is added. `CREATE INDEX` takes SHARE, so writes to the table wait while it is built, unless
-it is built CONCURRENTLY. A unique index over only columns this pull request adds with nothing to
-fill them is reported here too, as every row holds NULL there and NULL passes; an index that
+An index is added. If it is not built CONCURRENTLY, `CREATE INDEX` takes SHARE, and writes to the
+table wait until it is done. The Bfloo CLI cannot see how it was built, so the note is the same for
+both. A unique index over only columns this pull request adds with nothing to fill them is reported
+here too, as every row holds NULL there and NULL passes; an index that
 counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt. On a partitioned table, CONCURRENTLY is
 refused on the parent: create it ON ONLY the parent, build each partition's index CONCURRENTLY, and
 attach them.
