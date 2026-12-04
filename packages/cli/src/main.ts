@@ -60,7 +60,7 @@ const prompter = wantsQuestions({
   : undefined;
 
 // Whether the watch is set
-let watching = false;
+let watching: boolean = false;
 
 // Sets the watch, once, as the first progress starts or the first question is asked: a signal
 // stops every progress and ends a waiting question's line, then ends the run with its code, an
@@ -68,9 +68,7 @@ let watching = false;
 // whatever ended it. A run that shows and asks nothing is left to the runtime's own handling
 const watch = () => {
   // Set once only
-  if (watching) {
-    return;
-  }
+  if (watching) return;
   watching = true;
 
   // Each signal, its exit kept even when the terminal is gone and writing to it fails, as after
@@ -85,6 +83,7 @@ const watch = () => {
       }
     });
   }
+
   process.on('exit', stopProgress);
 };
 
@@ -93,6 +92,7 @@ const progress = (options?: ProgressOptions) => {
   watch();
   const made = progressOn(process.stderr, process.env, options);
   shown.add(made);
+
   return made;
 };
 
@@ -107,6 +107,7 @@ const ask =
           throw new Error('A command asks only once its progress has finished or stopped.');
         }
         watch();
+
         return prompter.ask(question);
       };
 
