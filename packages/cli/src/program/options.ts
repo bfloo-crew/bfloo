@@ -43,6 +43,19 @@ export function formatOf(values: OptionValues): Format {
 }
 
 /**
+ * The form a call asks for, from its arguments as typed: for a call that is refused before its
+ * options are known, which {@link formatOf} reads. `--json` counts wherever it stands, also where an
+ * option's value should be (`--env --json`), as `parse` never takes it for one; a misspelt one, or
+ * one given a value (`--json=1`), asks for nothing.
+ *
+ * @param args - The arguments after `bfloo`.
+ * @returns `json` when `--json` is among them, `text` otherwise.
+ */
+export function formatAsked(args: readonly string[]): Format {
+  return args.includes('--json') ? 'json' : 'text';
+}
+
+/**
  * The options of `bfloo` itself, given with no command.
  *
  * | Option    | Does                                |

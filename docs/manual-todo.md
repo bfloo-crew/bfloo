@@ -42,8 +42,6 @@ and the item leaves this list.
 ## JSON (`json.md`)
 
 - The full shape of each change kind, once it is promised.
-- What a wrong call prints with `--json`: text on stderr today. A JSON problem document instead is a
-  change to the CLI, not yet decided.
 
 ## Migrate commands (`migrate-command.md`)
 

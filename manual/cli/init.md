@@ -209,8 +209,7 @@ When the `.gitignore` step fails, the config stays written and the report says w
 ## JSON output
 
 `--json` prints one line of JSON on stdout and asks nothing, as `--yes` does. A run that is
-refused prints `{"problems": [...]}` instead, with exit 1 or 2 (see [JSON output](json.md)). A wrong
-option is the exception: it is still text on stderr.
+refused prints `{"problems": [...]}` instead, with exit 1 or 2 (see [JSON output](json.md)).
 
 ```json
 {

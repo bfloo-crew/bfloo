@@ -1,6 +1,7 @@
 // What `bfloo` does with its arguments: finds the command, parses its options strictly, answers
 // `--help` and `--version`, and for a bare `bfloo` checks the project it runs in, if any. A wrong
-// call never reaches a command: it ends with exit code 2 and an error saying what was wrong
+// call never reaches a command: it ends with exit code 2 and an error saying what was wrong, as
+// text or, with `--json` among the arguments, as JSON
 
 import { relative } from 'node:path';
 
@@ -13,7 +14,7 @@ import { mark } from '../output/spans.ts';
 import type { Outcome } from '../output/types.ts';
 import { loadConfig } from '../project/load.ts';
 import { commandHelp, help } from './help.ts';
-import { commandOptions, formatOf, GLOBAL_OPTIONS } from './options.ts';
+import { commandOptions, formatAsked, formatOf, GLOBAL_OPTIONS } from './options.ts';
 import { parse } from './parse.ts';
 import type { Command, Context } from './types.ts';
 import { VERSION } from './version.ts';
@@ -44,8 +45,9 @@ import { wrongCall } from './wrong-call.ts';
  * code 2 (`wrongCall`, `parse`): an unknown command, with the nearest one if it is close, or option
  * likewise, an option's value left out, a value given twice or to a switch, or an argument no
  * option takes. `--help` doesn't hide one. Options are written after the command they belong to,
- * and `bfloo`'s own only with no command. What `parse` refuses is said as text on stderr even with
- * `--json`, since the call is read before any command could answer in JSON (as of 2026-11-21).
+ * and `bfloo`'s own only with no command. With `--json` among the arguments ({@link formatAsked}),
+ * what was wrong is a `--json` document's problem on stdout instead: an `unknown_command`, or an
+ * `invalid_option` for the rest.
  *
  * @param args - The arguments after `bfloo`.
  * @param commands - The commands, by name.
@@ -63,11 +65,14 @@ export async function run(
   const [name, ...rest] = args;
   if (name === undefined) return bare(commands, context);
 
-  // 2. `bfloo`'s own options, with no command: the version when it is asked for alone, the help
+  // 2. The form a wrong call is said in, as it is refused before its options are known
+  const asked = formatAsked(args);
+
+  // 3. `bfloo`'s own options, with no command: the version when it is asked for alone, the help
   // otherwise
   if (name.startsWith('-')) {
     const parsed = parse(args, GLOBAL_OPTIONS);
-    if ('problem' in parsed) return wrongCall([parsed.problem], parsed.next);
+    if ('problem' in parsed) return wrongCall([parsed.problem], parsed.next, asked);
 
     const { values } = parsed;
     if (values.version === true && values.help !== true) {
@@ -77,7 +82,7 @@ export async function run(
     return { exitCode: 0, stdout: help(commands), stderr: [] };
   }
 
-  // 3. The command named
+  // 4. The command named
   const command = commands.get(name);
   if (command === undefined) {
     // The command it likely meant, if one is close
@@ -88,22 +93,24 @@ export async function run(
       [
         {
           summary:
-            meant === undefined ? summary : say`${summary}. Did you mean ${asCommand(meant)}?`
+            meant === undefined ? summary : say`${summary}. Did you mean ${asCommand(meant)}?`,
+          kind: 'unknown_command'
         }
       ],
-      say`${asCommand('bfloo --help')} lists every command.`
+      say`${asCommand('bfloo --help')} lists every command.`,
+      asked
     );
   }
 
-  // 4. Its options: its help when asked for, its run otherwise
+  // 5. Its options: its help when asked for, its run otherwise
   const parsed = parse(rest, commandOptions(command), name, command.misnamed);
-  if ('problem' in parsed) return wrongCall([parsed.problem], parsed.next);
+  if ('problem' in parsed) return wrongCall([parsed.problem], parsed.next, asked);
 
   if (parsed.values.help === true) {
     return { exitCode: 0, stdout: commandHelp(name, command), stderr: [] };
   }
 
-  // 5. With `--json`, no questions: a script or an agent reads the JSON, and no one is there to
+  // 6. With `--json`, no questions: a script or an agent reads the JSON, and no one is there to
   // answer, so a command can't ask even by mistake
   return command.run(
     parsed.values,

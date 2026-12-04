@@ -31,8 +31,9 @@ export interface CallProblem {
    */
   see?: ProblemDocs;
   /**
-   * The `--json` problem's `kind`, for a problem of the project's config rather than of an option
-   * (`no_project`, `config`); left out: `invalid_option`.
+   * The `--json` problem's `kind`, for a problem of the command's name or of the project's config
+   * rather than of an option (`unknown_command`, `no_project`, `config`); left out:
+   * `invalid_option`.
    */
   kind?: JsonProblem['kind'];
 }

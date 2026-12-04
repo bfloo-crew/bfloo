@@ -1777,8 +1777,9 @@ bfloo review --base main --migrate x --time-limit 0 --comment a --record a
   Next: bfloo review --help lists every option.
 ```
 
-The exit code is `2`. With `--json`, a wrong value or a missing required option is a problems
-document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code is the same.
+The exit code is `2`. With `--json`, a wrong option, a wrong value or a missing required option is a
+problems document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code is the
+same.
 
 ### A Supabase project
 

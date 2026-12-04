@@ -22,11 +22,10 @@ made (`4`).
 The three signal codes are the number a shell gives a program ended by a signal: 128 plus the
 signal's number. The Bfloo CLI stops what it was showing, gives the terminal back, and exits.
 
-> **Note:** An unknown command or option, an option given twice and an option left without its
-> value are told as text on stderr, even with `--json`: a script gets no JSON then. A value that
-> breaks a rule, a missing required option, or an `--env` or `--db` the config lacks is an
-> `invalid_option`, `unknown_environment` or `unknown_database` [problem](json.md#problems) in the
-> document. It still ends with `2`. A config it can't use or can't find, which ends `review` with
+> **Note:** With `--json`, a wrong call is a [problem](json.md#problems) in the document on stdout,
+> and still ends with `2`: an `unknown_command`, an `unknown_environment` or `unknown_database` for
+> an `--env` or `--db` the config lacks, and an `invalid_option` for the rest. Only a crash (`3`) is
+> told as text on stderr, with `--json` too. A config it can't use or can't find, which ends `review` with
 > `2`, is a `config`, `unreadable` or `no_project` problem.
 
 ## In a pipeline
