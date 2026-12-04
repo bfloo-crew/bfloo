@@ -455,15 +455,13 @@ export interface ReviewRecord {
   /** The tables either snapshot left out, de-duplicated and ordered by schema and name. */
   leftOut: SnapshotLeftOut[];
   /**
-   * What the run checked, by the stable names of `SNAPSHOT_CHECKED` (`tables`, `columns`,
-   * `constraints`, `indexes`, `enum_types`): what a snapshot reads. A pass speaks only for these
-   * (as of 2026-11-23).
+   * What the run checked, by the stable names of `SNAPSHOT_CHECKED`: what a snapshot reads. A pass
+   * speaks only for these (as of 2026-12-04).
    */
   checked: string[];
   /**
-   * What the run did not check, by the names of `SNAPSHOT_NOT_CHECKED` (`views`, `functions`,
-   * `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows`): what a snapshot does not read
-   * (as of 2026-11-23).
+   * What the run did not check, by the names of `SNAPSHOT_NOT_CHECKED`: what a snapshot does not
+   * read. A kind under neither list is not checked either (as of 2026-12-04).
    */
   notChecked: string[];
   /**

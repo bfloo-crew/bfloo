@@ -37,7 +37,7 @@ const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
 ];
 
 // The line that says where accepting a danger is told, above the line of the findings' page
@@ -1351,16 +1351,25 @@ describe('renderGate: the footer', () => {
   test('wraps the lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
     const lines = render(renderGate(gateRecordWith()), 0, 40).split('\n');
 
-    expect(lines.slice(-10)).toEqual([
+    expect(lines.slice(-19)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
       '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',
-      '  triggers, sequences, domains,',
-      '  composite types, range types,',
-      '  policies, roles, grants and rows.',
+      '  triggers, rules, sequences, domains,',
+      '  composite types, range types, base',
+      '  types, casts and operators, collations',
+      '  and conversions, text search,',
+      '  languages and access methods,',
+      '  statistics objects, foreign data,',
+      '  publications and subscriptions,',
+      '  extensions, schemas, table options,',
+      '  column options, inheritance, comments',
+      '  and security labels, row security,',
+      '  owners, grants, default privileges,',
+      '  roles, cluster objects and rows.',
       ''
     ]);
     expect(render(renderGate(gateRecordWith()), 16)).toContain(

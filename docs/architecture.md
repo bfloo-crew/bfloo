@@ -557,7 +557,8 @@ this list: a change that adds, moves or removes a file updates it.
   of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
-  the snapshot's two lists, for the terminal's footer, as of 2026-11-23; and,
+  the words of the snapshot's two lists, never their covers, for the terminal's footer, which wraps
+  them under themselves, as of 2026-12-04; and,
   as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-11-28, the
   labels of the schemas compared, the words of a typo and the headings of the references not
   checked, the image the config gave after the version (`replayedWords`' third argument) and
@@ -605,7 +606,10 @@ this list: a change that adds, moves or removes a file updates it.
   once it has found the two commits, and the Action writes the same form for what is before),
   `comment-checked.ts` (the last dropdown, `What was checked`, a part for each count with its
   title and one name a line, the lists of schemas and tables not compared cut to their first
-  names, and an anchor before "Not checked", `NOT_CHECKED_ANCHOR` in `constants.ts`, which the
+  names, "Checked" and "Not checked" a line for each name of the snapshot's two lists with its
+  word and what it covers (`- views: views and materialized views, …`; a name the lists lack, from
+  a record of another version, as the name alone), never cut, and an anchor before "Not checked",
+  `NOT_CHECKED_ANCHOR` in `constants.ts`, which the
   verdict's sentence for a pass with no change links to, as of 2026-12-04) and `comment-run.ts`
   (its last part, "How it was run": the version and where its major came from, the image and its
   digest or the database given, the schemas, the two commits and the CLI's version),
@@ -788,12 +792,21 @@ this list: a change that adds, moves or removes a file updates it.
   share),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
-  snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists
-  each with the word a person reads and a stable machine name, `SNAPSHOT_CHECKED` and
-  `SNAPSHOT_NOT_CHECKED`, which the reports say and the records name, as of 2026-11-23; bfloo's
+  snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists,
+  `SNAPSHOT_CHECKED` (5 items) and `SNAPSHOT_NOT_CHECKED` (29 items, one for each group of kinds,
+  by theme), each item with the word a person reads, a stable machine name (the word with
+  underscores) and what it covers, which the terminal says as words only, the comment and the
+  manual with the covers, and the records name; a kind under neither list is not checked either,
+  as of 2026-12-04; bfloo's
   namespace, the migration tools' bookkeeping tables, the schemas no one lists (`OWN_SCHEMAS`: the
   names and the prefix), the kinds of a reference with their words (`REFERENCE_KINDS`) and the
   session settings the read pins, `PRINT_SETTINGS`),
+  `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
+  the items of `SNAPSHOT_CHECKED` or `SNAPSHOT_NOT_CHECKED` it belongs to, or, for a catalog that
+  belongs to none, why; and the letters of `relkind`, `typtype` and `prokind` the same way, as of
+  2026-12-04) and `catalogs.integration.spec.ts` (holds that list to the four servers: a catalog
+  of `pg_catalog` that is in no item fails the spec, naming it, so a new catalog of a later major
+  is placed when it appears),
   `left-out.ts` (which table is left out and why),
   `read.ts` (the snapshot of the schemas it is given, read in a session already open, read-only
   and at one moment, which it checks with the server first and refuses otherwise, with
@@ -996,7 +1009,7 @@ this list: a change that adds, moves or removes a file updates it.
   changes, the findings, each with its `sentence` and `docs` and how it was accepted, or `null`
   (`RecordFinding`; `AcceptedWay`), what
   the snapshots left out, what the snapshot checks and does not check (`checked` and `notChecked`,
-  the names of `SNAPSHOT_CHECKED` and `SNAPSHOT_NOT_CHECKED`, as of 2026-11-23), the counts per
+  the names of `SNAPSHOT_CHECKED` and `SNAPSHOT_NOT_CHECKED`, as of 2026-12-04), the counts per
   severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record
   and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence

@@ -15,7 +15,11 @@ Within `0.x`, these keep working as they do now:
   that passes an input, or reads `outcome` or `record`, keeps working.
 - **The fields of the JSON record** that `bfloo review --json` and `bfloo gate --json` print and
   `--record` writes ([the record](json.md#the-review-record)): their names, and where each sits.
-  `format_version` is `1` today; [json.md](json.md#format-version) says when it changes.
+  `format_version` is `1` today; [json.md](json.md#format-version) says when it changes. The
+  two fields `checked` and `not_checked` are kept, and so is the meaning of each name inside
+  them. The names inside them move: a name goes from `not_checked` to `checked` when the Bfloo
+  CLI starts to read the whole kind, and a new name may be added to either list. A program that
+  wants to know what a pass speaks for reads `checked`.
 
 A field, an input, an output or an exit code may be added. None is removed or renamed without a
 note in the release's changelog section, so a script that reads the fields it needs and ignores the

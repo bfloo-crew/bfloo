@@ -42,8 +42,10 @@ export function checkedKindsWords(): Words {
  * What the run did not check: the kinds of things a snapshot does not read, listed as a sentence
  * does. A pass speaks only for what was checked, and this is what it leaves unsaid.
  *
- * @returns The words, ended with a stop: `Not checked: views, functions, triggers, sequences,
- * domains, composite types, range types, policies, roles, grants and rows.`
+ * The words only: what each covers is said in the pull request comment and the manual, never here.
+ *
+ * @returns The words of `SNAPSHOT_NOT_CHECKED`, ended with a stop: `Not checked: views, functions,
+ * …, roles and rows.`
  */
 export function notCheckedWords(): Words {
   return say`Not checked: ${wordsOf(SNAPSHOT_NOT_CHECKED)}.`;

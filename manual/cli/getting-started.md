@@ -242,7 +242,7 @@ dangers:
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
@@ -347,27 +347,45 @@ ALTER TABLE public.users DROP COLUMN nickname;
 
 #### Checked
 
-- tables
-- columns
-- constraints
-- indexes
-- enum types
+- tables: plain and partitioned tables, and their partitions
+- columns: the type, default, NOT NULL, identity, generation and collation of each
+- constraints: primary key, unique, foreign key, check and exclusion constraints
+- indexes: the indexes of tables, not those of materialized views
+- enum types: the labels and their order
 
 <a name="bfloo-not-checked"></a>
 
 #### Not checked
 
-- views
-- functions
-- triggers
-- sequences
-- domains
-- composite types
-- range types
-- policies
-- roles
-- grants
-- rows
+- views: views and materialized views, and the indexes of a materialized view
+- functions: functions, procedures and aggregates
+- triggers: triggers and event triggers
+- rules: rewrite rules (CREATE RULE)
+- sequences: a sequence's definition, also of the one behind an identity column, and its current value
+- domains: a domain's base type, default, NOT NULL and checks
+- composite types: the attributes of a composite type
+- range types: range types and multirange types
+- base types: types made in C with CREATE TYPE, and shell types
+- casts and operators: casts, operators, operator classes and operator families
+- collations and conversions: collations themselves, and encoding conversions
+- text search: configurations, dictionaries, parsers and templates
+- languages and access methods: procedural languages, transforms, and access methods themselves
+- statistics objects: extended statistics (CREATE STATISTICS)
+- foreign data: foreign-data wrappers, foreign servers, user mappings and foreign tables
+- publications and subscriptions: what logical replication publishes and subscribes to
+- extensions: the extension itself, its version and its schema
+- schemas: a schema itself: that it is made, renamed or dropped, its owner and its privileges
+- table options: a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index
+- column options: storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint
+- inheritance: INHERITS parents and typed tables
+- comments and security labels: COMMENT ON and SECURITY LABEL
+- row security: a table's two row-level security flags (enabled and forced) and its policies
+- owners: who owns a table, a type or another object
+- grants: privileges given by GRANT and taken by REVOKE
+- default privileges: ALTER DEFAULT PRIVILEGES
+- roles: roles and their memberships
+- cluster objects: tablespaces, databases, the settings of the server, a role or a database, replication origins
+- rows: the data in tables, large objects and planner statistics
 
 #### How it was run
 
@@ -441,13 +459,31 @@ the schemas, the tables left out, what was and was not checked, and how the revi
     "views",
     "functions",
     "triggers",
+    "rules",
     "sequences",
     "domains",
     "composite_types",
     "range_types",
-    "policies",
-    "roles",
+    "base_types",
+    "casts_and_operators",
+    "collations_and_conversions",
+    "text_search",
+    "languages_and_access_methods",
+    "statistics_objects",
+    "foreign_data",
+    "publications_and_subscriptions",
+    "extensions",
+    "schemas",
+    "table_options",
+    "column_options",
+    "inheritance",
+    "comments_and_security_labels",
+    "row_security",
+    "owners",
     "grants",
+    "default_privileges",
+    "roles",
+    "cluster_objects",
     "rows"
   ],
   "counts": {
@@ -566,7 +602,7 @@ dangers:
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 It exits with code `1`: the deploy is blocked. `✓ no drift` says the database holds exactly what
@@ -601,7 +637,7 @@ bfloo gate · passed · 1 danger accepted
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 It exits with code `0`: the deploy may go on.

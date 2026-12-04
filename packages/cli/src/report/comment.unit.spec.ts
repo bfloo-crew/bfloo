@@ -150,27 +150,45 @@ const SQL_NOTE = [
 const CHECKED_AND_RUN = [
   '#### Checked',
   '',
-  '- tables',
-  '- columns',
-  '- constraints',
-  '- indexes',
-  '- enum types',
+  '- tables: plain and partitioned tables, and their partitions',
+  '- columns: the type, default, NOT NULL, identity, generation and collation of each',
+  '- constraints: primary key, unique, foreign key, check and exclusion constraints',
+  '- indexes: the indexes of tables, not those of materialized views',
+  '- enum types: the labels and their order',
   '',
   '<a name="bfloo-not-checked"></a>',
   '',
   '#### Not checked',
   '',
-  '- views',
-  '- functions',
-  '- triggers',
-  '- sequences',
-  '- domains',
-  '- composite types',
-  '- range types',
-  '- policies',
-  '- roles',
-  '- grants',
-  '- rows',
+  '- views: views and materialized views, and the indexes of a materialized view',
+  '- functions: functions, procedures and aggregates',
+  '- triggers: triggers and event triggers',
+  '- rules: rewrite rules (CREATE RULE)',
+  "- sequences: a sequence's definition, also of the one behind an identity column, and its current value",
+  "- domains: a domain's base type, default, NOT NULL and checks",
+  '- composite types: the attributes of a composite type',
+  '- range types: range types and multirange types',
+  '- base types: types made in C with CREATE TYPE, and shell types',
+  '- casts and operators: casts, operators, operator classes and operator families',
+  '- collations and conversions: collations themselves, and encoding conversions',
+  '- text search: configurations, dictionaries, parsers and templates',
+  '- languages and access methods: procedural languages, transforms, and access methods themselves',
+  '- statistics objects: extended statistics (CREATE STATISTICS)',
+  '- foreign data: foreign-data wrappers, foreign servers, user mappings and foreign tables',
+  '- publications and subscriptions: what logical replication publishes and subscribes to',
+  '- extensions: the extension itself, its version and its schema',
+  '- schemas: a schema itself: that it is made, renamed or dropped, its owner and its privileges',
+  "- table options: a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index",
+  "- column options: storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint",
+  '- inheritance: INHERITS parents and typed tables',
+  '- comments and security labels: COMMENT ON and SECURITY LABEL',
+  "- row security: a table's two row-level security flags (enabled and forced) and its policies",
+  '- owners: who owns a table, a type or another object',
+  '- grants: privileges given by GRANT and taken by REVOKE',
+  '- default privileges: ALTER DEFAULT PRIVILEGES',
+  '- roles: roles and their memberships',
+  '- cluster objects: tablespaces, databases, the settings of the server, a role or a database, replication origins',
+  '- rows: the data in tables, large objects and planner statistics',
   '',
   '#### How it was run',
   '',
@@ -776,7 +794,7 @@ describe('commentOf', () => {
       const comment = commentOf(recordOf({ submodules: true }));
 
       expect(comment).toContain(
-        '- rows\n- migrations inside a git submodule: the replay does not check submodules out\n'
+        '- rows: the data in tables, large objects and planner statistics\n- migrations inside a git submodule: the replay does not check submodules out\n'
       );
       expect(comment.split('git submodule').length - 1).toBe(1);
     });
@@ -1149,7 +1167,8 @@ describe('commentOf', () => {
       expect(whole).not.toContain('more statements');
       expect(whole.split('\n').filter((line) => /^\d+\. Table /.test(line))).toHaveLength(1500);
       expect(whole.split('\n').filter((line) => line.startsWith('ALTER TABLE'))).toHaveLength(4500);
-      expect(whole.split('foreign key').length - 1).toBe(1500);
+      // One for each reference, and one in what `constraints` covers in the Checked list
+      expect(whole.split('foreign key').length - 1).toBe(1501);
     });
 
     test('is the same text whole and cut when it fits', () => {
@@ -1245,7 +1264,10 @@ describe('commentOf', () => {
       );
 
       expect(comment).toContain('removed: queries that used it may get slower');
-      expect(comment.length).toBeLessThan(5000);
+      // The limit holds the comment's own text, the lists of what was checked included: the 34
+      // names of the two lists, each with what it covers, are about 2,450 characters of its 6,400
+      // (as of 2026-12-04), so the limit is 7,000, not the 5,000 it was with sixteen bare names
+      expect(comment.length).toBeLessThan(7000);
     });
 
     test('holds the limit when every change carries a very long partition bound', () => {
