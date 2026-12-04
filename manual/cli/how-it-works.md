@@ -63,18 +63,29 @@ The throwaway database is one of two:
 
 ## What a snapshot reads
 
-A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory:
+A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory. The Bfloo
+CLI checks what a snapshot reads and nothing else. Each report says so in two lists, `Checked` and
+`Not checked`, and each name below is a word of one of them. The record writes a name with
+underscores for spaces: `enum types` is `enum_types`.
 
-- Tables, plain and partitioned, and each partition's parent and bound.
-- Columns, with their type, `NOT NULL` (and whether PostgreSQL has checked what is already there:
-  a `NOT NULL` added `NOT VALID`, PostgreSQL 18 and later), default, identity, generated expression
-  (and whether the column is stored or virtual, PostgreSQL 18 and later) and collation.
-- Constraints: primary keys, foreign keys, unique, check and exclusion constraints, each with
-  whether PostgreSQL enforces it (`NOT ENFORCED`, PostgreSQL 18 and later) and whether it has
-  checked what is already there (`NOT VALID`). A `NOT NULL` is a property of its column, not a
-  constraint of its own.
-- Indexes.
-- Enum types and their labels.
+Anything that is not under `Checked` is not checked, whether a name lists it or not.
+
+### Checked
+
+| Name        | What it covers                                                          |
+| ----------- | ----------------------------------------------------------------------- |
+| tables      | plain and partitioned tables, and their partitions                      |
+| columns     | the type, default, NOT NULL, identity, generation and collation of each |
+| constraints | primary key, unique, foreign key, check and exclusion constraints       |
+| indexes     | the indexes of tables, not those of materialized views                  |
+| enum types  | the labels and their order                                              |
+
+A snapshot also reads a partition's parent and bound. For a column it reads whether PostgreSQL has
+checked what is already there (a `NOT NULL` added `NOT VALID`, PostgreSQL 18 and later) and whether
+the column is stored or virtual (PostgreSQL 18 and later). For a constraint it reads whether
+PostgreSQL enforces it (`NOT ENFORCED`, PostgreSQL 18 and later) and whether it has checked what
+is already there (`NOT VALID`). A `NOT NULL` is a property of its column, not a constraint of its
+own.
 
 It reads these in the schemas the config lists for the database ([`schemas`](config.md#databases))
 and in no others.
@@ -83,17 +94,54 @@ Each object is read with PostgreSQL's own ids (its `oid`). In one database, an i
 through a rename, so a table or column renamed is told from one dropped and added again. The
 review compares the base and the head on one database, so it can use them.
 
-A snapshot does not read:
+### Not checked
 
-- Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
-- Views, functions, triggers, sequences, domains, composite types, range types, row-security
-  policies, roles and grants.
+A snapshot reads a few of these in part, as a detail of something it checks, and the last column
+says which detail. A detail is not the whole kind, so the name stays here.
+
+| Name                           | What it covers                                                                                                                              | Read in part today                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| views                          | views and materialized views, and the indexes of a materialized view                                                                        | none                                                                                                                  |
+| functions                      | functions, procedures and aggregates                                                                                                        | named only as the target of a reference into a schema not compared                                                    |
+| triggers                       | triggers and event triggers                                                                                                                 | none                                                                                                                  |
+| rules                          | rewrite rules (CREATE RULE)                                                                                                                 | none                                                                                                                  |
+| sequences                      | a sequence's definition, also of the one behind an identity column, and its current value                                                   | a column's identity kind, and a `nextval` default as text                                                             |
+| domains                        | a domain's base type, default, NOT NULL and checks                                                                                          | followed only to name what a column's type refers to                                                                  |
+| composite types                | the attributes of a composite type                                                                                                          | none                                                                                                                  |
+| range types                    | range types and multirange types                                                                                                            | none                                                                                                                  |
+| base types                     | types made in C with CREATE TYPE, and shell types                                                                                           | none                                                                                                                  |
+| casts and operators            | casts, operators, operator classes and operator families                                                                                    | operators, operator classes and operator families, named only as the target of a reference into a schema not compared |
+| collations and conversions     | collations themselves, and encoding conversions                                                                                             | the name of a column's collation                                                                                      |
+| text search                    | configurations, dictionaries, parsers and templates                                                                                         | none                                                                                                                  |
+| languages and access methods   | procedural languages, transforms, and access methods themselves                                                                             | an index's access method, as the index's method                                                                       |
+| statistics objects             | extended statistics (CREATE STATISTICS)                                                                                                     | none                                                                                                                  |
+| foreign data                   | foreign-data wrappers, foreign servers, user mappings and foreign tables                                                                    | none                                                                                                                  |
+| publications and subscriptions | what logical replication publishes and subscribes to                                                                                        | none                                                                                                                  |
+| extensions                     | the extension itself, its version and its schema                                                                                            | found only to leave out the tables and enum types an extension made                                                   |
+| schemas                        | a schema itself: that it is made, renamed or dropped, its owner and its privileges                                                          | the names, to say which schemas were compared                                                                         |
+| table options                  | a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index | the storage parameters and access method of an index                                                                  |
+| column options                 | storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint                        | none                                                                                                                  |
+| inheritance                    | INHERITS parents and typed tables                                                                                                           | a partition's parent and bound; an INHERITS parent or a table's type, only as a reference into a schema not compared  |
+| comments and security labels   | COMMENT ON and SECURITY LABEL                                                                                                               | none                                                                                                                  |
+| row security                   | a table's two row-level security flags (enabled and forced) and its policies                                                                | none                                                                                                                  |
+| owners                         | who owns a table, a type or another object                                                                                                  | none                                                                                                                  |
+| grants                         | privileges given by GRANT and taken by REVOKE                                                                                               | none                                                                                                                  |
+| default privileges             | ALTER DEFAULT PRIVILEGES                                                                                                                    | none                                                                                                                  |
+| roles                          | roles and their memberships                                                                                                                 | none                                                                                                                  |
+| cluster objects                | tablespaces, databases, the settings of the server, a role or a database, replication origins                                               | none                                                                                                                  |
+| rows                           | the data in tables, large objects and planner statistics                                                                                    | none, so the Bfloo CLI cannot tell how large a table is, or whether a column holds nulls                              |
+
+A snapshot also leaves out:
+
 - Schemas the config does not list, and all that is in them, so a platform's own schemas never
   show as a change or as drift. The snapshot knows their names, which the report's `Schemas` block
   lists as not compared and the record as `not_compared`
   ([JSON output](json.md#the-schemas-a-run-compared)); what the objects it reads refer to in them
   is [listed as references not checked](#references-into-schemas-not-compared).
-- Objects that an extension created.
+- Objects that an extension created: the tables and enum types an extension made are left out of
+  what is compared, as each report says.
+
+### What a report says of it
 
 A migration that changes only what a snapshot does not read produces no finding, so a pass says
 nothing of it. A review that finds nothing says so only for what was checked
@@ -103,16 +151,18 @@ line apart and in this order: the line that names the PostgreSQL the migrations 
 the references not checked (when there are any), a line for each table left out (when there are
 any), and the two dim lines `Checked:` and `Not checked:`. The pull request comment has the two
 lists as the parts `Checked` and `Not checked` of its last dropdown, `What was checked`, one kind a
-line, and the version in that dropdown's closed line and in `How it was run`. The record holds
-them as `checked` and `not_checked`, each a list of names that do not change
-([JSON output](json.md)), with the version as `engine_version`. A report that has no references
-and leaves no table out ends:
+line with what it covers, and the version in that dropdown's closed line and in `How it was run`.
+The record holds them as `checked` and `not_checked`, each a list of names
+([JSON output](json.md)), with the version as `engine_version`. A name keeps its meaning, and moves
+from `not_checked` to `checked` when the Bfloo CLI starts to read the whole kind. A program that
+wants to know what a pass speaks for reads `checked`. A report that has no references and leaves no
+table out ends:
 
 ```text
 Replayed on PostgreSQL 16.16.
 
 Checked: tables, columns, constraints, indexes and enum types.
-Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 ### References into schemas not compared

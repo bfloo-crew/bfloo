@@ -440,6 +440,12 @@ export interface SnapshotScopeItem {
   word: string;
   /** The stable name the review and gate records hold, in snake_case: `enum_types`. */
   name: string;
+  /**
+   * What the word covers, in plain words with no stop at the end: `the labels and their order`.
+   * The pull request comment and the manual say it beside the word; the terminal says the word
+   * only (as of 2026-12-04).
+   */
+  covers: string;
 }
 
 /** One session setting the snapshot read pins, because it changes how PostgreSQL prints. */

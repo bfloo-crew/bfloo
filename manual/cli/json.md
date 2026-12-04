@@ -238,13 +238,31 @@ drops a column, from a real run (written over several lines here):
     "views",
     "functions",
     "triggers",
+    "rules",
     "sequences",
     "domains",
     "composite_types",
     "range_types",
-    "policies",
-    "roles",
+    "base_types",
+    "casts_and_operators",
+    "collations_and_conversions",
+    "text_search",
+    "languages_and_access_methods",
+    "statistics_objects",
+    "foreign_data",
+    "publications_and_subscriptions",
+    "extensions",
+    "schemas",
+    "table_options",
+    "column_options",
+    "inheritance",
+    "comments_and_security_labels",
+    "row_security",
+    "owners",
     "grants",
+    "default_privileges",
+    "roles",
+    "cluster_objects",
     "rows"
   ],
   "counts": {
@@ -259,25 +277,25 @@ drops a column, from a real run (written over several lines here):
 
 The top-level fields:
 
-| Field            | Type            | Holds                                                                                                                                                      |
-| ---------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format_version` | number          | The version of the record's format ([below](#format-version))                                                                                              |
-| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                                                                         |
-| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)                                                       |
-| `head`           | object          | `ref` and `commit` of the head                                                                                                                             |
-| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                                                               |
-| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.16`                                                            |
-| `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out                                                          |
-| `run`            | object          | How the run was made: where the major came from, the image, the database, the submodules that moved ([below](#how-the-run-was-made))                       |
-| `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                                                                            |
-| `references`     | list of objects | The references into schemas not compared ([below](#the-references-into-schemas-not-compared))                                                              |
-| `changes`        | list of objects | Every change between the two structures, in the diff's order, each with the SQL that makes it ([below](#the-sql-of-a-change))                              |
-| `findings`       | list of objects | The risky steps among the changes, in the changes' order, each with the changes it takes in                                                                |
-| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                                                                        |
-| `checked`        | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                                                               |
-| `not_checked`    | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `domains`, `composite_types`, `range_types`, `policies`, `roles`, `grants`, `rows` |
-| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none                                              |
-| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                                                                  |
+| Field            | Type            | Holds                                                                                                                                |
+| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `format_version` | number          | The version of the record's format ([below](#format-version))                                                                        |
+| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                                                   |
+| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)                                 |
+| `head`           | object          | `ref` and `commit` of the head                                                                                                       |
+| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                                         |
+| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.16`                                      |
+| `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out                                    |
+| `run`            | object          | How the run was made: where the major came from, the image, the database, the submodules that moved ([below](#how-the-run-was-made)) |
+| `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                                                      |
+| `references`     | list of objects | The references into schemas not compared ([below](#the-references-into-schemas-not-compared))                                        |
+| `changes`        | list of objects | Every change between the two structures, in the diff's order, each with the SQL that makes it ([below](#the-sql-of-a-change))        |
+| `findings`       | list of objects | The risky steps among the changes, in the changes' order, each with the changes it takes in                                          |
+| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                                                  |
+| `checked`        | list of strings | What the run looked at, by name; [every name and what it covers](how-it-works.md#what-a-snapshot-reads)                              |
+| `not_checked`    | list of strings | What it did not look at, by name; [every name and what it covers](how-it-works.md#what-a-snapshot-reads)                             |
+| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none                        |
+| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                                            |
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
@@ -497,10 +515,12 @@ worktrees, which leave a submodule's folder empty, so a migration inside a submo
 the text and the comment say so once, and this field says it to a program. It changes no exit code.
 
 `checked` and `not_checked` are the same two lists in every record, a review's and a gate's, each
-item a name that does not change: what a snapshot reads (`tables`, `columns`, `constraints`,
-`indexes`, `enum_types`) and what it does not (`views`, `functions`, `triggers`, `sequences`,
-`policies`, `roles`, `grants`, `rows`). A `passed` outcome speaks only for what is in `checked`: a
-migration that changes only what is in `not_checked` produces no finding.
+item a name: what a snapshot reads and what it does not. [How it
+works](how-it-works.md#what-a-snapshot-reads) has every name of both lists and what each covers. A
+name keeps its meaning, and moves from `not_checked` to `checked` when the Bfloo CLI starts to read
+the whole kind. A `passed` outcome speaks only for what is in `checked`: a migration that changes
+only what is not in `checked` produces no finding, whether a name in `not_checked` lists it or not.
+A program that wants to know what a pass speaks for reads `checked`.
 
 ### The change kinds
 

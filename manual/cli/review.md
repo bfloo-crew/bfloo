@@ -368,7 +368,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 The pull request comment says it twice. Under its compared line, a warning box (`> [!WARNING]`),
@@ -660,27 +660,45 @@ CREATE TABLE public.orders (id integer PRIMARY KEY, user_id integer NOT NULL);
 
 #### Checked
 
-- tables
-- columns
-- constraints
-- indexes
-- enum types
+- tables: plain and partitioned tables, and their partitions
+- columns: the type, default, NOT NULL, identity, generation and collation of each
+- constraints: primary key, unique, foreign key, check and exclusion constraints
+- indexes: the indexes of tables, not those of materialized views
+- enum types: the labels and their order
 
 <a name="bfloo-not-checked"></a>
 
 #### Not checked
 
-- views
-- functions
-- triggers
-- sequences
-- domains
-- composite types
-- range types
-- policies
-- roles
-- grants
-- rows
+- views: views and materialized views, and the indexes of a materialized view
+- functions: functions, procedures and aggregates
+- triggers: triggers and event triggers
+- rules: rewrite rules (CREATE RULE)
+- sequences: a sequence's definition, also of the one behind an identity column, and its current value
+- domains: a domain's base type, default, NOT NULL and checks
+- composite types: the attributes of a composite type
+- range types: range types and multirange types
+- base types: types made in C with CREATE TYPE, and shell types
+- casts and operators: casts, operators, operator classes and operator families
+- collations and conversions: collations themselves, and encoding conversions
+- text search: configurations, dictionaries, parsers and templates
+- languages and access methods: procedural languages, transforms, and access methods themselves
+- statistics objects: extended statistics (CREATE STATISTICS)
+- foreign data: foreign-data wrappers, foreign servers, user mappings and foreign tables
+- publications and subscriptions: what logical replication publishes and subscribes to
+- extensions: the extension itself, its version and its schema
+- schemas: a schema itself: that it is made, renamed or dropped, its owner and its privileges
+- table options: a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index
+- column options: storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint
+- inheritance: INHERITS parents and typed tables
+- comments and security labels: COMMENT ON and SECURITY LABEL
+- row security: a table's two row-level security flags (enabled and forced) and its policies
+- owners: who owns a table, a type or another object
+- grants: privileges given by GRANT and taken by REVOKE
+- default privileges: ALTER DEFAULT PRIVILEGES
+- roles: roles and their memberships
+- cluster objects: tablespaces, databases, the settings of the server, a role or a database, replication origins
+- rows: the data in tables, large objects and planner statistics
 
 #### How it was run
 
@@ -812,9 +830,9 @@ bfloo/accepted-dangers.yaml`, holds a block of YAML of every entry, as the file 
     the schemas not compared; the references into schemas not compared (how many are new in this
     change, listed in the dropdown above, and how many are unchanged); the tables not compared,
     each with why in a few words (`a migration tool's own table`, `the Bfloo CLI's own table`,
-    `made by the extension postgis`); `Checked` and `Not checked`, one kind a line, with
-    `migrations inside a git submodule: the replay does not check submodules out` as the last line
-    of `Not checked` in a repository that has git submodules; and `How it was run`.
+    `made by the extension postgis`); `Checked` and `Not checked`, one kind a line with what it
+    covers, with `migrations inside a git submodule: the replay does not check submodules out` as
+    the last line of `Not checked` in a repository that has git submodules; and `How it was run`.
 
 #### The references not checked dropdown
 
@@ -1146,13 +1164,31 @@ that drops one column, formatted here for reading:
     "views",
     "functions",
     "triggers",
+    "rules",
     "sequences",
     "domains",
     "composite_types",
     "range_types",
-    "policies",
-    "roles",
+    "base_types",
+    "casts_and_operators",
+    "collations_and_conversions",
+    "text_search",
+    "languages_and_access_methods",
+    "statistics_objects",
+    "foreign_data",
+    "publications_and_subscriptions",
+    "extensions",
+    "schemas",
+    "table_options",
+    "column_options",
+    "inheritance",
+    "comments_and_security_labels",
+    "row_security",
+    "owners",
     "grants",
+    "default_privileges",
+    "roles",
+    "cluster_objects",
     "rows"
   ],
   "counts": { "danger": 1, "warning": 0, "note": 0, "accepted": 0 },
@@ -1173,8 +1209,8 @@ that drops one column, formatted here for reading:
 | `changes`        | Every change between the two structures, each with a `type`, what it is about and the `sql` that makes it ([JSON output](json.md#the-sql-of-a-change)).                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"`, `match` (always `"exact"` in a review) and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `checked`        | What the review looked at, by name: `tables`, `columns`, `constraints`, `indexes` and `enum_types`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `not_checked`    | What it did not look at, by name: `views`, `functions`, `triggers`, `sequences`, `domains`, `composite_types`, `range_types`, `policies`, `roles`, `grants` and `rows`.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `checked`        | What the review looked at, by name: [every name and what it covers](how-it-works.md#what-a-snapshot-reads).                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `not_checked`    | What it did not look at, by name: [every name and what it covers](how-it-works.md#what-a-snapshot-reads).                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `counts`         | How many findings each severity has: `danger`, `warning` and `note`; and `accepted`, how many findings the project's file accepted.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `outcome`        | `passed`, or `failed` when there is a `danger` finding that is not accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
@@ -1223,7 +1259,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 
   Wrote the comment to comment.md.
   Wrote the record to record.json.
@@ -1275,7 +1311,7 @@ dangers:
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 The line ends with the head's name and its short hash. The file is not in the commit, so the review
@@ -1320,7 +1356,7 @@ bfloo review · passed · 1 danger accepted
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 The exit code is `0`. The head's id differs from the sample above because the file is part of the
@@ -1355,7 +1391,7 @@ bfloo review · passed · 1 danger accepted earlier
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 The exit code is `0`, and the record has `"new": false` in that finding's `entry`.
@@ -1382,13 +1418,13 @@ bfloo review · passed · no changes found in what was checked
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 The exit code is `0`. A pass speaks only for what was checked: a migration that changes a view, a
-function, a trigger, a sequence, a domain, a composite type, a range type, a row-security
-policy, a role, a grant or rows is not looked at,
-which is why the sentence says `in what was checked`
+function, a trigger, a sequence, a row-security policy, a role, a grant or rows, or any other
+thing that is not under `Checked`, is not looked at, which is why the sentence says
+`in what was checked`
 ([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)). When there are changes
 but no findings, the first line says that no destructive or risky steps were found in what was
 checked, and the changes are listed:
@@ -1411,7 +1447,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 ### Use a database you started yourself
@@ -1847,7 +1883,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
        └─ public.profiles.handle   column type
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.
+  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
 The pull request comment says the same, below the rule under its groups, in two dropdowns, each

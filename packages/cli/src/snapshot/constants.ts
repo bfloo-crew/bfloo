@@ -11,46 +11,165 @@ import type {
 } from './types.ts';
 
 /**
- * What a snapshot reads (as of 2026-11-23), in the order a report says it: tables, with the
- * partitions they are made of, their columns, constraints and indexes, and enum types. Each is a
- * query of `read.ts` (`TABLES`, `COLUMNS`, `CONSTRAINTS`, `INDEXES` and `ENUMS`, in
- * `catalog.ts`); the review and gate records name these and the reports say them, and
- * `how-it-works.md`'s section on the snapshot holds the same list (held by a spec). The three
- * things PostgreSQL 18 adds are read under two of these words, not as items of their own (as of
- * 2026-11-25): a column's generation kind (stored or virtual) and the validity of its NOT NULL
- * under `columns`, and whether a constraint is enforced under `constraints`.
+ * What a snapshot reads, in the order a report says it. Each item is a query of `read.ts`
+ * (`TABLES`, `COLUMNS`, `CONSTRAINTS`, `INDEXES` and `ENUMS`, in `catalog.ts`); the review and gate
+ * records name these, the reports say them, and the comment says each with what it covers. The
+ * manual's table of them (`how-it-works.md`) holds the same list (held by
+ * `report/scope-docs.unit.spec.ts`). A name here is read whole: a part of a kind that is read
+ * does not move the kind from `SNAPSHOT_NOT_CHECKED` (as of 2026-12-04).
  */
 export const SNAPSHOT_CHECKED: readonly SnapshotScopeItem[] = [
-  { word: 'tables', name: 'tables' },
-  { word: 'columns', name: 'columns' },
-  { word: 'constraints', name: 'constraints' },
-  { word: 'indexes', name: 'indexes' },
-  { word: 'enum types', name: 'enum_types' }
+  { word: 'tables', name: 'tables', covers: 'plain and partitioned tables, and their partitions' },
+  {
+    word: 'columns',
+    name: 'columns',
+    covers: 'the type, default, NOT NULL, identity, generation and collation of each'
+  },
+  {
+    word: 'constraints',
+    name: 'constraints',
+    covers: 'primary key, unique, foreign key, check and exclusion constraints'
+  },
+  {
+    word: 'indexes',
+    name: 'indexes',
+    covers: 'the indexes of tables, not those of materialized views'
+  },
+  { word: 'enum types', name: 'enum_types', covers: 'the labels and their order' }
 ];
 
 /**
- * What a snapshot does not read (as of 2026-11-30), in the order a report says it: no query of
- * the snapshot reads the definition of a view, a function, a trigger, a sequence, a domain, a
- * composite type, a range type, a row-security policy, a role, a grant or a row (a function, a
- * sequence or a domain is read only as the name of what a reference points at: a domain is
- * followed only to name what a column's type refers to, and its own default and checks are not
- * read). `ENUMS` is the one query of a type's definition (`typtype = 'e'`), so the other kinds
- * of user-defined type (`typtype` `d`, `c` and `r`) are left out. A migration that changes only
- * these produces no finding, so a pass says nothing of them. Shaped as `SNAPSHOT_CHECKED`, for
- * what is not covered.
+ * What a snapshot does not read, in the order a report says it, by theme: what lives in a schema,
+ * then the options of what is read, then who may do what, then what lies outside the database, then
+ * rows. One item for each group of kinds, with what it covers; a kind of object that is under no
+ * word of `SNAPSHOT_CHECKED` is not checked, named here or not (the manual says so, and
+ * `snapshot/catalogs.integration.spec.ts` holds every catalog of PostgreSQL to one of the two
+ * lists). A migration that changes only these produces no finding, so a pass says nothing of them.
+ * A function, a sequence or a domain is read only as the name of what a reference points at.
+ * Shaped as `SNAPSHOT_CHECKED`, for what is not covered (as of 2026-12-04).
  */
 export const SNAPSHOT_NOT_CHECKED: readonly SnapshotScopeItem[] = [
-  { word: 'views', name: 'views' },
-  { word: 'functions', name: 'functions' },
-  { word: 'triggers', name: 'triggers' },
-  { word: 'sequences', name: 'sequences' },
-  { word: 'domains', name: 'domains' },
-  { word: 'composite types', name: 'composite_types' },
-  { word: 'range types', name: 'range_types' },
-  { word: 'policies', name: 'policies' },
-  { word: 'roles', name: 'roles' },
-  { word: 'grants', name: 'grants' },
-  { word: 'rows', name: 'rows' }
+  {
+    word: 'views',
+    name: 'views',
+    covers: 'views and materialized views, and the indexes of a materialized view'
+  },
+  { word: 'functions', name: 'functions', covers: 'functions, procedures and aggregates' },
+  { word: 'triggers', name: 'triggers', covers: 'triggers and event triggers' },
+  { word: 'rules', name: 'rules', covers: 'rewrite rules (CREATE RULE)' },
+  {
+    word: 'sequences',
+    name: 'sequences',
+    covers:
+      "a sequence's definition, also of the one behind an identity column, and its current value"
+  },
+  {
+    word: 'domains',
+    name: 'domains',
+    covers: "a domain's base type, default, NOT NULL and checks"
+  },
+  {
+    word: 'composite types',
+    name: 'composite_types',
+    covers: 'the attributes of a composite type'
+  },
+  { word: 'range types', name: 'range_types', covers: 'range types and multirange types' },
+  {
+    word: 'base types',
+    name: 'base_types',
+    covers: 'types made in C with CREATE TYPE, and shell types'
+  },
+  {
+    word: 'casts and operators',
+    name: 'casts_and_operators',
+    covers: 'casts, operators, operator classes and operator families'
+  },
+  {
+    word: 'collations and conversions',
+    name: 'collations_and_conversions',
+    covers: 'collations themselves, and encoding conversions'
+  },
+  {
+    word: 'text search',
+    name: 'text_search',
+    covers: 'configurations, dictionaries, parsers and templates'
+  },
+  {
+    word: 'languages and access methods',
+    name: 'languages_and_access_methods',
+    covers: 'procedural languages, transforms, and access methods themselves'
+  },
+  {
+    word: 'statistics objects',
+    name: 'statistics_objects',
+    covers: 'extended statistics (CREATE STATISTICS)'
+  },
+  {
+    word: 'foreign data',
+    name: 'foreign_data',
+    covers: 'foreign-data wrappers, foreign servers, user mappings and foreign tables'
+  },
+  {
+    word: 'publications and subscriptions',
+    name: 'publications_and_subscriptions',
+    covers: 'what logical replication publishes and subscribes to'
+  },
+  {
+    word: 'extensions',
+    name: 'extensions',
+    covers: 'the extension itself, its version and its schema'
+  },
+  {
+    word: 'schemas',
+    name: 'schemas',
+    covers: 'a schema itself: that it is made, renamed or dropped, its owner and its privileges'
+  },
+  {
+    word: 'table options',
+    name: 'table_options',
+    covers:
+      "a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index"
+  },
+  {
+    word: 'column options',
+    name: 'column_options',
+    covers:
+      "storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint"
+  },
+  { word: 'inheritance', name: 'inheritance', covers: 'INHERITS parents and typed tables' },
+  {
+    word: 'comments and security labels',
+    name: 'comments_and_security_labels',
+    covers: 'COMMENT ON and SECURITY LABEL'
+  },
+  {
+    word: 'row security',
+    name: 'row_security',
+    covers: "a table's two row-level security flags (enabled and forced) and its policies"
+  },
+  { word: 'owners', name: 'owners', covers: 'who owns a table, a type or another object' },
+  {
+    word: 'grants',
+    name: 'grants',
+    covers: 'privileges given by GRANT and taken by REVOKE'
+  },
+  {
+    word: 'default privileges',
+    name: 'default_privileges',
+    covers: 'ALTER DEFAULT PRIVILEGES'
+  },
+  { word: 'roles', name: 'roles', covers: 'roles and their memberships' },
+  {
+    word: 'cluster objects',
+    name: 'cluster_objects',
+    covers:
+      'tablespaces, databases, the settings of the server, a role or a database, replication origins'
+  },
+  {
+    word: 'rows',
+    name: 'rows',
+    covers: 'the data in tables, large objects and planner statistics'
+  }
 ];
 
 /**

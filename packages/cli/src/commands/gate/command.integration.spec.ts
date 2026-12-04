@@ -59,7 +59,7 @@ const FOOTER_LINES = [
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
 ];
 
 // The Schemas block of a gate on a project that lists `public` and whose databases hold no other
@@ -377,13 +377,31 @@ describePostgres("the run's server", () => {
           'views',
           'functions',
           'triggers',
+          'rules',
           'sequences',
           'domains',
           'composite_types',
           'range_types',
-          'policies',
-          'roles',
+          'base_types',
+          'casts_and_operators',
+          'collations_and_conversions',
+          'text_search',
+          'languages_and_access_methods',
+          'statistics_objects',
+          'foreign_data',
+          'publications_and_subscriptions',
+          'extensions',
+          'schemas',
+          'table_options',
+          'column_options',
+          'inheritance',
+          'comments_and_security_labels',
+          'row_security',
+          'owners',
           'grants',
+          'default_privileges',
+          'roles',
+          'cluster_objects',
           'rows'
         ],
         counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
@@ -718,13 +736,31 @@ describePostgres("the run's server", () => {
           'views',
           'functions',
           'triggers',
+          'rules',
           'sequences',
           'domains',
           'composite_types',
           'range_types',
-          'policies',
-          'roles',
+          'base_types',
+          'casts_and_operators',
+          'collations_and_conversions',
+          'text_search',
+          'languages_and_access_methods',
+          'statistics_objects',
+          'foreign_data',
+          'publications_and_subscriptions',
+          'extensions',
+          'schemas',
+          'table_options',
+          'column_options',
+          'inheritance',
+          'comments_and_security_labels',
+          'row_security',
+          'owners',
           'grants',
+          'default_privileges',
+          'roles',
+          'cluster_objects',
           'rows'
         ],
         counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
@@ -3070,7 +3106,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
         ),
         stderr: ''
       });
@@ -3102,7 +3138,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
         ),
         stderr: ''
       });
