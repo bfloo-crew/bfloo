@@ -1582,7 +1582,7 @@ describePostgres(
         expect(outcome.stdout).toContain(` (bfloo/config.yaml).\n`);
       });
 
-      test('ends a config with problems as a wrong call, even for a database given, and runs nothing', async () => {
+      test('ends a config with problems with exit code 4, even for a database given, and runs nothing', async () => {
         const { connection } = await freshDatabase();
         const repo = repoWith(
           {
@@ -1597,13 +1597,13 @@ describePostgres(
 
         const outcome = await review(argsOf(), repo, shellOf(connection));
 
-        expect(outcome.exitCode).toBe(2);
+        expect(outcome.exitCode).toBe(4);
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
         expect(outcome.stderr).not.toContain('Replayed on');
       });
 
-      test('ends a config that can’t be read as a wrong call too, naming the file', async () => {
+      test('ends a config that can’t be read with exit code 4 too, naming the file', async () => {
         const { connection } = await freshDatabase();
         const repo = addingATable();
         // A file the system won't read: it holds a key, and no permission to read it
@@ -1613,7 +1613,7 @@ describePostgres(
 
         const outcome = await review(argsOf(), repo, shellOf(connection));
 
-        expect(outcome.exitCode).toBe(2);
+        expect(outcome.exitCode).toBe(4);
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toStartWith("✗ bfloo/config.yaml can't be read: ");
       });
@@ -3059,7 +3059,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
     });
 
-    test('refuses a folder with no config, which a review needs, with exit code 2 and nothing started', async () => {
+    test('ends a folder with no config, which a review needs, with exit code 4, as every command says it, and nothing started', async () => {
       const { connection } = await freshDatabase();
 
       const outcome = await review(
@@ -3069,31 +3069,46 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 2,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          '✗ bfloo review needs bfloo/config.yaml: it says which schemas to compare',
+          '✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it',
           '',
-          '  Next: bfloo init writes one.',
-          `  See every config option: ${MANUAL_FOLDER}config.md`
+          '  Next: bfloo init starts one.'
         )
       });
     });
 
-    test('says a folder with no config as a no_project problem with --json, with exit code 2', async () => {
+    test('says a folder with no config as a no_project problem with --json, with exit code 4', async () => {
       const { connection } = await freshDatabase();
 
       const outcome = await review(argsOf('--json'), repoWithoutConfig(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(2);
+      expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
           {
             kind: 'no_project',
-            message: `bfloo review needs bfloo/config.yaml: it says which schemas to compare. Next: bfloo init writes one. See every config option: ${MANUAL_FOLDER}config.md`
+            message:
+              'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.'
           }
         ]
       });
+    });
+
+    test('writes no comment for a folder with no config, as its commits are not known yet', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+
+      const outcome = await review(
+        argsOf('--comment', join(out, 'comment.md'), '--summary', join(out, 'summary.md')),
+        repoWithoutConfig(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(existsSync(join(out, 'comment.md'))).toBe(false);
+      expect(existsSync(join(out, 'summary.md'))).toBe(false);
     });
 
     test('takes --db when the config has the database', async () => {
@@ -3117,7 +3132,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toStartWith("✗ bfloo/config.yaml has no database 'whatever'\n");
     });
 
-    test('ends a config with problems as a wrong call before --db is looked at', async () => {
+    test('ends a config with problems with exit code 4 before --db is looked at', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith(
         { 'migrations/001.sql': USERS, 'bfloo/config.yaml': 'databases: {}\n' },
@@ -3126,7 +3141,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--db', 'whatever'), repo, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(2);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has ');
       expect(outcome.stderr).not.toContain('whatever');
     });
@@ -4160,10 +4175,10 @@ describe('bfloo review, --engine-version and the config’s version', () => {
     expect(outcome.docker.join('\n')).toContain('postgres:15-alpine@sha256:');
   });
 
-  test('ends a config with a key it cannot use as a wrong call, naming the problem, and starts nothing', async () => {
+  test('ends a config with a key it cannot use with exit code 4, naming the problem, and starts nothing', async () => {
     const outcome = await reviewed([], { 'bfloo/config.yaml': configOf(19) });
 
-    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome).toMatchObject({ exitCode: 4, stdout: '', docker: [] });
     expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
     expect(outcome.stderr).toContain(
       "bfloo/config.yaml:4:14  databases.main.version\n     version must be a PostgreSQL major from 15 to 18, not '19'."
@@ -4172,29 +4187,29 @@ describe('bfloo review, --engine-version and the config’s version', () => {
     expect(outcome.stderr).toContain(`See every config option: ${MANUAL_FOLDER}config.md`);
   });
 
-  test('ends a config that is not YAML as a wrong call, naming the problem, and starts nothing', async () => {
+  test('ends a config that is not YAML with exit code 4, naming the problem, and starts nothing', async () => {
     const outcome = await reviewed([], { 'bfloo/config.yaml': 'databases: [unclosed\n' });
 
-    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome).toMatchObject({ exitCode: 4, stdout: '', docker: [] });
     expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
     expect(outcome.stderr).toContain('bfloo/config.yaml:2:1');
     expect(outcome.stderr).toContain(`See every config option: ${MANUAL_FOLDER}config.md`);
   });
 
-  test('ends a config with problems as a wrong call whatever the options say', async () => {
+  test('ends a config with problems with exit code 4 whatever the options say', async () => {
     const outcome = await reviewed(['--engine-version', '17', '--db', 'main'], {
       'bfloo/config.yaml': configOf(19)
     });
 
-    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome).toMatchObject({ exitCode: 4, stdout: '', docker: [] });
     expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
   });
 
-  test('says the problems of a config it cannot use as the same --json problems, with exit code 2', async () => {
+  test('says the problems of a config it cannot use as the same --json problems, with exit code 4', async () => {
     const outcome = await reviewed(['--json'], { 'bfloo/config.yaml': configOf(19) });
     const document: unknown = JSON.parse(outcome.stdout);
 
-    expect(outcome).toMatchObject({ exitCode: 2, stderr: '', docker: [] });
+    expect(outcome).toMatchObject({ exitCode: 4, stderr: '', docker: [] });
     expect(document).toMatchObject({
       problems: [{ kind: 'config', file: 'bfloo/config.yaml', path: 'databases.main.version' }]
     });
@@ -4334,7 +4349,7 @@ describe('bfloo review, --engine-image and the config’s image', () => {
   test('refuses an image written with a space, naming the key, and starts nothing', async () => {
     const outcome = await reviewed([], imagesConfigOf('"postgres 17"'));
 
-    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome).toMatchObject({ exitCode: 4, stdout: '', docker: [] });
     expect(outcome.stderr).toContain(
       "image must be the name of a Docker image, as text with no spaces and no leading dash, not 'postgres 17'."
     );
@@ -4502,17 +4517,17 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test('refuses a run in which none of the schemas listed exists, after the migrations ran, exit code 2', async () => {
+    test('refuses a run in which none of the schemas listed exists, after the migrations ran, exit code 4', async () => {
       const { connection, sql } = await freshDatabase();
       const repo = addingATableWith(schemasConfigOf('pubic, ap'));
 
       const outcome = await review(argsOf(), repo, shellOf(connection));
 
       expect(outcome).toEqual({
-        exitCode: 2,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "✗ none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'",
+          "✗ bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'",
           '',
           '  migrations   ran at both commits',
           '',
@@ -4527,15 +4542,15 @@ describePostgres("the run's server", () => {
       expect(tables.rows).toHaveLength(1);
     });
 
-    test('refuses a command that made nothing, with none of the schemas listed there, as that: exit code 2', async () => {
+    test('refuses a command that made nothing, with none of the schemas listed there, as that: exit code 4', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATableWith(schemasConfigOf('app'));
 
       const outcome = await review(argsWith('true'), repo, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(2);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain(
-        "✗ none of the schemas bfloo/config.yaml lists is in the databases: 'app'"
+        "✗ bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'app'"
       );
       expect(outcome.stderr).not.toContain('made no tables');
     });
@@ -4764,21 +4779,78 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test('says that refusal as a config problem with --json, with the same exit code', async () => {
+    test('says that refusal as a config problem with --json, in the form the gate says it', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATableWith(schemasConfigOf('pubic'));
 
       const outcome = await review(argsOf('--json'), repo, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(2);
+      expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
           {
             kind: 'config',
-            message: `none of the schemas bfloo/config.yaml lists is in the databases: 'pubic'. migrations: ran at both commits. Next: check the names of the schemas in bfloo/config.yaml, then run it again. See every config option: ${MANUAL_FOLDER}config.md`
+            message: `bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic'. migrations: ran at both commits. Check the names of the schemas in bfloo/config.yaml, then run it again. See every config option: ${MANUAL_FOLDER}config.md`
           }
         ]
       });
+    });
+
+    test('writes the comment of a review that could not run, and no record, when none of the schemas listed exists', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const repo = addingATableWith(schemasConfigOf('pubic'));
+
+      const outcome = await review(
+        argsOf(
+          '--comment',
+          join(out, 'comment.md'),
+          '--summary',
+          join(out, 'summary.md'),
+          '--record',
+          join(out, 'record.json')
+        ),
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(readFileSync(join(out, 'comment.md'), 'utf8')).toBe(
+        [
+          '<!-- bfloo:review -->',
+          bannerOf('not-run', 'bfloo review could not run'),
+          '',
+          "**Could not review:** none of the schemas `bfloo/config.yaml` lists is in the databases: '`pubic`'.",
+          '',
+          comparedOf(`\`${shortOf(repo, 'main')}\``, `\`${shortOf(repo, 'main~1')}\``),
+          '',
+          '- Migrations: ran at both commits',
+          '',
+          '**Next:** check the names of the schemas in `bfloo/config.yaml`, then run it again.',
+          `See every config option: ${MANUAL_FOLDER}config.md`,
+          ''
+        ].join('\n')
+      );
+      expect(readFileSync(join(out, 'summary.md'), 'utf8')).toBe(
+        readFileSync(join(out, 'comment.md'), 'utf8')
+      );
+      expect(existsSync(join(out, 'record.json'))).toBe(false);
+    });
+
+    test('starts the error with a blank line after the checklist, as the other refusals do', async () => {
+      const { connection } = await freshDatabase();
+      const shown = recordedProgress();
+
+      const outcome = await run(['review', ...argsOf()], COMMANDS, {
+        cwd: addingATableWith(schemasConfigOf('pubic')),
+        shell: shellOf(connection),
+        progress: shown.start
+      });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(render(outcome.stderr, 0)).toStartWith(
+        "\n✗ bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic'\n"
+      );
     });
 
     test('compares schemas named with a capital, a quote and a dot and a space, exactly as written', async () => {

@@ -18,12 +18,12 @@ Which commands read the file:
   `env` and `ping` use, and the gate checks one database per run. Of that target's database it
   reads [`schemas`](#databases), `version` (for a note only: the gate replays on the major its
   target runs) and [`image`](#databases).
-- [`bfloo review`](review.md) needs it too, as it says which schemas to compare: a folder with no
-  config is [a wrong call](review.md#a-review-needs-a-config) (exit code `2`). It reads three keys
-  of a database, [`schemas`](#databases), `version`, the PostgreSQL major it replays on, and
-  [`image`](#databases), the Docker image it starts the throwaway database from. A file with
-  problems, or that can't be read, ends the review at once as
-  [a wrong call](review.md#a-config-with-problems) (exit code `2`), with the problems listed.
+- [`bfloo review`](review.md) needs it too, as it says which schemas to compare: without it, the
+  review [ends with exit code `4`](review.md#a-review-needs-a-config), as the gate does. It reads
+  three keys of a database, [`schemas`](#databases), `version`, the PostgreSQL major it replays on,
+  and [`image`](#databases), the Docker image it starts the throwaway database from. A file with
+  problems, or that can't be read, [ends the review at once](review.md#a-config-with-problems)
+  (exit code `4`), with the problems listed.
 - [`bfloo init`](init.md) writes it.
 
 The Bfloo CLI works with PostgreSQL 15 to 18.
@@ -277,8 +277,8 @@ names every one it finds, in the `holds` line of the error (the whole error is o
 - **Which databases a command reads.** `review` reads the databases it replays: every database in
   the file, or the one `--db` names. `gate` reads its target, the one database of the environment
   `--env` names.
-- **A review needs the file.** Run where no `bfloo/config.yaml` is, it is a wrong call (exit code
-  `2`) that says `bfloo init` writes one.
+- **A review needs the file.** Run where no `bfloo/config.yaml` is, it ends with exit code `4` and
+  says that `bfloo init` starts one.
 - **Several databases, one list.** A review replays every database it reads on one throwaway
   database, so their lists must name the same schemas: the order is only how a row is shown. Where
   they don't, the review is a wrong call (exit code `2`) that names each database with its list and
@@ -288,19 +288,17 @@ names every one it finds, in the `holds` line of the error (the whole error is o
   did not compare, and which listed ones none of them has, is in the record's `schemas`
   ([JSON output](json.md#the-schemas-a-run-compared)): a name misspelt, or a schema your
   migrations never make, shows there in `not_found`. A run in which none of
-  the listed schemas is in any database it read is refused after the migrations ran (exit code `2`
-  for `review`, `4` for `gate`), quoting the names written:
+  the listed schemas is in any database it read is refused after the migrations ran (exit code
+  `4`), quoting the names written. `bfloo gate` says the same, with its own name in the first line:
 
   ```text
-  ✗ none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'
+  ✗ bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'
 
     migrations   ran at both commits
 
     Next: check the names of the schemas in bfloo/config.yaml, then run it again.
     See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
   ```
-
-  `bfloo gate` begins it `✗ bfloo gate could not be made: `.
 
 - **What the gate reports as drift.** The gate compares the listed schemas only. A schema it lists
   that production has and the migrations never make is drift; a schema it does not list is not.

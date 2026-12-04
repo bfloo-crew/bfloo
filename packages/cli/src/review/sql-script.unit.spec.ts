@@ -337,7 +337,7 @@ describe('recordScript', () => {
       {
         type: 'column-changed',
         table: at('orders', 'trading'),
-        column: 'note',
+        column: { name: 'note' },
         fields: { generated: { before: 'id * 2', after: 'id * 3' } },
         generation: { kind: 'stored', expression: 'id * 3', notNull: false }
       }

@@ -1,6 +1,6 @@
-// The clauses that tell how a thing on the target differs from what the deployed commit makes, in
-// both of the gate's drift words: the sentence (`drift-words.ts`, with names in code spans and "the
-// target") and the tree's row (`drift-parts.ts`, plain text and the environment's name)
+// The clauses that tell how a thing on the target differs from what the deployed commit makes, for
+// the tree's row of the gate's drift (`drift-parts.ts`: plain text and the environment's name), as
+// the marks and the target's name given show them
 
 import type {
   ColumnChanged,
@@ -43,7 +43,7 @@ function optionalClause(
  *
  * @param change - The column's change, from the base's column (`before`) to the target's
  * (`after`); its differing fields are told.
- * @param target - What the target is called: `production`, or `the target`.
+ * @param target - What the target is called: the environment's name, such as `production`.
  * @param marks - How a type, a default or a collation is shown: in a code span, or as text.
  * @returns The clauses, such as `nullable on production, NOT NULL expected`.
  */
@@ -112,7 +112,7 @@ function definitionClause(expected: string, held: string, target: string, marks:
  * stored field that differs, or the bare words.
  *
  * @param change - The change, from the base's constraint (`before`) to the target's (`after`).
- * @param target - What the target is called: `production`, or `the target`.
+ * @param target - What the target is called: the environment's name, such as `production`.
  * @param marks - How a definition is shown: in a code span, or as text.
  * @returns The clauses joined by semicolons.
  */
@@ -159,7 +159,7 @@ export function constraintClauses(change: ConstraintChanged, target: string, mar
  * it stands on the target.
  *
  * @param change - The change, from the base's index (`before`) to the target's (`after`).
- * @param target - What the target is called: `production`, or `the target`.
+ * @param target - What the target is called: the environment's name, such as `production`.
  * @param marks - How a definition is shown: in a code span, or as text.
  * @returns The clauses joined by semicolons, or that its stored form differs.
  */
@@ -181,7 +181,7 @@ export function indexClauses(change: IndexChanged, target: string, marks: Marks)
  * makes of it.
  *
  * @param change - The change, from the base to the target.
- * @param target - What the target is called: `production`, or `the target`.
+ * @param target - What the target is called: the environment's name, such as `production`.
  * @param marks - How the parent and the bounds are shown: in a code span, or as text.
  * @returns The clause, such as `a partition of events FOR VALUES ... on production, not a
  * partition expected`.
@@ -195,7 +195,7 @@ export function attachedClause(change: PartitionAttached, target: string, marks:
  * of it.
  *
  * @param change - The change, from the base to the target.
- * @param target - What the target is called: `production`, or `the target`.
+ * @param target - What the target is called: the environment's name, such as `production`.
  * @param marks - How the parent is shown: in a code span, or as text.
  * @returns The clause, such as `not a partition on production, a partition of events expected`.
  */
@@ -207,7 +207,7 @@ export function detachedClause(change: PartitionDetached, target: string, marks:
  * Tells how a partition on the target covers other bounds than the base's.
  *
  * @param change - The change, from the base's bounds (`before`) to the target's (`after`).
- * @param target - What the target is called: `production`, or `the target`.
+ * @param target - What the target is called: the environment's name, such as `production`.
  * @param marks - How the parent and the bounds are shown: in a code span, or as text.
  * @returns The clause, such as `a partition of events with bounds FOR VALUES ... on production,
  * FOR VALUES ... expected`.

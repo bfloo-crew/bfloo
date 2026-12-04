@@ -58,7 +58,8 @@ The throwaway database is one of two:
   on, 16 unless told otherwise
   ([`review`](review.md#which-postgresql-major-it-replays-on)); your database's major for a gate).
   It listens on `127.0.0.1` only, with a password made for the run, does no TLS (the address it
-  gives your command says so, with `?sslmode=disable`), and is removed when the run ends.
+  gives your command says so, with `?sslmode=disable`), and is removed when the run ends by itself
+  (a run that is interrupted leaves it for the next run to remove).
 
 ## What a snapshot reads
 

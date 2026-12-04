@@ -6,7 +6,7 @@ import { asCommand, plain, say, type Words } from '@bfloo/words';
 
 import { withFullStop } from '../lib/utils/english.ts';
 import { errorBlock, type ErrorField } from '../output/error-block.ts';
-import { type JsonProblem, problemsJson } from '../output/json.ts';
+import { problemsJson } from '../output/json.ts';
 import { urlLink } from '../output/links.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
 import type { Line, Outcome } from '../output/types.ts';
@@ -30,11 +30,6 @@ export interface CallProblem {
    * as the words and the URL, so a script gets the link too; left out: none.
    */
   see?: ProblemDocs;
-  /**
-   * The `--json` problem's `kind`, for a problem of the project's config rather than of an option
-   * (`no_project`, `config`); left out: `invalid_option`.
-   */
-  kind?: JsonProblem['kind'];
 }
 
 /**
@@ -60,7 +55,7 @@ export function optionsHelp(command?: string): Words {
 /**
  * Says that the call was wrong, with exit code 2: on stderr as one error block for each problem,
  * a blank line between them and the next step after the last only; or on stdout as a `--json`
- * document's problems, each `invalid_option` unless it names its own `kind`.
+ * document's problems, each `invalid_option`.
  *
  * @param problems - What is wrong, in the order of the call; at least one.
  * @param next - What to do, the words after `Next: `, said once.
@@ -78,9 +73,9 @@ export function wrongCall(
     return {
       exitCode: 2,
       stdout: problemsJson(
-        problems.flatMap(({ summary, messages, see, kind }) =>
+        problems.flatMap(({ summary, messages, see }) =>
           (messages ?? [withFullStop(plain(summary))]).map((message) => ({
-            kind: kind ?? 'invalid_option',
+            kind: 'invalid_option',
             message: see === undefined ? message : `${message} ${see.see} ${see.url}`
           }))
         )

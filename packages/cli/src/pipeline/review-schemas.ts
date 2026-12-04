@@ -2,10 +2,8 @@
 // the databases a review replays, which must be the same set, as the replay runs on one throwaway
 // database whatever databases the config lists
 
-import { asCommand, asName, asPath, plain, say } from '@bfloo/words';
+import { asCommand, asName, asPath, say } from '@bfloo/words';
 
-import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
-import { withFullStop } from '../lib/utils/english.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { commaWords } from './compared-schemas.ts';
 import { disagreeingKeysCall, type ReviewWrongCall } from './review-major.ts';
@@ -54,27 +52,6 @@ function disagreement(databases: readonly DatabaseSchemas[]): ReviewWrongCall {
     listed: databases.map(({ name, schemas }) => `${name}: ${schemas.join(', ')}`).join('; '),
     next: say`replay one database with ${asCommand('--db <name>')}.`
   });
-}
-
-/**
- * Says that a review needs the project's config, as the wrong call it is: with no list of schemas
- * to compare there is nothing to review, and the config holds it (a config with no `databases` is
- * a config with problems, which every command says as such).
- *
- * @returns The problem, which links the config's page, and the one next step: `bfloo init`.
- */
-export function needsConfig(): ReviewWrongCall {
-  const summary = say`${asCommand('bfloo review')} needs ${asPath(CONFIG_FILE)}: it says which schemas to compare`;
-  const next = say`${asCommand('bfloo init')} writes one.`;
-  return {
-    problem: {
-      summary,
-      messages: [`${withFullStop(plain(summary))} Next: ${plain(next)}`],
-      kind: 'no_project',
-      see: CONFIG_PROBLEM_DOCS
-    },
-    next
-  };
 }
 
 /**

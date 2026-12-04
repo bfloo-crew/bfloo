@@ -298,12 +298,16 @@ describe('reviewRecordOf', () => {
     expect(record.findings[0]).toHaveProperty('enumType', { namespace: 'audit', name: 'status' });
   });
 
-  test('gives each finding the sentence the terminal prints and the link to its section', () => {
+  test('gives each finding its Markdown sentence and the link to its section', () => {
     const record = recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['enum-renamed']] });
 
     expect(record.findings.map((finding) => finding.sentence)).toEqual([
       findingSentence(FINDINGS['column-dropped']),
       findingSentence(FINDINGS['enum-renamed'])
+    ]);
+    expect(record.findings.map((finding) => finding.sentence)).toEqual([
+      expect.stringContaining('`users.email`'),
+      expect.stringContaining('`state`')
     ]);
     expect(record.findings.map((finding) => finding.docs)).toEqual([
       `${FINDINGS_DOCS}#column-dropped`,
@@ -369,7 +373,7 @@ describe('reviewRecordOf', () => {
     const change: Change = {
       type: 'column-changed',
       table: at('users'),
-      column: 'total',
+      column: { name: 'total' },
       fields: { generated: { before: 'a + b', after: 'a * b' } },
       generation: { kind: 'stored', expression: 'a * b', notNull: false }
     };

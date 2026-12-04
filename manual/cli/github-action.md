@@ -176,8 +176,10 @@ On each run, in your job:
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
    the review replays on (16 unless the config or the `engine-version` input says another),
    reachable from the runner only, with a password made for the run, and removes it when the review
-   ends. The runner needs Docker (GitHub's `ubuntu` runners have it). If you name an image in
-   `engine-image`, the Action starts that one itself instead, and removes it when the job ends.
+   ends. On a runner of your own, a cancelled job leaves it for the next review to remove
+   ([why](review.md#what-it-reads-and-writes)). The runner needs Docker (GitHub's `ubuntu` runners
+   have it). If you name an image in `engine-image`, the Action starts that one itself instead, and
+   removes it when the job ends.
    If your job already sets `BFLOO_REPLAY_DATABASE_URL` (to a service container, say), the review
    uses that database and nothing is started.
 3. It runs `bfloo review`: your `install` and `migrate` commands, in a checkout of the point where
@@ -196,11 +198,11 @@ On each run, in your job:
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
 
-If the Action cannot start the review: a repository with no `bfloo/config.yaml` ends the review at once as
-[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
-[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
-lists different schemas for its databases does too, unless the `database` input names one
-([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
+If the Action cannot start the review, the step fails with the reason listed. A repository with
+[no `bfloo/config.yaml`](review.md#a-review-needs-a-config), or with one that
+[has problems](review.md#a-config-with-problems), ends the review at once with code 4. A config that
+lists different schemas for its databases is a wrong call (code 2), unless the `database` input
+names one ([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
 [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## When it comments
@@ -573,9 +575,9 @@ step is the error's own, and the dropdown holds the last lines the command print
 password of the database and of any address in them replaced with `***`. The job summary holds the
 same text.
 
-For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
-Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
-starting the throwaway database) the Action writes the same form itself: the grey banner, a
+For whatever stops the Action before that (a wrong call, no `bfloo/config.yaml`, a
+`bfloo/config.yaml` with problems, the Bfloo CLI crashing, or a step before the review such as
+setting up Bun, building the Bfloo CLI or starting the throwaway database) the Action writes the same form itself: the grey banner, a
 sentence that names the step that failed, the database and the folder the review is for when the
 run has them, a link to the run's log and, when the Bfloo CLI printed something, the last 40 lines of it in the dropdown, with the password of any address of the form
 `scheme://user:password@` replaced with `***`. In the case of a step before the review there is
@@ -653,10 +655,10 @@ The comment and the job summary end each finding with its code as a link to its 
 step.
 
 The record is the review's data: the commits, every change, every finding with its code, severity,
-`sentence` (the words a person reads, as the terminal prints them) and `docs` (the link to its
-section of the findings page), and the outcome. Every key in it, at every depth, is snake_case
-(`format_version`, `bfloo_version`, `left_out`, `not_null`). [The JSON page](json.md) lists its
-fields. Upload it as an artifact if you want to keep it:
+`sentence` (one sentence in Markdown, each name in a code span; its words are not kept between
+releases) and `docs` (the link to its section of the findings page), and the outcome. Every key in
+it, at every depth, is snake_case (`format_version`, `bfloo_version`, `left_out`, `not_null`). [The
+JSON page](json.md) lists its fields. Upload it as an artifact if you want to keep it:
 
 ```yaml
 - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -91,7 +91,7 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
     return finding(
       'type-changed',
       change.table,
-      change.column,
+      change.column.name,
       [change],
       virtualFacts,
       virtualTypeChangedSeverity(readsCanFail)
@@ -109,13 +109,13 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
     notNull
   };
   if (rewrites === null || canLoseData === null) {
-    return finding('type-changed-unknown', change.table, change.column, [change], facts);
+    return finding('type-changed-unknown', change.table, change.column.name, [change], facts);
   }
   return {
     code: 'type-changed',
     severity: typeChangedSeverity(rewrites, canLoseData),
     table: change.table,
-    column: change.column,
+    column: change.column.name,
     changes: [change],
     facts
   };
@@ -126,7 +126,7 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
   const { type, notNull, notNullValidated, default: fallback, identity, generated } = change.fields;
   const found: TableFinding[] = [];
   const at = (code: TableFindingCode, facts: FindingFacts = {}) =>
-    finding(code, change.table, change.column, [change], facts);
+    finding(code, change.table, change.column.name, [change], facts);
 
   // 1. The type
   if (type !== undefined) found.push(typeFinding(change, type.before, type.after));
@@ -178,7 +178,7 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
       finding(
         'generated-changed',
         change.table,
-        change.column,
+        change.column.name,
         [change],
         { before: generated.before, after: generated.after, notNull: change.generation.notNull },
         generatedChangedSeverity(change.generation.notNull)
@@ -305,10 +305,19 @@ function findingsOfChange(
     case 'index-renamed':
     case 'index-changed':
       return indexFindingsOf(change, unfilled);
-    default:
-      // A table or enum type added or removed, an enum label added, and a table of another kind:
-      // no risk to a deploy of their own (as of 2026-11-13)
+    case 'table-added':
+    case 'table-kind-changed':
+    case 'enum-added':
+    case 'enum-removed':
+    case 'enum-label-added':
+      // No risk to a deploy of their own (as of 2026-11-13)
       return [];
+    default: {
+      // A change type added without a decision here is a type error, so that none passes a review
+      // in silence
+      const unreachable: never = change;
+      return unreachable;
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-// The words for a constraint's kind and for why its stored form differs, which a change's line
+// The words for a constraint's kind and for why its stored form differs, which a change's parts
 // and a finding's sentence both use
 
 import type { ConstraintField } from '../diff/types.ts';
@@ -32,10 +32,10 @@ const STORED_CAUSES = new Map<ConstraintField, string>([
 export const STORED_CHANGE = 'its stored form changes';
 
 /**
- * Tells what a constraint added says of how it checks rows, for the line that adds it: NOT
+ * Tells what a constraint added says of how it checks rows, for the words that add it: NOT
  * ENFORCED when no row is checked against it, NOT VALID when new rows are and the ones already
- * there are not, and nothing for an enforced, validated one. PostgreSQL's printed definition says
- * it too, but a removal's line shows only that.
+ * there are not, and nothing for an enforced, validated one. A removal says nothing of it:
+ * PostgreSQL's printed definition of what was removed already says it.
  *
  * @param constraint - The constraint's `enforced` and `validated`.
  * @returns ` as NOT ENFORCED`, ` as NOT VALID` or an empty string.

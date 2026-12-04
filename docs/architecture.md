@@ -72,7 +72,7 @@ src/
 │   │                a commit as a person reads it
 │   ├── process.ts   whether a process with an id still runs, which every sweep asks
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the process,
-│   │                removed after; and the sweep of a killed run's
+│   │                removed after a run that ends by itself; and the sweep of a killed run's
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
 │   └── utils/       english, nearest
@@ -272,16 +272,17 @@ this list: a change that adds, moves or removes a file updates it.
   files written; the problems from the address on (the database's variable, the accepted
   dangers' file, the replay, a migrate command that made no tables) end through `notRunOutcome`;
   the head's name shown is the current branch for a head given as `HEAD`; its checklist on
-  stderr is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28; a folder with
-  none is a wrong call, `pipeline`'s `review-schemas.ts`): it checks `--db` and the databases the
-  accepted dangers name (as of 2026-11-23, with the option `--db` in `options.ts`) and supplies
+  stderr is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28): it
+  checks `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
+  `--db` in `options.ts`) and supplies
   each database's `version`, which `pipeline`'s `review-major.ts` chooses the major from
   (`options.ts` also holds `--engine-version`; as of 2026-11-25), and its `schemas`, which
-  `review-schemas.ts` chooses the list from, and which every snapshot of the run reads; a config
-  with problems or that can't be read ends the run at once as a wrong call,
-  exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
-  accepted dangers are read and checked after the commits are found and before the replay. What
-  its text shares with the gate's is in `report` (as of 2026-11-20).
+  `review-schemas.ts` chooses the list from, and which every snapshot of the run reads; a folder
+  with no config, and a config with problems or that can't be read, end the run at once as a run
+  that could not be made, exit code 4 as for the gate, said as every command says it
+  (`program/without-config.ts`; as of 2026-12-04). The accepted dangers are read and checked after
+  the commits are found and before the replay. What its text shares with the gate's is in `report`
+  (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
   top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
@@ -406,17 +407,16 @@ this list: a change that adds, moves or removes a file updates it.
   the schemas' choices say too),
   `review-schemas.ts` (pure, beside it, the same shape: which schemas a review compares, the
   `schemas` of the databases it replays taken as sets, lists that differ a wrong call naming each
-  database and its list, and a review with no config a wrong call whose next step is `bfloo init`;
-  `chooseReviewSchemas`, `databaseSchemasOf`, `needsConfig`; as of 2026-11-28),
+  database and its list; `chooseReviewSchemas`, `databaseSchemasOf`; as of 2026-11-28),
   `review-image.ts` (pure, beside them, the same shape: which image the throwaway starts from, the
   option, else the `image` of the databases a review replays, which must agree, a disagreement a
   wrong call naming each database and its image, else none, so the pinned image of the major
   stands; a gate reads its target's key itself; `chooseReviewImage`, `databaseImagesOf`; as of
   2026-11-28),
   `compared-schemas.ts` (what both commands say of the schemas compared as words: a list of names
-  said whole with commas, `commaWords`, and `noneListedProblem`, the refusal of a run in which none
-  of the listed schemas is in any database it read, which the review says as a wrong call and the
-  gate as a run that could not be made; as of 2026-11-28), `types.ts`
+  said whole with commas, `commaWords`, and `noneListedProblem`, the problem of a run in which none
+  of the listed schemas is in any database it read, which `judge.ts`'s `noneListedRefusal` says for
+  both commands; as of 2026-12-04), `types.ts`
   (`PostgresMajor`, the four majors; `ExpectedMajor`, the major a replay must run on and its
   `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
   major is read when it answers; as of 2026-11-25; `RunProblem`: a run
@@ -457,8 +457,10 @@ this list: a change that adds, moves or removes a file updates it.
   `accepted-dangers.ts`'s `acceptedDangersOf` return it too), with the checklist finished (it is given the shell bfloo's own
   programs run with and the environment the team's commands start from apart, and, for a gate,
   the names it gave as data, which an error that names a command says: `EnvironmentGiven`, in
-  `types.ts`; as of 2026-11-23); `noTablesRefusal`, which each command asks once every database is
-  read, after its refusal of a run with none of the listed schemas: a migrate command that made
+  `types.ts`; as of 2026-11-23); `noneListedRefusal`, which each command asks once every database
+  is read, for a run in which none of the listed schemas is in any database it read, as a
+  `Refused` (the review's `notRunOutcome` writes it into the comment too; as of 2026-12-04);
+  `noTablesRefusal`, which each command asks after it: a migrate command that made
   nothing to compare at either commit (`madeNothingToCompare`: neither snapshot holds a table, a
   left-out table or an enum type in the schemas compared that the throwaway did not hold before,
   and none of those schemas is one the migrations made, `schemasMade`, as of 2026-12-03; its
@@ -489,21 +491,23 @@ this list: a change that adds, moves or removes a file updates it.
   it, and what happens to it with no name repeated, the names shown as the `Marks` given show
   them, plain for the terminal's tree and in code spans for the comment; the constraint and index
   findings' are in `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their
-  effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (a line for
-  every type of change, constraints, indexes and enum types included; a changed constraint or
-  index is named by its kind, and each flag that differs says which way it moved, a constraint's
-  enforcement by the state it ends in (NOT ENFORCED, enforced again); a column shown whole says
-  NOT NULL (NOT VALID) and generated, virtual; a constraint made again says so, and says dropped
-  and added again, with its new name, only under two names; as of 2026-11-25),
+  effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (the words
+  `change-parts.ts` and the gate's drift share: a list of labels, a table kind as a noun and as a
+  phrase, the noun of a generated column's expression, a column shown whole with NOT NULL (NOT
+  VALID) and generated, virtual, and what a changed constraint or index comes to, where each flag
+  that differs says which way it moved, a constraint's enforcement by the state it ends in (NOT
+  ENFORCED, enforced again), as of 2026-11-25),
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
-  of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
+  of changes of a review with no finding and the comment's lists of changes, a constraint made
+  again told as such, and as dropped and added again, with its earlier name, only under two
+  names), `drift-clauses.ts`
   (the clauses the gate's drift is told in, from what the deployed commit makes to the target
   across two databases: what only the target has, what it lacks and where it differs from what is
   expected, one state per side for a constraint's enforcement and a column's NOT NULL and
   generation, as of 2026-11-25),
-  `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
-  and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
-  with no Markdown), `report-words.ts` (a left-out table told in short words for the footer: its
+  `drift-parts.ts` (every type of change as drift in short parts for the terminal's tree, naming
+  the environment, with no Markdown; the types that never appear across two databases are told as
+  changes), `report-words.ts` (a left-out table told in short words for the footer: its
   name and why, a bookkeeping table's tools joined with `or`; the comment words it in its own
   part, `comment-checked.ts`, as of 2026-11-30),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
@@ -870,8 +874,8 @@ this list: a change that adds, moves or removes a file updates it.
   `stopped`, a running command let finish and its result not used: `pipeline/replaying.ts` stops it
   when the throwaway's lock is lost (as of 2026-11-28). The two commands pass no
   signal (a `TODO(review)` in `pipeline/replaying.ts`): a signal ends bfloo through `main.ts`
-  (only once a progress has started, so not under `--json`), and `lib/command.ts` stops the
-  running children as the process ends.
+  (whose handlers are set as the program starts, so under `--json` too, as of 2026-12-04), and
+  `lib/command.ts` stops the running children as the process ends.
 - **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
   moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
   removed, renamed, moved or of another kind, a partition attached, detached or with other
@@ -1036,7 +1040,7 @@ this list: a change that adds, moves or removes a file updates it.
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
   the finding's facts are read by `finding-facts.ts`),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
-  which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
+  which both a change's parts and a finding's sentence tell), `shown-definition.ts` (a definition
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence, or as plain text
   for the tree), `finding-marks.ts` (`Marks`, how the words of a finding or a change show what a
   team wrote, and `CODE_MARKS`, every name in a code span, for the sentence and the comment; the
@@ -1075,9 +1079,9 @@ this list: a change that adds, moves or removes a file updates it.
   (a composite action: build bfloo, start a throwaway PostgreSQL only when its `engine-image`
   input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
   `bfloo review` (with `--engine-version` from its `engine-version` input), write the
-  job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
-  input; a review the CLI wrote no comment for (a wrong call, a config with problems, a crash)
-  gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
+  job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its
+  `database` input; a review the CLI wrote no comment for (a wrong call, no config or a config with
+  problems, a crash) gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
   sentence naming its step, a link to the run and the end of stderr in a dropdown, a password of an
   address in it masked as the CLI masks it; the banner, built once by the first step from
   `github.action_ref` (a release's tag, else main) by the first step, `Read the release the Action
@@ -1107,12 +1111,12 @@ is at`, which also outputs the tag's version, empty for any other ref: the build
   stopped. **`lib/process.ts`**: whether a process with an id still runs on this machine
   (`isRunning`), the one check every sweep of what a killed run left asks (as of 2026-11-23).
   **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
-  (`worktrees-<process id>-…`) for the length of one piece of work, and removed after it whatever
-  happened; and `sweepCheckouts`, which removes from the repository and the disk the checkouts
-  this repository lists in such a folder of the temporary one for a process that is gone, at the
-  start of a replay, touching no other worktree (as of 2026-11-23); git is run through
-  `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with an argument
-  list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
+  (`worktrees-<process id>-…`) for the length of one piece of work, and removed after it whether it
+  worked or threw (a signal ends the process first); and `sweepCheckouts`, which removes from the
+  repository and the disk the checkouts this repository lists in such a folder of the temporary one
+  for a process that is gone, at the start of a replay, touching no other worktree (as of
+  2026-11-23); git is run through `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with
+  an argument list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
   a time limit, and told apart when there is no `docker` on the PATH or its daemon isn't running;
   a secret goes in the environment (`--env NAME`), never in an argument, which the list of
   processes shows (as of 2026-11-12).
@@ -1187,7 +1191,8 @@ keeps to the areas, but is free of the modules column.
   (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way; and it asks through
   the `ask` its `Context` gives it, only where a person can answer (stdin and stderr terminals,
   outside CI), `main.ts` reading stdin and letting it go as the run ends. A command run with
-  `--json` starts no progress and asks nothing.
+  `--json` starts no progress and asks nothing; the signals are handled for it all the same, as its
+  migrate command is stopped by the process ending (`lib/command.ts`).
 - `@bfloo/words` is the workspace's own package for a sentence whose paths, variables, commands and
   keys are marked (`Words`, `say`, `plain`), so a terminal shows each its own way and any other
   program reads it plain. It holds no bfloo concept, so the areas that call it at runtime list it in

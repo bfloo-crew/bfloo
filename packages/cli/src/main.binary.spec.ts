@@ -1,17 +1,22 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
-// `bfloo env`, `bfloo init` from a pipe, and a folder's `.env` and `bunfig.toml` kept out, each
-// beside plain Bun's behaviour, and the build script's `--version`, `--outfile`, `--target` and
-// `--compile-executable-path`, with a wrong call and a failed compile ended as they should
+// `bfloo env`, `bfloo init` from a pipe, a review that passes and a gate that blocks, a run ended by
+// a signal, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour, and
+// the build script's `--version`, `--outfile`, `--target` and `--compile-executable-path`, with a
+// wrong call and a failed compile ended as they should
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { errorCode } from '@bfloo/error-code';
 import {
   bflooBinary,
   createRepo,
+  type DatabaseConnection,
   describePostgres,
+  eventually,
   freshDatabase,
+  git,
   gitEnvironment,
   runBfloo,
   runProcess,
@@ -635,6 +640,240 @@ describe('a signal while bfloo ping waits on a server', () => {
 
     expect({ code: await child.exited, signal: child.signalCode }).toEqual({ code, signal: null });
   });
+});
+
+// The address of a database as a person's CI would set it
+function addressOf({ user, password, host, port, database }: DatabaseConnection): string {
+  return `postgresql://${user}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
+}
+
+// A repository of the project's config (`SOUND`) and two commits, `main~1` and `main`, with a
+// migration in each
+function migratingRepo(): string {
+  // 1. The config and the migrations, a commit each
+  const repo = createRepo();
+  mkdirSync(join(repo, 'bfloo'));
+  mkdirSync(join(repo, 'migrations'));
+  const commit = (path: string, text: string) => {
+    writeFileSync(join(repo, path), text);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'commit');
+  };
+  commit('bfloo/config.yaml', SOUND);
+  commit('migrations/001.sql', 'CREATE TABLE users (id integer PRIMARY KEY);');
+  commit('migrations/002.sql', 'CREATE TABLE posts (id integer PRIMARY KEY);');
+  return repo;
+}
+
+// The command that runs the test migrator, with the bun that runs the tests
+const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, 'test', 'migrator.fixtures.ts')}"`;
+
+// The two commands a CI runs, from their arguments to their verdict, the throwaway a database the
+// test made (so no container starts). What each verdict says is the commands' own specs'; these
+// hold that the compiled build reaches one, and puts it on the right stream with its exit code
+describePostgres('a run that reaches its verdict', () => {
+  test('passes a review of a pull request that adds a table, its comment and record written', async () => {
+    const { connection } = await freshDatabase();
+    const out = tempFolder();
+    const comment = join(out, 'comment.md');
+    const record = join(out, 'record.json');
+
+    const run = await runBfloo(
+      [
+        'review',
+        '--base',
+        'main~1',
+        '--head',
+        'main',
+        '--migrate',
+        MIGRATE,
+        '--comment',
+        comment,
+        '--record',
+        record
+      ],
+      {
+        cwd: migratingRepo(),
+        env: {
+          ...gitEnvironment(),
+          TMPDIR: tempFolder(),
+          BFLOO_REPLAY_DATABASE_URL: addressOf(connection)
+        },
+        timeout: 60_000
+      }
+    );
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: expect.stringMatching(/^bfloo review · passed · [^]*\n {2}\+ posts {3}table added\n/),
+      stderr: ''
+    });
+    expect(run.stdout).toEndWith(
+      `\n  Wrote the comment to ${comment}.\n  Wrote the record to ${record}.\n`
+    );
+    expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
+    expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
+      bfloo_version: '0.0.0-dev',
+      changes: [{ type: 'table-added' }],
+      outcome: 'passed'
+    });
+  }, 90_000);
+
+  // The target is empty, where the deployed commit makes `users`: drift, which blocks
+  test('blocks a gate whose target has drifted, as one line of JSON with exit code 1', async () => {
+    const target = await freshDatabase();
+    const throwaway = await freshDatabase();
+
+    const run = await runBfloo(
+      [
+        'gate',
+        '--json',
+        '--env',
+        'local',
+        '--deployed',
+        'main~1',
+        '--head',
+        'main',
+        '--migrate',
+        MIGRATE
+      ],
+      {
+        cwd: migratingRepo(),
+        env: {
+          ...gitEnvironment(),
+          TMPDIR: tempFolder(),
+          DATABASE_URL: addressOf(target.connection),
+          BFLOO_REPLAY_DATABASE_URL: addressOf(throwaway.connection)
+        },
+        timeout: 60_000
+      }
+    );
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: expect.stringMatching(/^\{.*\}\n$/),
+      stderr: ''
+    });
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      drift: [{ type: 'table-removed', table: { name: 'users' } }],
+      changes: [{ type: 'table-added' }],
+      outcome: 'blocked'
+    });
+  }, 90_000);
+});
+
+// The pid in a file, or `NaN` while the file is not there or holds none
+function pidIn(file: string): number {
+  return existsSync(file) ? Number.parseInt(readFileSync(file, 'utf8'), 10) : Number.NaN;
+}
+
+// Whether a process is gone: signal 0 only asks, and ESRCH says no such process exists
+function isGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return errorCode(error) === 'ESRCH';
+  }
+}
+
+// Runs `bfloo` with these arguments on a migrate command that starts a child of its own and waits
+// for it, the run's throwaway a database the test made (so no container starts), until the child
+// is running; then sends the signal, and gives how bfloo ended, what it printed on each stream, and
+// whether the child is gone. Nothing outlives the test, whatever happened: bfloo and the child are
+// killed, either one already gone left alone
+async function interruptedRun(
+  args: string[],
+  signal: NodeJS.Signals,
+  variables: Record<string, string>
+) {
+  // 1. The migrate command: its child's pid goes in a file, which says the command has started
+  const pidFile = join(tempFolder(), 'child.pid');
+  const migrate = `sleep 600 & echo $! > "${pidFile}"; wait`;
+
+  // 2. bfloo, with its checkouts made in a folder of the test's
+  const child = Bun.spawn([bflooBinary(), ...args, '--migrate', migrate], {
+    cwd: migratingRepo(),
+    env: { ...gitEnvironment(), TMPDIR: tempFolder(), ...variables },
+    stdout: 'pipe',
+    stderr: 'pipe'
+  });
+  const stdout = new Response(child.stdout).text();
+  const stderr = new Response(child.stderr).text();
+
+  // 3. The child's pid, kept as soon as it is read: `tempFolder()` removes the pid file before a
+  // callback registered after it runs, so the callback below could not read it
+  let pid = Number.NaN;
+  onTestFinished(() => {
+    child.kill('SIGKILL');
+    if (Number.isNaN(pid)) return;
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (error) {
+      if (errorCode(error) !== 'ESRCH') throw error;
+    }
+  });
+
+  // 4. The signal, once the command's child runs
+  await eventually(
+    () => {
+      pid = pidIn(pidFile);
+
+      expect(pid).not.toBeNaN();
+    },
+    { timeout: 30_000 }
+  );
+  child.kill(signal);
+
+  // 5. How bfloo ended, then the child's end
+  const ended = { code: await child.exited, signal: child.signalCode };
+  await eventually(() => expect(isGone(pid)).toBe(true), { timeout: 15_000 });
+  return { ended, stdout: await stdout, stderr: await stderr };
+}
+
+// With `--json` no progress starts and no question is asked, and the migrate command, which runs
+// in a process group of its own so the terminal's Ctrl+C does not reach it, is stopped by an 'exit'
+// handler that only a process ending through `process.exit` runs: so main.ts must handle the
+// signals of a run that shows nothing too (`lib/command.ts`'s `runCommand`)
+describePostgres('a signal while a --json run waits on the migrate command', () => {
+  test.each([
+    { signal: 'SIGINT', code: 130 },
+    { signal: 'SIGTERM', code: 143 },
+    { signal: 'SIGHUP', code: 129 }
+  ] as const)(
+    'ends bfloo review with exit code $code for $signal and stops the command and its child',
+    async ({ signal, code }) => {
+      const { connection } = await freshDatabase();
+
+      const run = await interruptedRun(
+        ['review', '--json', '--base', 'main~1', '--head', 'main'],
+        signal,
+        { BFLOO_REPLAY_DATABASE_URL: addressOf(connection) }
+      );
+
+      expect(run).toEqual({ ended: { code, signal: null }, stdout: '', stderr: '' });
+    },
+    90_000
+  );
+
+  // The gate reads its target first, then replays on the throwaway: two databases
+  test('ends bfloo gate with exit code 143 for SIGTERM and stops the command and its child', async () => {
+    const target = await freshDatabase();
+    const throwaway = await freshDatabase();
+
+    const run = await interruptedRun(
+      ['gate', '--json', '--env', 'local', '--deployed', 'main~1', '--head', 'main'],
+      'SIGTERM',
+      {
+        DATABASE_URL: addressOf(target.connection),
+        BFLOO_REPLAY_DATABASE_URL: addressOf(throwaway.connection)
+      }
+    );
+
+    expect(run).toEqual({ ended: { code: 143, signal: null }, stdout: '', stderr: '' });
+  }, 90_000);
 });
 
 describe('a bunfig.toml in the folder', () => {

@@ -1,6 +1,7 @@
 // The throwaway PostgreSQL `bfloo review` and `bfloo gate` start with Docker when no address is
 // given: the containers an earlier run left removed, a new one started on a port of localhost
-// alone, waited for until it answers, and removed when the run is over
+// alone, waited for until it answers, and removed when the run ends by itself (an interrupted run
+// leaves it for the next run's sweep, as of 2026-12-04)
 
 import { randomBytes } from 'node:crypto';
 import { pid } from 'node:process';

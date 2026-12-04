@@ -26,6 +26,16 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   inside WSL 2.
 - An install script, `install.sh`, that checks a download against the release's `SHA256SUMS` and
   installs a given release with `--version`.
+- `bfloo review` and `bfloo gate` stop the migrate command they were running when they are
+  interrupted, with `--json` too.
 - What the `0.x` releases keep, on
   [one page of the manual](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/versioning.md):
   the exit codes, the Action's inputs and outputs and the fields of the JSON record.
+
+For anyone who tried `v0.1.0-rc.1`, two things in what scripts read are different:
+
+- `bfloo review` ends with exit code `4`, as `bfloo gate` does, where it ended with `2`: when there
+  is no `bfloo/config.yaml`, when it has problems or can't be read, and when none of the schemas it
+  lists is in the databases. `2` is a wrong call alone.
+- In the JSON of `review` and `gate`, the `column` of a `column-changed` is an object with its
+  `name`, where it was a text: `.column.name` reads a column added, removed or changed.

@@ -16,7 +16,7 @@ function changeOf(fields: ColumnFieldChanges, parts: Partial<ColumnChanged> = {}
   return {
     type: 'column-changed',
     table: at('orders', 'trading'),
-    column: 'note',
+    column: { name: 'note' },
     fields,
     ...parts
   };

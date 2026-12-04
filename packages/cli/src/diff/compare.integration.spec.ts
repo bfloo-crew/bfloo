@@ -195,14 +195,14 @@ describePostgres(
           {
             type: 'column-changed',
             table: people,
-            column: 'qty',
+            column: { name: 'qty' },
             fields: { type: { before: 'integer', after: 'bigint' } },
             notNull: false
           },
           {
             type: 'column-changed',
             table: people,
-            column: 'name',
+            column: { name: 'name' },
             fields: { notNull: { before: false, after: true } }
           },
           { type: 'column-added', table: people, column: column(6, 'legacy', 'integer') }
@@ -323,7 +323,7 @@ describePostgres(
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
-            column: 'a',
+            column: { name: 'a' },
             fields: { default: { before: '5', after: '6' } }
           }
         ]);
@@ -393,7 +393,7 @@ describePostgres(
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
-            column: 'i',
+            column: { name: 'i' },
             fields: { type: { before: 'integer', after: 'bigint' } },
             notNull: false
           }
@@ -414,7 +414,7 @@ describePostgres(
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
-            column: 'n',
+            column: { name: 'n' },
             fields: { type: { before: 'numeric(10,2)', after: 'numeric(12,2)' } },
             notNull: false
           }
@@ -445,7 +445,7 @@ describePostgres(
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
-            column: 'a',
+            column: { name: 'a' },
             fields: { type: { before: 'character varying(20)', after: 'character varying(30)' } },
             notNull: false
           }
@@ -462,7 +462,7 @@ describePostgres(
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
-            column: 'a',
+            column: { name: 'a' },
             fields: { type: { before: 'integer', after: 'bigint' } },
             notNull: false
           }
@@ -483,7 +483,7 @@ describePostgres(
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
-            column: 'a',
+            column: { name: 'a' },
             fields: { collation: { before: '"C"', after: '"POSIX"' } }
           }
         ]);
@@ -538,7 +538,7 @@ describePostgres(
             {
               type: 'column-changed',
               table: { namespace: 'public', name: 't' },
-              column: 'a',
+              column: { name: 'a' },
               fields: { type: { before: 'integer', after: 'bigint' } },
               notNull: false
             }
@@ -1274,7 +1274,7 @@ describePostgres(
               {
                 type: 'column-changed',
                 table: { namespace: 'public', name: 't' },
-                column: 'b',
+                column: { name: 'b' },
                 fields: { type: { before: 'character varying(5)', after: 'text' } },
                 notNull: false
               },
@@ -2526,7 +2526,7 @@ describePostgres(
             {
               type: 'column-changed',
               table: { namespace: 'public', name: 't' },
-              column: 'c',
+              column: { name: 'c' },
               fields: { type: { before: 'public.d', after: 'public.d' } },
               notNull: false
             }

@@ -683,7 +683,7 @@ describe('Review the migrations', () => {
   });
 
   test.each([
-    ['2', "the Bfloo CLI refused the call or the project's config"],
+    ['2', 'the Bfloo CLI refused the call'],
     ['3', 'the Bfloo CLI crashed'],
     ['4', 'the Bfloo CLI could not make the review'],
     ['9', 'the Bfloo CLI ended without a review']

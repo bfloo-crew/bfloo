@@ -142,7 +142,12 @@ export function diffColumns(
     // Same column, other fields: one change listing them
     const fields = fieldsChanged(old, column, sameDatabase, madeAgain);
     if (Object.keys(fields).length > 0) {
-      const changed: ColumnChanged = { type: 'column-changed', table, column: column.name, fields };
+      const changed: ColumnChanged = {
+        type: 'column-changed',
+        table,
+        column: { name: column.name },
+        fields
+      };
       // A NOT NULL added NOT VALID says so, as the change's own fact
       if (fields.notNull?.after === true && !column.notNullValidated) {
         changed.notNullNotValid = true;
