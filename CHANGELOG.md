@@ -25,6 +25,8 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   inside WSL 2.
 - An install script, `install.sh`, that checks a download against the release's `SHA256SUMS` and
   installs a given release with `--version`.
+- `bfloo review` and `bfloo gate` stop the migrate command they were running when they are
+  interrupted, with `--json` too.
 - What the `0.x` releases keep, on
   [one page of the manual](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/versioning.md):
   the exit codes, the Action's inputs and outputs and the fields of the JSON record.

@@ -211,8 +211,9 @@ reads the structure, then runs them again at `--head` on the same empty database
 The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
 variables, the same time limit, the same [lock on the address](review.md#what-it-reads-and-writes)
-(a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same sweep of the checkouts a
-killed run left, and the same
+(a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same
+[container and checkouts left by an interrupted run](review.md#what-it-reads-and-writes) for the
+next one to remove, and the same
 [warning for a repository with git submodules](review.md#what-it-reads-and-writes), which the
 replay does not check out: a migration inside one is not run, and the gate says so once, as a
 warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One

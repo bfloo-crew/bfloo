@@ -50,8 +50,9 @@ export interface Context {
   /**
    * Starts a progress on stderr, the spinner of `@bfloo/terminal`, for a person to watch a slow
    * step; a command run with `--json` never starts one. main.ts stops it when the run is cut
-   * short: a signal (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way. Left
-   * out, as a spec leaves it: nothing is shown.
+   * short: a signal (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way; its
+   * handlers are set as the program starts, for every run, not as a progress starts. Left out, as
+   * a spec leaves it: nothing is shown.
    */
   progress?: (options?: ProgressOptions) => Progress;
   /**

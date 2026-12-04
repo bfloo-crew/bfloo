@@ -105,9 +105,8 @@ the base's, the one `git merge-base` finds. A base branch that has gained migrat
 request started is not judged against what the pull request never changed.
 
 **It reads committed files only.** It makes a temporary checkout of the merge base and another of
-the head (git worktrees in a temporary folder, removed when the run ends, however it ends). Files
-you have not committed are not there, and neither are `.env` files or `node_modules` that git does
-not track.
+the head, git worktrees in a temporary folder. Files you have not committed are not there, and
+neither are `.env` files or `node_modules` that git does not track.
 
 **It runs your commands in each checkout, in this order:**
 
@@ -169,14 +168,25 @@ pull request added. The comparison of the two structures is what the pull reques
   config's `image` is not used, and the last line of the text's footer says so, and the pull
   request comment too ([the note](#which-postgresql-major-it-replays-on)). The
   [GitHub Action](github-action.md) leaves this to the Bfloo CLI too. The container listens on
-  `127.0.0.1` only, with a password made for the run, and is removed when the run ends, however it
-  ends. A container left by an earlier run that was interrupted is removed first. The first run
-  pulls the image, which can take a while.
+  `127.0.0.1` only, with a password made for the run. The first run pulls the image, which can take
+  a while.
 
-The two checkouts the commands run in are git worktrees in a temporary folder named for the
-process (`worktrees-<process id>-…`), removed when the run ends. A run that is killed cannot remove
-them, so the next run removes the ones whose process is gone, from this repository only, before it
-starts; another worktree of yours is never touched.
+**It removes what it made.** The container and the two checkouts (in a temporary folder named for
+the process, `worktrees-<process id>-…`) are removed when the run ends with a verdict or an error.
+
+**An interrupted run leaves them for the next one.** Ctrl+C, a cancelled job or a closed terminal
+stops the install or migrate command at once, with everything it started, and ends the run before
+it can remove the container and the checkouts. A run that is killed leaves them too, and cannot
+stop its command. The next run in the same repository removes the checkouts of a run that is gone,
+and never another worktree of yours. The next run that starts a container removes the containers
+such runs left, whichever repository they were for. To remove the containers yourself, while no
+review or gate is running on the machine:
+
+```sh
+docker rm -f -v $(docker ps -aq --filter label=bfloo.throwaway)
+```
+
+With nothing to remove, `docker` says that it needs an argument.
 
 **Git submodules are not checked out.** The checkouts hold the repository's own files only: a
 submodule's folder is empty, so a migration that lives inside one is not run, and the review would
@@ -1547,7 +1557,7 @@ that major and leaving the option out only. When the image came from the config'
 is no option to leave out: the step says to write `version` beside `image` (after
 `--engine-version`, when nothing said a major) or to change the `image`, and the problem links
 [every config option](config.md). The Bfloo CLI reads the server's version as soon as it answers,
-before your commands run, and the container it started is removed as on every exit. For an address
+before your commands run, and removes the container it started. For an address
 in `BFLOO_REPLAY_DATABASE_URL` the field is `address` (`127.0.0.1:55440/replay`, the host, the port
 and the database, never a user or a password) and the step is `give a PostgreSQL 16 database in
 BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.` [`bfloo gate`](gate.md) says the

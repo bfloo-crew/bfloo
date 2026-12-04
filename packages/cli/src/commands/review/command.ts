@@ -370,8 +370,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * option, as an option shows in the list of processes). With no address, bfloo starts a throwaway
  * PostgreSQL with Docker itself (from `--engine-image`, the pinned image of the major chosen,
  * when left out), on a port of localhost alone with a password made for the run, and removes it
- * when the run ends, whatever way it ends; it first removes the containers an interrupted run
- * left. The major it replays on is chosen in this order (`chooseReviewMajor`, as of 2026-11-25):
+ * when the run ends, with a verdict or an error; it first removes the containers an interrupted
+ * run left. The major it replays on is chosen in this order (`chooseReviewMajor`, as of 2026-11-25):
  * `--engine-version` (15 to 18); else the `version` of the config's databases the run
  * replays (all of them, or the one `--db` names), which must agree where they are set; else the
  * major of a database given in the variable; else 16. The footer says where the major came from

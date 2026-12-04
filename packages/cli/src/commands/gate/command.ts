@@ -369,8 +369,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * PostgreSQL database, whose address is in `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`,
  * which replays from where the head branched off its base instead). With no address, bfloo
  * starts a throwaway PostgreSQL with Docker itself (from `--engine-image`, the pinned image of
- * the target's major when left out) and removes it when the run ends, whatever way it ends. The
- * target is the one database of the environment
+ * the target's major when left out) and removes it when the run ends (an interrupted run leaves it
+ * to the next one, as of 2026-12-04). The target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per
  * run. The target is reached first (as of 2026-11-20): one that can't be reached, refuses the

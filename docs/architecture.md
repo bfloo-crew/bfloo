@@ -72,7 +72,7 @@ src/
 │   │                a commit as a person reads it
 │   ├── process.ts   whether a process with an id still runs, which every sweep asks
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the process,
-│   │                removed after; and the sweep of a killed run's
+│   │                removed after a run that ends by itself; and the sweep of a killed run's
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
 │   └── utils/       english, nearest
@@ -855,8 +855,8 @@ this list: a change that adds, moves or removes a file updates it.
   `stopped`, a running command let finish and its result not used: `pipeline/replaying.ts` stops it
   when the throwaway's lock is lost (as of 2026-11-28). The two commands pass no
   signal (a `TODO(review)` in `pipeline/replaying.ts`): a signal ends bfloo through `main.ts`
-  (only once a progress has started, so not under `--json`), and `lib/command.ts` stops the
-  running children as the process ends.
+  (whose handlers are set as the program starts, so under `--json` too, as of 2026-12-04), and
+  `lib/command.ts` stops the running children as the process ends.
 - **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
   moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
   removed, renamed, moved or of another kind, a partition attached, detached or with other
@@ -1088,12 +1088,12 @@ is at`, which also outputs the tag's version, empty for any other ref: the build
   stopped. **`lib/process.ts`**: whether a process with an id still runs on this machine
   (`isRunning`), the one check every sweep of what a killed run left asks (as of 2026-11-23).
   **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
-  (`worktrees-<process id>-…`) for the length of one piece of work, and removed after it whatever
-  happened; and `sweepCheckouts`, which removes from the repository and the disk the checkouts
-  this repository lists in such a folder of the temporary one for a process that is gone, at the
-  start of a replay, touching no other worktree (as of 2026-11-23); git is run through
-  `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with an argument
-  list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
+  (`worktrees-<process id>-…`) for the length of one piece of work, and removed after it whether it
+  worked or threw (a signal ends the process first); and `sweepCheckouts`, which removes from the
+  repository and the disk the checkouts this repository lists in such a folder of the temporary one
+  for a process that is gone, at the start of a replay, touching no other worktree (as of
+  2026-11-23); git is run through `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with
+  an argument list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
   a time limit, and told apart when there is no `docker` on the PATH or its daemon isn't running;
   a secret goes in the environment (`--env NAME`), never in an argument, which the list of
   processes shows (as of 2026-11-12).
@@ -1168,7 +1168,8 @@ keeps to the areas, but is free of the modules column.
   (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way; and it asks through
   the `ask` its `Context` gives it, only where a person can answer (stdin and stderr terminals,
   outside CI), `main.ts` reading stdin and letting it go as the run ends. A command run with
-  `--json` starts no progress and asks nothing.
+  `--json` starts no progress and asks nothing; the signals are handled for it all the same, as its
+  migrate command is stopped by the process ending (`lib/command.ts`).
 - `@bfloo/words` is the workspace's own package for a sentence whose paths, variables, commands and
   keys are marked (`Words`, `say`, `plain`), so a terminal shows each its own way and any other
   program reads it plain. It holds no bfloo concept, so the areas that call it at runtime list it in

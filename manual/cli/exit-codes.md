@@ -20,7 +20,10 @@ made (`4`).
 | `143` | It was stopped by `SIGTERM`, as when a job is cancelled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 The three signal codes are the number a shell gives a program ended by a signal: 128 plus the
-signal's number. The Bfloo CLI stops what it was showing, gives the terminal back, and exits.
+signal's number. The Bfloo CLI stops what it was showing, gives the terminal back, and exits. It
+stops the install or migrate command it was running, with everything that command started, and it
+ends on these signals itself, also when the program that started it had set them to be ignored, as
+`nohup` does with `SIGHUP`.
 
 > **Note:** An unknown command or option, an option given twice and an option left without its
 > value are told as text on stderr, even with `--json`: a script gets no JSON then. A value that

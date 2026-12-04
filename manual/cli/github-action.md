@@ -176,8 +176,10 @@ On each run, in your job:
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
    the review replays on (16 unless the config or the `engine-version` input says another),
    reachable from the runner only, with a password made for the run, and removes it when the review
-   ends. The runner needs Docker (GitHub's `ubuntu` runners have it). If you name an image in
-   `engine-image`, the Action starts that one itself instead, and removes it when the job ends.
+   ends. On a runner of your own, a cancelled job leaves it for the next review to remove
+   ([why](review.md#what-it-reads-and-writes)). The runner needs Docker (GitHub's `ubuntu` runners
+   have it). If you name an image in `engine-image`, the Action starts that one itself instead, and
+   removes it when the job ends.
    If your job already sets `BFLOO_REPLAY_DATABASE_URL` (to a service container, say), the review
    uses that database and nothing is started.
 3. It runs `bfloo review`: your `install` and `migrate` commands, in a checkout of the point where
