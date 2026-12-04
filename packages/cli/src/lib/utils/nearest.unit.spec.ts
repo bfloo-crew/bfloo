@@ -14,6 +14,11 @@ describe('nearest', () => {
     expect(nearest(word, known)).toBe(meant);
   });
 
+  test('counts two swapped letters as one edit, whatever the order of the known words', () => {
+    expect(nearest('pnig', ['init', 'ping'])).toBe('ping');
+    expect(nearest('pnig', ['ping', 'init'])).toBe('ping');
+  });
+
   test.each([
     { word: 'production', known: ['local'], why: 'far from every known word' },
     { word: 'x', known: ['main'], why: 'shorter than the edits it would take' },
