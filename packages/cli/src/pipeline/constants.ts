@@ -59,6 +59,37 @@ export const MIGRATE_COMMAND_DOCS = `${MANUAL_FOLDER}migrate-command.md`;
 export const MIGRATE_COMMAND_SEE = 'See what a migrate command must do:';
 
 /**
+ * Where the manual tells what to write when the base has no migrations yet (as of 2026-12-04): the
+ * section of `migrate-command.md` that the error of a command that failed at a base with none
+ * links to, built from `MIGRATE_COMMAND_DOCS`.
+ */
+export const FIRST_MIGRATIONS_DOCS = `${MIGRATE_COMMAND_DOCS}#when-the-base-has-no-migrations-yet`;
+
+/** The words before that link in that error. */
+export const FIRST_MIGRATIONS_SEE = 'See what to do when the base has no migrations yet:';
+
+/**
+ * The words that make a folder's files migration files when the folder's name holds one, in lower
+ * case (as of 2026-12-04): `migrations`, `migrate`, `drizzle`, `alembic` and Liquibase's
+ * `changelog`.
+ */
+export const MIGRATION_FOLDER_WORDS: readonly string[] = [
+  'migrat',
+  'drizzle',
+  'alembic',
+  'changelog'
+];
+
+/** What a file's name ends with to be a migration file wherever it is, in lower case. */
+export const MIGRATION_FILE_ENDING = '.sql';
+
+/**
+ * The name of the file a Python package holds to be one, in lower case: Django and Alembic keep
+ * it in their migrations folder, and it is no migration.
+ */
+export const PYTHON_PACKAGE_MARKER = '__init__.py';
+
+/**
  * The label every container bfloo starts carries, its value the id of the bfloo process that
  * started it: a later run removes the containers whose process is gone.
  */

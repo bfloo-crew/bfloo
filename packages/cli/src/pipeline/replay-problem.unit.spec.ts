@@ -506,7 +506,7 @@ const SUPABASE_GIVE =
 
 describe('replayProblemOf: the hint of a direct address, on a transaction pooler', () => {
   test("adds it to a failed migrate command's next step on Neon's pooled host", () => {
-    const problem = replayProblemOf(failed(), NAMES, undefined, 'neon');
+    const problem = replayProblemOf(failed(), NAMES, undefined, { pooler: 'neon' });
 
     expect(plain(problem.next)).toBe(
       `run the command in a clean checkout of main to see why.${HINT("Neon's pooled host")}`
@@ -515,7 +515,7 @@ describe('replayProblemOf: the hint of a direct address, on a transaction pooler
   });
 
   test("adds it on Supabase's pooler on port 6543, naming it", () => {
-    const problem = replayProblemOf(failed(), NAMES, undefined, 'supabase');
+    const problem = replayProblemOf(failed(), NAMES, undefined, { pooler: 'supabase' });
 
     expect(plain(problem.next)).toBe(
       `run the command in a clean checkout of main to see why.${HINT("Supabase's pooler on port 6543", SUPABASE_GIVE)}`
@@ -527,13 +527,13 @@ describe('replayProblemOf: the hint of a direct address, on a transaction pooler
       failed({ ended: { found: 'timed_out', limit: 600_000 } }),
       NAMES,
       undefined,
-      'neon'
+      { pooler: 'neon' }
     );
     const killed = replayProblemOf(
       failed({ ended: { found: 'signal', signal: 'SIGKILL' } }),
       NAMES,
       undefined,
-      'neon'
+      { pooler: 'neon' }
     );
 
     expect(plain(slow.next)).toBe(
@@ -544,31 +544,135 @@ describe('replayProblemOf: the hint of a direct address, on a transaction pooler
   });
 
   test('adds nothing for the install command, even on a pooler', () => {
-    const problem = replayProblemOf(failed({ step: 'install' }), NAMES, undefined, 'neon');
+    const problem = replayProblemOf(failed({ step: 'install' }), NAMES, undefined, {
+      pooler: 'neon'
+    });
 
     expect(plain(problem.next)).toBe('run the command in a clean checkout of main to see why.');
   });
 
   test('adds nothing for a command that was only interrupted', () => {
-    const problem = replayProblemOf(
-      failed({ ended: { found: 'interrupted' } }),
-      NAMES,
-      undefined,
-      'neon'
-    );
+    const problem = replayProblemOf(failed({ ended: { found: 'interrupted' } }), NAMES, undefined, {
+      pooler: 'neon'
+    });
 
     expect(plain(problem.next)).toBe('run it again.');
   });
 
   test('adds nothing when the address is no pooler bfloo recognises, and changes no field', () => {
     const plainProblem = replayProblemOf(failed(), NAMES);
-    const pooled = replayProblemOf(failed(), NAMES, undefined, 'neon');
+    const pooled = replayProblemOf(failed(), NAMES, undefined, { pooler: 'neon' });
 
     expect(plain(plainProblem.next)).toBe(
       'run the command in a clean checkout of main to see why.'
     );
     expect(pooled.fields).toEqual(plainProblem.fields);
     expect(pooled.what).toEqual(plainProblem.what);
+  });
+});
+
+// The sentence a command that failed at a base with no migrations yet is told, after the usual
+// next step (as of 2026-12-04)
+const FIRST = ' If these are your first migrations, main has none to run yet.';
+
+// What a failed command's link is, when the migrations are first ones
+const FIRST_SEE = {
+  see: 'See what to do when the base has no migrations yet:',
+  url: 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet'
+};
+
+describe('replayProblemOf: the base has no migrations yet', () => {
+  test.each(['install', 'migrate'] as const)(
+    'says the %s command may have none to run, and links the manual, when it failed at the base with an exit code',
+    (step) => {
+      const problem = replayProblemOf(failed({ step }), NAMES, undefined, {
+        firstMigrations: true
+      });
+
+      expect(plain(problem.next)).toBe(
+        `run the command in a clean checkout of main to see why.${FIRST}`
+      );
+      expect(problem.see).toEqual(FIRST_SEE);
+    }
+  );
+
+  test('marks the start commit as a name in both places', () => {
+    const problem = replayProblemOf(failed(), NAMES, undefined, { firstMigrations: true });
+
+    expect(problem.next.filter((word) => typeof word !== 'string' && word.text === 'main')).toEqual(
+      [
+        { text: 'main', style: 'name' },
+        { text: 'main', style: 'name' }
+      ]
+    );
+  });
+
+  test('puts the pooler’s hint after it, for the migrate command only', () => {
+    const migrate = replayProblemOf(failed(), NAMES, undefined, {
+      firstMigrations: true,
+      pooler: 'neon'
+    });
+    const install = replayProblemOf(failed({ step: 'install' }), NAMES, undefined, {
+      firstMigrations: true,
+      pooler: 'neon'
+    });
+
+    expect(plain(migrate.next)).toBe(
+      `run the command in a clean checkout of main to see why.${FIRST}${HINT("Neon's pooled host")}`
+    );
+    expect(plain(install.next)).toBe(
+      `run the command in a clean checkout of main to see why.${FIRST}`
+    );
+  });
+
+  test.each([
+    ['a time limit', { found: 'timed_out', limit: 600_000 }],
+    ['a signal', { found: 'signal', signal: 'SIGKILL' }],
+    ['an interrupt', { found: 'interrupted' }]
+  ] as const)('says nothing of it after %s, and has no link', (_, ended) => {
+    const problem = replayProblemOf(failed({ ended }), NAMES, undefined, {
+      firstMigrations: true
+    });
+
+    expect(plain(problem.next)).not.toContain('first migrations');
+    expect(problem.see).toBeUndefined();
+  });
+
+  test.each(['install', 'migrate'] as const)(
+    'says nothing of it at the head, when the %s command failed',
+    (step) => {
+      const problem = replayProblemOf(failed({ step, at: 'head' }), NAMES, undefined, {
+        firstMigrations: true
+      });
+
+      expect(plain(problem.next)).toBe(
+        'run the command in a clean checkout of drop-nickname to see why.'
+      );
+      expect(problem.see).toBeUndefined();
+    }
+  );
+
+  test('says nothing of it when the migrations are not first ones, or the fact is not given', () => {
+    const no = replayProblemOf(failed(), NAMES, undefined, { firstMigrations: false });
+    const left = replayProblemOf(failed(), NAMES);
+
+    expect(plain(no.next)).toBe('run the command in a clean checkout of main to see why.');
+    expect(no.see).toBeUndefined();
+    expect(left.see).toBeUndefined();
+  });
+
+  test('names the deployed commit for a gate, as the rest of the problem does', () => {
+    const problem = replayProblemOf(
+      failed(),
+      { base: 'v1.2', startWord: 'deployed', head: 'drop-nickname' },
+      undefined,
+      { firstMigrations: true }
+    );
+
+    expect(plain(problem.what)).toBe('the migrate command failed at the deployed commit');
+    expect(plain(problem.next)).toBe(
+      'run the command in a clean checkout of v1.2 to see why. If these are your first migrations, v1.2 has none to run yet.'
+    );
   });
 });
 

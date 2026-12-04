@@ -90,12 +90,16 @@ the CLI hold a page to the code they read (`commands/options-docs.unit.spec.ts`:
 `report/scope-docs.unit.spec.ts`: what `how-it-works.md` says a snapshot reads and does not read,
 as of 2026-11-23; `config/schema/databases-docs.unit.spec.ts`, with its
 `databases-docs.fixtures.ts`: the keys `config.md`'s Databases section lists, against the keys a
-database takes, as of 2026-11-25), and `packages/verify`
+database takes, as of 2026-11-25; `pipeline/first-migrations-docs.unit.spec.ts`: the link a failed
+command's error gives for a base with no migrations yet, against a heading of
+`migrate-command.md`, as of 2026-12-04), and `packages/verify`
 holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
 `manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note;
 `install-docs.integration.spec.ts` runs the install page's two checksum commands, read from its
-code blocks, against a made-up release; `manual-workflows.integration.spec.ts` holds every action
+code blocks, against a made-up release; `migrate-guard-docs.integration.spec.ts` runs the guard
+the migrate command page shows for a base with no migrations yet, read from the page in both of
+its forms; `manual-workflows.integration.spec.ts` holds every action
 in a page's `yaml` blocks to the pin the repository's workflows give it (`manual-workflows.ts`,
 `manual-workflows.unit.spec.ts`), so a bump of a pin is followed in the pages in the same change;
 `kept-surface.integration.spec.ts` holds what `versioning.md` says a `0.x` release keeps, and the
@@ -370,6 +374,12 @@ this list: a change that adds, moves or removes a file updates it.
   `.gitmodules` file at its root, read through `lib/git.ts`'s `showFile`; the commands put the
   answer in the record, as of 2026-11-23; `submodulesMoved`: the submodules whose commit differs
   between the two commits' trees, read through `lib/git.ts`'s `submodulesAt`, as of 2026-11-30),
+  `migration-files.ts` (`isMigrationFile`, pure: whether a path of a commit's tree is a migration
+  file, a `.sql` file or one in a folder named for migrations, by `MIGRATION_FOLDER_WORDS` in
+  `constants.ts`; and `areFirstMigrations`: whether the start commit holds none and the head holds
+  some, read from the two trees through `lib/git.ts`'s `filesAt`; `replaying.ts` asks it only for
+  a command that failed at the start commit with an exit code, and the error then says the start
+  commit may have none to run yet and links the manual's section on it, as of 2026-12-04),
   `run-facts.ts` (`runOf`, how a run was made, the record's `run`: `majorFromOf` says where the
   major came from, with the image the replay started, whether the database was started or given and
   the submodules moved; both commands use it, as of 2026-11-30), `throwaway-version.ts` (pure:
@@ -415,7 +425,10 @@ this list: a change that adds, moves or removes a file updates it.
   `replay-problem.ts` (says why a replay
   stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
   `<hash> (<name>)`, how it ended, what a gate's command had (`environment`, the names and never
-  a value; none for a review), the end of its output; `noTablesProblem`, a migrate command
+  a value; none for a review), the end of its output, and, as of 2026-12-04, for a command that
+  failed at the start commit with an exit code when the migrations are first ones
+  (`ReplayContext.firstMigrations`, beside the pooler), a sentence saying so and the link;
+  `noTablesProblem`, a migrate command
   that made no tables, as of 2026-11-23; and `limitWords`, a time limit in
   minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
   written as a `--json` message, exit code 4; a blank line first when a checklist was shown;

@@ -12,8 +12,9 @@ import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types
 import type { ImageFrom, RecordImage } from '../review/types.ts';
 import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
+import { areFirstMigrations } from './migration-files.ts';
 import { type PoolerName, poolerOf } from './pooler-address.ts';
-import { replayProblemOf } from './replay-problem.ts';
+import { failedAtStartWithExit, replayProblemOf } from './replay-problem.ts';
 import {
   lockedProblem,
   lockFailedProblem,
@@ -117,10 +118,14 @@ function migratingAt(name: string): StepWords {
  * silently may go unheard for minutes and a replay on a database another run used fails for
  * reasons that are not the team's. A migrate command that fails on a given address that is a
  * transaction pooler bfloo recognises (`poolerOf`) says in its next step that the tool may need a
- * direct address. The read of the server's version that gets no answer in time right after the
- * lock was taken says a pooler may have no server connection free beside the lock's, and to give
- * it a pool of two or more or the direct address (`poolMayBeFull`, as of 2026-11-28): PgBouncer
- * with a pool of one ends that read with its own `query_wait_timeout` error.
+ * direct address. A command that fails at the start commit with an exit code, when that commit
+ * holds no migration file and the head holds some (`areFirstMigrations`, asked of the two trees
+ * only then, as of 2026-12-04), says in its next step that the start commit may have none to run
+ * yet, and links the manual's section on it. The read of the server's version that gets no answer
+ * in time right after the lock was taken says a pooler may have no server connection free beside
+ * the lock's, and to give it a pool of two or more or the direct address (`poolMayBeFull`, as of
+ * 2026-11-28): PgBouncer with a pool of one ends that read with its own `query_wait_timeout`
+ * error.
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
  * which may pull the image, and removes it when the replay ends, whatever way it ends; it needs no
@@ -313,21 +318,26 @@ export async function replayShown(
 
   // 3. A replay that stopped is said by its caller, after the failed step, in words; a failed
   // migrate command on an address that is a transaction pooler bfloo recognises says so, as the
-  // team's tool may need the direct address (`poolerOf`)
-  return 'problem' in replayed
-    ? {
-        kind: 'replay_failed',
-        problem: replayProblemOf(
-          replayed.problem,
-          names,
-          given,
-          started === undefined ? recognise(database.settings) : undefined
-        )
-      }
-    : {
-        ...replayed,
-        engineVersion,
-        image:
-          started === undefined ? null : { name: on.image, digest: started.digest, from: imageFrom }
-      };
+  // team's tool may need the direct address (`poolerOf`); a command that failed at the start
+  // commit with an exit code is told the migrations may be the project's first (as of 2026-12-04),
+  // asked of the two trees only then, so a run that passes lists none
+  if ('problem' in replayed) {
+    const { problem } = replayed;
+    const pooler = started === undefined ? recognise(database.settings) : undefined;
+    return {
+      kind: 'replay_failed',
+      problem: replayProblemOf(problem, names, given, {
+        ...(pooler === undefined ? {} : { pooler }),
+        firstMigrations:
+          failedAtStartWithExit(problem) &&
+          areFirstMigrations(input.repo, input.base, input.head, input.shell)
+      })
+    };
+  }
+  return {
+    ...replayed,
+    engineVersion,
+    image:
+      started === undefined ? null : { name: on.image, digest: started.digest, from: imageFrom }
+  };
 }
