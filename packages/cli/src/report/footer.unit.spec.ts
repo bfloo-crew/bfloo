@@ -26,7 +26,7 @@ const REPLAYED = 'Replayed on PostgreSQL 16.11.';
 // The two lines of what was checked and what was not, which every footer ends its facts with
 const SCOPE = [
   'Checked: tables, columns, constraints, indexes and enum types.',
-  'Not checked: views, functions, triggers, sequences, domains, composite types, range types, policies, roles, grants and rows.'
+  'Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
 ];
 
 // The warning of a repository with git submodules, as the terminal's footer says it

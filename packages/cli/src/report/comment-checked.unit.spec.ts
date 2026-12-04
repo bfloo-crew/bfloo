@@ -44,27 +44,45 @@ function referenceOf(added: boolean): RecordReference {
 const CHECKED = [
   '#### Checked',
   '',
-  '- tables',
-  '- columns',
-  '- constraints',
-  '- indexes',
-  '- enum types',
+  '- tables: plain and partitioned tables, and their partitions',
+  '- columns: the type, default, NOT NULL, identity, generation and collation of each',
+  '- constraints: primary key, unique, foreign key, check and exclusion constraints',
+  '- indexes: the indexes of tables, not those of materialized views',
+  '- enum types: the labels and their order',
   '',
   '<a name="bfloo-not-checked"></a>',
   '',
   '#### Not checked',
   '',
-  '- views',
-  '- functions',
-  '- triggers',
-  '- sequences',
-  '- domains',
-  '- composite types',
-  '- range types',
-  '- policies',
-  '- roles',
-  '- grants',
-  '- rows',
+  '- views: views and materialized views, and the indexes of a materialized view',
+  '- functions: functions, procedures and aggregates',
+  '- triggers: triggers and event triggers',
+  '- rules: rewrite rules (CREATE RULE)',
+  "- sequences: a sequence's definition, also of the one behind an identity column, and its current value",
+  "- domains: a domain's base type, default, NOT NULL and checks",
+  '- composite types: the attributes of a composite type',
+  '- range types: range types and multirange types',
+  '- base types: types made in C with CREATE TYPE, and shell types',
+  '- casts and operators: casts, operators, operator classes and operator families',
+  '- collations and conversions: collations themselves, and encoding conversions',
+  '- text search: configurations, dictionaries, parsers and templates',
+  '- languages and access methods: procedural languages, transforms, and access methods themselves',
+  '- statistics objects: extended statistics (CREATE STATISTICS)',
+  '- foreign data: foreign-data wrappers, foreign servers, user mappings and foreign tables',
+  '- publications and subscriptions: what logical replication publishes and subscribes to',
+  '- extensions: the extension itself, its version and its schema',
+  '- schemas: a schema itself: that it is made, renamed or dropped, its owner and its privileges',
+  "- table options: a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index",
+  "- column options: storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint",
+  '- inheritance: INHERITS parents and typed tables',
+  '- comments and security labels: COMMENT ON and SECURITY LABEL',
+  "- row security: a table's two row-level security flags (enabled and forced) and its policies",
+  '- owners: who owns a table, a type or another object',
+  '- grants: privileges given by GRANT and taken by REVOKE',
+  '- default privileges: ALTER DEFAULT PRIVILEGES',
+  '- roles: roles and their memberships',
+  '- cluster objects: tablespaces, databases, the settings of the server, a role or a database, replication origins',
+  '- rows: the data in tables, large objects and planner statistics',
   ''
 ];
 
@@ -179,13 +197,35 @@ describe('checkedFold', () => {
     const lines = inside(
       checkedFold(recordFor({ submodules: true }), BARE, { schemas: 0, tables: 0 })
     );
-    const at = lines.indexOf('- rows');
+    const at = lines.indexOf('- rows: the data in tables, large objects and planner statistics');
 
     expect(lines.slice(at, at + 3)).toEqual([
-      '- rows',
+      '- rows: the data in tables, large objects and planner statistics',
       '- migrations inside a git submodule: the replay does not check submodules out',
       ''
     ]);
+  });
+
+  test('shows a name the snapshot’s table lacks as the name itself, with no covers', () => {
+    const lines = inside(
+      checkedFold(
+        // A record of another version, whose lists name kinds this version's table lacks
+        {
+          ...recordFor(),
+          checked: ['tables', 'event_streams'],
+          notChecked: ['views', 'tenants']
+        },
+        BARE,
+        { schemas: 0, tables: 0 }
+      )
+    );
+
+    expect(lines).toContain('- tables: plain and partitioned tables, and their partitions');
+    expect(lines).toContain('- event_streams');
+    expect(lines).toContain(
+      '- views: views and materialized views, and the indexes of a materialized view'
+    );
+    expect(lines).toContain('- tenants');
   });
 
   test('says no submodule line when the repository has none', () => {

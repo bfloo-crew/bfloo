@@ -70,10 +70,15 @@ function leftOutWhy(item: SnapshotLeftOut): string {
   }
 }
 
-// What a list of the scope says, from the stable names the record holds: each name's words in the
-// snapshot's table of the kinds, the name itself for one the table lacks
-function scopeWords(names: readonly string[], table: readonly SnapshotScopeItem[]): string[] {
-  return names.map((name) => table.find((item) => item.name === name)?.word ?? name);
+// What a list of the scope says, from the stable names the record holds: a bullet for each name,
+// its word and what it covers from the snapshot's table of the kinds (`- views: views and
+// materialized views, …`), or the name itself with no covers for one the table lacks (a record of
+// another version). The covers are our own plain text, so nothing is escaped
+function scopeLines(names: readonly string[], table: readonly SnapshotScopeItem[]): string[] {
+  return names.map((name) => {
+    const item = table.find((candidate) => candidate.name === name);
+    return item === undefined ? `- ${name}` : `- ${item.word}: ${item.covers}`;
+  });
 }
 
 // How many references the record lists and how many the change adds, as "What was checked" counts
@@ -101,9 +106,12 @@ function referencesLines(record: ReviewRecord): string[] {
  * title that has its count first and one name a line under it: the schemas compared; the schemas
  * not found (the config names them, no migration makes them); the schemas not compared; the
  * references into schemas not compared, with how many are new in this change and how many are
- * unchanged; the tables not compared, each with why; Checked; Not checked, with an anchor before
- * its title (`NOT_CHECKED_ANCHOR`), which the verdict's sentence for a pass with no change links
- * to, and the git submodules line last when the repository has some; and How it was run
+ * unchanged; the tables not compared, each with why; Checked, a bullet for each kind with its word
+ * and what it covers (`- tables: plain and partitioned tables, and their partitions`; a name the
+ * snapshot's table lacks, from a record of another version, as the name alone); Not checked, drawn
+ * the same way, with an anchor before its title (`NOT_CHECKED_ANCHOR`), which the verdict's
+ * sentence for a pass with no change links to, and the git submodules line last when the
+ * repository has some; and How it was run
  * (`runLines`). A schema, reference or table part with nothing in it is left out; Checked, Not
  * checked and How it was run are always drawn. The lists of schemas and tables not compared may be
  * cut to their first names, the rest counted in a closing line (`moreLine`); a title's count is
@@ -159,12 +167,9 @@ export function checkedFold(
             ? [moreLine(record.leftOut.length - shown.tables, runUrl, inSummary)]
             : [])
         ])),
-    ...titled(
-      'Checked',
-      scopeWords(record.checked, SNAPSHOT_CHECKED).map((word) => `- ${word}`)
-    ),
+    ...titled('Checked', scopeLines(record.checked, SNAPSHOT_CHECKED)),
     ...notCheckedTitled([
-      ...scopeWords(record.notChecked, SNAPSHOT_NOT_CHECKED).map((word) => `- ${word}`),
+      ...scopeLines(record.notChecked, SNAPSHOT_NOT_CHECKED),
       ...(record.submodules ? [`- ${SUBMODULES_LINE}`] : [])
     ]),
     ...titled('How it was run', runLines(record, words))
