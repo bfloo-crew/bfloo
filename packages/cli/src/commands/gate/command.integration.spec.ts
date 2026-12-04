@@ -357,7 +357,8 @@ describePostgres("the run's server", () => {
           major_from: 'database',
           image: null,
           database: 'given',
-          submodules_moved: []
+          submodules_moved: [],
+          migration_files_changed: true
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -704,7 +705,8 @@ describePostgres("the run's server", () => {
           major_from: 'database',
           image: null,
           database: 'given',
-          submodules_moved: []
+          submodules_moved: [],
+          migration_files_changed: true
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -1919,6 +1921,29 @@ describePostgres("the run's server", () => {
       await gate(argsOf('--record', record), repo, shell);
 
       expect(JSON.parse(readFileSync(record, 'utf8')).run.submodules_moved).toEqual(['vendor/lib']);
+    });
+
+    test('records in the run whether a migration file changed between the deployed commit and the head (as of 2026-12-04)', async () => {
+      const readme = await deploy(
+        { 'migrations/001.sql': USERS, 'README.md': 'one' },
+        { 'README.md': 'two' }
+      );
+      const migration = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE VIEW everyone AS SELECT id FROM users;' }
+      );
+      const readmeRecord = join(tempFolder(), 'record.json');
+      const migrationRecord = join(tempFolder(), 'record.json');
+
+      await gate(argsOf('--record', readmeRecord), readme.repo, readme.shell);
+      await gate(argsOf('--record', migrationRecord), migration.repo, migration.shell);
+
+      expect(JSON.parse(readFileSync(readmeRecord, 'utf8')).run.migration_files_changed).toBe(
+        false
+      );
+      expect(JSON.parse(readFileSync(migrationRecord, 'utf8')).run.migration_files_changed).toBe(
+        true
+      );
     });
 
     test('says nothing of submodules for a repository with none, and records false', async () => {

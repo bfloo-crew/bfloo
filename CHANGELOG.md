@@ -17,8 +17,9 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   and `gate` blocks a deploy whose target has drifted from the commit deployed to it, or a danger
   nothing accepts. Each prints text, or with `--json` a JSON document.
 - A GitHub Action, `bfloo-crew/bfloo`, that runs `bfloo review` on every pull request and comments
-  the result: the verdict, the changes grouped by kind with the SQL that makes each, and what was
-  and was not checked.
+  the result when there is something to say (a migration file changed, or a finding, a change or a
+  warning to show; an earlier comment is always updated): the verdict, the changes grouped by kind
+  with the SQL that makes each, and what was and was not checked.
 - PostgreSQL 15, 16, 17 and 18.
 - Binaries for macOS (Apple silicon and Intel) and Linux (x86-64 and 64-bit ARM), and for Windows
   inside WSL 2.

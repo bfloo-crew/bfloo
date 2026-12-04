@@ -12,6 +12,7 @@ import type { SnapshotLeftOut, SnapshotScopeItem } from '../snapshot/types.ts';
 import { foldLines, htmlText } from './comment-fold.ts';
 import { moreLine } from './comment-more.ts';
 import { runLines, type RunWords } from './comment-run.ts';
+import { NOT_CHECKED_ANCHOR } from './constants.ts';
 import { wordFor } from './plural.ts';
 
 // What the lines say of a repository that has git submodules, the last line of what was not checked
@@ -29,6 +30,12 @@ export interface CheckedShown {
 // A title of a part, a level-4 heading with a blank line after it
 function titled(title: string, lines: readonly string[]): string[] {
   return [`#### ${title}`, '', ...lines, ''];
+}
+
+// The title "Not checked" with the anchor the sentence of a pass with no change links to, on a line
+// of its own with a blank line after it, so Markdown still reads the heading
+function notCheckedTitled(lines: readonly string[]): string[] {
+  return [`<a name="${NOT_CHECKED_ANCHOR}"></a>`, '', ...titled('Not checked', lines)];
 }
 
 // A count with its noun: `1 schema`, `5 schemas`
@@ -94,11 +101,13 @@ function referencesLines(record: ReviewRecord): string[] {
  * title that has its count first and one name a line under it: the schemas compared; the schemas
  * not found (the config names them, no migration makes them); the schemas not compared; the
  * references into schemas not compared, with how many are new in this change and how many are
- * unchanged; the tables not compared, each with why; Checked; Not checked, with the git submodules
- * line last when the repository has some; and How it was run (`runLines`). A schema, reference or
- * table part with nothing in it is left out; Checked, Not checked and How it was run are always
- * drawn. The lists of schemas and tables not compared may be cut to their first names,
- * the rest counted in a closing line (`moreLine`); a title's count is never cut.
+ * unchanged; the tables not compared, each with why; Checked; Not checked, with an anchor before
+ * its title (`NOT_CHECKED_ANCHOR`), which the verdict's sentence for a pass with no change links
+ * to, and the git submodules line last when the repository has some; and How it was run
+ * (`runLines`). A schema, reference or table part with nothing in it is left out; Checked, Not
+ * checked and How it was run are always drawn. The lists of schemas and tables not compared may be
+ * cut to their first names, the rest counted in a closing line (`moreLine`); a title's count is
+ * never cut.
  *
  * @param record - The review record.
  * @param words - What "How it was run" is told beyond the record ({@link RunWords}).
@@ -154,7 +163,7 @@ export function checkedFold(
       'Checked',
       scopeWords(record.checked, SNAPSHOT_CHECKED).map((word) => `- ${word}`)
     ),
-    ...titled('Not checked', [
+    ...notCheckedTitled([
       ...scopeWords(record.notChecked, SNAPSHOT_NOT_CHECKED).map((word) => `- ${word}`),
       ...(record.submodules ? [`- ${SUBMODULES_LINE}`] : [])
     ]),

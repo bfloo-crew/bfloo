@@ -850,9 +850,137 @@ describe('Comment on the pull request', () => {
       HEAD_REPOSITORY: 'o/r',
       PULL_NUMBER: '7',
       MARKER,
+      RECORD_FILE: '',
+      EXIT_CODE: '0',
       ...overrides
     };
   }
+
+  // A review record, as far as the step reads it: one with nothing to say, and the fields that
+  // each keep a comment when they differ
+  const QUIET_RECORD = {
+    outcome: 'passed',
+    changes: [],
+    findings: [],
+    references: [{ kind: 'foreign_key', added: false }],
+    schemas: { not_found: [] },
+    run: { submodules_moved: [], migration_files_changed: false }
+  };
+
+  // The env of a run whose record (the text given, else the quiet one) is a file, and whose
+  // comment exists, as when the review passed
+  function quietEnv(
+    record: unknown = QUIET_RECORD,
+    overrides: Record<string, string> = {}
+  ): Record<string, string> {
+    const file = join(work, 'record.json');
+    writeFileSync(file, typeof record === 'string' ? record : JSON.stringify(record));
+    return commentEnv({ RECORD_FILE: file, EXIT_CODE: '0', STUB_PAGES: '[]', ...overrides });
+  }
+
+  // The quiet record with one field made to say something, one case for each condition
+  const KEEPS_THE_COMMENT: [string, unknown][] = [
+    ['the outcome is failed', { ...QUIET_RECORD, outcome: 'failed' }],
+    ['a change was found', { ...QUIET_RECORD, changes: [{ kind: 'table' }] }],
+    ['a finding was made', { ...QUIET_RECORD, findings: [{ code: 'column-dropped' }] }],
+    [
+      'a reference into a schema not compared is new',
+      {
+        ...QUIET_RECORD,
+        references: [...QUIET_RECORD.references, { kind: 'depends_on', added: true }]
+      }
+    ],
+    ['the record lacks the references', { ...QUIET_RECORD, references: undefined }],
+    ['a listed schema was not found', { ...QUIET_RECORD, schemas: { not_found: ['drizzle'] } }],
+    [
+      'a submodule moved',
+      { ...QUIET_RECORD, run: { ...QUIET_RECORD.run, submodules_moved: ['vendor/x'] } }
+    ],
+    [
+      'a migration file changed',
+      { ...QUIET_RECORD, run: { ...QUIET_RECORD.run, migration_files_changed: true } }
+    ],
+    [
+      'git could not say whether a migration file changed',
+      { ...QUIET_RECORD, run: { ...QUIET_RECORD.run, migration_files_changed: null } }
+    ]
+  ];
+
+  test.each(KEEPS_THE_COMMENT)('posts the comment when %s', (_condition, record) => {
+    const run = runStep(step, quietEnv(record));
+
+    expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
+    expect(run.outputs).toBe('posted=true\n');
+  });
+
+  test('posts no comment when the review has nothing to say, and says why and where it is', () => {
+    const run = runStep(step, quietEnv());
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).not.toContain('--method');
+    expect(run.stdout).toContain('nothing to say');
+    expect(run.stdout).toContain('job summary');
+    expect(run.outputs).toBe('skipped=true\n');
+  });
+
+  test('updates the comment an earlier run posted, though the review has nothing to say now', () => {
+    const run = runStep(
+      step,
+      quietEnv(QUIET_RECORD, { STUB_PAGES: `[{"id":5,"body":"${MARKER}\\nold"}]` })
+    );
+
+    expect(run.calls).toContain('gh api --method PATCH repos/o/r/issues/comments/5 --input');
+    expect(run.outputs).toBe('posted=true\n');
+  });
+
+  test.each([
+    ['the record is empty', ''],
+    ['the record is cut', '{"outcome":"passed",'],
+    ['the record is another form', '["passed"]'],
+    ['the record has only its outcome', '{"outcome":"passed"}'],
+    ['the record lacks the migration field', JSON.stringify({ ...QUIET_RECORD, run: {} })]
+  ])('posts the comment when %s', (_condition, record) => {
+    const run = runStep(step, quietEnv(record));
+
+    expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
+    expect(run.outputs).toBe('posted=true\n');
+  });
+
+  test('posts the comment when no record was written, or its file is gone', () => {
+    const none = runStep(step, commentEnv({ RECORD_FILE: '', STUB_PAGES: '[]' }));
+    const gone = runStep(
+      step,
+      commentEnv({ RECORD_FILE: join(work, 'gone.json'), STUB_PAGES: '[]' })
+    );
+
+    expect(none.outputs).toBe('posted=true\n');
+    expect(gone.outputs).toBe('posted=true\n');
+  });
+
+  test.each(['1', '2', '4', ''])(
+    'posts the comment when the review ended with exit code %p, whatever the record says',
+    (code) => {
+      const run = runStep(step, quietEnv(QUIET_RECORD, { EXIT_CODE: code }));
+
+      expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
+    }
+  );
+
+  test('still warns when the comments can not be read, a quiet record or not', () => {
+    const run = runStep(step, quietEnv(QUIET_RECORD, { STUB_GET: 'denied' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::warning::The Bfloo CLI could not read');
+    expect(run.outputs).toBe('');
+  });
+
+  test('takes the record and the exit code through env: and writes none into its script', () => {
+    expect(step.run).not.toContain('${{');
+    expect(step.env).toMatchObject({
+      RECORD_FILE: '${{ steps.review.outputs.record }}',
+      EXIT_CODE: '${{ steps.review.outputs.exit-code }}'
+    });
+  });
 
   test('says in the job summary that the Bfloo CLI wrote no comment when there is none', () => {
     const run = runStep(step, commentEnv({ COMMENT_FILE: '' }));
@@ -945,6 +1073,7 @@ describe('Replace a stale comment', () => {
     return {
       GH_TOKEN: 'token',
       POSTED: '',
+      SKIPPED: '',
       COMMENT_FILE: '',
       BUN_VERSION_OUTCOME: 'success',
       SETUP_BUN_OUTCOME: 'success',
@@ -998,6 +1127,7 @@ describe('Replace a stale comment', () => {
     expect(step.run).not.toContain('${{');
     expect(step.env).toMatchObject({
       POSTED: '${{ steps.comment.outputs.posted }}',
+      SKIPPED: '${{ steps.comment.outputs.skipped }}',
       COMMENT_FILE: '${{ steps.review.outputs.comment }}',
       BUILD_OUTCOME: '${{ steps.build.outcome }}',
       REVIEW_OUTCOME: '${{ steps.review.outcome }}'
@@ -1093,6 +1223,16 @@ describe('Replace a stale comment', () => {
     const run = runStep(step, staleEnv({ POSTED: 'true', STUB_PAGES: EARLIER }));
 
     expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('');
+    expect(run.summary).toBe('');
+  });
+
+  test('says nothing was left to replace, and posts nothing, when the run had nothing to say', () => {
+    const run = runStep(step, staleEnv({ SKIPPED: 'true', STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('nothing to say');
+    expect(run.stdout).toContain('no earlier comment is left to replace');
     expect(run.calls).toBe('');
     expect(run.summary).toBe('');
   });

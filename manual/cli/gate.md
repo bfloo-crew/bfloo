@@ -942,7 +942,8 @@ here for reading:
       "from": "pinned"
     },
     "database": "started",
-    "submodules_moved": []
+    "submodules_moved": [],
+    "migration_files_changed": true
   },
   "schemas": {
     "compared": ["public"],

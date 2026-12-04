@@ -105,6 +105,7 @@ const KEYS = [
   'major_from',
   'match',
   'method',
+  'migration_files_changed',
   'name',
   'namespace',
   'new',
@@ -387,7 +388,8 @@ describe('recordJson', () => {
         major_from: 'default',
         image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
         database: 'started',
-        submodules_moved: []
+        submodules_moved: [],
+        migration_files_changed: false
       },
       schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],
@@ -418,7 +420,8 @@ describe('recordJson', () => {
       majorFrom: 'database',
       image: null,
       database: 'given',
-      submodulesMoved: ['vendor/lib']
+      submodulesMoved: ['vendor/lib'],
+      migrationFilesChanged: true
     };
 
     expect(recordJson(recordOf({ run }))).toMatchObject({
@@ -426,7 +429,8 @@ describe('recordJson', () => {
         major_from: 'database',
         image: null,
         database: 'given',
-        submodules_moved: ['vendor/lib']
+        submodules_moved: ['vendor/lib'],
+        migration_files_changed: true
       }
     });
     expect(recordJson(gateRecordWith({ run }))).toMatchObject({ run: { image: null } });
@@ -437,7 +441,8 @@ describe('recordJson', () => {
       majorFrom: 'config',
       image: { name: 'postgres:17', digest: null, from: 'config' },
       database: 'started',
-      submodulesMoved: []
+      submodulesMoved: [],
+      migrationFilesChanged: false
     };
 
     expect(recordJson(recordOf({ run }))).toMatchObject({
@@ -562,7 +567,8 @@ describe('recordJson', () => {
         major_from: 'default',
         image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
         database: 'started',
-        submodules_moved: []
+        submodules_moved: [],
+        migration_files_changed: false
       },
       schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],

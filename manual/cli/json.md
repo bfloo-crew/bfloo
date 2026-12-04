@@ -144,7 +144,8 @@ drops a column, from a real run (written over several lines here):
       "from": "pinned"
     },
     "database": "started",
-    "submodules_moved": []
+    "submodules_moved": [],
+    "migration_files_changed": true
   },
   "schemas": {
     "compared": ["public"],
@@ -286,12 +287,13 @@ named, not that base's tip. `ref` is what you typed.
 `run` says how the run was made: the facts a reader needs to judge a result that depends on the
 server it was replayed on. Every field is always there, in a review's record and in a gate's:
 
-| Field              | Type            | Holds                                                                                                                                                                                                         |
-| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `major_from`       | string          | Where the PostgreSQL major came from: `default` (nothing named one, so 16), `config` (the `version` of the databases the run replays), `option` (`--engine-version`) or `database` (the database's own major) |
-| `image`            | object or null  | The image the throwaway database was started from ([below](#the-image-of-a-run)); `null` when the database was given                                                                                          |
-| `database`         | string          | `started` when the Bfloo CLI started the throwaway database with Docker, `given` when `BFLOO_REPLAY_DATABASE_URL` gave it                                                                                     |
-| `submodules_moved` | list of strings | The paths of the git submodules whose commit differs between the base and the head, in byte order; empty when none                                                                                            |
+| Field                     | Type            | Holds                                                                                                                                                                                                         |
+| ------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `major_from`              | string          | Where the PostgreSQL major came from: `default` (nothing named one, so 16), `config` (the `version` of the databases the run replays), `option` (`--engine-version`) or `database` (the database's own major) |
+| `image`                   | object or null  | The image the throwaway database was started from ([below](#the-image-of-a-run)); `null` when the database was given                                                                                          |
+| `database`                | string          | `started` when the Bfloo CLI started the throwaway database with Docker, `given` when `BFLOO_REPLAY_DATABASE_URL` gave it                                                                                     |
+| `submodules_moved`        | list of strings | The paths of the git submodules whose commit differs between the base and the head, in byte order; empty when none                                                                                            |
+| `migration_files_changed` | boolean         | `true` when a migration file was added, changed, removed or moved between the base and the head, and `true` when git cannot say; `false` only when git says that none was                                     |
 
 A database that was given has no `image`: nothing was started. Its `major_from` is `database` unless
 the option or the config named a major, which the database must then run. A gate's major always
@@ -303,6 +305,14 @@ holds, is listed. It is more than [`submodules`](#the-review-record), which only
 `.gitmodules` file is there: the replay does not check submodules out, so a migration that moved
 inside one was not run. For a gate the two commits are the deployed commit and the head. A commit
 git cannot read lists none.
+
+`migration_files_changed` is read from the paths that differ between the same two commits. A file
+counts as a migration file by its path alone: a `.sql` file, or a file in a folder whose name holds
+`migrat`, `drizzle`, `alembic` or `changelog`, in capitals or not. A file that moved counts by both
+its old and its new path, so moving a migration file out of such a folder, or into one, is a change.
+It says that a migration file differs, never that the schema does: a migration that adds only a view
+makes it `true` while `changes` stays empty. When git cannot say, it is `true`. The GitHub Action
+reads it to decide [when it comments](github-action.md#when-it-comments).
 
 #### The image of a run
 

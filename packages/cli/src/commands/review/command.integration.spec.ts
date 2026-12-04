@@ -412,7 +412,8 @@ describePostgres("the run's server", () => {
           major_from: 'database',
           image: null,
           database: 'given',
-          submodules_moved: []
+          submodules_moved: [],
+          migration_files_changed: true
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -522,7 +523,8 @@ describePostgres("the run's server", () => {
           major_from: 'database',
           image: null,
           database: 'given',
-          submodules_moved: []
+          submodules_moved: [],
+          migration_files_changed: true
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -1152,6 +1154,8 @@ describePostgres(
             '- indexes',
             '- enum types',
             '',
+            '<a name="bfloo-not-checked"></a>',
+            '',
             '#### Not checked',
             '',
             '- views',
@@ -1336,7 +1340,8 @@ describePostgres(
           major_from: 'option',
           image: null,
           database: 'given',
-          submodules_moved: []
+          submodules_moved: [],
+          migration_files_changed: true
         });
       });
 
@@ -1385,7 +1390,8 @@ describePostgres(
           major_from: 'config',
           image: null,
           database: 'given',
-          submodules_moved: []
+          submodules_moved: [],
+          migration_files_changed: true
         });
       });
 
@@ -1398,6 +1404,33 @@ describePostgres(
         const outcome = await review(argsOf('--json'), repo, shellOf(connection));
 
         expect(JSON.parse(outcome.stdout).run.submodules_moved).toEqual(['vendor/lib']);
+      });
+
+      test('records in the run that no migration file changed for a pull request that changes only a README (as of 2026-12-04)', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS, 'README.md': 'one' },
+          { 'README.md': 'two' }
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+        expect(JSON.parse(outcome.stdout).run.migration_files_changed).toBe(false);
+      });
+
+      test('records in the run that a migration file changed for a pull request that adds only a view', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS },
+          { 'migrations/002.sql': 'CREATE VIEW everyone AS SELECT id FROM users;' }
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+        const record = JSON.parse(outcome.stdout);
+
+        expect(record.run.migration_files_changed).toBe(true);
+        expect(record.changes).toEqual([]);
       });
 
       test('refuses a server of another major than the config says, naming the config and its page', async () => {

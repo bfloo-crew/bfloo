@@ -136,6 +136,13 @@ Rules), protect `main` and require the status check named after your job (`revie
 `<workflow name> / review`). The pull request can't merge while it fails. Run the workflow once
 before adding the rule: GitHub lists only checks it has seen.
 
+Do not limit a required workflow to some paths (`paths:` under `on: pull_request`). When the
+filter skips a pull request, GitHub leaves the required check pending ("Waiting for status to be
+reported") and the pull request can't merge ([GitHub's page on required
+checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)).
+You do not need a filter: the Action runs on every pull request and posts a comment only [when
+there is something to say](#when-it-comments).
+
 A failed run is not always a dangerous migration. The comment and the job summary say which: a
 finding, or a problem with the review itself (a migrate command that failed, a base that was not
 fetched, a time limit passed, a database that could not be reached). The job ends with the exit
@@ -178,9 +185,10 @@ On each run, in your job:
    the base) and then of its head, on that one database. The structure of the database is read
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
-4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary (the comment's whole text, which the comment is cut to fit; the summary is cut
-   only past the 1 MiB GitHub takes from a step), and as a JSON record. It fails the job when a
+4. It writes the result as the pull request's comment ([when there is something to
+   say](#when-it-comments); updated on each push, never repeated), as the job summary (the comment's
+   whole text, which the comment is cut to fit; the summary is cut only past the 1 MiB GitHub takes
+   from a step), and as a JSON record. It fails the job when a
    finding is a `danger` no entry accepts. The dangers are the steps that lose data or can fail a
    deploy: [Findings](findings.md) lists them all, with the safe way to write each step. Constraint,
    index and partition changes are warnings or notes, never dangers.
@@ -194,6 +202,33 @@ If the Action cannot start the review: a repository with no `bfloo/config.yaml` 
 lists different schemas for its databases does too, unless the `database` input names one
 ([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
 [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
+
+## When it comments
+
+The Action runs on every pull request, but it posts a new comment only when there is something to
+say:
+
+| The pull request                                                                                       | The comment                                        |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Changes something the Bfloo CLI compares, or there is a finding or a warning to show                   | The full comment                                   |
+| Changes a migration file but nothing the Bfloo CLI compares, such as a migration that only adds a view | A short comment with a link to what is not checked |
+| Changes no migration file and nothing the Bfloo CLI compares                                           | None                                               |
+
+A migration file is a `.sql` file, or a file in a folder whose name has `migrat`, `drizzle`,
+`alembic` or `changelog` in it: the usual places of Prisma, Drizzle, Rails, Django, dbmate,
+golang-migrate, goose, Knex, Flyway, Liquibase, Alembic, Ecto, Supabase and Sqitch. One that was
+added, changed, removed or moved between the two commits the review replayed counts. When git cannot
+say whether one was, the Action comments. A new
+[reference into a schema not compared](how-it-works.md#references-into-schemas-not-compared) is
+something to show too.
+
+With no comment, the check is still there and green, and the job summary has the whole text. A
+comment an earlier push left is always updated, so a pull request never keeps a result that is no
+longer true. A review that could not run always comments.
+
+The rule has one limit. A project that keeps its migrations in another kind of folder, in files
+that are not `.sql`, gets no comment for a pull request that changes only what the Bfloo CLI does
+not compare. The check and the job summary are there all the same.
 
 ## What the comment looks like
 
@@ -280,6 +315,8 @@ ALTER TABLE public.users DROP COLUMN nickname;
 - constraints
 - indexes
 - enum types
+
+<a name="bfloo-not-checked"></a>
 
 #### Not checked
 
@@ -377,6 +414,8 @@ ALTER TABLE public.users DROP COLUMN nickname;
 - indexes
 - enum types
 
+<a name="bfloo-not-checked"></a>
+
 #### Not checked
 
 - views
@@ -471,20 +510,20 @@ head branch.
 
 ## Inputs
 
-| Input               | Default                        | What it is                                                                 |
-| ------------------- | ------------------------------ | -------------------------------------------------------------------------- |
-| `migrate`           | (required)                     | The command that runs your migrations, run in a shell in each checkout     |
-| `install`           | none                           | A command to run first in each checkout, such as `npm ci`                  |
-| `url-variable`      | `DATABASE_URL`                 | The variable your tool reads the database address from                     |
-| `time-limit`        | `10`                           | Minutes each command may run, 1 to 35791                                   |
-| `base`              | the pull request's base commit | The base; the review starts where the head branched off it (merge base)    |
-| `head`              | the pull request's head commit | The commit the pull request ends at                                        |
-| `working-directory` | the workspace                  | The folder holding your repository                                         |
-| `comment`           | `true`                         | `true` posts or updates the pull request comment; anything else posts none |
-| `engine-image`      | none                           | An image the Action starts as the throwaway database (see below)           |
-| `engine-version`    | none (the config's, else 16)   | The PostgreSQL major to replay on, 15 to 18 (`--engine-version`)           |
-| `database`          | none                           | The database this run checks, by its name in the config (`--db`)           |
-| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`          |
+| Input               | Default                        | What it is                                                                                                  |
+| ------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `migrate`           | (required)                     | The command that runs your migrations, run in a shell in each checkout                                      |
+| `install`           | none                           | A command to run first in each checkout, such as `npm ci`                                                   |
+| `url-variable`      | `DATABASE_URL`                 | The variable your tool reads the database address from                                                      |
+| `time-limit`        | `10`                           | Minutes each command may run, 1 to 35791                                                                    |
+| `base`              | the pull request's base commit | The base; the review starts where the head branched off it (merge base)                                     |
+| `head`              | the pull request's head commit | The commit the pull request ends at                                                                         |
+| `working-directory` | the workspace                  | The folder holding your repository                                                                          |
+| `comment`           | `true`                         | `true` posts a comment when there is something to say, and updates an earlier one; anything else posts none |
+| `engine-image`      | none                           | An image the Action starts as the throwaway database (see below)                                            |
+| `engine-version`    | none (the config's, else 16)   | The PostgreSQL major to replay on, 15 to 18 (`--engine-version`)                                            |
+| `database`          | none                           | The database this run checks, by its name in the config (`--db`)                                            |
+| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`                                           |
 
 With `engine-image` left out, the Action starts no database: the Bfloo CLI starts its own, from
 the config's [`image`](config.md#databases) of the databases the review replays (which must

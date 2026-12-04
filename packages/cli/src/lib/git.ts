@@ -2,9 +2,10 @@
 // which rule ignores it, if any; and of commits: the one a ref names, and where two branched
 // apart, a file's text at a commit (`showFile`, as of 2026-11-23), the submodules a commit's tree
 // holds (`submodulesAt`, as of 2026-11-30), the paths of every file it holds (`filesAt`, as of
-// 2026-12-04), and how a commit is shown to a person (`shortCommit`). git is run as a program, as
-// the person has it installed, through `runGit`, which `lib/worktree.ts` uses too; with
-// `lib/command.ts` it is a home of `node:child_process`
+// 2026-12-04), the paths that differ between two commits (`changedPaths`, as of 2026-12-04), and
+// how a commit is shown to a person (`shortCommit`). git is run as a program, as the person has it
+// installed, through `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a
+// home of `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -379,19 +380,67 @@ export function filesAt(
   commit: string,
   env: Readonly<Record<string, string | undefined>>
 ): string[] | undefined {
-  // 1. The tree listed whole, its names ended by a NUL so that no path is quoted; a commit read as
-  // an option names nothing. A listing too long for a string is an answer too: git can't be asked
+  // 1. A commit read as an option names nothing
   if (commit.startsWith('-')) return undefined;
+
+  // 2. The tree listed whole, its names ended by a NUL so that no path is quoted
+  return nulList(folder, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit], env);
+}
+
+/**
+ * Lists the paths that differ between two commits' trees (as of 2026-12-04): a file added, changed
+ * or removed, and, as renames are not looked for, a file that moved by both its paths. A submodule
+ * whose commit differs is listed by its own path, though `.gitmodules` says to ignore it
+ * (`--ignore-submodules=none`). The paths are from the repository's root whatever folder it is
+ * asked from, and no setting of the person's changes the answer (`diff-tree` is plumbing, which
+ * reads none of `diff.*` or `core.quotePath`, as tried in a scratch repository; `--no-renames` and
+ * `--no-relative` are given all the same, so a later git cannot change it). A merge commit is
+ * compared as a tree, as any other. Whatever the working folder holds is not read.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param base - The first commit's full hash, or a ref git reads as a commit. One that starts with
+ * `-` is read as no commit, as git would read it as an option.
+ * @param head - The second commit, as `base` is.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The paths, written with `/`, in the order git lists them; empty when the trees are the
+ * same; `undefined` when git can't say: no git, no such commit, or a listing longer than the
+ * runtime can hold as one string.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function changedPaths(
+  folder: string,
+  base: string,
+  head: string,
+  env: Readonly<Record<string, string | undefined>>
+): string[] | undefined {
+  // 1. A commit read as an option names nothing
+  if (base.startsWith('-') || head.startsWith('-')) return undefined;
+
+  // 2. The two trees compared, the names ended by a NUL so that no path is quoted; the `--` ends
+  // the commits, so no name is read as a path
+  const asked = ['--no-renames', '--no-relative', '--ignore-submodules=none', '--name-only'];
+  return nulList(folder, ['diff-tree', '-r', '-z', ...asked, base, head, '--'], env);
+}
+
+// The names git prints for a command, each ended by a NUL, as a list; `undefined` when git can't
+// say (no git, a failure) or the listing is longer than the runtime can hold as one string
+// (as of 2026-12-04), which is an answer too
+function nulList(
+  folder: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>>
+): string[] | undefined {
+  // 1. git run whole
   let listed: ReturnType<typeof runGit>;
   try {
-    listed = runGit(folder, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit], env);
+    listed = runGit(folder, args, env);
   } catch (error) {
     if (errorCode(error) === 'ERR_STRING_TOO_LONG') return undefined;
     throw error;
   }
   if (listed === undefined || listed.status !== 0) return undefined;
 
-  // 2. The paths, without the empty text after the last NUL
+  // 2. The names, without the empty text after the last NUL
   return listed.stdout.split('\0').filter((path) => path !== '');
 }
 

@@ -458,12 +458,19 @@ describe('reviewRecordOf', () => {
         majorFrom: 'option',
         image: { name: 'postgres:17', digest: null, from: 'option' },
         database: 'started',
-        submodulesMoved: ['b/lib', 'vendor/lib']
+        submodulesMoved: ['b/lib', 'vendor/lib'],
+        migrationFilesChanged: true
       }
     },
     {
       way: 'a database given, which started no image',
-      run: { majorFrom: 'database', image: null, database: 'given', submodulesMoved: [] }
+      run: {
+        majorFrom: 'database',
+        image: null,
+        database: 'given',
+        submodulesMoved: [],
+        migrationFilesChanged: false
+      }
     }
   ])('holds how the run was made as the run gave it: $way', ({ run }) => {
     expect(recordOf({ run }).run).toEqual(run);

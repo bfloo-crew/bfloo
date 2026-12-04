@@ -1,6 +1,7 @@
 // `majorFromOf` and `runOf`: where the major came from for each cause a run has, the image and
 // whether the database was started or given, from what the replay gave (as of 2026-11-30); the
-// submodules that moved are read in a real repository (`run-facts.integration.spec.ts`)
+// submodules that moved and the migration files that changed are read in a real repository
+// (`run-facts.integration.spec.ts`)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -17,7 +18,7 @@ const STARTED: RecordImage = {
   from: 'pinned'
 };
 
-// The facts of a run whose commits are in no repository, so no submodule is read
+// The facts of a run whose commits are in no repository, so no submodule or changed file is read
 function runWith(expected: ReplayExpectation, image: RecordImage | null) {
   return runOf({
     expected,
@@ -70,7 +71,8 @@ describe('runOf', () => {
       majorFrom: 'default',
       image: STARTED,
       database: 'started',
-      submodulesMoved: []
+      submodulesMoved: [],
+      migrationFilesChanged: true
     });
   });
 
@@ -103,7 +105,8 @@ describe('runOf', () => {
       majorFrom: 'database',
       image: null,
       database: 'given',
-      submodulesMoved: []
+      submodulesMoved: [],
+      migrationFilesChanged: true
     });
   });
 
@@ -115,5 +118,11 @@ describe('runOf', () => {
 
   test('says no submodule moved when git cannot read the commits', () => {
     expect(runWith({ major: 16, because: { found: 'default' } }, null).submodulesMoved).toEqual([]);
+  });
+
+  test('says a migration file changed when git cannot read the commits', () => {
+    const run = runWith({ major: 16, because: { found: 'default' } }, null);
+
+    expect(run.migrationFilesChanged).toBe(true);
   });
 });

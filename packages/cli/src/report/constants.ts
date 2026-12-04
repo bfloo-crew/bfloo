@@ -268,6 +268,15 @@ export const COMMENT_GROUP_ORDER: readonly CommentGroup[] = [
 export const COMMENT_RULE = '---';
 
 /**
+ * The name of the anchor before "Not checked" in the comment's last dropdown (as of 2026-12-04),
+ * which the sentence of a pass with no change links to. GitHub gives every name in a comment the
+ * prefix `user-content-`, so the link is `#user-content-bfloo-not-checked`, never
+ * `#bfloo-not-checked`: tried on GitHub, the link without the prefix leaves the dropdown closed,
+ * and the one with it opens the dropdown and goes to the list.
+ */
+export const NOT_CHECKED_ANCHOR = 'bfloo-not-checked';
+
+/**
  * What a cut list's closing line says the rest is in (as of 2026-11-30): the run's job summary,
  * which holds the whole text. The words are a link to the run when its address is known.
  */

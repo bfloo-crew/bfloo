@@ -225,7 +225,14 @@ describe('verdictMarkdown', () => {
 
   test('says no change was found in what is compared, for a pass with no change', () => {
     expect(verdictMarkdown(recordOf(), FILE)).toBe(
-      '**Passed:** no change to the tables, columns, constraints, indexes and enum types compared.'
+      '**Passed:** no change to the tables, columns, constraints, indexes and enum types compared. [What it does not check](#user-content-bfloo-not-checked)'
     );
+  });
+
+  test('links only the pass with no change, with GitHub’s prefix on the anchor’s name', () => {
+    const changed = verdictMarkdown(recordOf({ changes: [CHANGES['table-added']] }), FILE);
+
+    expect(verdictMarkdown(recordOf(), FILE)).toContain('(#user-content-bfloo-not-checked)');
+    expect(changed).not.toContain('](');
   });
 });

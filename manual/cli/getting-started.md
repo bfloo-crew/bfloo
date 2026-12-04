@@ -353,6 +353,8 @@ ALTER TABLE public.users DROP COLUMN nickname;
 - indexes
 - enum types
 
+<a name="bfloo-not-checked"></a>
+
 #### Not checked
 
 - views
@@ -412,7 +414,8 @@ the schemas, the tables left out, what was and was not checked, and how the revi
       "from": "pinned"
     },
     "database": "started",
-    "submodules_moved": []
+    "submodules_moved": [],
+    "migration_files_changed": true
   },
   "schemas": {
     "compared": ["public"],
@@ -467,7 +470,7 @@ not. [JSON output](json.md) describes every field.
 Both files are written into the folder; delete them, or ignore them, before the next step.
 
 Why: in a pull request you do not run the command by hand. The [GitHub Action](github-action.md)
-runs it, posts the comment and fails the check.
+runs it, posts the comment when there is something to say and fails the check on a danger.
 
 ## 5. Gate a deploy
 

@@ -1,14 +1,16 @@
 // `areFirstMigrations`, in real repositories: the migrations are first ones when the start commit's
 // tree holds no migration file and the head's holds one, whatever the working folder holds, and
-// from any folder of the repository; never when a commit can't be listed (as of 2026-12-04)
+// from any folder of the repository; never when a commit can't be listed (as of 2026-12-04); and
+// `migrationFilesChanged`: a migration file added, changed, removed or moved between two commits,
+// none for a change elsewhere, and always when git can't say
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { createRepo, git, gitEnvironment } from '@bfloo/test-harness';
+import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { areFirstMigrations } from './migration-files.ts';
+import { areFirstMigrations, migrationFilesChanged } from './migration-files.ts';
 
 // A repository with a commit that writes these files, which `main~1` is, then one that writes
 // these: `main`. A file of the first that the second holds as `null` is removed
@@ -95,5 +97,77 @@ describe('areFirstMigrations', () => {
     writeFileSync(join(repo, 'drizzle', '0000.sql'), 'x');
 
     expect(answer(repo)).toBe(true);
+  });
+});
+
+// Whether `migrationFilesChanged` says a migration file changed between `main~1` and `main`
+function changed(repo: string): boolean {
+  const base = git(repo, 'rev-parse', 'main~1').trim();
+  const head = git(repo, 'rev-parse', 'main').trim();
+  return migrationFilesChanged(repo, base, head, gitEnvironment());
+}
+
+describe('migrationFilesChanged', () => {
+  test('says no for a pull request that changes only a README', () => {
+    const repo = twoCommits(
+      { 'README.md': 'a', 'db/migrations/001.sql': 'x' },
+      { 'README.md': 'b' }
+    );
+
+    expect(changed(repo)).toBe(false);
+  });
+
+  test('says yes for a migration file added', () => {
+    const repo = twoCommits({ 'README.md': 'a' }, { 'db/migrations/001_view.sql': 'create view' });
+
+    expect(changed(repo)).toBe(true);
+  });
+
+  test('says yes for a migration file changed', () => {
+    const repo = twoCommits({ 'db/migrations/001.sql': 'x' }, { 'db/migrations/001.sql': 'y' });
+
+    expect(changed(repo)).toBe(true);
+  });
+
+  test('says yes for a migration file removed', () => {
+    const repo = twoCommits({ 'db/migrations/001.sql': 'x' }, { 'db/migrations/001.sql': null });
+
+    expect(changed(repo)).toBe(true);
+  });
+
+  test('says yes for a migration file moved out of its folder, so only its old path is one', () => {
+    const text = 'a migration, long enough for git to see that it moved\n';
+    const repo = twoCommits(
+      { 'db/migrations/001.sql': text },
+      { 'db/migrations/001.sql': null, 'archive/001.txt': text }
+    );
+
+    expect(changed(repo)).toBe(true);
+  });
+
+  test('says yes for a migration file moved into its folder, so only its new path is one', () => {
+    const text = 'a migration, long enough for git to see that it moved\n';
+    const repo = twoCommits(
+      { 'archive/001.txt': text },
+      { 'archive/001.txt': null, 'db/migrations/001.sql': text }
+    );
+
+    expect(changed(repo)).toBe(true);
+  });
+
+  test('says no when the files that changed are no migrations, in a folder with a space', () => {
+    const repo = twoCommits({ 'my docs/a.md': 'a' }, { 'my docs/ü.md': 'b', 'src/app.ts': 'c' });
+
+    expect(changed(repo)).toBe(false);
+  });
+
+  test('says yes when git can’t say: a commit it lacks, or one read as an option', () => {
+    const repo = twoCommits({ 'README.md': 'a' }, { 'README.md': 'b' });
+    const head = git(repo, 'rev-parse', 'main').trim();
+    const nowhere = 'a'.repeat(40);
+
+    expect(migrationFilesChanged(repo, nowhere, head, gitEnvironment())).toBe(true);
+    expect(migrationFilesChanged(repo, '--all', head, gitEnvironment())).toBe(true);
+    expect(migrationFilesChanged(tempFolder(), head, head, gitEnvironment())).toBe(true);
   });
 });
