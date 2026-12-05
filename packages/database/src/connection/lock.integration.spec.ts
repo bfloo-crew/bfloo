@@ -4,7 +4,9 @@
 // never in the way, the lock is a transaction's that no snapshot of its own and no idle limit of
 // the server touches and that holds nothing else, a lock dies with its connection and its holder
 // hears it go, however it went, and a release is no loss; and a database that can't be reached, a
-// statement that is cut and a setting the server refuses are said in words; and a held lock
+// statement that is cut and a setting the server refuses are said in words; a session the server
+// ends with a limit of its own (`transaction_timeout` at the take, from 17; the idle ones on a
+// connection of its own) is said as that setting; and a held lock
 // answers whether it is still held, even when the network dropped its connection without a word,
 // and is let go without waiting for it
 

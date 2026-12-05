@@ -1636,11 +1636,11 @@ phrase, as the server or the network gave it, with the host and port and never a
 password. Four things end here: the address can't be reached (`refused the connection`, or
 `didn't answer in time`); the server refuses a setting the lock needs for its transaction, with
 the words it gave (for example, a role that may not call `set_config`); a pooler refuses the
-transaction, as PgBouncer in statement mode does (the example); or the server ends the session
-with a limit of its own, which `why` says as that setting (`ended the session when its
-transaction_timeout ran out`; the same for `idle_in_transaction_session_timeout` and
-`idle_session_timeout`) and `Next:` says to raise it for the role the Bfloo CLI connects as, or
-turn it off. The exit code is `4`, and with `--json` the problem has the kind `no_database`.
+transaction, as PgBouncer in statement mode does (the example); or, on PostgreSQL 17 and later, the
+server's `transaction_timeout` ends the session while the lock is taken (`why` says `ended the
+session when its transaction_timeout ran out`, and `Next:` says to raise it for the role the Bfloo
+CLI connects as, or turn it off). Once the lock is taken, it turns off the limits that would end its
+transaction. The exit code is `4`, and with `--json` the problem has the kind `no_database`.
 
 ### The throwaway database could not be read
 
