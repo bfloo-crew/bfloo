@@ -15,6 +15,7 @@ import {
   type DatabaseConnection,
   describePostgres,
   eventually,
+  forMajor,
   freshDatabase,
   testRole
 } from '@bfloo/test-harness';
@@ -22,8 +23,9 @@ import { plain } from '@bfloo/words';
 
 import { closedPort, cuttingRelay, settingsOf } from '../test/postgres.fixtures.ts';
 import { IDLE_TRANSACTION_SETTINGS, RELEASE_LIMIT_MILLIS } from './constants.ts';
-import { failureSentence } from './explain.ts';
+import { explain, failureSentence } from './explain.ts';
 import { type HeldLock, takeLock } from './lock.ts';
+import { openConnection } from './open.ts';
 
 // A key of these specs' own
 const KEY = 0x62_66_6c_6f;
@@ -179,6 +181,68 @@ async function takeOverSlowLink(
     results.push({ limit, gave });
   }
   return results;
+}
+
+// What `explain` says of the error the driver gives when the server ends a session with each of the
+// limits, one at a time: the database's limit set to 300 milliseconds, a connection opened, put in
+// a transaction unless the limit is the idle session's, and left idle until the server ends it. The
+// error is the one `pg` emits on the client, with no query in flight, as it does for a session the
+// server ended while the program works elsewhere
+async function sayWhenServerEnds(
+  connection: DatabaseConnection,
+  sql: Client,
+  limits: string[]
+): Promise<{ limit: string; said: string }[]> {
+  const settings = settingsOf(connection);
+  const results = [];
+  for (const limit of limits) {
+    // 1. The limit set, and a connection that hears the server end its session
+    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '300ms'`);
+    const opened = await openConnection(settings);
+    if (!('client' in opened)) {
+      throw new Error(`Expected a connection, got ${JSON.stringify(opened)}.`);
+    }
+    const { client } = opened;
+    const ended = new Promise<unknown>((settle) => {
+      client.once('error', settle);
+    });
+
+    // 2. A transaction left idle, for the limits that count one; then what the server's error says
+    if (limit !== 'idle_session_timeout') {
+      await client.query('BEGIN');
+    }
+    const error = await ended;
+    await client.end().catch(() => {});
+    await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
+    results.push({ limit, said: plain(failureSentence(explain(error, settings, 'reading'))) });
+  }
+  return results;
+}
+
+// For each limit, one at a time: the database's limit set to the shortest there is, and the lock
+// tried for; what a person is told of a take that gave none, or `lock` for one that was given (and
+// is given back)
+async function takeUnderShortest(
+  connection: DatabaseConnection,
+  sql: Client,
+  limits: string[]
+): Promise<{ limit: string; gave: string }[]> {
+  const results = [];
+  for (const limit of limits) {
+    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '1ms'`);
+    const taken = await takeLock(settingsOf(connection), KEY);
+    if ('lock' in taken) {
+      await taken.lock.release();
+    }
+    await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
+    results.push({ limit, gave: 'lock' in taken ? 'lock' : reasonOf(taken) });
+  }
+  return results;
+}
+
+// What a person is told of a session the server's own limit ended, on the test's server
+function limitSaid(connection: DatabaseConnection, limit: string): string {
+  return `${connection.host}:${connection.port} ended the session when its ${limit} ran out: raise ${limit} for the role the Bfloo CLI connects as, or turn it off.`;
 }
 
 describePostgres(
@@ -458,6 +522,50 @@ describePostgres(
         );
 
         expect(rows).toEqual([]);
+      });
+    });
+
+    describe('a session the server ends with a limit of its own', () => {
+      test('is said as the setting that ran out, whatever the connection is left idle by', async () => {
+        const { connection, sql } = await freshDatabase();
+        // The limits that end a session of this major which no take or hold turns off: the
+        // idle-session one never ends a transaction, so a held lock is out of its reach, and a
+        // lock's transaction turns the other two off for itself (`transaction_timeout` from 17)
+        const limits = forMajor(connection, {
+          15: ['idle_in_transaction_session_timeout', 'idle_session_timeout'],
+          16: ['idle_in_transaction_session_timeout', 'idle_session_timeout'],
+          17: [
+            'idle_in_transaction_session_timeout',
+            'idle_session_timeout',
+            'transaction_timeout'
+          ],
+          18: ['idle_in_transaction_session_timeout', 'idle_session_timeout', 'transaction_timeout']
+        });
+
+        const results = await sayWhenServerEnds(connection, sql, limits);
+
+        expect(results).toEqual(
+          limits.map((limit) => ({ limit, said: limitSaid(connection, limit) }))
+        );
+      });
+
+      test('is said as transaction_timeout when it ends the try for the lock, from PostgreSQL 17', async () => {
+        const { connection, sql } = await freshDatabase();
+        // The limit counts from the transaction's start, as the take's query arrives, so at 1
+        // millisecond the server's own work up to the take's `set_config` (a new session's first
+        // statement, reading the catalogs) outlasts it, and the session ends before it is off
+        const limits = forMajor(connection, {
+          15: [],
+          16: [],
+          17: ['transaction_timeout'],
+          18: ['transaction_timeout']
+        });
+
+        const results = await takeUnderShortest(connection, sql, limits);
+
+        expect(results).toEqual(
+          limits.map((limit) => ({ limit, gave: limitSaid(connection, limit) }))
+        );
       });
     });
 

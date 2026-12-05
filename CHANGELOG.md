@@ -33,8 +33,8 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   the exit codes, the Action's inputs and outputs and the fields of the JSON record.
 - A session that PostgreSQL ends with a limit of its own (`transaction_timeout`,
   `idle_in_transaction_session_timeout` or `idle_session_timeout`) is said as that setting, with
-  `raise it for the role the Bfloo CLI connects as, or turn it off`, where it was said to be a
-  server that didn't answer in time, or a connection closed partway.
+  what to change, where it was said to be a server that didn't answer in time or a connection
+  closed partway.
 
 For anyone who tried `v0.1.0-rc.1`, three things in what scripts read are different:
 

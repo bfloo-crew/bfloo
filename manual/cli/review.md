@@ -1638,10 +1638,9 @@ password. Four things end here: the address can't be reached (`refused the conne
 the words it gave (for example, a role that may not call `set_config`); a pooler refuses the
 transaction, as PgBouncer in statement mode does (the example); or the server ends the session
 with a limit of its own, which `why` says as that setting (`ended the session when its
-transaction_timeout ran out`, and the same for `idle_in_transaction_session_timeout` and
-`idle_session_timeout`), and `Next:` says to raise it for the role the Bfloo CLI connects as, or
-turn it off. The exit code is `4`, and with
-`--json` the problem has the kind `no_database`.
+transaction_timeout ran out`; the same for `idle_in_transaction_session_timeout` and
+`idle_session_timeout`) and `Next:` says to raise it for the role the Bfloo CLI connects as, or
+turn it off. The exit code is `4`, and with `--json` the problem has the kind `no_database`.
 
 ### The throwaway database could not be read
 
