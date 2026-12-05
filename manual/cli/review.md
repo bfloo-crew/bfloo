@@ -1633,10 +1633,14 @@ code is `4`, and with `--json` the problem has the kind `no_database`.
 A run on a database you gave never replays without the lock on it, so when the lock can't be taken
 the run ends before the version is read and before any command runs. `why` is the reason in a short
 phrase, as the server or the network gave it, with the host and port and never a user or a
-password. Three things end here: the address can't be reached (`refused the connection`, or
+password. Four things end here: the address can't be reached (`refused the connection`, or
 `didn't answer in time`); the server refuses a setting the lock needs for its transaction, with
-the words it gave (for example, a role that may not call `set_config`); or a pooler refuses the
-transaction, as PgBouncer in statement mode does (the example). The exit code is `4`, and with
+the words it gave (for example, a role that may not call `set_config`); a pooler refuses the
+transaction, as PgBouncer in statement mode does (the example); or the server ends the session
+with a limit of its own, which `why` says as that setting (`ended the session when its
+transaction_timeout ran out`, and the same for `idle_in_transaction_session_timeout` and
+`idle_session_timeout`), and `Next:` says to raise it for the role the Bfloo CLI connects as, or
+turn it off. The exit code is `4`, and with
 `--json` the problem has the kind `no_database`.
 
 ### The throwaway database could not be read

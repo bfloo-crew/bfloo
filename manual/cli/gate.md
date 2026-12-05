@@ -1457,8 +1457,9 @@ problem has the kind `no_database`):
 ```
 
 The lock on the throwaway database could not be taken (the address can't be reached, the server
-refuses a setting the lock needs, or a pooler refuses its transaction, as PgBouncer in statement
-mode does): the run ends before any command runs, and `why` is the reason in a short phrase, never
+refuses a setting the lock needs, a pooler refuses its transaction, as PgBouncer in statement
+mode does, or the server ends the session with a limit of its own, such as `transaction_timeout`,
+which `why` names): the run ends before any command runs, and `why` is the reason in a short phrase, never
 with a user or a password. With `--json` the problem has the kind `no_database`
 ([the same error in `bfloo review`](review.md#the-throwaway-database-could-not-be-locked)):
 

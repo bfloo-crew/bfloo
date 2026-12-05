@@ -155,6 +155,22 @@ describe('explain', () => {
     expect(plain(said.what)).not.toMatch(/\.$/);
   });
 
+  // The server's own limits that end a session, each said as its setting: the message holds
+  // "timeout", and the code still wins over it
+  test.each([
+    { code: '25P04', setting: 'transaction_timeout' },
+    { code: '25P03', setting: 'idle_in_transaction_session_timeout' },
+    { code: '57P05', setting: 'idle_session_timeout' }
+  ])('says $code as the setting $setting, not as a timeout', ({ code, setting }) => {
+    const said = explain(failure(code, `terminating connection due to ${setting} timeout`), PARTS);
+
+    expect(said).toEqual({
+      what: say`db.example.com:5432 ended the session when its ${asName(setting)} ran out`,
+      next: say`raise ${asName(setting)} for the role the Bfloo CLI connects as, or turn it off`,
+      code
+    });
+  });
+
   // Node gives a host with several addresses, as localhost often is, every refusal at once
   test('reads the code of a refusal from every address of a host', () => {
     const error = Object.assign(new AggregateError([failure('ECONNREFUSED')], ''), {
@@ -421,6 +437,15 @@ describe('explain', () => {
           'db.example.com:5432 ended the session, as an administrator or a shutdown stopped it'
         ],
         next: ['try again']
+      });
+    });
+
+    test('says a session its own limit ended as the limit, not as a connection closed partway', () => {
+      const error = failure('25P04', 'Connection terminated unexpectedly: timeout');
+
+      expect(explain(error, PARTS, 'reading')).toMatchObject({
+        what: say`db.example.com:5432 ended the session when its ${asName('transaction_timeout')} ran out`,
+        code: '25P04'
       });
     });
 
