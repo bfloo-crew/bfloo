@@ -6,6 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import { errorCode } from '@bfloo/error-code';
+
 import { type PostgresMajor, type PostgresServer, TLS_ONLY_GROUP } from '../harness-env.ts';
 import { leftovers, RUN_LABEL } from './plan.ts';
 import { type Certificates, SERVER_NAMES } from './tls.ts';
@@ -162,7 +164,7 @@ function isRunning(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error instanceof Error && 'code' in error && error.code === 'EPERM';
+    return errorCode(error) === 'EPERM';
   }
 }
 

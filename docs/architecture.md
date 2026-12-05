@@ -1522,8 +1522,10 @@ harness, verify's `main.ts`, the terminal's `wantsQuestions`) and the `PG*` scru
 `main.ts`, the harness's `runner/environment.ts`). Reading an error's code was on this list until 2026-11-18,
 when a second package came to need it: it is `@bfloo/error-code` now, as the marked words are
 `@bfloo/words`. The connecting code followed the same day (2026-11-18): it is
-`@bfloo/database` now. The test harness still reads an error's code inline in two places
-(`runner/container.ts`, `runner/playground.ts`).
+`@bfloo/database` now. The test harness read an error's code inline until 2026-12-05; it
+reads it with `@bfloo/error-code` now, a dependency of the same kind as its dependency on
+`@bfloo/terminal` (below): the package's own specs run with the harness, and the package's source
+never needs the harness.
 
 ## @bfloo/terminal
 
