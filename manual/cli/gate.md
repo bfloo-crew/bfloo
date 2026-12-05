@@ -1456,11 +1456,10 @@ problem has the kind `no_database`):
   Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.
 ```
 
-The lock on the throwaway database could not be taken (the address can't be reached; the server
-refuses a setting the lock needs; a pooler refuses its transaction, as PgBouncer in statement
-mode does; or, on PostgreSQL 17 and later, the server's `transaction_timeout` ends the session):
-the run ends before any command runs, and `why` is the reason in a short phrase, never with a user
-or a password. With `--json` the problem has the kind `no_database`
+The lock on the throwaway database could not be taken (the address can't be reached, the server
+refuses a setting the lock needs, or a pooler refuses its transaction, as PgBouncer in statement
+mode does): the run ends before any command runs, and `why` is the reason in a short phrase, never
+with a user or a password. With `--json` the problem has the kind `no_database`
 ([the same error in `bfloo review`](review.md#the-throwaway-database-could-not-be-locked)):
 
 ```text

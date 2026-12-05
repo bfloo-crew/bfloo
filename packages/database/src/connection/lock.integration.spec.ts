@@ -5,8 +5,8 @@
 // the server touches and that holds nothing else, a lock dies with its connection and its holder
 // hears it go, however it went, and a release is no loss; and a database that can't be reached, a
 // statement that is cut and a setting the server refuses are said in words; a session the server
-// ends with a limit of its own (`transaction_timeout` at the take, from 17; the idle ones on a
-// connection of its own) is said as that setting; and a held lock
+// ends with a limit of its own, on a connection that left it running, is said as that setting;
+// and a held lock
 // answers whether it is still held, even when the network dropped its connection without a word,
 // and is let go without waiting for it
 
@@ -217,27 +217,6 @@ async function sayWhenServerEnds(
     await client.end().catch(() => {});
     await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
     results.push({ limit, said: plain(failureSentence(explain(error, settings, 'reading'))) });
-  }
-  return results;
-}
-
-// For each limit, one at a time: the database's limit set to the shortest there is, and the lock
-// tried for; what a person is told of a take that gave none, or `lock` for one that was given (and
-// is given back)
-async function takeUnderShortest(
-  connection: DatabaseConnection,
-  sql: Client,
-  limits: string[]
-): Promise<{ limit: string; gave: string }[]> {
-  const results = [];
-  for (const limit of limits) {
-    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '1ms'`);
-    const taken = await takeLock(settingsOf(connection), KEY);
-    if ('lock' in taken) {
-      await taken.lock.release();
-    }
-    await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
-    results.push({ limit, gave: 'lock' in taken ? 'lock' : reasonOf(taken) });
   }
   return results;
 }
@@ -548,25 +527,6 @@ describePostgres(
 
         expect(results).toEqual(
           limits.map((limit) => ({ limit, said: limitSaid(connection, limit) }))
-        );
-      });
-
-      test('is said as transaction_timeout when it ends the try for the lock, from PostgreSQL 17', async () => {
-        const { connection, sql } = await freshDatabase();
-        // The limit counts from the transaction's start, as the take's query arrives, so at 1
-        // millisecond the server's own work up to the take's `set_config` (a new session's first
-        // statement, reading the catalogs) outlasts it, and the session ends before it is off
-        const limits = forMajor(connection, {
-          15: [],
-          16: [],
-          17: ['transaction_timeout'],
-          18: ['transaction_timeout']
-        });
-
-        const results = await takeUnderShortest(connection, sql, limits);
-
-        expect(results).toEqual(
-          limits.map((limit) => ({ limit, gave: limitSaid(connection, limit) }))
         );
       });
     });
