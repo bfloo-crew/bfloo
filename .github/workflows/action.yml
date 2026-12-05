@@ -159,8 +159,9 @@ jobs:
           jq -e '.outcome == "failed" and .counts.danger == 1' "$RECORD"
 
           # 3. Each finding carries the sentence a person reads and a link to its section of the
-          # findings page (the manual's address, as the CLI builds it), neither of them empty
-          jq -e '.findings | length > 0 and all(.[]; (.sentence | type == "string" and length > 0) and (.docs | type == "string" and test("^https://github\\.com/bfloo-crew/bfloo/blob/main/manual/cli/findings\\.md#.+")))' "$RECORD"
+          # findings page, neither of them empty (the link's folder is left to the CLI's own
+          # constant, so a release that links its own tag passes too)
+          jq -e '.findings | length > 0 and all(.[]; (.sentence | type == "string" and length > 0) and (.docs | type == "string" and test("^https://[^ ]+/findings\\.md#.+")))' "$RECORD"
 
       # continue-on-error for the three runs after it too: each is checked by the step after it
       - name: Review a head that only adds a column
