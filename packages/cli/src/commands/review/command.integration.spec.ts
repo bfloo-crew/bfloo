@@ -280,6 +280,7 @@ function argsOf(...more: string[]): string[] {
 function expectBlanked(printed: string, connection: DatabaseConnection): void {
   expect(printed).toContain('***');
   expect(printed).not.toContain(connection.password);
+  expect(printed).not.toContain(encodeURIComponent(connection.password));
   expect(printed).not.toContain(urlOf(connection));
 }
 
@@ -2096,6 +2097,7 @@ describePostgres("the run's server", () => {
         }
       ]);
       expect(refused.stdout).not.toContain(connection.password);
+      expect(refused.stdout).not.toContain(encodeURIComponent(connection.password));
     });
   });
 
@@ -2201,6 +2203,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toStartWith('✗ bfloo review has no option --database-url\n');
       expect(outcome.stderr).not.toContain(connection.password);
+      expect(outcome.stderr).not.toContain(encodeURIComponent(connection.password));
       expect(outcome.wrote).toBe(false);
     });
 
@@ -2383,6 +2386,7 @@ describePostgres("the run's server", () => {
         `  holds      a table in the schemas compared: public.someone_elses\n`
       );
       expect(outcome.stderr).not.toContain(connection.password);
+      expect(outcome.stderr).not.toContain(encodeURIComponent(connection.password));
       expect(outcome.comment).toContain(
         '**Could not review:** the throwaway database is not empty.\n'
       );
@@ -2390,6 +2394,7 @@ describePostgres("the run's server", () => {
         '- Holds: a table in the schemas compared: `public.someone_elses`\n'
       );
       expect(outcome.comment).not.toContain(connection.password);
+      expect(outcome.comment).not.toContain(encodeURIComponent(connection.password));
 
       const tables = await sql.query('SELECT 1 FROM pg_tables WHERE tablename = $1', ['users']);
 
@@ -2409,8 +2414,10 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain('002.sql');
       expect(outcome.stderr).not.toContain(connection.password);
+      expect(outcome.stderr).not.toContain(encodeURIComponent(connection.password));
       expect(outcome.comment).toContain('002.sql');
       expect(outcome.comment).not.toContain(connection.password);
+      expect(outcome.comment).not.toContain(encodeURIComponent(connection.password));
     });
 
     test("shows a failed command's output a line each, not as one line of escapes", async () => {
@@ -2453,6 +2460,7 @@ describePostgres("the run's server", () => {
         ]
       });
       expect(outcome.stdout).not.toContain(connection.password);
+      expect(outcome.stdout).not.toContain(encodeURIComponent(connection.password));
     });
 
     test('says a wrong call as a JSON document with --json and exit code 2', async () => {
@@ -2720,6 +2728,7 @@ describePostgres("the run's server", () => {
 
       expect(comment).toContain(`- Address: ${connection.host}:${connection.port}\n`);
       expect(comment).not.toContain(connection.password);
+      expect(comment).not.toContain(encodeURIComponent(connection.password));
       expect(comment).not.toContain(urlOf(connection));
     });
 
@@ -2933,6 +2942,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(everything).not.toContain(connection.password);
+      expect(everything).not.toContain(encodeURIComponent(connection.password));
       expect(everything).not.toContain(urlOf(connection));
     });
 

@@ -217,6 +217,7 @@ describePostgres("the run's server", () => {
       ]);
       expect(parsed).not.toHaveProperty('outcome');
       expect(outcome.stdout).not.toContain(connection.password);
+      expect(outcome.stdout).not.toContain(encodeURIComponent(connection.password));
     });
 
     test('gives its verdict when the lock is held to the end', async () => {

@@ -266,6 +266,7 @@ describePostgres("the run's server", () => {
 
       expect(text).toContain('another bfloo run');
       expect(text).not.toContain(connection.password);
+      expect(text).not.toContain(encodeURIComponent(connection.password));
       expect(text).not.toContain(connection.user);
     });
 
