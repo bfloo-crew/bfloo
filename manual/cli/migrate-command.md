@@ -95,7 +95,8 @@ are replaced by `***` wherever they appear in it.
 The PostgreSQL the Bfloo CLI starts does no TLS: it listens on `127.0.0.1` only, so nothing
 crosses a network. A migrate tool whose driver asks for TLS when the address says nothing could
 not connect to it, so the address the Bfloo CLI gives a command for a database it started always
-ends with `?sslmode=disable`, and has no other query:
+ends with `?sslmode=disable`, and has no other query. So does the one the GitHub Action gives for a
+database it started from its `engine-image` input:
 
 ```text
 postgresql://postgres:<password>@127.0.0.1:<port>/postgres?sslmode=disable
