@@ -424,7 +424,8 @@ config lists ([which](#which-schemas-it-compares)). It leaves out the tables it 
 your schema, and lists them at the end of its report:
 
 - the tables of the `bfloo` schema,
-- the tables an extension created,
+- the tables an extension created (the enum types an extension created are left out of the
+  comparison too, but are not listed),
 - the bookkeeping tables of migration tools, such as `schema_migrations`, `_prisma_migrations`,
   `__drizzle_migrations` or `django_migrations`, matched by exact name.
 

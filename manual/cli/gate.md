@@ -246,7 +246,8 @@ so `localhost` and `127.0.0.1` look different to it: keep the two addresses apar
    [Findings](findings.md).
 
 The tables left out of every comparison (the `bfloo` schema, extension tables, the bookkeeping
-tables of migration tools) are left out of the drift too, and listed in the report's footer.
+tables of migration tools) are left out of the drift too, and listed in the report's footer. The
+enum types an extension created are left out as well, and are not listed.
 
 ### When the gate blocks
 

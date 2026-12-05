@@ -56,8 +56,9 @@ const INTEGER_DIGITS = new Map<string, number>([
  * What a change from a `numeric` type to `smallint`, `integer` or `bigint` can do to a value
  * (measured against PostgreSQL 15 to 18, which always rewrite the table for it, as of 2026-11-25):
  * it rounds a value that has decimals, and fails (22003) on a value out of the integer type's range. A `NaN`, which any
- * numeric column can hold, is not counted: PostgreSQL refuses to make `NaN` an integer, so the
- * change fails on a row that holds it (as of 2026-11-14).
+ * numeric column can hold, is not counted, nor `Infinity` and `-Infinity`, which only a `numeric`
+ * with no precision can hold: PostgreSQL refuses to make any of them an integer, so the change
+ * fails on a row that holds one (as of 2026-12-05; `findings.md` says so).
  *
  * @param before - The type before, as `format_type` writes it.
  * @param after - The type after, the same way.
