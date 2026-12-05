@@ -262,7 +262,7 @@ option is the exception: it is still text on stderr.
 | `git.message`             | string           | What git said. Only with `unreadable`.                                                                                                                        |
 | `git.files`               | array of objects | One per `.env` file the config lists: `file`, `status` and sometimes `message`. The status is `ignored`, `tracked`, `added`, `would_add`, `left` or `failed`. |
 | `git.config_ignored_by`   | string or null   | The pattern that keeps `bfloo/config.yaml` out of git, when one does.                                                                                         |
-| `next`                    | array of strings | The commands to run next. Without an address, only `bfloo ping`.                                                                                              |
+| `next`                    | array of strings | The commands to run next, as the text lists them. Without an address, `bfloo ping`, and `bfloo env` first when a file could not be read.                      |
 | `text`                    | string           | The config's text. Only with `--dry-run`.                                                                                                                     |
 
 The JSON lists every file that could not be read, including a `.env` that is a folder, which the
