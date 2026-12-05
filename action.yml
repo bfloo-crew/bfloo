@@ -279,10 +279,13 @@ runs:
           exit 1
         fi
 
-        # 6. The address for the next steps; the host port is the one docker chose
+        # 6. The address for the next steps, in the form the Bfloo CLI gives for a database it
+        # starts: TLS off, as the server listens on the loopback address only, so a migrate tool
+        # that asks for TLS by default (dbmate, golang-migrate) can connect. The host port is the
+        # one docker chose
         port="$(docker port "$container" 5432/tcp | head -n 1)"
         port="${port##*:}"
-        echo "BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:${password}@127.0.0.1:${port}/postgres" >> "$GITHUB_ENV"
+        echo "BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:${password}@127.0.0.1:${port}/postgres?sslmode=disable" >> "$GITHUB_ENV"
 
     - name: Review the migrations
       id: review

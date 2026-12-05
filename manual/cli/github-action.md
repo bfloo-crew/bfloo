@@ -622,9 +622,10 @@ agree), else from the same pinned image of the major the review replays on as `b
 starts when run by hand, so a review on your machine and one in CI use the same database. A team
 whose migrations need extensions names an image in the config, which the Bfloo CLI then starts,
 or gives the `engine-image` input, which the Action starts itself (pin it by its digest) before it
-hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. Either image must run the major the
-review replays on
-(`engine-version`, else the config's `version`, else 16); when the review says the throwaway
+hands the review its address in `BFLOO_REPLAY_DATABASE_URL`, ending with `?sslmode=disable` as the
+Bfloo CLI's own does ([TLS](migrate-command.md#a-tool-that-asks-for-tls-or-rejects-sslmode)).
+Either image must run the major the review replays on (`engine-version`, else the config's
+`version`, else 16); when the review says the throwaway
 database is another PostgreSQL major, change the image, or the major, so they agree (or the
 service container, if you set the variable yourself). `engine-version` is given to `bfloo review`
 as `--engine-version`, and left out when empty.
