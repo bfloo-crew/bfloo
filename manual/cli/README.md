@@ -7,6 +7,9 @@ danger nothing accepts. It never changes your database.
 
 ## What do you want to do?
 
+- **Set it up for a project on Drizzle, Prisma or dbmate, from the config to a gate in the deploy
+  job:** follow the quick start for [Drizzle](quick-start-drizzle.md),
+  [Prisma](quick-start-prisma.md) or [dbmate](quick-start-dbmate.md).
 - **Review every pull request:** copy the workflow in [the GitHub Action](github-action.md).
 - **Stop a deploy when the database has drifted or a danger is in the way:** copy the job in
   [a gate in a GitHub workflow](gate.md#a-gate-in-a-github-workflow).

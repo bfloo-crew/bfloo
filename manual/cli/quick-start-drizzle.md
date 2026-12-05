@@ -1,0 +1,258 @@
+# Quick start with Drizzle
+
+This page sets up the Bfloo CLI for a project that already uses Drizzle Kit's migrations. When you
+are through it:
+
+- every pull request from a branch of your repository that changes a migration gets a comment that
+  says what the migration does to your database, and its check fails on a danger: a step that loses
+  data or can fail a deploy;
+- your deploy stops when production has drifted, which means it no longer holds what the deployed
+  commit's migrations make, or when the migrations about to run hold a danger that nobody accepted.
+
+You add three files: the config, a workflow for pull requests and a deploy job. The Bfloo CLI never
+changes your database: it runs your migrations on a throwaway PostgreSQL that it starts and
+removes, and only reads production.
+
+The commands were run with drizzle-kit 0.31.11 on macOS, and the two workflows on GitHub's
+`ubuntu-24.04` runner, with a test database in place of production. The Bfloo CLI is not tried with
+Drizzle Kit 1.0.
+
+If you have no project yet, [Getting started](getting-started.md) makes one from an empty folder.
+
+## Before you start
+
+Check four things:
+
+- **Production runs PostgreSQL 15 to 18.** The gate refuses any other version.
+- **Drizzle Kit reads its address from `DATABASE_URL`.** The Bfloo CLI gives your migrate command
+  the throwaway's address in that variable. `drizzle-kit migrate` takes no address on its command
+  line (its only option is `--config`), so the file `drizzle.config.ts` must read the variable. If
+  it holds an address, or reads another variable, change it first: an address written there is the
+  database your migrations would run on. The file, reading the variable:
+
+  ```ts
+  import { defineConfig } from 'drizzle-kit';
+
+  export default defineConfig({
+    dialect: 'postgresql',
+    schema: './src/schema.ts',
+    out: './drizzle',
+    dbCredentials: { url: process.env.DATABASE_URL! }
+  });
+  ```
+
+- **Drizzle Kit and your PostgreSQL driver are in `package.json` and in the lock file.** The page
+  was run with the driver `pg`. Your migrations run in a checkout of committed files, which has no
+  `node_modules` and no `.env` you did not commit. `npm ci` installs there what the lock file
+  names, so `npx drizzle-kit` runs your version; without it, `npx` downloads the newest Drizzle
+  Kit, which may be another major version. With another package manager, write its command that
+  installs from the lock file wherever this page says `npm ci`.
+- **Your migrations are committed:** the SQL files and the journal, `drizzle/meta/_journal.json`. A
+  review reads commits, never the files in your folder.
+
+A project in a subfolder, or one that installs from a private registry, needs one thing more:
+read [What to watch for](#what-to-watch-for) before you copy the files.
+
+## The config
+
+Save this as `bfloo/config.yaml` and commit it. It names one database, the schemas to compare, and
+an environment `production` whose address is read from a variable that the deploy job sets. The
+file holds no address ([the config file](config.md)):
+
+```yaml
+databases:
+  main:
+    schemas: [public]
+
+environments:
+  production:
+    connections:
+      main:
+        url: { env: PRODUCTION_DATABASE_URL }
+```
+
+List every schema your migrations make tables in, `public` unless yours make others: a schema left
+out is not compared.
+
+## Try it on your machine
+
+This step is optional: it shows you a review before any workflow runs. You need the `bfloo`
+command ([Install](install.md)), git and Docker, running. On a branch that adds a migration, with
+the config and the migration committed:
+
+```bash
+bfloo review --base main --install 'npm ci' --migrate 'npx drizzle-kit migrate'
+```
+
+The Bfloo CLI starts the throwaway PostgreSQL in Docker, runs both commands at the commit where
+your branch left `main` and again at your branch's newest commit, and compares the two results. The
+first line is the verdict. A migration that only adds a column reads
+`bfloo review · passed · no destructive or risky steps found in what was checked`; one that drops a
+column reads `bfloo review · failed · 1 danger blocks this pull request`, with each change listed
+under its table ([`bfloo review`](review.md), [Findings](findings.md)).
+
+## Review every pull request
+
+Save this as `.github/workflows/bfloo.yml`:
+
+```yaml
+name: Bfloo
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write # to post the comment
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit's history is needed
+          persist-credentials: false
+
+      - uses: bfloo-crew/bfloo@v0.1.0
+        id: bfloo
+        with:
+          migrate: npx drizzle-kit migrate
+          install: npm ci
+```
+
+Commit it with `bfloo/config.yaml`. The job sets no address and needs no secret: the Action starts
+the throwaway PostgreSQL itself. It uses the Node the runner has; if your project needs another, add
+your own setup step before the Action's. Keep the versions in the two `uses:` lines as they are
+written ([pinning the Action](github-action.md#pinning-the-action)).
+
+The pull request that adds these two files changes no migration, so its check is green and it gets
+no comment. The comment comes on a pull request, from a branch of this repository, that changes a
+migration ([when it comments](github-action.md#when-it-comments)). The check fails when a step is a
+danger ([what it does](github-action.md#what-it-does)). When the comment is red,
+[Findings](findings.md) has the safe way to write each step, and
+[Accepted dangers](accepted-dangers.md) says how to let one through on purpose. A check that fails
+with no finding could not make the review, and the comment says why
+([making it a required check](github-action.md#making-it-a-required-check)).
+
+## Gate the deploy
+
+The gate is the command [`bfloo gate`](gate.md). It runs in your deploy job, just before the deploy.
+Steps 1 and 2 need what only a person has, the production address and the commit that production
+holds. Do them before the job reaches `main`: without them, the gate fails every deploy.
+
+1. **Create the secret.** The gate reads production, so the job needs its address. Store it as a
+   secret of the repository named `PRODUCTION_DATABASE_URL`, in the repository's settings or with
+   `gh`, which asks for the value:
+
+   ```bash
+   gh secret set PRODUCTION_DATABASE_URL
+   ```
+
+   The runner must be able to reach the database: one that only your own network reaches needs a
+   runner in that network, with Docker on it. For a server on another machine the Bfloo CLI checks
+   the server's certificate, and refuses an address that turns the check off, as `sslmode=require`
+   and `sslmode=disable` do.
+   [When the Bfloo CLI refuses a connection](config.md#when-the-bfloo-cli-refuses-a-connection) says
+   what to write for your server. The gate never gives this address to your commands.
+
+2. **Make the tag, once.** The job below finds the deployed commit by a tag, `deployed-production`,
+   which its last step moves after each deploy. Before the first run the tag does not exist. Make
+   it at the commit production holds now, the one your last successful deploy put live, and never
+   at a guess: a wrong commit reads as drift ([First deploy](gate.md#first-deploy) says how to find
+   it):
+
+   ```bash
+   git fetch origin
+   git tag deployed-production <commit>
+   git push origin deployed-production
+   ```
+
+3. **Add the job.** If you have no deploy workflow, save this as `.github/workflows/deploy.yml`.
+   If you have one, do not add a second: give it the `permissions`, the job's `env` with
+   `PRODUCTION_DATABASE_URL` and the checkout's `fetch-depth: 0`, put the two steps Install the
+   Bfloo CLI and Gate before the step that runs your migrations, and the step Move the tag last:
+
+   ```yaml
+   name: Deploy
+
+   on:
+     push:
+       branches: [main]
+
+   permissions:
+     contents: write # to move the tag
+
+   jobs:
+     deploy:
+       runs-on: ubuntu-24.04
+       env:
+         PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+           with:
+             fetch-depth: 0 # the tags and the history the gate needs
+
+         - name: Install the Bfloo CLI
+           run: |
+             curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+             echo "$HOME/.local/bin" >> "$GITHUB_PATH" # so the next steps find bfloo
+
+         - name: Gate
+           run: >-
+             bfloo gate --env production --deployed deployed-production
+             --install 'npm ci' --migrate 'npx drizzle-kit migrate'
+
+         - name: Deploy
+           run: ./deploy.sh # yours: what deploys your project, its migrations included
+           env:
+             DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+         - name: Move the tag
+           run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+   ```
+
+   `./deploy.sh` stands for your own deploy, which runs `npm ci` and then
+   `npx drizzle-kit migrate`, with production's address in `DATABASE_URL`. It needs its own
+   `npm ci`: the gate installs in checkouts of its own, not in the job's folder. That step alone
+   gets the address in the variable that `drizzle.config.ts` reads.
+
+When the gate blocks, its step fails, so the deploy and the tag step do not run, and the tag stays
+where it was. The output says what blocks: where production differs from what the deployed commit
+makes, or a danger in the migrations about to run
+([when the gate blocks](gate.md#when-the-gate-blocks)). To let a danger through with a person's
+approval, see
+[Letting a danger through, with a person's approval](gate.md#letting-a-danger-through-with-a-persons-approval).
+
+## What to watch for
+
+- **Drizzle's own table.** Drizzle records what it applied in `__drizzle_migrations`, kept in a
+  schema of its own, `drizzle`. The config does not list that schema, so it is not compared, and
+  the output says `not compared (1)   drizzle`. In a schema you list, the table is still left out
+  of every comparison ([tables it leaves out](how-it-works.md#tables-it-leaves-out)), unless
+  Drizzle is told another name for it: then it is compared like a table of yours.
+- **A migration Drizzle skips.** Drizzle Kit 0.31.11 skips, with no error, a migration whose time
+  in the journal is older than the newest one already applied. The review then passes with no
+  changes, whatever the migration does, and Drizzle would skip it on production too. It can happen
+  when two branches each add a migration and the one with the older time merges second. Before you
+  merge, bring `main` into your branch and generate your migration again, so that its time is the
+  newest.
+- **A base with no migrations yet.** The pull request that adds your first migrations has a base
+  with none to run, and Drizzle Kit ends with an error when its folder is not there.
+  [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet) has
+  a guard for both commands, for the workflow and the gate alike; the path to write in it for
+  Drizzle is `drizzle/*.sql`.
+- **A project in a subfolder.** Both commands run in the root of a checkout, wherever your
+  project's folder is. In a monorepo each changes folder itself, in the workflow and in the gate
+  alike: `cd packages/api && npm ci`, and `cd packages/api && npx drizzle-kit migrate`
+  ([the rules](migrate-command.md#the-rules)).
+- **A private registry.** A token that `npm ci` needs goes in the `env` of both jobs. In the review
+  your commands get the job's environment. In the gate they get a small one, so name the token there
+  too, with `--pass-env NPM_TOKEN`
+  ([what your commands are given](gate.md#what-your-commands-are-given)).
+
+## See also
+
+- [The GitHub Action](github-action.md): every input, the comment, and pinning the Action.
+- [`bfloo gate`](gate.md): every option, and what the gate reads and writes.
+- [Writing a migrate command](migrate-command.md): what the command must do, for any tool.
+- [The config file](config.md): every key of `bfloo/config.yaml`.

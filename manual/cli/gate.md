@@ -38,9 +38,12 @@ environments:
 ```
 
 This job is an example to adapt: the migrate command is that of a Prisma project, and `./deploy.sh`
-stands for what deploys yours, its migrations included. For another tool, take `--install` and
-`--migrate` from [One command for each tool](migrate-command.md#one-command-for-each-tool). If the
-deployed commit has no migrations yet, see
+stands for what deploys yours, its migrations included. The quick starts for
+[Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) and
+[dbmate](quick-start-dbmate.md) go through this job step by step, each with its tool's commands. For
+another tool, take `--install` and `--migrate` from
+[One command for each tool](migrate-command.md#one-command-for-each-tool). If the deployed commit
+has no migrations yet, see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
 
 - It installs the Bfloo CLI with the install script of a pinned release, taken from that release
@@ -86,7 +89,7 @@ jobs:
           --install 'npm ci' --migrate 'npx prisma migrate deploy'
 
       - name: Deploy
-        run: ./deploy.sh
+        run: ./deploy.sh # yours: what deploys your project, its migrations included
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
