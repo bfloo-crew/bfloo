@@ -65,17 +65,19 @@ jobs:
 
       # Each check below still answers when one before it failed, so one run shows every problem
 
-      # Two advisories on cross-spawn 7.0.x, both on Windows only, are skipped until their fix is a
+      # Three advisories on cross-spawn 7.0.x, all on Windows only, are skipped until their fix is a
       # week old, as bunfig.toml requires of every version: GHSA-ghv9-86vm-4v8m (command injection
-      # when spawning batch files) and GHSA-m6qr-m48x-3xhh (argument injection through backslashes
-      # before a double quote). cross-spawn reaches the workspace only through ESLint, a development
-      # tool, never the bfloo binary, and the checks run on Linux. Drop both --ignore once
-      # cross-spawn 7.1.2 (published 2026-11-29) is in bun.lock, from 6 December 2026 (as of
-      # 2026-12-04)
+      # when spawning batch files), GHSA-m6qr-m48x-3xhh (argument injection through backslashes
+      # before a double quote) and GHSA-w3gc-668g-rf8f (command injection when the command is not a
+      # plain program name or path, published 2026-12-04). cross-spawn reaches the workspace only
+      # through ESLint, a development tool, never the bfloo binary, and the checks run on Linux.
+      # Drop the three --ignore once cross-spawn 7.1.2 (published 2026-11-29) is in bun.lock, from
+      # 6 December 2026 (as of 2026-12-05)
       - name: No known high or critical vulnerability
         if: ${{ !cancelled() }}
         run: >-
           bun audit --audit-level=high --ignore=GHSA-ghv9-86vm-4v8m --ignore=GHSA-m6qr-m48x-3xhh
+          --ignore=GHSA-w3gc-668g-rf8f
 
       # bunfig.toml holds a local install to it, but Dependabot regenerates bun.lock without
       # bunfig.toml, so the packages a bumped version pulls in could be minutes old
