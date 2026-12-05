@@ -14,6 +14,8 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
+import { errorCode } from '@bfloo/error-code';
+
 import { BINARY_NAME, BUILDS_FOLDER, NAME, TREES_FOLDER } from './constants.ts';
 import type { Env } from './types.ts';
 
@@ -142,11 +144,8 @@ export function findBuild(
 
 // Whether a rename failed because the folder it was to become is already there, with things in it
 function isTaken(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error.code === 'ENOTEMPTY' || error.code === 'EEXIST')
-  );
+  const code = errorCode(error);
+  return code === 'ENOTEMPTY' || code === 'EEXIST';
 }
 
 /**

@@ -48,11 +48,14 @@ export interface Lanes {
   container: string[];
 }
 
-// The flags of `bun test` that take their value as the next argument when written without `=`
-// (`--test-name-pattern foo`, `-t foo`), as of Bun 1.4.4: an argument after one of these is its
-// value, not a path filter. A flag whose value is optional (`--bail`, `--parallel`, `--changed`)
-// takes it only with `=`
-const FLAGS_WITH_VALUE = new Set([
+/**
+ * The flags of `bun test` that take their value as the next argument when written without `=`
+ * (`--test-name-pattern foo`, `-t foo`), as of Bun 1.4.5 (2026-12-05): an argument after one of
+ * these is its value, not a path filter. A flag whose value is optional (`--bail`, `--parallel`,
+ * `--changed`) takes it only with `=`. A spec holds the list to the options `bun test --help`
+ * shows (`plan.integration.spec.ts`).
+ */
+export const FLAGS_WITH_VALUE = new Set([
   '--timeout',
   '--rerun-each',
   '--retry',

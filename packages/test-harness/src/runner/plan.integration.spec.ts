@@ -6,7 +6,13 @@ import { readFileSync } from 'node:fs';
 
 import { imagesFrom } from '../harness-env.ts';
 import { project } from '../test/project.fixtures.ts';
-import { findBinarySpecs, findPostgresSpecs, findSpecFiles, POSTGRES_DOCKERFILE } from './plan.ts';
+import {
+  findBinarySpecs,
+  findPostgresSpecs,
+  findSpecFiles,
+  FLAGS_WITH_VALUE,
+  POSTGRES_DOCKERFILE
+} from './plan.ts';
 
 describe('findBinarySpecs', () => {
   test('lists the binary specs under src/, in order, and nothing else', () => {
@@ -123,5 +129,36 @@ describe('findPostgresSpecs', () => {
     const folder = project({ 'src/a.integration.spec.ts': text });
 
     expect(findPostgresSpecs(folder).length === 1).toBe(found);
+  });
+});
+
+// The options `bun test --help` shows as `--name=<val>` whose value is optional: they take it only
+// after an `=`, so the list leaves them out on purpose
+const OPTIONAL_VALUE = new Set(['--bail', '--changed', '--parallel']);
+
+// The options the help of the running Bun shows with a value (`--name=<val>`, or
+// `-n, --name=<val>`: both names), and the help's exit code
+function optionsWithValue(): { names: string[]; exitCode: number | null } {
+  const help = Bun.spawnSync(['bun', 'test', '--help']);
+  const rows = help.stdout.toString().matchAll(/^\s+(?:(-[a-zA-Z]),\s+)?(--[\w-]+)=<val>/gm);
+  const names = [...rows]
+    .flatMap(([, short, long]) => [short, long])
+    .filter((name): name is string => name !== undefined);
+
+  return { names, exitCode: help.exitCode };
+}
+
+// A drift check against the Bun the repository pins: a Bun that adds an option taking a value
+// leaves the list behind, and a path filter after it would be taken for its value
+describe('FLAGS_WITH_VALUE', () => {
+  test("holds every option of `bun test --help` that takes a value, as Bun's help shows them", () => {
+    const { names, exitCode } = optionsWithValue();
+    const missing = names.filter(
+      (name) => !OPTIONAL_VALUE.has(name) && !FLAGS_WITH_VALUE.has(name)
+    );
+
+    expect(exitCode).toBe(0);
+    expect(names.length).toBeGreaterThan(10);
+    expect(missing).toEqual([]);
   });
 });

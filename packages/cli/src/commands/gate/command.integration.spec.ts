@@ -301,6 +301,7 @@ async function catalogOf(target: TestDatabase): Promise<string> {
 function expectNoAddress(printed: string, ...databases: DatabaseConnection[]): void {
   for (const connection of databases) {
     expect(printed).not.toContain(connection.password);
+    expect(printed).not.toContain(encodeURIComponent(connection.password));
     expect(printed).not.toContain(urlOf(connection));
   }
 }

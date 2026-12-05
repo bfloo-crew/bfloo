@@ -224,6 +224,25 @@ export const TEST_ROLE_PREFIX = 'bfloo_test_';
 export const TLS_ONLY_GROUP = `${TEST_ROLE_PREFIX}tls_only`;
 
 /**
+ * What ends every password the harness makes, the server's and a test role's, after the random
+ * part: an `@`, a `:`, a `/`, a `%` and a space, the characters that mean something inside an
+ * address, so a test that builds one must percent-encode the password, and one that looks for the
+ * password in an output must look for it as written and encoded. No quote and no backslash, since
+ * a role's password is written between single quotes in `CREATE ROLE`, where the server
+ * (`standard_conforming_strings` on, as it is by default) reads nothing else in it as special.
+ */
+export const PASSWORD_ENDING = '@:/%41 x';
+
+/**
+ * Makes a password for a server or a test role: random, then {@link PASSWORD_ENDING}.
+ *
+ * @returns A new password.
+ */
+export function makePassword(): string {
+  return `${crypto.randomUUID()}${PASSWORD_ENDING}`;
+}
+
+/**
  * The PostgreSQL majors the tests run on, in the order the Dockerfile's stages (`pg15` to `pg18`)
  * come: the one list, which {@link PostgresMajor} and {@link imagesFrom} read.
  */

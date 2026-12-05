@@ -158,6 +158,11 @@ jobs:
           jq -e '[.findings[].code] | sort == ["column-dropped", "column-renamed"]' "$RECORD"
           jq -e '.outcome == "failed" and .counts.danger == 1' "$RECORD"
 
+          # 3. Each finding carries the sentence a person reads and a link to its section of the
+          # findings page, neither of them empty (the link's folder is left to the CLI's own
+          # constant, so a release that links its own tag passes too)
+          jq -e '.findings | length > 0 and all(.[]; (.sentence | type == "string" and length > 0) and (.docs | type == "string" and test("^https://[^ ]+/findings\\.md#.+")))' "$RECORD"
+
       # continue-on-error for the three runs after it too: each is checked by the step after it
       - name: Review a head that only adds a column
         id: passing

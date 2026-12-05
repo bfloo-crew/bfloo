@@ -479,6 +479,7 @@ describePostgres("the run's server", () => {
       expect(problemOf(replayed)).toContain(`${placeOf(unreachable)} refused the connection`);
       expect(problemOf(replayed)).not.toContain(urlOf(unreachable));
       expect(problemOf(replayed)).not.toContain(connection.password);
+      expect(problemOf(replayed)).not.toContain(encodeURIComponent(connection.password));
       expect(existsSync(where)).toBe(false);
     });
 
@@ -501,6 +502,7 @@ describePostgres("the run's server", () => {
       );
       expect(problemOf(replayed)).not.toContain(urlOf(connection));
       expect(problemOf(replayed)).not.toContain(connection.password);
+      expect(problemOf(replayed)).not.toContain(encodeURIComponent(connection.password));
       expect('before' in replayed).toBe(false);
       expect(ranIn(where)).toHaveLength(1);
       expect(leftBehind(repo, where)).toEqual([]);
@@ -528,6 +530,7 @@ describePostgres("the run's server", () => {
       );
       expect(problemOf(replayed)).not.toContain(urlOf(connection));
       expect(problemOf(replayed)).not.toContain(connection.password);
+      expect(problemOf(replayed)).not.toContain(encodeURIComponent(connection.password));
       expect('before' in replayed).toBe(false);
       expect(ranIn(where)).toHaveLength(2);
       expect(leftBehind(repo, where)).toEqual([]);
@@ -677,6 +680,7 @@ describePostgres("the run's server", () => {
       expect(problem).toContain('url ***');
       expect(problem).not.toContain(input.url);
       expect(problem).not.toContain(connection.password);
+      expect(problem).not.toContain(encodeURIComponent(connection.password));
     });
 
     test('keeps the password out of a problem when the address ends with ?sslmode=disable, as a started database’s does, also printed with the parameter cut off', async () => {
@@ -695,6 +699,7 @@ describePostgres("the run's server", () => {
       expect(problem).toContain('url ***');
       expect(problem).toContain(`cut postgresql://${connection.user}:***@`);
       expect(problem).not.toContain(connection.password);
+      expect(problem).not.toContain(encodeURIComponent(connection.password));
     });
   });
 });
