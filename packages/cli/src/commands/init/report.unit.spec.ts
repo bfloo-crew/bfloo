@@ -38,6 +38,14 @@ const shown = (text: Text) => render(text, 0).split('\n').slice(0, -1);
 const summary = (...args: Parameters<typeof renderInit>) =>
   render(renderInit(...args), 0).split('\n');
 
+// The commands a summary numbers as its next steps, in order: a step that is no command (a file to
+// make readable) is left out
+const commandsNamed = (lines: string[]) =>
+  lines.flatMap((line) => {
+    const [, command] = /^ {2}\d+\. (bfloo \w+)/.exec(line) ?? [];
+    return command === undefined ? [] : [command];
+  });
+
 // A repository's git plan for the files given, each with its status
 const repository = (
   files: FileGit[],
@@ -762,6 +770,23 @@ describe('initJson', () => {
       connection: { found: 'none', variables: ['DATABASE_URL'], files: ['.env.local'] },
       next: ['bfloo ping']
     });
+  });
+
+  // The text and the JSON name the same commands, in each case of the plan
+  test.each<{ case: string; plan: Plan; next: string[] }>([
+    { case: 'an address found', plan: planWith(), next: ['bfloo env', 'bfloo ping'] },
+    { case: 'no address, every file read', plan: planWithNothingFound(), next: ['bfloo ping'] },
+    {
+      case: 'no address, a file that could not be read',
+      plan: planWithNothingFound({
+        found: { variables: ['DATABASE_URL'], files: ['.env'] },
+        unreadable: [{ file: '.env', reason: 'permission denied', code: 'EACCES' }]
+      }),
+      next: ['bfloo env', 'bfloo ping']
+    }
+  ])('gives the commands the text names, with $case', ({ plan, next }) => {
+    expect(initJson(plan, WRITTEN).next).toEqual(next);
+    expect(commandsNamed(summary(plan, WRITTEN))).toEqual(next);
   });
 });
 

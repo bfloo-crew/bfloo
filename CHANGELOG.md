@@ -31,11 +31,17 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
 - What the `0.x` releases keep, on
   [one page of the manual](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/versioning.md):
   the exit codes, the Action's inputs and outputs and the fields of the JSON record.
+- A session that PostgreSQL ends with a limit of its own (`transaction_timeout`,
+  `idle_in_transaction_session_timeout` or `idle_session_timeout`) is said as that setting, with
+  `raise it for the role the Bfloo CLI connects as, or turn it off`, where it was said to be a
+  server that didn't answer in time, or a connection closed partway.
 
-For anyone who tried `v0.1.0-rc.1`, two things in what scripts read are different:
+For anyone who tried `v0.1.0-rc.1`, three things in what scripts read are different:
 
 - `bfloo review` ends with exit code `4`, as `bfloo gate` does, where it ended with `2`: when there
   is no `bfloo/config.yaml`, when it has problems or can't be read, and when none of the schemas it
   lists is in the databases. `2` is a wrong call alone.
 - In the JSON of `review` and `gate`, the `column` of a `column-changed` is an object with its
   `name`, where it was a text: `.column.name` reads a column added, removed or changed.
+- In the JSON of `init`, `next` holds `bfloo env` and `bfloo ping` when no address was found because
+  a `.env` file could not be read, as the text lists them, where it held `bfloo ping` alone.
