@@ -139,7 +139,8 @@ A snapshot also leaves out:
   ([JSON output](json.md#the-schemas-a-run-compared)); what the objects it reads refer to in them
   is [listed as references not checked](#references-into-schemas-not-compared).
 - Objects that an extension created: the tables and enum types an extension made are left out of
-  what is compared, as each report says.
+  what is compared. Only the tables are listed, in each report and as `left_out` in the record; the
+  enum types are listed nowhere.
 
 ### What a report says of it
 
@@ -197,11 +198,12 @@ to the schemas the run did not compare. The record lists every reference of the 
 
 ### Tables it leaves out
 
-A snapshot reads these tables and types, and then leaves them out of every comparison. It lists
-them in the review record, as `left_out`:
+A snapshot reads these tables, and then leaves them out of every comparison. It lists them in the
+review record, as `left_out`:
 
 - Tables in the `bfloo` schema, whatever they are called.
-- Tables and enum types an extension created.
+- Tables an extension created. The enum types an extension created are left out of every
+  comparison too, but they are not listed anywhere.
 - The bookkeeping tables of migration tools, matched by exact name in any schema, so a table of
   yours with a similar name stays:
 
