@@ -3,7 +3,6 @@
 // sized and wrapped, and the images it shows
 
 import type { FindingSeverity } from '../findings/types.ts';
-import type { MarkName } from '../output/types.ts';
 import { PART_INDENT } from './assemble.ts';
 import type {
   CommentCut,
@@ -90,19 +89,6 @@ export const RULE_CHARACTER = '─';
  * report's margin.
  */
 export const ENTRY_INDENT = ' '.repeat(PART_INDENT);
-
-/**
- * The mark of each meaning in the pull request comment (as of 2026-11-22): emoji, which GitHub
- * draws in colour, where the terminal's `OUTPUT_MARKS` are one coloured glyph each. A danger is
- * `❌`, a warning `⚠️`, a note `ℹ️`, fine `✅`, not applicable `➖`.
- */
-export const COMMENT_MARKS: Record<MarkName, string> = {
-  fail: '❌',
-  warn: '⚠️',
-  note: 'ℹ️',
-  ok: '✅',
-  skip: '➖'
-};
 
 /**
  * The repository's raw address on GitHub (as of 2026-11-30), before the ref the comment's images

@@ -1,4 +1,4 @@
-// `commaWords` and `noneListedProblem`: a list of names said whole with commas, and the refusal of
+// `commaWords` and `noneListedProblem`: a list of names said whole with commas, and the problem of
 // a run in which none of the schemas the config lists was found, its names quoted as typed
 
 import { describe, expect, test } from 'bun:test';
@@ -26,24 +26,21 @@ describe('noneListedProblem', () => {
   test('says none of the listed schemas is in the databases, each name quoted as typed', () => {
     const problem = noneListedProblem(['pubic', 'ap']);
 
-    expect(plain(problem.summary)).toBe(
+    expect(plain(problem.what)).toBe(
       "none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'"
     );
-    expect(problem.summary).toContainEqual({ text: 'pubic', style: 'name' });
+    expect(problem.what).toContainEqual({ text: 'pubic', style: 'name' });
   });
 
   test('says the migrations ran, and to check the names, with the page of the config', () => {
     const problem = noneListedProblem(['pubic']);
 
-    expect(problem.fields.map(({ label, value }) => [label, plain(value)])).toEqual([
+    expect(problem.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
       ['migrations', 'ran at both commits']
     ]);
     expect(plain(problem.next)).toBe(
       'check the names of the schemas in bfloo/config.yaml, then run it again.'
     );
     expect(problem.see).toEqual(CONFIG_PROBLEM_DOCS);
-    expect(problem.message).toBe(
-      "none of the schemas bfloo/config.yaml lists is in the databases: 'pubic'. migrations: ran at both commits. Next: check the names of the schemas in bfloo/config.yaml, then run it again."
-    );
   });
 });

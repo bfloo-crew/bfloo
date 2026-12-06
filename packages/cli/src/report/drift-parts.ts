@@ -1,6 +1,6 @@
 // A drift change told in short words for the terminal's tree of the gate's drift: where it sits and
-// a few words saying which side has what, with the environment's name and no Markdown. The sentence
-// the record's readers get is `drift-words.ts`'s; both are made from `drift-clauses.ts`'s clauses
+// a few words saying which side has what, with the environment's name and no Markdown. How a
+// column, constraint, index or partition differs is told by `drift-clauses.ts`'s clauses
 
 import type { Change, EnumName, TableName } from '../diff/types.ts';
 import { constraintNoun } from '../review/constraint-words.ts';
@@ -53,17 +53,9 @@ function inType(enumType: EnumName, object: string | null, text: string): DriftP
 export function driftParts(change: Change, target: string): DriftParts {
   switch (change.type) {
     case 'table-added':
-      return inTable(
-        change.table,
-        null,
-        `${kindNoun(change.tableKind).toLowerCase()} only on ${target}`
-      );
+      return inTable(change.table, null, `${kindNoun(change.tableKind)} only on ${target}`);
     case 'table-removed':
-      return inTable(
-        change.table,
-        null,
-        `${kindNoun(change.tableKind).toLowerCase()} missing on ${target}`
-      );
+      return inTable(change.table, null, `${kindNoun(change.tableKind)} missing on ${target}`);
     case 'table-kind-changed': {
       const { before, after } = change.tableKind;
       return inTable(
@@ -89,7 +81,7 @@ export function driftParts(change: Change, target: string): DriftParts {
     case 'column-changed':
       return inTable(
         change.table,
-        change.column,
+        change.column.name,
         `differs: ${columnClauses(change, target, PLAIN_MARKS).join('; ')}`
       );
     case 'enum-added':
@@ -163,7 +155,7 @@ export function driftParts(change: Change, target: string): DriftParts {
     case 'constraint-renamed':
     case 'constraint-made-again':
     case 'index-renamed': {
-      // Never across two databases: told as a change, its sign left out on purpose (a drift line
+      // Never across two databases: told as a change, its sign left out on purpose (a drift row
       // has the failure mark, not the change's sign)
       const { group, object, text } = changeParts(change);
       return { group, object, text };

@@ -128,8 +128,9 @@ function migratingAt(name: string): StepWords {
  * error.
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
- * which may pull the image, and removes it when the replay ends, whatever way it ends; it needs no
- * lock, as no other run has its address.
+ * which may pull the image, and removes it when the replay ends, with a result, a problem or a
+ * throw (a signal ends the process first, and the next run's `startThrowaway` removes it, as of
+ * 2026-12-04); it needs no lock, as no other run has its address.
  *
  * @param input - What the replay is given (`replayMigrations`), less the database and the
  * progress hook: its `shell` is what bfloo's own programs run with, docker here and git in the

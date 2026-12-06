@@ -156,27 +156,27 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'title',
+    column: { name: 'title' },
     fields: { type: { before: 'character varying(200)', after: 'character varying(300)' } },
     notNull: true
   },
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'title_sort',
+    column: { name: 'title_sort' },
     fields: { collation: { before: 'public.museum_c', after: '"POSIX"' } }
   },
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'year_made',
+    column: { name: 'year_made' },
     fields: { type: { before: 'smallint', after: 'integer' } },
     notNull: false
   },
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'weight_kg',
+    column: { name: 'weight_kg' },
     fields: { notNull: { before: false, after: true } }
   },
   {
@@ -418,7 +418,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: DONOR,
-    column: 'id',
+    column: { name: 'id' },
     fields: {
       default: { before: "nextval('public.museum_donor_id_seq'::regclass)", after: null },
       identity: { before: null, after: 'by default' }
@@ -605,7 +605,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: LOAN,
-    column: 'insured_value',
+    column: { name: 'insured_value' },
     fields: { notNull: { before: true, after: false } }
   },
   {
@@ -719,27 +719,27 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'title',
+    column: { name: 'title' },
     fields: { type: { before: 'character varying(200)', after: 'character varying(300)' } },
     notNull: true
   },
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'title_sort',
+    column: { name: 'title_sort' },
     fields: { collation: { before: 'public.museum_c', after: '"POSIX"' } }
   },
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'year_made',
+    column: { name: 'year_made' },
     fields: { type: { before: 'smallint', after: 'integer' } },
     notNull: false
   },
   {
     type: 'column-changed',
     table: ARTIFACT,
-    column: 'weight_kg',
+    column: { name: 'weight_kg' },
     fields: { notNull: { before: false, after: true } }
   },
   {
@@ -953,7 +953,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: DONOR,
-    column: 'id',
+    column: { name: 'id' },
     fields: {
       default: { before: "nextval('public.museum_donor_id_seq'::regclass)", after: null },
       identity: { before: null, after: 'by default' }
@@ -1139,7 +1139,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: LOAN,
-    column: 'insured_value',
+    column: { name: 'insured_value' },
     fields: { notNull: { before: true, after: false } }
   },
   {

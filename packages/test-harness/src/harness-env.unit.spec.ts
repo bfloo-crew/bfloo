@@ -3,7 +3,8 @@
 // that says which; `postgresMajorOf`, which reads a major from a value that comes from outside; and
 // the version suffix of a suite's title and the test name pattern that matches it;
 // `laneOfPass` and `laneLineOf`, the name of a pass's lane and the line the test script says as a
-// lane starts
+// lane starts; and `makePassword`, the password of a server or a test role, which ends in
+// characters that mean something in an address
 
 import { describe, expect, test } from 'bun:test';
 
@@ -12,6 +13,8 @@ import {
   imagesFrom,
   laneLineOf,
   laneOfPass,
+  makePassword,
+  PASSWORD_ENDING,
   POSTGRES_MAJORS,
   postgresMajorOf,
   QUICK_LANE,
@@ -211,5 +214,29 @@ describe('laneLineOf', () => {
     }
   ])('says $line', ({ name, count, how, line }) => {
     expect(laneLineOf(name, count, how)).toBe(line);
+  });
+});
+
+describe('makePassword', () => {
+  test('ends every password with the characters an address must encode', () => {
+    expect(makePassword()).toMatch(/^[0-9a-f-]{36}@:\/%41 x$/);
+    expect(PASSWORD_ENDING).toBe('@:/%41 x');
+  });
+
+  test('holds no quote and no backslash, so it is safe between quotes in CREATE ROLE', () => {
+    expect(PASSWORD_ENDING).not.toMatch(/['"`\\]/);
+  });
+
+  test('makes a different password each time', () => {
+    expect(makePassword()).not.toBe(makePassword());
+  });
+
+  test('is read back whole from an address that percent-encodes it', () => {
+    const password = makePassword();
+
+    expect(new URL(`postgres://u:${encodeURIComponent(password)}@h/d`).password).toBe(
+      encodeURIComponent(password)
+    );
+    expect(decodeURIComponent(encodeURIComponent(password))).toBe(password);
   });
 });

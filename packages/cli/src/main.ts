@@ -1,7 +1,8 @@
 // The entry point of `bfloo`: reads what the process was given, runs it, writes what came back to
 // each stream and exits with its code. Everything else is a value, worked out in `run`; the only
 // things shown while a command works are its progress and its questions on stderr, which this
-// file gives it and stops when the run is cut short
+// file gives it and stops when the run is cut short. A signal ends every run through
+// `process.exit`, so the commands the run started are stopped too
 
 import { errorCode } from '@bfloo/error-code';
 import {
@@ -59,46 +60,36 @@ const prompter = wantsQuestions({
   ? promptOn(process.stdin, process.stderr, process.env)
   : undefined;
 
-// Whether the watch is set
-let watching: boolean = false;
+// 5. Each signal, handled for every run: it stops every progress and ends a waiting question's
+// line, then exits with its code, even when the terminal is gone and writing to it fails, as after
+// SIGHUP. A run that shows and asks nothing (`--json`) needs it too: the commands `runCommand`
+// started are stopped by an 'exit' handler, which a process that a signal ends never runs. A signal
+// the caller had set to be ignored (SIGHUP under `nohup`) ends the run as well. Then the process's
+// end, however it comes, which stops every progress
+for (const [signal, code] of SIGNAL_EXIT_CODES) {
+  process.on(signal, () => {
+    try {
+      stopProgress();
+      prompter?.close();
+    } finally {
+      process.exit(code);
+    }
+  });
+}
 
-// Sets the watch, once, as the first progress starts or the first question is asked: a signal
-// stops every progress and ends a waiting question's line, then ends the run with its code, an
-// exit safe after the few bytes they write; and the process's end stops every progress too,
-// whatever ended it. A run that shows and asks nothing is left to the runtime's own handling
-const watch = () => {
-  // Set once only
-  if (watching) return;
-  watching = true;
+process.on('exit', stopProgress);
 
-  // Each signal, its exit kept even when the terminal is gone and writing to it fails, as after
-  // SIGHUP; then the process's end, however it comes
-  for (const [signal, code] of SIGNAL_EXIT_CODES) {
-    process.on(signal, () => {
-      try {
-        stopProgress();
-        prompter?.close();
-      } finally {
-        process.exit(code);
-      }
-    });
-  }
-
-  process.on('exit', stopProgress);
-};
-
-// Starts a progress on stderr for a command, as stderr can show it, kept for the watch
+// 6. What a command shows and asks with. A progress starts on stderr, as stderr can show it, and is
+// kept so the handlers above stop it
 const progress = (options?: ProgressOptions) => {
-  watch();
   const made = progressOn(process.stderr, process.env, options);
   shown.add(made);
 
   return made;
 };
 
-// Asks a command's question on stderr, the watch set first; none where no one can answer. A
-// question while a progress still runs is a bug in the command: the spinner would redraw over the
-// question's line
+// Asks a command's question on stderr; none where no one can answer. A question while a progress
+// still runs is a bug in the command: the spinner would redraw over the question's line
 const ask =
   prompter === undefined
     ? undefined
@@ -106,12 +97,11 @@ const ask =
         if ([...shown].some((made) => made.running())) {
           throw new Error('A command asks only once its progress has finished or stopped.');
         }
-        watch();
 
         return prompter.ask(question);
       };
 
-// 5. The run, given only what it needs of the process. What it throws is a bug, which ends the
+// 7. The run, given only what it needs of the process. What it throws is a bug, which ends the
 // run with exit code 3 and says so plainly, instead of Bun's own report and exit code 1. Then
 // stdin let go, which a question read, so the process can end
 const outcome = await run(process.argv.slice(2), COMMANDS, {
@@ -125,7 +115,7 @@ const outcome = await run(process.argv.slice(2), COMMANDS, {
 });
 prompter?.close();
 
-// 6. What came back, written to each stream, in as many colours as that stream shows (none where
+// 8. What came back, written to each stream, in as many colours as that stream shows (none where
 // it wants none), each line wrapped to its width (none for a pipe or a file)
 for (const [stream, text] of [
   [process.stdout, outcome.stdout],
@@ -137,7 +127,7 @@ for (const [stream, text] of [
   stream.write(render(text, coloursOf(facts), width, wantsLinks(facts)));
 }
 
-// 7. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write
+// 9. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write
 // to a pipe cuts the output short (seen at 64 KB and at 128 KB, Bun 1.4.3, 2026-10-18), while
 // setting the code lets the process end once every write is out
 process.exitCode = outcome.exitCode;

@@ -228,7 +228,7 @@ describe('findingWords', () => {
     const changed: Change = {
       type: 'column-changed',
       table: orders,
-      column: 'channel',
+      column: { name: 'channel' },
       fields: { notNull: { before: false, after: true } }
     };
 

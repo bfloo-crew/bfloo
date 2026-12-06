@@ -398,7 +398,7 @@ describe('diffColumns on a column moved to a type made again', () => {
       {
         type: 'column-changed',
         table: users,
-        column: 'c',
+        column: { name: 'c' },
         fields: { type: { before: 'public.mood', after: 'public.mood' } },
         notNull: false
       }
@@ -431,7 +431,7 @@ describe('diffColumns on a column moved to a type made again', () => {
       {
         type: 'column-changed',
         table: users,
-        column: 'c',
+        column: { name: 'c' },
         fields: { type: { before: 'public.mood', after: 'public.mood[]' } },
         notNull: false
       }
@@ -452,7 +452,7 @@ describe('diffColumns on a column moved to a type made again', () => {
       {
         type: 'column-changed',
         table: users,
-        column: 'c',
+        column: { name: 'c' },
         fields: { type: { before: 'public.mood[]', after: 'public.mood' } },
         notNull: false
       }
@@ -953,7 +953,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             type: { before: 'integer', after: 'bigint' },
             notNull: { before: false, after: true },
@@ -977,7 +977,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { identity: { before: 'always', after: 'by default' } }
         }
       ]);
@@ -993,7 +993,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { notNullValidated: { before: true, after: false } }
         }
       ]);
@@ -1009,7 +1009,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { notNullValidated: { before: false, after: true } }
         }
       ]);
@@ -1025,7 +1025,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { notNull: { before: false, after: true } },
           notNullNotValid: true
         }
@@ -1040,7 +1040,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { notNull: { before: false, after: true } }
         }
       ]);
@@ -1056,7 +1056,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { notNull: { before: true, after: false } }
         }
       ]);
@@ -1072,7 +1072,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { generatedKind: { before: 'stored', after: 'virtual' } },
           generation: { kind: 'virtual', expression: '(a * 2)', notNull: false }
         }
@@ -1103,7 +1103,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
           // The kind did not move, so only `generation` says the column is still virtual
           generation: { kind: 'virtual', expression: '(a * 3)', notNull: false }
@@ -1124,7 +1124,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
           generation: { kind: 'virtual', expression: '(a * 3)', notNull: true }
         }
@@ -1139,7 +1139,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             generated: { before: '(a * 2)', after: null },
             generatedKind: { before: 'stored', after: null }
@@ -1158,7 +1158,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             generated: { before: null, after: '(a * 2)' },
             generatedKind: { before: null, after: 'virtual' }
@@ -1176,7 +1176,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { default: { before: '1', after: '2' } }
         }
       ]);
@@ -1190,7 +1190,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { generated: { before: '(1 + 1)', after: '(2 + 2)' } },
           generation: { kind: 'stored', expression: '(2 + 2)', notNull: false }
         }
@@ -1205,7 +1205,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { collation: { before: '"C"', after: '"POSIX"' } }
         }
       ]);
@@ -1224,7 +1224,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             type: { before: 'character varying(20)', after: 'character varying(30)' }
           },
@@ -1243,7 +1243,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { type: { before: 'public.mood', after: 'public.mood' } },
           notNull: false
         }
@@ -1288,7 +1288,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { default: { before: '1', after: '2' } }
         }
       ]);
@@ -1309,7 +1309,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             default: { before: "nextval('s1'::regclass)", after: "nextval('s2'::regclass)" }
           }
@@ -1327,7 +1327,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
           generation: { kind: 'stored', expression: '(a * 3)', notNull: false }
         }
@@ -1363,7 +1363,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { collation: { before: 's.c', after: 's.c' } }
         }
       ]);
@@ -1377,7 +1377,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { notNull: { before: true, after: false } }
         }
       ]);
@@ -1392,7 +1392,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'email',
+          column: { name: 'email' },
           fields: { notNull: { before: false, after: true } }
         }
       ]);
@@ -1438,7 +1438,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: { namespace: 'public', name: 'people' },
-          column: 'c',
+          column: { name: 'c' },
           fields: { type: { before: 'integer', after: 'text' } },
           notNull: false
         },
@@ -3269,7 +3269,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { type: { before: 'integer', after: 'bigint' } },
           notNull: false
         }
@@ -3324,7 +3324,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: { type: { before: 'integer', after: 'bigint' } },
           notNull: false
         }
@@ -3381,7 +3381,7 @@ describe('diffSnapshots', () => {
           {
             type: 'column-changed',
             table: users,
-            column: 'id',
+            column: { name: 'id' },
             fields: { default: { before: nextval, after: other } }
           }
         ]);
@@ -3408,7 +3408,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             default: { before: '1', after: '2' },
             generated: { before: null, after: '(a * 2)' },
@@ -3439,7 +3439,7 @@ describe('diffSnapshots', () => {
         {
           type: 'column-changed',
           table: users,
-          column: 'id',
+          column: { name: 'id' },
           fields: {
             notNullValidated: { before: true, after: false },
             generatedKind: { before: 'stored', after: 'virtual' }
@@ -3760,7 +3760,7 @@ describe('diffSnapshots', () => {
           {
             type: 'column-changed',
             table: users,
-            column: 'c',
+            column: { name: 'c' },
             fields: { type: { before: 'public.mood', after: 'text' } },
             notNull: false
           }

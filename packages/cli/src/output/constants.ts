@@ -24,8 +24,9 @@ export const SIGNAL_EXIT_CODES = [
 /**
  * The exit code of a `bfloo review` or `bfloo gate` that could not be made (as of 2026-11-19): the
  * run could not be completed (a verdict may still have been printed, when only a file could not be
- * written), so a pipeline tells it from a verdict of no (`1`). The one place that spells it;
- * `refusal` and `withoutConfig` use it.
+ * written), so a pipeline tells it from a verdict of no (`1`) and from a wrong call (`2`), which
+ * other options would put right. A project with no config, or one that can't be used, is this code
+ * too (as of 2026-12-04). The one place that spells it; `refusal` and `withoutConfig` use it.
  */
 export const COULD_NOT_BE_MADE = 4;
 

@@ -14,7 +14,7 @@ import type { Text } from './types.ts';
  *
  * | `kind`                | When                                                      |
  * | --------------------- | --------------------------------------------------------- |
- * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it (a `bfloo review` needs one, as of 2026-11-28) |
+ * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it     |
  * | `unreadable`          | The config, or a folder on the way to it, can't be read   |
  * | `config`              | The config breaks a rule, or none of the schemas it lists is in the databases a `bfloo review` or `bfloo gate` replayed and read |
  * | `invalid_acceptances` | `bfloo/accepted-dangers.yaml` breaks a rule, read by `bfloo review` or `bfloo gate` |

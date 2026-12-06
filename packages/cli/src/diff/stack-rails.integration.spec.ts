@@ -203,7 +203,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: BOOKS,
-    column: 'pages',
+    column: { name: 'pages' },
     fields: { type: { before: 'integer', after: 'bigint' } },
     notNull: false
   },
@@ -308,7 +308,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: BRANCHES,
-    column: 'opened_on',
+    column: { name: 'opened_on' },
     fields: { notNull: { before: false, after: true } }
   },
   {
@@ -338,14 +338,14 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: COPIES,
-    column: 'barcode',
+    column: { name: 'barcode' },
     fields: { type: { before: 'character varying', after: 'character varying(32)' } },
     notNull: true
   },
   {
     type: 'column-changed',
     table: COPIES,
-    column: 'loan_days',
+    column: { name: 'loan_days' },
     fields: { default: { before: null, after: '21' } }
   },
   // By hand in the migration: a foreign key dropped and added again as it was, which checked its
@@ -405,7 +405,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: EVENTS,
-    column: 'capacity',
+    column: { name: 'capacity' },
     fields: { notNull: { before: true, after: false } }
   },
   {
@@ -435,7 +435,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: FINES,
-    column: 'amount',
+    column: { name: 'amount' },
     fields: { default: { before: '0.0', after: null } }
   },
   {
@@ -518,7 +518,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: LOANS,
-    column: 'renewals',
+    column: { name: 'renewals' },
     fields: { default: { before: '0', after: '1' } }
   },
   {
@@ -611,7 +611,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: PATRONS,
-    column: 'sort_name',
+    column: { name: 'sort_name' },
     fields: { collation: { before: '"C"', after: '"POSIX"' } }
   },
   {
@@ -791,7 +791,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: BOOKS,
-    column: 'pages',
+    column: { name: 'pages' },
     fields: { type: { before: 'integer', after: 'bigint' } },
     notNull: false
   },
@@ -824,7 +824,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: BOOKS,
-    column: 'title_lower',
+    column: { name: 'title_lower' },
     fields: {
       generated: { before: 'lower((title)::text)', after: 'lower(btrim((title)::text))' }
     },
@@ -877,7 +877,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: BRANCHES,
-    column: 'opened_on',
+    column: { name: 'opened_on' },
     fields: { notNull: { before: false, after: true } }
   },
   {
@@ -907,14 +907,14 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: COPIES,
-    column: 'barcode',
+    column: { name: 'barcode' },
     fields: { type: { before: 'character varying', after: 'character varying(32)' } },
     notNull: true
   },
   {
     type: 'column-changed',
     table: COPIES,
-    column: 'condition',
+    column: { name: 'condition' },
     fields: {
       type: { before: 'public.copy_condition', after: 'public.copy_state' },
       default: {
@@ -927,7 +927,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: COPIES,
-    column: 'loan_days',
+    column: { name: 'loan_days' },
     fields: { default: { before: null, after: '21' } }
   },
   {
@@ -976,7 +976,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: EVENTS,
-    column: 'capacity',
+    column: { name: 'capacity' },
     fields: { notNull: { before: true, after: false } }
   },
   {
@@ -1006,7 +1006,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: FINES,
-    column: 'amount',
+    column: { name: 'amount' },
     fields: { default: { before: '0.0', after: null } }
   },
   {
@@ -1112,7 +1112,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: LOANS,
-    column: 'renewals',
+    column: { name: 'renewals' },
     fields: { default: { before: '0', after: '1' } }
   },
   {

@@ -157,6 +157,7 @@ describePostgres(
           `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
         );
         expect(said).not.toContain(connection.password);
+        expect(said).not.toContain(encodeURIComponent(connection.password));
       });
     });
   },

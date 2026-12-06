@@ -1,5 +1,6 @@
-// `judge`, `madeNothingToCompare`, `schemasMade`, `noTablesRefusal` and `replayOrRefuse`: what both
-// commands do between finding the commits and building their record: the snapshots compared as one
+// `judge`, `madeNothingToCompare`, `schemasMade`, `noneListedRefusal`, `noTablesRefusal` and
+// `replayOrRefuse`: what both commands do between finding the commits and building their record,
+// and the refusal of a run in which no listed schema was found: the snapshots compared as one
 // database, the findings, the accepted dangers matched to them and each snapshot's left-out tables
 // and the server's version carried along; a replay that made no table, enum type or schema in the
 // schemas compared, in all the combinations of them at the two commits and on a throwaway that held
@@ -27,6 +28,7 @@ import { POSTGRES_IMAGES } from './constants.ts';
 import {
   judge,
   madeNothingToCompare,
+  noneListedRefusal,
   noTablesRefusal,
   replayOrRefuse,
   schemasMade
@@ -521,6 +523,71 @@ describe('madeNothingToCompare', () => {
     const app = { ...USERS, namespace: 'app' };
 
     expect(noTables(replayWith({}, { tables: [app] }), ['public', 'app'])).toBe(false);
+  });
+});
+
+describe('noneListedRefusal', () => {
+  // What the refusal is for the schemas the config lists and those some database had
+  function noneListedFor(
+    compared: readonly string[],
+    format: 'text' | 'json' = 'text',
+    checklistShown = false,
+    command: 'review' | 'gate' = 'review'
+  ): Refused | undefined {
+    return noneListedRefusal({
+      listed: ['pubic', 'app'],
+      compared,
+      format,
+      command,
+      checklistShown
+    });
+  }
+
+  test('gives nothing when a listed schema was compared', () => {
+    expect(noneListedFor(['app'])).toBeUndefined();
+  });
+
+  test('keeps the problem as data, a run that could not be made, for the comment', () => {
+    const problem = noneListedFor([])?.problem;
+
+    expect(plain(problem?.what ?? [])).toBe(
+      "none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'app'"
+    );
+    expect(problem?.standalone).toBeUndefined();
+    expect(problem?.fields?.map(({ label }) => label)).toEqual(['migrations']);
+  });
+
+  test('ends with exit code 4, in the words of the command that ran', () => {
+    const review = noneListedFor([]);
+    const gate = noneListedFor([], 'text', false, 'gate');
+
+    expect(review?.outcome.exitCode).toBe(4);
+    expect(render(review?.outcome.stderr ?? [], 0)).toContain(
+      "✗ bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'app'"
+    );
+    expect(render(gate?.outcome.stderr ?? [], 0)).toContain('✗ bfloo gate could not be made:');
+  });
+
+  test('starts the error with a blank line after a shown checklist, and not otherwise', () => {
+    expect(noneListedFor([], 'text', true)?.outcome.stderr[0]).toEqual([]);
+    expect(noneListedFor([], 'text', false)?.outcome.stderr[0]).not.toEqual([]);
+  });
+
+  test('says it as a config problem with --json, the migrations ran and the next step in one message', () => {
+    const outcome = noneListedFor([], 'json')?.outcome;
+
+    expect(outcome?.exitCode).toBe(4);
+    expect(outcome?.stderr).toEqual([]);
+    expect(JSON.parse(render(outcome?.stdout ?? [], 0))).toEqual({
+      problems: [
+        {
+          kind: 'config',
+          message: expect.stringContaining(
+            "bfloo review could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'app'. migrations: ran at both commits. Check the names of the schemas in bfloo/config.yaml, then run it again."
+          )
+        }
+      ]
+    });
   });
 });
 

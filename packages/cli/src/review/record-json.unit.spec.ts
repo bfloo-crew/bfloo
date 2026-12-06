@@ -11,6 +11,7 @@ import {
   column,
   constraint,
   FINDINGS,
+  found,
   foundConstraint,
   gateRecordWith,
   IMAGE_DIGEST,
@@ -778,7 +779,7 @@ describe('recordJson', () => {
         {
           type: 'column-changed',
           table: at('users'),
-          column: 'userId',
+          column: { name: 'userId' },
           fields: { notNull: { before: false, after: true } }
         }
       ],
@@ -794,10 +795,42 @@ describe('recordJson', () => {
     expect(recordJson(record)).toMatchObject({
       changes: [
         { column: { name: 'userId' } },
-        { column: 'userId', fields: { not_null: { before: false, after: true } } }
+        { column: { name: 'userId' }, fields: { not_null: { before: false, after: true } } }
       ],
       findings: [{ facts: { before: 'userId', after: 'accountId', fields: 'definition' } }]
     });
+  });
+
+  test("writes a column added, removed or changed with its name at `column.name`, and a finding's `column` as text", () => {
+    const record = recordOf({
+      changes: [
+        { type: 'column-added', table: at('users'), column: column('nickname') },
+        { type: 'column-removed', table: at('users'), column: column('legacy') },
+        {
+          type: 'column-changed',
+          table: at('users'),
+          column: { name: 'age' },
+          fields: { notNull: { before: false, after: true } }
+        }
+      ],
+      findings: [found('not-null-added', 'danger', 'age')]
+    });
+
+    // 1. The JSON as a script reads it, from the text the CLI writes
+    const parsed: unknown = JSON.parse(recordText(record));
+
+    // 2. The same path reads the name of all three changes, and a finding's `column` is text
+    expect(parsed).toMatchObject({
+      changes: [
+        { type: 'column-added', column: { name: 'nickname' } },
+        { type: 'column-removed', column: { name: 'legacy' } },
+        { type: 'column-changed', column: { name: 'age' } }
+      ],
+      findings: [{ column: 'age' }]
+    });
+
+    // 3. The changed column holds nothing but its name, which `toMatchObject` would let pass
+    expect(parsed).toHaveProperty(['changes', 2, 'column'], { name: 'age' });
   });
 
   test('is plain data, which JSON writes and reads back unchanged', () => {

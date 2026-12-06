@@ -14,6 +14,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { errorCode } from '@bfloo/error-code';
+
 import type { PostgresServer } from '../harness-env.ts';
 
 /** The file in a playground's folder that marks it as the script's own, to delete. */
@@ -81,7 +83,7 @@ export function claimFolder(
     try {
       mkdirSync(folder);
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      if (errorCode(error) === 'EEXIST') {
         continue;
       }
       throw error;

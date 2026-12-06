@@ -51,19 +51,19 @@ export const DANGER_CHANGES: readonly Change[] = [
   {
     type: 'column-changed',
     table: { namespace: 'public', name: 'users' },
-    column: 'age',
+    column: { name: 'age' },
     fields: { notNull: { before: false, after: true } }
   },
   {
     type: 'column-changed',
     table: { namespace: 'public', name: 'users' },
-    column: 'visits',
+    column: { name: 'visits' },
     fields: { type: { before: 'bigint', after: 'integer' } }
   },
   {
     type: 'column-changed',
     table: { namespace: 'public', name: 'users' },
-    column: 'created',
+    column: { name: 'created' },
     fields: { type: { before: 'date', after: 'timestamp without time zone' } }
   },
   {

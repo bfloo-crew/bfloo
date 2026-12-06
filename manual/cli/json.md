@@ -109,7 +109,7 @@ Every `kind`:
 
 | `kind`                | When                                                                                                                                                                                                                                                                                                                                                          |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it (a `review` needs one: it says which schemas to compare)                                                                                                                                                                                                                                          |
+| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                                                                                                                                                                                                                                                                   |
 | `unreadable`          | The config, or a folder on the way to it, can't be read                                                                                                                                                                                                                                                                                                       |
 | `config`              | The config breaks a rule, or none of the schemas it lists is in the databases a `review` or `gate` replayed and read (the migrations ran)                                                                                                                                                                                                                     |
 | `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                                                                                                                                                                                                     |
@@ -127,11 +127,10 @@ Every `kind`:
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                                                                                                                         |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`unknown_command`, `invalid_option`) ends with `2`, and so does a `no_project`, `config` or `unreadable` problem of
-`review`, which a config it can't use or can't find makes a wrong call. Any other problem of
-`review` or `gate`, `invalid_acceptances` and a `gate`'s `config` problem included, ends with `4`,
-and of the other commands with `1`. A script should treat a `kind` it doesn't know as a problem,
-not as a crash: more kinds may be added.
+`unknown_command`, `invalid_option`) ends with `2`: the call is what is wrong, and other options
+would put it right. Any other problem of `review` or `gate`, `no_project`, `config`, `unreadable`
+and `invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script
+should treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
 
 ## The review record
 
@@ -485,20 +484,20 @@ every `danger` has an `accepted` that is not `null`. These fields were added wit
 
 Each finding has these fields:
 
-| Field        | Type            | Holds                                                                        |
-| ------------ | --------------- | ---------------------------------------------------------------------------- |
-| `code`       | string          | The finding's code, such as `column-dropped`                                 |
-| `severity`   | string          | `danger`, `warning` or `note`                                                |
-| `table`      | object          | `namespace` and `name`. Every finding but an enum type's                     |
-| `column`     | string or null  | The column. A finding about a table or a partition has `null`                |
-| `constraint` | string          | The constraint's name. A constraint finding only                             |
-| `index`      | string          | The index's name. An index finding only                                      |
-| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                            |
-| `changes`    | list of objects | Every change it takes in, in the diff's order ([below](#a-findings-changes)) |
-| `facts`      | object          | Details behind it, such as the type before and after                         |
-| `sentence`   | string          | The words a person reads, as the terminal prints them                        |
-| `docs`       | string          | The link to its section of the [findings page](findings.md)                  |
-| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))               |
+| Field        | Type            | Holds                                                                                       |
+| ------------ | --------------- | ------------------------------------------------------------------------------------------- |
+| `code`       | string          | The finding's code, such as `column-dropped`                                                |
+| `severity`   | string          | `danger`, `warning` or `note`                                                               |
+| `table`      | object          | `namespace` and `name`. Every finding but an enum type's                                    |
+| `column`     | string or null  | The column. A finding about a table or a partition has `null`                               |
+| `constraint` | string          | The constraint's name. A constraint finding only                                            |
+| `index`      | string          | The index's name. An index finding only                                                     |
+| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                                           |
+| `changes`    | list of objects | Every change it takes in, in the diff's order ([below](#a-findings-changes))                |
+| `facts`      | object          | Details behind it, such as the type before and after                                        |
+| `sentence`   | string          | One sentence in Markdown, each name in a code span; its words are not kept between releases |
+| `docs`       | string          | The link to its section of the [findings page](findings.md)                                 |
+| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))                              |
 
 A finding has `column` (a table or column finding), `constraint` (a constraint finding), `index` (an
 index finding) or `enum_type` (an enum finding); read `code` first. `facts` is a flat object of
@@ -667,6 +666,9 @@ is generated, whether its `NOT NULL` was checked, and whether a constraint is en
 | `generated_kind`     | string or null | `stored` or `virtual` (PostgreSQL 18 and later) for a generated column; `null` for any other                                                                    |
 | `validated`          | boolean        | Of a constraint: whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                    |
 | `enforced`           | boolean        | Of a constraint: whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                 |
+
+The `column` of a `column-changed` is an object too, with only `name`, so `column.name` reads the
+name in all three changes. What changed is in its `fields`.
 
 A `column-changed` that adds `NOT NULL` as `NOT VALID` also has `not_null_not_valid`, `true`; it is
 left out in every other case. A `column-changed` whose column is generated after the change also has

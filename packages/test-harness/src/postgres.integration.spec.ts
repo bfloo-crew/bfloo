@@ -78,14 +78,17 @@ describePostgres(
     });
 
     // An idle connection whose session ends gets an `error` event, which without the harness's
-    // listener would end the whole run; its next query fails instead
+    // listener would end the whole run; its next query fails instead. The query waits for that
+    // event: one sent before it arrives meets the server's own words for the end instead
     test("survives the end of the harness's connection's session", async () => {
       const { connection, sql } = await freshDatabase();
+      const ended = new Promise((resolve) => sql.once('error', resolve));
       await asSuperuser(
         connection,
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend'",
         [connection.database]
       );
+      await ended;
 
       const queried = sql.query('SELECT 1');
 

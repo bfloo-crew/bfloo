@@ -5,8 +5,9 @@ and a first gate with the Bfloo CLI. You make a small Drizzle project, change it
 migration drops a column, and let the Bfloo CLI review that change. Then you run the gate against a
 database that holds the project's current schema. It takes about fifteen minutes.
 
-You can skip this tutorial if you have a project of your own:
-[pick your job](README.md#what-do-you-want-to-do).
+You can skip this tutorial if you have a project of your own: follow the quick start for
+[Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) or
+[dbmate](quick-start-dbmate.md), or [pick your job](README.md#what-do-you-want-to-do).
 
 You need:
 
@@ -664,6 +665,9 @@ rm -r shop
 
 ## 7. Where to go next
 
+- Set up your own project, from the config to a gate in the deploy job: the quick start for
+  [Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) or
+  [dbmate](quick-start-dbmate.md).
 - Run the review on every pull request: [the GitHub Action](github-action.md).
 - Every option and exit code of the command: [`bfloo review`](review.md).
 - Put the gate in a deploy pipeline: [`bfloo gate`](gate.md).

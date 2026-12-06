@@ -50,6 +50,16 @@ export interface Failure {
 // What a failure says before its code is known: its phrase, and what to do
 type Said = Omit<Failure, 'code'>;
 
+// The server's own limits that end a session, by the code PostgreSQL gives when one runs out, and
+// the setting that holds it: `transaction_timeout` (PostgreSQL 17 and later), then
+// `idle_in_transaction_session_timeout` and `idle_session_timeout`. Their messages hold "timeout",
+// and the connection may close as the server ends the session, so the code is read before both
+const SESSION_LIMITS = new Map([
+  ['25P04', 'transaction_timeout'],
+  ['25P03', 'idle_in_transaction_session_timeout'],
+  ['57P05', 'idle_session_timeout']
+]);
+
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
 // PostgreSQL's (28P01) or bfloo's own, as what it is and what to do. The place is the server's
 // `host:port`, which a phrase may start with, as it is an address
@@ -128,6 +138,15 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => Said>([
       next: ['try again']
     })
   ],
+  ...[...SESSION_LIMITS].map(
+    ([code, setting]): [string, (settings: Settings, place: string) => Said] => [
+      code,
+      (_, place) => ({
+        what: say`${place} ended the session when its ${asName(setting)} ran out`,
+        next: say`raise ${asName(setting)} for the role the Bfloo CLI connects as, or turn it off`
+      })
+    ]
+  ),
   [
     NO_PASSWORD,
     (settings) =>
@@ -224,6 +243,7 @@ function hide(message: string, { password }: Settings): string {
  * | Refused, unknown host, unreachable, closed, timed out       | Which, and where; check it    |
  * | A statement past the server's time limit (`57014`)          | That it didn't answer         |
  * | A session the server ended (`57P01`), or closed partway     | Which; try again              |
+ * | A session a server limit ended (`25P04`, `25P03`, `57P05`)  | Which setting; raise it       |
  * | Wrong password or role (`28P01`)                            | Naming the role; no next      |
  * | No database (`3D000`)                                       | Naming it; create or check it |
  * | Too many connections (`53300`), starting up (`57P03`)       | Which; try again              |
@@ -232,6 +252,11 @@ function hide(message: string, { password }: Settings): string {
  * | No TLS at a server bfloo asks it of                         | Which; turn TLS on, or don't  |
  * | TLS only, where the connection doesn't ask for it           | Which; ask for it             |
  * | Anything else                                               | Its message, password hidden  |
+ *
+ * The limits are `transaction_timeout` (`25P04`, PostgreSQL 17 and later),
+ * `idle_in_transaction_session_timeout` (`25P03`) and `idle_session_timeout` (`57P05`), marked
+ * `asName`. Their code is read before the word "timeout" in a message and before a connection
+ * closed partway, so their message never says the network.
  *
  * What to change is said in the words of the way the connection is written: `sslmode=` and
  * `sslrootcert=` for a URL, the settings' `names` for parts. A host, a role, a database and a
@@ -259,9 +284,11 @@ export function explain(
   const message = error instanceof Error ? error.message : String(error);
   const code = errorCode(error);
 
-  // 2. Once connected, a connection closed under it: pg says so with a system's code, or in words
+  // 2. Once connected, a connection closed under it: pg says so with a system's code, or in words;
+  // unless the server's code says why it ended the session (a limit of its own: `SESSION_LIMITS`)
   if (
     during === 'reading' &&
+    !(code !== undefined && SESSION_LIMITS.has(code)) &&
     (code === 'ECONNRESET' ||
       code === 'EPIPE' ||
       /connection terminated|not queryable/i.test(message))

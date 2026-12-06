@@ -167,14 +167,14 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: INVOICES,
-    column: 'number',
+    column: { name: 'number' },
     fields: { identity: { before: null, after: 'always' } }
   },
   { type: 'table-moved', before: PLANS, after: BILLING_PLANS },
   {
     type: 'column-changed',
     table: BILLING_PLANS,
-    column: 'id',
+    column: { name: 'id' },
     fields: { identity: { before: 'always', after: 'by default' } }
   },
   // By hand in the migration: a unique constraint dropped and added again as it was, which built
@@ -229,7 +229,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: CLASSES,
-    column: 'limit',
+    column: { name: 'limit' },
     fields: { default: { before: '12', after: '16' } }
   },
   {
@@ -312,7 +312,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: GEAR,
-    column: 'price_cents',
+    column: { name: 'price_cents' },
     fields: { type: { before: 'bigint', after: 'integer' } },
     notNull: true
   },
@@ -352,7 +352,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: PASSES,
-    column: 'code',
+    column: { name: 'code' },
     fields: { notNull: { before: true, after: false } }
   },
   {
@@ -394,7 +394,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: ROUTE_SETTERS,
-    column: 'id',
+    column: { name: 'id' },
     fields: { identity: { before: 'by default', after: null } }
   },
   {
@@ -407,13 +407,13 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: ROUTE_SETTERS,
-    column: 'started_on',
+    column: { name: 'started_on' },
     fields: { notNull: { before: false, after: true } }
   },
   {
     type: 'column-changed',
     table: ROUTES,
-    column: 'set_on',
+    column: { name: 'set_on' },
     fields: { default: { before: 'now()', after: null } }
   },
   {
@@ -492,7 +492,7 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: VISITS,
-    column: 'guests',
+    column: { name: 'guests' },
     fields: { type: { before: 'smallint', after: 'integer' } },
     notNull: true
   },
@@ -554,13 +554,13 @@ const MIGRATION_BY_IDS = [
   {
     type: 'column-changed',
     table: WALLS,
-    column: 'height_m',
+    column: { name: 'height_m' },
     fields: { notNull: { before: false, after: true } }
   },
   {
     type: 'column-changed',
     table: WALLS,
-    column: 'angle_degrees',
+    column: { name: 'angle_degrees' },
     fields: { default: { before: null, after: '0' } }
   },
   { type: 'column-added', table: WALLS, column: wholeTextColumn(10, 'notes', false) }
@@ -624,7 +624,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: INVOICES,
-    column: 'number',
+    column: { name: 'number' },
     fields: { identity: { before: null, after: 'always' } }
   },
   {
@@ -708,7 +708,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: CLASSES,
-    column: 'limit',
+    column: { name: 'limit' },
     fields: { default: { before: '12', after: '16' } }
   },
   {
@@ -744,7 +744,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: GEAR,
-    column: 'condition',
+    column: { name: 'condition' },
     fields: {
       type: { before: 'public.gear_condition', after: 'public.gear_state' },
       default: {
@@ -757,7 +757,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: GEAR,
-    column: 'price_cents',
+    column: { name: 'price_cents' },
     fields: { type: { before: 'bigint', after: 'integer' } },
     notNull: true
   },
@@ -799,14 +799,14 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: PASSES,
-    column: 'kind',
+    column: { name: 'kind' },
     fields: { type: { before: 'public.pass_kind', after: 'billing.pass_kind' } },
     notNull: true
   },
   {
     type: 'column-changed',
     table: PASSES,
-    column: 'code',
+    column: { name: 'code' },
     fields: { notNull: { before: true, after: false } }
   },
   {
@@ -871,7 +871,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: ROUTE_SETTERS,
-    column: 'id',
+    column: { name: 'id' },
     fields: { identity: { before: 'by default', after: null } }
   },
   {
@@ -901,7 +901,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: ROUTES,
-    column: 'set_on',
+    column: { name: 'set_on' },
     fields: { default: { before: 'now()', after: null } }
   },
   {
@@ -993,7 +993,7 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: VISITS,
-    column: 'guests',
+    column: { name: 'guests' },
     fields: { type: { before: 'smallint', after: 'integer' } },
     notNull: true
   },
@@ -1078,13 +1078,13 @@ const MIGRATION_BY_NAME = [
   {
     type: 'column-changed',
     table: WALLS,
-    column: 'height_m',
+    column: { name: 'height_m' },
     fields: { notNull: { before: false, after: true } }
   },
   {
     type: 'column-changed',
     table: WALLS,
-    column: 'angle_degrees',
+    column: { name: 'angle_degrees' },
     fields: { default: { before: null, after: '0' } }
   },
   { type: 'column-added', table: WALLS, column: wholeTextColumn(10, 'notes', false) }

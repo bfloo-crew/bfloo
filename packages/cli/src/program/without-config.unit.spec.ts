@@ -60,7 +60,7 @@ describe('withoutConfig', () => {
     expect(withoutConfig({ found: 'none' }, CWD, 'text', 4).exitCode).toBe(4);
   });
 
-  test('ends with 2, as bfloo review does, for a config with problems, said as for every command', () => {
+  test('ends with the code it is given for a config with problems, said as for every command', () => {
     const loaded = {
       found: 'problems' as const,
       file: `${CWD}/bfloo/config.yaml`,
@@ -75,19 +75,19 @@ describe('withoutConfig', () => {
       ]
     };
 
-    const text = withoutConfig(loaded, CWD, 'text', 2);
-    const json = withoutConfig(loaded, CWD, 'json', 2);
+    const text = withoutConfig(loaded, CWD, 'text', 4);
+    const json = withoutConfig(loaded, CWD, 'json', 4);
 
-    expect(text).toMatchObject({ exitCode: 2, stdout: [] });
+    expect(text).toMatchObject({ exitCode: 4, stdout: [] });
     expect(text.stderr).toEqual(withoutConfig(loaded, CWD).stderr);
     expect(render(text.stderr, 0)).toContain('✗ bfloo/config.yaml has 1 problem');
     expect(render(text.stderr, 0)).toContain('bfloo/config.yaml:3:14  databases.main.version');
     expect(render(text.stderr, 0)).toContain('See every config option: https://');
-    expect(json).toMatchObject({ exitCode: 2, stderr: [] });
+    expect(json).toMatchObject({ exitCode: 4, stderr: [] });
     expect(render(json.stdout, 0)).toContain('"kind":"config"');
   });
 
-  test('ends with 2 for a config that can’t be read, too', () => {
+  test('ends with the code it is given for a config that can’t be read, too', () => {
     const outcome = withoutConfig(
       {
         found: 'unreadable',
@@ -97,10 +97,10 @@ describe('withoutConfig', () => {
       },
       CWD,
       'text',
-      2
+      4
     );
 
-    expect(outcome.exitCode).toBe(2);
+    expect(outcome.exitCode).toBe(4);
     expect(render(outcome.stderr, 0)).toBe(
       "✗ bfloo/config.yaml can't be read: permission denied\n"
     );

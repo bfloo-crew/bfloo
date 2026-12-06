@@ -6,7 +6,9 @@ throwaway PostgreSQL, compares the database's structure before and after, and co
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
 The Action runs [`bfloo review`](review.md) for you. It needs two files in your repository: the
-workflow below and the project's config ([What to commit](#what-to-commit)).
+workflow below and the project's config ([What to commit](#what-to-commit)). The quick starts for
+[Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) and
+[dbmate](quick-start-dbmate.md) go through both files step by step, each with its tool's commands.
 
 ## An example for a Prisma project
 
@@ -46,9 +48,10 @@ Prisma reads `DATABASE_URL`, the Action's default `url-variable`. The Bfloo CLI 
 for your migrate command, to the throwaway database's address, so you set nothing in the workflow. A
 tool that reads another variable names it in `url-variable`.
 
-For Drizzle, Rails, Django, plain SQL files or a Prisma 8 project, take the two commands from
+For Drizzle, dbmate, Rails, Django or plain SQL files, take the two commands from
 [One command for each tool](migrate-command.md#one-command-for-each-tool): what `--migrate` and
-`--install` hold there goes in `migrate` and `install` here.
+`--install` hold there goes in `migrate` and `install` here. The Bfloo CLI is not tried with
+Prisma 8, whose command for this differs.
 
 If your pull request adds the first migrations, the base has none to run yet: see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
@@ -176,8 +179,10 @@ On each run, in your job:
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
    the review replays on (16 unless the config or the `engine-version` input says another),
    reachable from the runner only, with a password made for the run, and removes it when the review
-   ends. The runner needs Docker (GitHub's `ubuntu` runners have it). If you name an image in
-   `engine-image`, the Action starts that one itself instead, and removes it when the job ends.
+   ends. On a runner of your own, a cancelled job leaves it for the next review to remove
+   ([why](review.md#what-it-reads-and-writes)). The runner needs Docker (GitHub's `ubuntu` runners
+   have it). If you name an image in `engine-image`, the Action starts that one itself instead, and
+   removes it when the job ends.
    If your job already sets `BFLOO_REPLAY_DATABASE_URL` (to a service container, say), the review
    uses that database and nothing is started.
 3. It runs `bfloo review`: your `install` and `migrate` commands, in a checkout of the point where
@@ -196,11 +201,11 @@ On each run, in your job:
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
 
-If the Action cannot start the review: a repository with no `bfloo/config.yaml` ends the review at once as
-[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
-[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
-lists different schemas for its databases does too, unless the `database` input names one
-([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
+If the Action cannot start the review, the step fails with the reason listed. A repository with
+[no `bfloo/config.yaml`](review.md#a-review-needs-a-config), or with one that
+[has problems](review.md#a-config-with-problems), ends the review at once with code 4. A config that
+lists different schemas for its databases is a wrong call (code 2), unless the `database` input
+names one ([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
 [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## When it comments
@@ -573,9 +578,9 @@ step is the error's own, and the dropdown holds the last lines the command print
 password of the database and of any address in them replaced with `***`. The job summary holds the
 same text.
 
-For whatever stops the Action before that (a wrong call, a `bfloo/config.yaml` with problems, the
-Bfloo CLI crashing, or a step before the review such as setting up Bun, building the Bfloo CLI or
-starting the throwaway database) the Action writes the same form itself: the grey banner, a
+For whatever stops the Action before that (a wrong call, no `bfloo/config.yaml`, a
+`bfloo/config.yaml` with problems, the Bfloo CLI crashing, or a step before the review such as
+setting up Bun, building the Bfloo CLI or starting the throwaway database) the Action writes the same form itself: the grey banner, a
 sentence that names the step that failed, the database and the folder the review is for when the
 run has them, a link to the run's log and, when the Bfloo CLI printed something, the last 40 lines of it in the dropdown, with the password of any address of the form
 `scheme://user:password@` replaced with `***`. In the case of a step before the review there is
@@ -617,9 +622,10 @@ agree), else from the same pinned image of the major the review replays on as `b
 starts when run by hand, so a review on your machine and one in CI use the same database. A team
 whose migrations need extensions names an image in the config, which the Bfloo CLI then starts,
 or gives the `engine-image` input, which the Action starts itself (pin it by its digest) before it
-hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. Either image must run the major the
-review replays on
-(`engine-version`, else the config's `version`, else 16); when the review says the throwaway
+hands the review its address in `BFLOO_REPLAY_DATABASE_URL`, ending with `?sslmode=disable` as the
+Bfloo CLI's own does ([TLS](migrate-command.md#a-tool-that-asks-for-tls-or-rejects-sslmode)).
+Either image must run the major the review replays on (`engine-version`, else the config's
+`version`, else 16); when the review says the throwaway
 database is another PostgreSQL major, change the image, or the major, so they agree (or the
 service container, if you set the variable yourself). `engine-version` is given to `bfloo review`
 as `--engine-version`, and left out when empty.
@@ -653,10 +659,10 @@ The comment and the job summary end each finding with its code as a link to its 
 step.
 
 The record is the review's data: the commits, every change, every finding with its code, severity,
-`sentence` (the words a person reads, as the terminal prints them) and `docs` (the link to its
-section of the findings page), and the outcome. Every key in it, at every depth, is snake_case
-(`format_version`, `bfloo_version`, `left_out`, `not_null`). [The JSON page](json.md) lists its
-fields. Upload it as an artifact if you want to keep it:
+`sentence` (one sentence in Markdown, each name in a code span; its words are not kept between
+releases) and `docs` (the link to its section of the findings page), and the outcome. Every key in
+it, at every depth, is snake_case (`format_version`, `bfloo_version`, `left_out`, `not_null`). [The
+JSON page](json.md) lists its fields. Upload it as an artifact if you want to keep it:
 
 ```yaml
 - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

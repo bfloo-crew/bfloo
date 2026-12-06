@@ -1155,7 +1155,7 @@ describe('findingSentence', () => {
       );
     });
 
-    test('tells several causes together, as the change line does', () => {
+    test('tells several causes together, as the words of a change do', () => {
       const finding = foundConstraint(
         'constraint-replaced',
         'warning',

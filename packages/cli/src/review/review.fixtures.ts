@@ -415,7 +415,7 @@ export const CHANGES: Record<Change['type'], Change> = {
   'column-changed': {
     type: 'column-changed',
     table: at('users'),
-    column: 'id',
+    column: { name: 'id' },
     fields: {
       type: { before: 'integer', after: 'bigint' },
       notNull: { before: false, after: true },

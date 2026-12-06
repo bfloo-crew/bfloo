@@ -85,12 +85,12 @@ export interface ReviewRevision {
 /** Whether the check passes: the pull request can't merge while it is `failed`. */
 export type ReviewOutcome = 'passed' | 'failed';
 
-/** What a record adds to each finding: the words a person reads and where the page tells it. */
+/** What a record adds to each finding: its sentence, in Markdown, and where the page tells it. */
 export interface FindingWords {
   /**
-   * The sentence the comment and the record tell the finding in, as `findingSentence` tells it,
-   * every name in a code span. The review's terminal text tells it in two parts instead
-   * (`findingParts`, as of 2026-11-20); the gate's still prints this sentence.
+   * The sentence the record tells the finding in, as `findingSentence` tells it, every name in a
+   * code span. The comment and the terminal's text of `bfloo review` and `bfloo gate` tell it in
+   * parts instead (`findingParts`, as of 2026-11-20).
    */
   sentence: string;
   /** The link to the finding's section of the findings page, from `findingDocs`. */

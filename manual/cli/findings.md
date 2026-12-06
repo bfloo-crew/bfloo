@@ -325,6 +325,15 @@ value. Only pairs measured against PostgreSQL 15 to 18 get a verdict; any other 
 `type-changed-unknown`. Safe way for a rewrite: add a column of the new type, copy the values in
 batches, switch the code over, and drop the old column in a later deploy.
 
+A `numeric` column made `smallint`, `integer` or `bigint` also fails the migration on any row that
+holds `NaN`, or `Infinity` or `-Infinity` in a `numeric` with no precision: PostgreSQL converts
+none of them to an integer type. The review replays the migrations on an empty database, so it
+cannot see such a row and does not count it in its verdict. Count them in the target first:
+
+```sql
+SELECT count(*) FROM orders WHERE amount IN ('NaN', 'Infinity', '-Infinity');
+```
+
 A virtual generated column (PostgreSQL 18 and later) stores nothing, so a change of its type
 rewrites nothing, loses no value and never fails the migration on a row: it is never a danger, and
 never `type-changed-unknown`. It is a note when the cast cannot lose data (`integer` to `bigint`).

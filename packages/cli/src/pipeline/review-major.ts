@@ -44,8 +44,8 @@ export function databaseKeysOf(
 
 /**
  * A review that is a wrong call: the problem, which links the config's page, and the one next step
- * to put it right. What a choice that can't be made (`chooseReviewMajor`, `chooseReviewSchemas`)
- * and a folder with no config (`needsConfig`) give.
+ * to put it right. What a choice that can't be made (`chooseReviewMajor`, `chooseReviewImage` and
+ * `chooseReviewSchemas`) gives.
  */
 export interface ReviewWrongCall {
   /**

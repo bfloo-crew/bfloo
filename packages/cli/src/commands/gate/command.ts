@@ -13,9 +13,8 @@ import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
-import { noneListedProblem } from '../../pipeline/compared-schemas.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
-import { judge, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
+import { judge, noneListedRefusal, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
 import { runOf } from '../../pipeline/run-facts.ts';
@@ -238,16 +237,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     replayed.after.snapshot.schemas,
     read.snapshot.schemas
   ]);
-  if (compared.compared.length === 0) {
-    const none = noneListedProblem(schemas);
-    return refusal(
-      'config',
-      [{ what: none.summary, fields: none.fields, next: none.next, see: none.see }],
-      format,
-      'gate',
-      shown?.shows() === true
-    );
-  }
+  const noneListed = noneListedRefusal({
+    listed: schemas,
+    compared: compared.compared,
+    format,
+    command: 'gate',
+    checklistShown: shown?.shows() === true
+  });
+  if (noneListed !== undefined) return noneListed.outcome;
 
   // 11. A migrate command that made no table, enum type or schema in the schemas compared is no
   // pass: the run could not be made (exit 4). It is said here, after the target is read and the
@@ -369,8 +366,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * PostgreSQL database, whose address is in `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`,
  * which replays from where the head branched off its base instead). With no address, bfloo
  * starts a throwaway PostgreSQL with Docker itself (from `--engine-image`, the pinned image of
- * the target's major when left out) and removes it when the run ends, whatever way it ends. The
- * target is the one database of the environment
+ * the target's major when left out) and removes it when the run ends (an interrupted run leaves it
+ * to the next one, as of 2026-12-04). The target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per
  * run. The target is reached first (as of 2026-11-20): one that can't be reached, refuses the

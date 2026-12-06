@@ -432,7 +432,7 @@ describe('Choose the comment of this run', () => {
 describe('Start a throwaway PostgreSQL', () => {
   const step = stepNamed('Start a throwaway PostgreSQL');
 
-  test('masks the password, keeps it off the command line and hands on the address', () => {
+  test('masks the password, keeps it off the command line and hands on the address with TLS off', () => {
     const run = runStep(step, { ENGINE_IMAGE: 'postgres:16' });
 
     expect(run.exitCode).toBe(0);
@@ -440,7 +440,7 @@ describe('Start a throwaway PostgreSQL', () => {
     expect(run.calls).not.toContain('pw-24');
     expect(run.outputs).toBe('container=bfloo-replay-pw-6\n');
     expect(run.environment).toBe(
-      'BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:pw-24@127.0.0.1:49153/postgres\n'
+      'BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:pw-24@127.0.0.1:49153/postgres?sslmode=disable\n'
     );
   });
 
@@ -683,7 +683,7 @@ describe('Review the migrations', () => {
   });
 
   test.each([
-    ['2', "the Bfloo CLI refused the call or the project's config"],
+    ['2', 'the Bfloo CLI refused the call'],
     ['3', 'the Bfloo CLI crashed'],
     ['4', 'the Bfloo CLI could not make the review'],
     ['9', 'the Bfloo CLI ended without a review']

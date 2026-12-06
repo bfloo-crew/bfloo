@@ -7,6 +7,7 @@ import type {
   IndexChanged,
   IndexField,
   IndexRemoved,
+  IndexRenamed,
   TableName
 } from '../diff/types.ts';
 import { isOnlyNewColumns } from './new-columns.ts';
@@ -81,22 +82,27 @@ function changedFindings(change: IndexChanged): IndexFinding[] {
 }
 
 /**
- * The findings of one index change, none for any other kind of change (a rename is none).
+ * The findings of one index change.
  *
- * @param change - The change.
+ * @param change - The change: an index added, removed, renamed or changed.
  * @param unfilled - The columns the diff adds with nothing to fill them, from
  *   `newUnfilledColumns`.
- * @returns The findings: none, one, or `index-replaced` then `index-invalid` when both apply.
+ * @returns The findings: none (a rename, or a change of nothing but its storage options and an
+ *   INVALID index going valid), one, or `index-replaced` then `index-invalid` when both apply.
  */
-export function indexFindingsOf(change: Change, unfilled: Set<string>): IndexFinding[] {
+export function indexFindingsOf(
+  change: IndexAdded | IndexRemoved | IndexRenamed | IndexChanged,
+  unfilled: Set<string>
+): IndexFinding[] {
   switch (change.type) {
     case 'index-added':
       return addedFindings(change, unfilled);
     case 'index-removed':
       return [removedFinding(change)];
+    case 'index-renamed':
+      // A rename in place is in the list of changes only: it takes no lock worth a finding
+      return [];
     case 'index-changed':
       return changedFindings(change);
-    default:
-      return [];
   }
 }

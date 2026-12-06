@@ -38,9 +38,12 @@ environments:
 ```
 
 This job is an example to adapt: the migrate command is that of a Prisma project, and `./deploy.sh`
-stands for what deploys yours, its migrations included. For another tool, take `--install` and
-`--migrate` from [One command for each tool](migrate-command.md#one-command-for-each-tool). If the
-deployed commit has no migrations yet, see
+stands for what deploys yours, its migrations included. The quick starts for
+[Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) and
+[dbmate](quick-start-dbmate.md) go through this job step by step, each with its tool's commands. For
+another tool, take `--install` and `--migrate` from
+[One command for each tool](migrate-command.md#one-command-for-each-tool). If the deployed commit
+has no migrations yet, see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
 
 - It installs the Bfloo CLI with the install script of a pinned release, taken from that release
@@ -86,7 +89,7 @@ jobs:
           --install 'npm ci' --migrate 'npx prisma migrate deploy'
 
       - name: Deploy
-        run: ./deploy.sh
+        run: ./deploy.sh # yours: what deploys your project, its migrations included
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
@@ -175,7 +178,8 @@ From then on the last step of the workflow moves the tag at each deploy.
 | `--json`          |             |                                                                 | Prints the gate record as JSON, for scripts and agents.                                                                                                                                                                                                        |
 | `-h`, `--help`    |             |                                                                 | Shows the help.                                                                                                                                                                                                                                                |
 
-An empty text counts as left out for every option except `--time-limit`, which refuses it.
+An empty text counts as left out for every option except `--time-limit` and `--pass-env`, which
+refuse it.
 
 `--base` is the option of [`bfloo review`](review.md), where it names a pull request's base. A gate
 has no such option: given `--base`, it ends with exit code 2 and says
@@ -211,8 +215,9 @@ reads the structure, then runs them again at `--head` on the same empty database
 The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
 variables, the same time limit, the same [lock on the address](review.md#what-it-reads-and-writes)
-(a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same sweep of the checkouts a
-killed run left, and the same
+(a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same
+[container and checkouts left by an interrupted run](review.md#what-it-reads-and-writes) for the
+next one to remove, and the same
 [warning for a repository with git submodules](review.md#what-it-reads-and-writes), which the
 replay does not check out: a migration inside one is not run, and the gate says so once, as a
 warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
@@ -241,7 +246,8 @@ so `localhost` and `127.0.0.1` look different to it: keep the two addresses apar
    [Findings](findings.md).
 
 The tables left out of every comparison (the `bfloo` schema, extension tables, the bookkeeping
-tables of migration tools) are left out of the drift too, and listed in the report's footer.
+tables of migration tools) are left out of the drift too, and listed in the report's footer. The
+enum types an extension created are left out as well, and are not listed.
 
 ### When the gate blocks
 

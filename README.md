@@ -9,6 +9,9 @@ and blocks a dangerous change. It never changes your database.
 
 What do you want to do?
 
+- Set it up for a project on Drizzle, Prisma or dbmate, from the config to a gate in the deploy
+  job: the quick start for [Drizzle](manual/cli/quick-start-drizzle.md),
+  [Prisma](manual/cli/quick-start-prisma.md) or [dbmate](manual/cli/quick-start-dbmate.md).
 - Review every pull request: [the GitHub Action](manual/cli/github-action.md).
 - Stop a deploy when the database has drifted or a danger is in the way:
   [`bfloo gate` in a GitHub workflow](manual/cli/gate.md#a-gate-in-a-github-workflow).

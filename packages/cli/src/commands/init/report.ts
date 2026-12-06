@@ -298,8 +298,10 @@ export interface InitJson {
   /** What git says, and init did with the `.gitignore`. */
   git: JsonGit;
   /**
-   * The commands to run next, from the project's folder. With no address found, set the
-   * connection's variable in its file first: `connection.found` is `none`.
+   * The commands to run next, from the project's folder, the same as the text names. With no
+   * address found, set the connection's variable in its file first: `connection.found` is `none`.
+   * Then `bfloo env` is left out, unless a file could not be read (`connection.unreadable`), as it
+   * shows which.
    */
   next: string[];
   /** The config's text, with `--dry-run`; left out otherwise. */
@@ -354,9 +356,7 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
       elsewhere: plan.elsewhere.map(({ file, variables }) => ({ file, variables }))
     },
     git,
-    next: NEXT_COMMANDS.map(({ command }) => command).filter(
-      (command) => plan.source !== 'none' || command !== 'bfloo env'
-    ),
+    next: nextCommands(plan).map(({ command }) => command),
     ...(ending.written ? {} : { text: ending.text })
   };
 }
@@ -642,6 +642,15 @@ function trackedNote(plan: Plan, file: string): Note {
   return { mark: 'warn', words: say`${asPath(file)} is committed to git: ${todo}` };
 }
 
+// The commands to run next, for the text and for the JSON's `next` alike: all of them when an
+// address was found, or when a file that couldn't be read may hold one (`bfloo env` shows which);
+// only the ping when no address was found and every file could be read
+function nextCommands(plan: Plan): (typeof NEXT_COMMANDS)[number][] {
+  return plan.source !== 'none' || unreadableFiles(plan).length > 0
+    ? [...NEXT_COMMANDS]
+    : NEXT_COMMANDS.filter(({ command }) => command === 'bfloo ping');
+}
+
 // What to run next, from the project's folder: the commands; with no address found, the line to
 // add first and then the ping; with a file that couldn't be read, that file first
 function nextLines(plan: Plan): Line[] {
@@ -660,27 +669,27 @@ function nextLines(plan: Plan): Line[] {
   });
 
   // 2. An address found: the commands
+  const commands = nextCommands(plan).map(command);
   if (plan.source !== 'none') {
-    return nextSteps(NEXT_COMMANDS.map(command), heading);
+    return nextSteps(commands, heading);
   }
 
-  // 3. None, and a file couldn't be read: that file first, then where each variable comes from
+  // 3. None, and a file couldn't be read: that file first, then the commands
   const unreadable = unreadableFiles(plan);
   if (unreadable.length > 0) {
     const make = say`Make ${filesWords(unreadable.map(({ file }) => file))} readable: bfloo couldn't look in it`;
-    return nextSteps([{ action: make }, ...NEXT_COMMANDS.map(command)], heading);
+    return nextSteps([{ action: make }, ...commands], heading);
   }
 
-  // 4. None: the line to add, as it is copied, then the ping
+  // 4. None: the line to add, as it is copied, then the commands (the ping)
   const variable = asVariable(plan.found.variables[0] ?? '');
-  const ping = NEXT_COMMANDS.find(({ command: name }) => name === 'bfloo ping');
   return nextSteps(
     [
       {
         action: say`Add ${variable} to ${asPath(plan.found.files[0] ?? '')}:`,
         copy: say`${variable}=${PLACEHOLDER_ADDRESS}`
       },
-      ...(ping === undefined ? [] : [command(ping)])
+      ...commands
     ],
     heading
   );

@@ -235,8 +235,15 @@ export interface ColumnChanged {
   type: 'column-changed';
   /** The table, by its later name. */
   table: TableName;
-  /** The column, by its later name. */
-  column: string;
+  /**
+   * The column, as an object like the one `column-added` and `column-removed` hold, so a reader
+   * finds the name at `column.name` in all three. It holds the name only: what changed is in
+   * `fields`.
+   */
+  column: {
+    /** The column's later name. */
+    name: string;
+  };
   /** The fields that differ; at least one. */
   fields: ColumnFieldChanges;
   /**

@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import { eventually } from './eventually.ts';
 import {
   harnessProblem,
+  makePassword,
   POSTGRES_MAJORS,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
@@ -433,7 +434,7 @@ export async function testRole(
   // group the server refuses without TLS when it is that kind and the server has TLS (the group
   // exists only then). Dropping the role drops its membership with it
   const user = `${TEST_ROLE_PREFIX}${kind}_${randomUUID().replaceAll('-', '')}`;
-  const password = randomUUID();
+  const password = makePassword();
   const group =
     kind === 'tls_only' && connection.tls !== undefined ? ` IN ROLE "${TLS_ONLY_GROUP}"` : '';
   await sql.query(
