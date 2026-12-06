@@ -20,7 +20,8 @@ import type { Text } from './types.ts';
  * | `invalid_acceptances` | `bfloo/accepted-dangers.yaml` breaks a rule, read by `bfloo review` or `bfloo gate` |
  * | `unknown_environment` | `--env` names an environment the config doesn't have      |
  * | `unknown_database`    | `--db` names a database no environment covered lists      |
- * | `invalid_option`      | An option's value breaks its rule, as a name or a folder; a `bfloo review` whose databases name different PostgreSQL majors or schemas |
+ * | `unknown_command`     | `bfloo` has no command of that name                       |
+ * | `invalid_option`      | An option the command doesn't take, is given twice, lacks its value or is a switch given one; an argument no option takes; an option's value breaks its rule, as a name or a folder, or a required option is left out; a `bfloo review` whose databases name different PostgreSQL majors or schemas |
  * | `project_exists`      | `bfloo init` where a project is already                   |
  * | `inside_project`      | `bfloo init` in a folder of another project, above        |
  * | `write_failed`        | `bfloo init` couldn't write the config, or `bfloo review` or `bfloo gate` a file |
@@ -43,6 +44,7 @@ export interface JsonProblem {
     | 'invalid_acceptances'
     | 'unknown_environment'
     | 'unknown_database'
+    | 'unknown_command'
     | 'invalid_option'
     | 'project_exists'
     | 'inside_project'

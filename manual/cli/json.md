@@ -12,16 +12,19 @@ review and gate records.
   document, whatever a message holds.
 - **Every outcome is a document,** a failure too. A command that succeeds prints its report. A
   command that can't do what was asked prints a problems document instead, described
-  [below](#problems).
+  [below](#problems), and so does a call that is wrong.
 - **The exit code is the one the text run would give** ([exit codes](exit-codes.md)). Read the
   code first, then the document.
 - **Every key is snake_case,** at every depth: `format_version`, `left_out`, `not_null`.
 - **Nothing else is on stdout.** On a terminal, stderr may show progress while a command works.
 
-> **Note:** A wrong call of the kind the parser itself finds (an unknown command or option, an
-> option given twice or without its value) is told as an error on stderr, even with `--json`, and
-> ends with `2`. A script that reads stdout gets nothing then, so check the exit code. A value that
-> breaks its rule, or a required option left out, is a problems document, as below.
+> **Note:** Check the exit code before you read stdout, as a few runs print no document:
+>
+> - A crash, which is a bug in the Bfloo CLI, is told as text on stderr and ends with `3`.
+> - A run stopped by a signal ends with [the signal's code](exit-codes.md).
+> - A `--json` that is itself misspelt (`--jsn`) or given a value (`--json=1`) asks for no JSON: the
+>   error is text on stderr, with `2`.
+> - `--help` prints the help as text, with `--json` too.
 
 The documents of [`init`](init.md#json-output), [`env`](env.md#json-output) and
 [`ping`](ping.md#json-output) are told on their pages. This page holds what the commands share.
@@ -62,7 +65,21 @@ Another, from `bfloo ping --env nope --json` (exit code `2`):
 }
 ```
 
-(Both are written over several lines here. The command prints one.)
+And a call with an option the command does not take, `bfloo review --nope --json` (exit code
+`2`):
+
+```json
+{
+  "problems": [
+    {
+      "kind": "invalid_option",
+      "message": "bfloo review has no option --nope."
+    }
+  ]
+}
+```
+
+(Each is written over several lines here. The command prints one.)
 
 A problem has these fields:
 
@@ -98,7 +115,8 @@ Every `kind`:
 | `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                                                                                                                                                                                                     |
 | `unknown_environment` | `--env` names an environment the config doesn't have                                                                                                                                                                                                                                                                                                          |
 | `unknown_database`    | `--db` names a database no environment covered lists                                                                                                                                                                                                                                                                                                          |
-| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out; a `review` whose databases name different PostgreSQL majors or different schemas to replay on one throwaway database                                                                                                                                              |
+| `unknown_command`     | `bfloo` has no command of that name                                                                                                                                                                                                                                                                                                                           |
+| `invalid_option`      | An option the command does not take, or one given twice or without its value; an argument no option takes; an option's value breaks its rule, as a name or a folder, or a required option is left out; a `review` whose databases name different PostgreSQL majors or different schemas to replay on one throwaway database                                   |
 | `project_exists`      | `bfloo init` where a project is already                                                                                                                                                                                                                                                                                                                       |
 | `inside_project`      | `bfloo init` in a folder of another project, above                                                                                                                                                                                                                                                                                                            |
 | `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                                                                                                                                                                                                                                                                             |
@@ -109,10 +127,10 @@ Every `kind`:
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                                                                                                                         |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`invalid_option`) ends with `2`: the call is what is wrong, and other options would put it right.
-Any other problem of `review` or `gate`, `no_project`, `config`, `unreadable` and
-`invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script should
-treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
+`unknown_command`, `invalid_option`) ends with `2`: the call is what is wrong, and other options
+would put it right. Any other problem of `review` or `gate`, `no_project`, `config`, `unreadable`
+and `invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script
+should treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
 
 ## The review record
 

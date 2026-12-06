@@ -26,12 +26,11 @@ stops the install or migrate command it was running, with everything that comman
 ends on these signals itself, also when the program that started it had set them to be ignored, as
 `nohup` does with `SIGHUP`.
 
-> **Note:** An unknown command or option, an option given twice and an option left without its
-> value are told as text on stderr, even with `--json`: a script gets no JSON then. A value that
-> breaks a rule, a missing required option, or an `--env` or `--db` the config lacks is an
-> `invalid_option`, `unknown_environment` or `unknown_database` [problem](json.md#problems) in the
-> document. It still ends with `2`. A config `review` or `gate` can't use or can't find ends them
-> with `4`, as a `config`, `unreadable` or `no_project` problem.
+> **Note:** With `--json`, a wrong call is a [problem](json.md#problems) in the document on stdout,
+> and still ends with `2`: an `unknown_command`, an `unknown_environment` or `unknown_database` for
+> an `--env` or `--db` the config lacks, and an `invalid_option` for the rest. Only a crash (`3`) is
+> told as text on stderr, with `--json` too. A config `review` or `gate` can't use or can't find
+> ends them with `4`, as a `config`, `unreadable` or `no_project` problem.
 
 ## In a pipeline
 

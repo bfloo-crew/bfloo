@@ -310,6 +310,18 @@ describe('the compiled bfloo', () => {
     });
   });
 
+  test('refuses an unknown option as one line of JSON on stdout with --json, with exit code 2', async () => {
+    const run = await runBfloo(['review', '--nope', '--json'], { cwd: tempFolder() });
+
+    expect(run).toEqual({
+      exitCode: 2,
+      signal: null,
+      stdout:
+        '{"problems":[{"kind":"invalid_option","message":"bfloo review has no option --nope."}]}\n',
+      stderr: ''
+    });
+  });
+
   test('refuses a review given no base and no migrate command on stderr, with exit code 2', async () => {
     const run = await runBfloo(['review'], { cwd: tempFolder() });
 

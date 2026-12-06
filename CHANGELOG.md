@@ -15,7 +15,8 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   come from, `ping` checks that its databases can be reached, `review` replays a pull request's
   migrations on a throwaway PostgreSQL and says which steps destroy data or make a busy table wait,
   and `gate` blocks a deploy whose target has drifted from the commit deployed to it, or a danger
-  nothing accepts. Each prints text, or with `--json` a JSON document.
+  nothing accepts. Each prints text, or with `--json` a JSON document, also when the call itself is
+  wrong.
 - A GitHub Action, `bfloo-crew/bfloo`, that runs `bfloo review` on every pull request and comments
   the result when there is something to say (a migration file changed, or a finding, a change or a
   warning to show; an earlier comment is always updated): the verdict, the changes grouped by kind

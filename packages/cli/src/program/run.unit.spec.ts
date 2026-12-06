@@ -1,5 +1,6 @@
 // `run` with every kind of call: the command found, its options parsed strictly, the help and the
-// version answered, each wrong call refused with exit code 2, and no questions given with `--json`
+// version answered, each wrong call refused with exit code 2, as text or as JSON, and no questions
+// given with `--json`
 
 import { describe, expect, mock, test } from 'bun:test';
 
@@ -50,6 +51,11 @@ const CHECK: Command = {
 
 // The commands of a run that has only `check`
 const WITH_CHECK = new Map([['check', CHECK]]);
+
+// The commands of a run that has only `check`, taking `--json` as well
+const WITH_JSON_CHECK = new Map<string, Command>([
+  ['check', { ...CHECK, options: { ...CHECK.options, json: JSON_OPTION } }]
+]);
 
 // A command that says whether its context lets it ask, taking `--json` as a command that gives
 // JSON does
@@ -164,6 +170,100 @@ describe('run', () => {
       exitCode: 2,
       stdout: '',
       stderr: `✗ bfloo has no command ${name}\n\n  Next: bfloo --help lists every command.\n`
+    });
+  });
+
+  describe('a wrong call with --json', () => {
+    test.each([
+      {
+        call: 'an option the command does not take',
+        args: ['check', '--db', 'main', '--json'],
+        message: 'bfloo check has no option --db.'
+      },
+      {
+        call: 'an option it does not take, with the nearest it does',
+        args: ['check', '--json', '--quite'],
+        message: 'bfloo check has no option --quite. Did you mean --quiet?'
+      },
+      {
+        call: 'an option with its value left out',
+        args: ['check', '--json', '--env'],
+        message: '--env needs a value: --env <name>.'
+      },
+      {
+        call: '--json where a value should be',
+        args: ['check', '--env', '--json'],
+        message: '--env needs a value: --env <name>.'
+      },
+      {
+        call: 'a value given twice',
+        args: ['check', '--env', 'production', '--env', 'staging', '--json'],
+        message: '--env is given twice: it takes one value.'
+      },
+      {
+        call: 'a value given to a switch',
+        args: ['check', '--quiet=1', '--json'],
+        message: '--quiet takes no value.'
+      },
+      {
+        call: 'an argument no option takes',
+        args: ['check', 'production', '--json'],
+        message: "bfloo check takes no argument 'production'."
+      },
+      {
+        call: "an option that isn't bfloo's own",
+        args: ['--verbose', '--json'],
+        message: 'bfloo has no option --verbose.'
+      },
+      {
+        call: '--json with no command',
+        args: ['--json'],
+        message: 'bfloo has no option --json.'
+      }
+    ])('is an invalid_option problem on stdout for $call', async ({ args, message }) => {
+      const outcome = await bfloo(args, WITH_JSON_CHECK);
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: `${JSON.stringify({ problems: [{ kind: 'invalid_option', message }] })}\n`,
+        stderr: ''
+      });
+      expect(runCheck).toHaveBeenCalledTimes(0);
+    });
+
+    test.each([
+      { name: 'chekc', message: 'bfloo has no command chekc. Did you mean check?' },
+      { name: 'frobnicate', message: 'bfloo has no command frobnicate.' }
+    ])('is an unknown_command problem on stdout for $name', async ({ name, message }) => {
+      const outcome = await bfloo([name, '--json'], WITH_JSON_CHECK);
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: `${JSON.stringify({ problems: [{ kind: 'unknown_command', message }] })}\n`,
+        stderr: ''
+      });
+    });
+
+    // Nothing in these calls asks for JSON, so a person reads the error
+    test.each([
+      {
+        call: 'misspelt',
+        args: ['check', '--jsn'],
+        problem: 'bfloo check has no option --jsn. Did you mean --json?'
+      },
+      {
+        call: 'given a value',
+        args: ['check', '--json=1'],
+        problem: '--json takes no value'
+      }
+    ])('stays text on stderr for a --json $call', async ({ args, problem }) => {
+      const outcome = await bfloo(args, WITH_JSON_CHECK);
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: `✗ ${problem}\n\n  Next: bfloo check --help lists every option.\n`
+      });
     });
   });
 
