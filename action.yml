@@ -104,31 +104,70 @@ runs:
     # The release the Action is used at, read once for the steps after it: the version the Bfloo
     # CLI is built as, and the grey banner of a review that could not run (the two steps that write
     # that comment themselves show it). `github.action_ref` is "the ref of the action being
-    # executed" (GitHub's contexts reference), and GitHub says to read it through `env:` in a
-    # composite action, never in `run:`: it holds a release's tag (`v0.1.0`) when the Action is used
-    # at one, and a branch, a commit or nothing (`uses: ./`) when it is not. Only the exact shape
-    # of a release tag counts (`valid_tag` of `install.sh`), so a moving tag such as `v1` is no
-    # release: its version is empty and its images are read on main, as a development build reads
-    # them (as of 2026-11-30)
+    # executed" (GitHub's contexts reference), and `github.action_repository` the repository it
+    # comes from, both set by the runner from the same `uses:` (`ActionRunner.cs`); GitHub says to
+    # read them through `env:` in a composite action, never in `run:`. The ref holds a release's
+    # tag (`v0.1.0`), a commit's full hash, a branch, or nothing (`uses: ./`). Only this
+    # repository's releases count, as a fork's runs other code. A tag counts only in the exact
+    # shape of a release tag (`valid_tag` of `install.sh`), so a moving tag such as `v1` is no
+    # release; a full hash counts when a release tag names that commit, which the repository's tag
+    # list says, since the runner downloads the Action as an archive with no git history. Anything
+    # else has an empty version and its images read on main, as a development build reads them
+    # (as of 2026-12-07)
     - name: Read the release the Action is at
       id: release
       shell: bash
       env:
+        ACTION_REPOSITORY: ${{ github.action_repository }}
         ACTION_REF: ${{ github.action_ref }}
       run: |
         set -euo pipefail
-        # 1. The release: the tag and its version without the `v`, or neither when the ref is not
-        # a release's tag
         tag_shape='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$'
+        tag=
+        repository=$(printf '%s' "${ACTION_REPOSITORY:-}" | tr '[:upper:]' '[:lower:]')
+
+        # 1. A release's tag of this repository is that release
+        if [[ "$repository" == bfloo-crew/bfloo && "$ACTION_REF" =~ $tag_shape ]]; then
+          tag="$ACTION_REF"
+
+        # 2. A full hash of this repository's commit is the release whose tags name it: the final
+        # over a candidate on the same commit, then the highest version; none is a development
+        # build, and a list that could not be read is one too, with a warning that says why
+        elif [[ "$repository" == bfloo-crew/bfloo && "$ACTION_REF" =~ ^[0-9a-f]{40}$ ]]; then
+          if listed=$(GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 \
+            ls-remote --tags https://github.com/bfloo-crew/bfloo 2>/dev/null); then
+            best=
+            while read -r hash name; do
+              name="${name#refs/tags/}"
+              name="${name%^\{\}}"
+              if [[ "$hash" == "$ACTION_REF" && "$name" =~ $tag_shape ]]; then
+                final=1
+                if [[ -n "${BASH_REMATCH[4]}" ]]; then final=0; fi
+                key=$(printf '%d%010d%010d%010d%010d' "$final" "${BASH_REMATCH[1]}" \
+                  "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]#-rc.}")
+                if [[ "$key" > "$best" ]]; then
+                  best="$key"
+                  tag="$name"
+                fi
+              fi
+            done <<< "$listed"
+            if [[ -n "$tag" ]]; then echo "The commit $ACTION_REF is the release $tag."; fi
+          else
+            echo "::warning title=Bfloo::The tags of bfloo-crew/bfloo could not be listed, so which release the commit $ACTION_REF is cannot be told: the Bfloo CLI is built as a development build (0.0.0-dev)."
+          fi
+        fi
+
+        # 3. The ref the images are read at and the version the CLI is built as: the release's,
+        # or main and none
         ref=main
         version=
-        if [[ "$ACTION_REF" =~ $tag_shape ]]; then
-          ref="$ACTION_REF"
-          version="${ACTION_REF#v}"
+        if [[ -n "$tag" ]]; then
+          ref="$tag"
+          version="${tag#v}"
         fi
         echo "version=$version" >> "$GITHUB_OUTPUT"
 
-        # 2. The banner as the CLI writes it (`bannerMarkdown`), at that ref
+        # 4. The banner as the CLI writes it (`bannerMarkdown`), at that ref
         images="https://raw.githubusercontent.com/bfloo-crew/bfloo/$ref/assets/comment"
         echo "line=<picture><source media=\"(max-width: 1219px)\" srcset=\"$images/banner-not-run-narrow.svg\" width=\"280\" height=\"48\"><img src=\"$images/banner-not-run.svg\" width=\"720\" height=\"48\" alt=\"bfloo review could not run\"></picture>" >> "$GITHUB_OUTPUT"
 

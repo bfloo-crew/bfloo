@@ -60,7 +60,8 @@ Name the release you have tried, so that an update never reaches you by surprise
   ```
 
   A release's tag never moves once the release is published, so a pinned tag is as safe as a
-  commit. The full hash of a commit works too ([pinning the Action](github-action.md#pinning-the-action)).
+  commit. The full hash of the release's commit works too, and gives the same build as its tag
+  ([pinning the Action](github-action.md#pinning-the-action)).
   There is no `@v0` tag that follows the newest `0.x` release: a `0.x.0` release may change what
   `0.x` keeps, so you move to it by changing the tag yourself.
 
