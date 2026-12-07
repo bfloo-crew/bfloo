@@ -20,8 +20,12 @@ export default [
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
       'main.ts': ['program', 'commands', 'output'],
+      // `version/version.ts` for the build's version, which a command stamps into the record it
+      // makes (as of 2026-12-07); never `manual/folder.ts`, as a command's links to the manual
+      // are made by the areas it calls
       commands: [
         'program',
+        'version/version.ts',
         'project',
         'variables',
         'config',
@@ -39,11 +43,17 @@ export default [
       ],
       // What the texts of `bfloo review` and `bfloo gate` share, as commands never import each
       // other, and how a record's findings, changes and drift are shown: the words, the tree's
-      // parts, the marks and the comment's limits (as of 2026-11-23); `lib/git.ts` for a commit's short form, which the pull request comment (as of
-      // 2026-11-22) shows beside each side's name; `acceptance` for the file's path and the near
-      // misses a danger's row tells (as of 2026-11-23); `config` for the link to every config
-      // option (its constants.ts) and `project` for the config's file name (its constants.ts),
-      // which a gate's note of a key it did not follow names (as of 2026-11-27)
+      // parts, the marks and the comment's limits (as of 2026-11-23); `lib/git.ts` for a commit's
+      // short form, which the pull request comment (as of 2026-11-22) shows beside each side's
+      // name; `acceptance` for the file's path and the near misses a danger's row tells (as of
+      // 2026-11-23); `manual` for each link to the manual, `manualPage` at the record's own
+      // version, and `version` for the ref the comment's images are read at (as of 2026-12-07);
+      // `project` for the config's file name (its constants.ts), which a gate's note of a key it
+      // did not follow names (as of 2026-11-27). It leaves out `version/version.ts` and
+      // `manual/folder.ts`, so it cannot read the build's version itself; a constant another area
+      // builds from that version (`ACCEPTED_DANGERS_DOCS` of `acceptance`) it could still import,
+      // and the follows-the-record specs of the comment and the two commands' reports catch that
+      // (as of 2026-12-07)
       report: [
         'output',
         'review',
@@ -51,7 +61,8 @@ export default [
         'diff',
         'snapshot',
         'acceptance',
-        'config',
+        'manual',
+        'version',
         'project',
         'lib/git.ts'
       ],
@@ -61,13 +72,15 @@ export default [
       // `diff` and `findings` for the step both commands take after the replay, comparing the two
       // snapshots and judging the changes (`judge.ts`, as of 2026-11-23); `acceptance` also for
       // the entries it matches to those findings; `manual` for the link of the error a migrate
-      // command that made no tables ends with (as of 2026-11-23); `config` for the link to every
+      // command that made no tables ends with (as of 2026-11-23), made by `manualPage` of the
+      // build's version (`version/version.ts`, as of 2026-12-07); `config` for the link to every
       // config option (its constants.ts), which a refusal of a major the config chose ends with
       // (as of 2026-11-25); `review` for the record's types (`RecordRun`, `RecordImage`), which the
       // facts of how a run was made are given in (as of 2026-11-30)
       pipeline: [
         'program',
         'manual',
+        'version/version.ts',
         'config',
         'variables',
         'replay',
@@ -83,9 +96,19 @@ export default [
         'lib/utils'
       ],
       // `config` for `config/constants.ts`: the link to every option, which a config's problems
-      // end with (as of 2026-11-21); `manual` for the folder the help's `Manual` line links to
-      // (as of 2026-11-23)
-      program: ['project', 'config', 'manual', 'output', 'lib/utils'],
+      // end with (as of 2026-11-21); `manual` and `manual/folder.ts` for the manual's folder at
+      // this build's version, which the help's `Manual` line and each command's page link to (as
+      // of 2026-12-07); `version/version.ts` for the build's version, which `--version` and the
+      // crash report print
+      program: [
+        'project',
+        'config',
+        'manual',
+        'manual/folder.ts',
+        'version/version.ts',
+        'output',
+        'lib/utils'
+      ],
       snapshot: [],
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
@@ -94,25 +117,47 @@ export default [
       // and link each finding carries in it (as of 2026-11-23): it imports nothing that draws
       // text, `output`, `report` and `@bfloo/terminal` among them, so a program that only builds
       // and reads records (the delivery worker, later) may take it whole; `report` imports it.
-      // The version of bfloo is an input, as the version sits in `program`, not imported here;
-      // `manual` for `MANUAL_FOLDER`, the folder every link to the manual starts with
+      // The version of bfloo is an input, never imported here (`version/version.ts` is not on its
+      // row, nor `manual/folder.ts`): a record's links follow the record's own version (as of
+      // 2026-12-07); `manual` for `manualPage`, which makes each of them
       review: ['diff', 'findings', 'snapshot', 'manual'],
-      // The address every link to a page of the manual starts with, imported by the areas that
-      // name a page: it holds one constant and imports nothing (as of 2026-11-23)
-      manual: [],
+      // Where the manual's pages are and the address of each at a version (`manualPage`), imported
+      // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
+      manual: ['version'],
+      // The one file of `manual/` that reads the build's version: `MANUAL_FOLDER`, the folder at
+      // this build's own release, for what the CLI says about itself. Apart from `manual`, so
+      // that the areas that draw a record (`report`, `review`) cannot import it (as of 2026-12-07)
+      'manual/folder.ts': ['manual', 'version/version.ts'],
+      // The rule that tells a release from a development build and the ref each reads at
+      // (`releaseRef`, as of 2026-12-07): it imports nothing, and the areas that make a link to
+      // a version of the repository's files import it
+      version: [],
+      // The build's own version, `VERSION`: apart from `version`, so that only the areas that say
+      // what the CLI is of itself may read it, and what draws a record never does (as of
+      // 2026-12-07)
+      'version/version.ts': [],
       variables: ['config', 'project'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
-      // `manual` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
-      // 2026-11-23), and `output` for the problem list's shape; `snapshot` for the schemas no one
-      // lists (`OWN_SCHEMAS`, in its `constants.ts`), which the config refuses to name too (as of
-      // 2026-11-28)
-      config: ['manual', 'output', 'lib/yaml', 'lib/problems.ts', 'lib/utils', 'snapshot'],
+      // `manual` and `version/version.ts` for the link to the manual at this build's version
+      // (`manualPage`, as of 2026-12-07), and `output` for the problem list's shape; `snapshot` for
+      // the schemas no one lists (`OWN_SCHEMAS`, in its `constants.ts`), which the config refuses
+      // to name too (as of 2026-11-28)
+      config: [
+        'manual',
+        'version/version.ts',
+        'output',
+        'lib/yaml',
+        'lib/problems.ts',
+        'lib/utils',
+        'snapshot'
+      ],
       // The file of dangers a project accepts (as of 2026-11-23), read and checked as the config
       // is: `config` for the schema's helpers both files share (`strict`, `said`, the naming rule,
       // the schema's issues as problems) and for the name of the config's file in a message, which
       // `project` keeps; `findings` for the severity of a code that is no danger and for
-      // `DangerCode`, the dangers of the findings' table (as of 2026-11-23); `manual` for the link
-      // to the manual and `output` for the problem list's shape; `lib/git.ts` for the file at a
+      // `DangerCode`, the dangers of the findings' table (as of 2026-11-23); `manual` and
+      // `version/version.ts` for the link to the manual at this build's version (`manualPage`, as
+      // of 2026-12-07) and `output` for the problem list's shape; `lib/git.ts` for the file at a
       // commit; `review` for the types of an accepted danger in a record (`FileAcceptance`,
       // `MatchKind`: types only, the record's shape lives in `review`), which `accepting.ts` and
       // `match.ts` read (as of 2026-11-23)
@@ -122,6 +167,7 @@ export default [
         'review',
         'project',
         'manual',
+        'version/version.ts',
         'output',
         'lib/git.ts',
         'lib/yaml',

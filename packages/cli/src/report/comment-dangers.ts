@@ -3,8 +3,9 @@
 // the entries to copy into the file of accepted dangers, each under the number of its danger
 
 import type { Accepting } from '../acceptance/accepting.ts';
-import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { dangerKeysOf } from '../acceptance/finding-keys.ts';
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { manualPage } from '../manual/page.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { ReviewRecord } from '../review/types.ts';
 import { fileLines } from './accepting.ts';
@@ -27,8 +28,15 @@ function reviewerLines(record: ReviewRecord): string[] {
 
 // The next step of a failed review, in one line: fix the dangers that block, or accept them by
 // adding the entries to the file (creating the file with them when the head commit holds none),
-// with the link to how to accept a danger; with no entries to name, only to fix them
-function nextLine(blocking: number, file: string, newFile: boolean, hasEntries: boolean): string {
+// with the link to how to accept a danger, in the manual of the record's own version (as of
+// 2026-12-07); with no entries to name, only to fix them
+function nextLine(
+  blocking: number,
+  file: string,
+  newFile: boolean,
+  hasEntries: boolean,
+  version: string
+): string {
   // 1. The words for one danger or for several
   const one = blocking === 1;
   const fix = `fix the ${one ? 'danger' : 'dangers'}`;
@@ -39,7 +47,7 @@ function nextLine(blocking: number, file: string, newFile: boolean, hasEntries: 
   const how = newFile
     ? `by creating ${inlineCode(file)} with ${entries}`
     : `by adding ${entries} to ${inlineCode(file)}`;
-  return `**Next:** ${fix}, or accept ${one ? 'it' : 'them'} ${how} ([how to accept a danger](${ACCEPTED_DANGERS_DOCS})).`;
+  return `**Next:** ${fix}, or accept ${one ? 'it' : 'them'} ${how} ([how to accept a danger](${manualPage(version, MANUAL_PAGES.acceptedDangers)})).`;
 }
 
 // The entries `Accepting.entries` holds, one block of lines for each entry: a list item starts at
@@ -164,7 +172,10 @@ export function afterDangersLines(
   // 3. The next step, and the entries to copy folded under it when there are any
   const hasEntries = accepting.entries.length > 0;
   const blocking = record.counts.danger - record.counts.accepted;
-  const next = [nextLine(blocking, accepting.file, accepting.newFile, hasEntries), ''];
+  const next = [
+    nextLine(blocking, accepting.file, accepting.newFile, hasEntries, record.bflooVersion),
+    ''
+  ];
   if (!hasEntries) return [...approver, ...next];
   return [
     ...approver,

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { plain } from '@bfloo/words';
 
-import { MANUAL_FOLDER } from '../manual/constants.ts';
+import { MANUAL_FOLDER } from '../manual/folder.ts';
 import { render } from '../output/terminal.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';

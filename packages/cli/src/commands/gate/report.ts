@@ -145,9 +145,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
       ])
     );
   } else if (refused > 0) {
-    next.push(...acceptingAdvice('gate', refused, accepting));
+    next.push(...acceptingAdvice('gate', refused, accepting, record.bflooVersion));
   }
-  return [...next, ...(record.findings.length > 0 ? [findingsLink()] : [])];
+  return [...next, ...(record.findings.length > 0 ? [findingsLink(record.bflooVersion)] : [])];
 }
 
 /**
@@ -237,7 +237,7 @@ export function renderGate(
   return assembled(verdict, [
     direction(record, headName),
     schemasLines(record.schemas),
-    schemaTypoLines(record.schemas.notFound),
+    schemaTypoLines(record.schemas.notFound, record.bflooVersion),
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),
@@ -249,9 +249,13 @@ export function renderGate(
       record.engineVersion,
       record.submodules,
       gateReferencesLines(record.references),
+      record.bflooVersion,
       {
         ...notes,
-        after: [...(note === undefined ? [] : [gateMajorNoteLine(note)]), ...(notes.after ?? [])]
+        after: [
+          ...(note === undefined ? [] : [gateMajorNoteLine(note, record.bflooVersion)]),
+          ...(notes.after ?? [])
+        ]
       }
     )
   ]);

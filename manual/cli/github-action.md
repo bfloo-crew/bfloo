@@ -318,9 +318,9 @@ drops a column:
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped)
 
-**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md)).
 
 <details>
 <summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
@@ -448,7 +448,7 @@ the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) show
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped)
    - Accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the archive first.”
 
 **This pull request accepts 1 danger.** Approve it only if each reason holds.

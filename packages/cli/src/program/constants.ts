@@ -1,12 +1,6 @@
-// What the help of `bfloo` itself says, and where the manual is: the settings of `help.ts`
+// What the help of `bfloo` itself says: the settings of `help.ts`
 
 import type { ExitCodeMeaning } from './types.ts';
-
-/**
- * The page of the manual that opens it, the one `bfloo --help` links (in `MANUAL_FOLDER`, as a
- * command's help links its own page, `review.md` for `bfloo review`).
- */
-export const MANUAL_INDEX = 'README.md';
 
 /**
  * What `bfloo` is, in one line after `bfloo:` at the top of its help: the manual's opening

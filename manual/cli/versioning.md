@@ -64,6 +64,20 @@ Name the release you have tried, so that an update never reaches you by surprise
   There is no `@v0` tag that follows the newest `0.x` release: a `0.x.0` release may change what
   `0.x` keeps, so you move to it by changing the tag yourself.
 
+## Which manual your CLI links to
+
+A release of the CLI links the manual at its own tag, so the pages you open are the ones that match
+the CLI that printed the link. This holds for every link the CLI gives: the help, the errors about
+your config, the link of each finding in the terminal, in the pull request comment and in the
+JSON record's `docs` field.
+
+The config that `bfloo init` writes opens with a link to the config page. The CLI never rewrites
+your file, so that link stays at the release that wrote the config, and the page it opens shows the
+options that release knew. When a later release refuses a key, its own message links the page of
+that later release.
+
+A CLI built from source links the manual on the `main` branch, which holds the newest pages.
+
 ## Release candidates
 
 Before a `0.x.0` release there may be release candidates, such as `v0.2.0-rc.1`. They are marked

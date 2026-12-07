@@ -20,7 +20,7 @@ import {
   tempFolder
 } from '@bfloo/test-harness';
 
-import { MANUAL_FOLDER } from '../../manual/constants.ts';
+import { MANUAL_FOLDER } from '../../manual/folder.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { SOUND } from '../../test/config.fixtures.ts';

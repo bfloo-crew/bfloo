@@ -22,7 +22,8 @@ and the item leaves this list.
 - The manual as a website, from these same files. The pages keep to the portable subset for this
   (plain CommonMark and tables, relative links, no HTML, notes as `> **Note:**`).
 - An index for agents (`llms.txt`) on the website.
-- The links the CLI prints (`CONFIG_DOCS`, `FINDINGS_DOCS`) moved to the website's addresses.
+- The links the CLI prints moved to the website's addresses: every link is made by `manualPage`
+  (and the folder by `manualFolder`) of `manual/page.ts`, so moving them is a change there.
 
 ## Findings (`findings.md`)
 

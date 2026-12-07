@@ -87,6 +87,21 @@ describe('the compiled bfloo', () => {
     expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.1.0-rc.1\n', stderr: '' });
     // Only the binary: the compile's full copy, a dotfile, is gone from its folder
     expect(readdirSync(join(folder, 'out'))).toEqual(['bfloo']);
+
+    // The same binary links the manual at its own tag: in its help, and in the header of the
+    // config a dry run of `init` would write, in a project folder made as the init specs make one
+    const help = await runProcess([built, '--help'], { cwd: folder });
+    const dry = await runProcess([built, 'init', '--dry-run'], {
+      cwd: initRepo(),
+      env: gitEnvironment()
+    });
+
+    expect(help.stdout).toContain(
+      'Manual       https://github.com/bfloo-crew/bfloo/blob/v0.1.0-rc.1/manual/cli/README.md\n'
+    );
+    expect(dry.stdout).toContain(
+      '# Every option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0-rc.1/manual/cli/config.md\n'
+    );
   }, 150_000);
 
   // Both flags end to end with no download: this machine's own target, on the Bun that runs the
@@ -247,6 +262,11 @@ describe('the compiled bfloo', () => {
       stdout: `✓ bfloo/config.yaml is fine\n\n${HELP}`,
       stderr: ''
     });
+    // The development build links the manual on main, written out here and not from the build's
+    // own constant
+    expect(run.stdout).toContain(
+      'Manual       https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/README.md\n'
+    );
   });
 
   test("shows its config's problems when run with nothing inside a project", async () => {

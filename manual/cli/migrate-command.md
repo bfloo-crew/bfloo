@@ -178,7 +178,7 @@ is the deployed commit.
   ended     exit code 0 at both
 
   Next: check that the command runs your migrations on the database in DATABASE_URL.
-  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md
+  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/migrate-command.md
 ```
 
 `bfloo gate` says the same, as `bfloo gate could not be made`, after it reads your target. The
@@ -199,7 +199,7 @@ table:
   made      schema drizzle, which the config does not list
 
   Next: the command ran, but made nothing in the schemas the config lists (public). Check that it found your migrations. If they make things in drizzle, list it under schemas in bfloo/config.yaml.
-  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md
+  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/migrate-command.md
 ```
 
 Several such schemas are listed in the `made` line, and the next step names them all. If your
@@ -268,7 +268,7 @@ then stops with exit code 4:
   │ Error: could not find migrations directory `./db/migrations`
 
   Next: run the command in a clean checkout of main to see why. If these are your first migrations, main has none to run yet.
-  See what to do when the base has no migrations yet: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet
+  See what to do when the base has no migrations yet: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet
 ```
 
 The sentence about first migrations and the link to this section are shown when three things are

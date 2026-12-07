@@ -5,8 +5,8 @@
 import type { Outcome } from '../../output/types.ts';
 import type { Refused } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
-import { VERSION } from '../../program/version.ts';
 import { notRunComment } from '../../report/comment-not-run.ts';
+import { VERSION } from '../../version/version.ts';
 import type { ReviewOptions } from './options.ts';
 
 /**

@@ -44,8 +44,10 @@ src/
 │                    database, a snapshot read after each
 ├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, made again, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
-├── manual/          where the user manual is (as of 2026-11-23): the one address every link to a
-│                    page of it starts with
+├── manual/          where the user manual is (as of 2026-12-07): the address of a page of it at the
+│                    ref of a version, and the folder at this build's own version
+├── version/         the build's own version, and the git ref a version reads the repository's
+│                    files at (as of 2026-12-07)
 ├── review/          what a record and its JSON are built from (as of 2026-11-23): a run's record
 │                    (changes, findings, outcome), the gate's record (drift, what was accepted,
 │                    blocked or passed), the sentence and the link each finding carries in it; it
@@ -79,8 +81,8 @@ src/
 └── test/            Test only: fixtures shared across folders
 ```
 
-The user manual is not in this tree (`src/manual/` holds only the address its links start with): it
-is the folder `manual/` at the root of the repository,
+The user manual is not in this tree (`src/manual/` holds only where it is and the address of its
+pages): it is the folder `manual/` at the root of the repository,
 Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
 `manual/cli/`, among them `manual/cli/findings.md`, one section and one line of its contents for
 each finding code, which `review/findings-docs.unit.spec.ts` holds true to the code. More specs in
@@ -92,10 +94,15 @@ as of 2026-11-23; `config/schema/databases-docs.unit.spec.ts`, with its
 `databases-docs.fixtures.ts`: the keys `config.md`'s Databases section lists, against the keys a
 database takes, as of 2026-11-25; `pipeline/first-migrations-docs.unit.spec.ts`: the link a failed
 command's error gives for a base with no migrations yet, against a heading of
-`migrate-command.md`, as of 2026-12-04), and `packages/verify`
-holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
-`manual.integration.spec.ts`: each
-relative link leads to a file, each anchor to a heading, one H1 a page, no dated note;
+`migrate-command.md`, as of 2026-12-04; `manual/links-docs.unit.spec.ts`: every link the CLI can
+give, each page of `MANUAL_PAGES`, each command's page, each finding code's section and the
+first-migrations section, against the files and headings of the manual at this commit, since a
+release links its own tag, where a page missing stays missing, as of 2026-12-07; the last two read
+a page's anchors with `test/manual.fixtures.ts`), and `packages/verify` holds every page to the
+rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integration.spec.ts`: each
+relative link leads to a file, each anchor to a heading, one H1 a page, no dated note, no address
+of the manual on `main` in any of GitHub's forms, and each address of the manual at a release's
+tag to a page and a heading that exist, code blocks included, as of 2026-12-07;
 `install-docs.integration.spec.ts` runs the install page's two checksum commands, read from its
 code blocks, against a made-up release, and holds its `brew` commands to the tap and the formula
 the release writes; `migrate-guard-docs.integration.spec.ts` runs the guard
@@ -247,9 +254,9 @@ this list: a change that adds, moves or removes a file updates it.
   or to a switch, an argument no option takes, the options `review` and `gate` need, an `--env` or
   `--db` the config lacks, `init`'s names and `--dir`), `wrong-call.ts` (what a wrong call ends
   with: an error block for each problem, the next step once, or `--json` problems), `run.ts` (a
-  call answered, through `parse.ts`, `help.ts` and `version.ts`), `constants.ts` (what
-  `bfloo --help` says of `bfloo` itself, and where the manual's pages are), `help.ts` (the help of
-  `bfloo` and of each command, from their declared summary, options, examples and exit codes: a
+  call answered, through `parse.ts` and `help.ts`), `constants.ts` (what `bfloo --help` says of
+  `bfloo` itself), `help.ts` (the help of `bfloo` and of each command, from their declared
+  summary, options, examples and exit codes: a
   first line (each summary in one lowercase imperative voice, as in `bfloo review: replay ...`),
   `Usage` with the required options spelled out, `Required` and `Options` as two columns (a
   description wraps under its own column on a
@@ -546,8 +553,10 @@ this list: a change that adds, moves or removes a file updates it.
   fence; and the hint of changes not committed, `uncommittedNote`),
   `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
   2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
-  tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
-  from, the references not checked, the tables left out, what was checked and what was not, the
+  tells each finding; this one and `accepted-dangers-link.ts`, `accepting.ts`, `comment-dangers.ts`,
+  `config-notes.ts` and `footer.ts` take the `version` of the record and link the manual of that
+  version through `manualPage`, never the build's own, as of 2026-12-07), `footer.ts` (which
+  PostgreSQL the replay ran on and where its major came from, the references not checked, the tables left out, what was checked and what was not, the
   files written and a gate's note, in groups a blank line apart with no title, dim but the
   references' tree, as of 2026-11-28; `FooterNotes`, what the command adds: the major's `source`,
   as of 2026-11-25, and, as of 2026-11-28, the `image` the config gave, said after the version, and
@@ -588,8 +597,9 @@ this list: a change that adds, moves or removes a file updates it.
   change type and the comparison; with `COMMENT_BANNERS`, the two files of each verdict,
   `COMMENT_GROUPS`, the word and the icon of each group, and `COMMENT_GROUP_ORDER`), and
   `comment-image-url.ts` (`commentImageUrl`, the address an image is read from: GitHub's raw
-  address at the tag of the CLI's own release, `v<version>`, so a comment an old release wrote
-  never changes when the images do, and on `main` for a development build),
+  address at the ref `releaseRef` of `version` gives for the record's `bflooVersion`, as of
+  2026-12-07: the tag of the release that made the record, `v<version>`, so a comment an old
+  release wrote never changes when the images do, and `main` for a development build),
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -666,11 +676,27 @@ this list: a change that adds, moves or removes a file updates it.
   import `output`, `review`, `findings`, `diff`, `snapshot` and `lib/git.ts` (a commit's short
   form): the rows are told in its own parts and in `review`'s record and sentences, and drawn with
   `output`'s pieces, or written as Markdown.
-- **`manual`** (as of 2026-11-23): `constants.ts`, `MANUAL_FOLDER`, the folder of the user manual
-  on GitHub with its closing slash, which every link to a page of `manual/cli/` is made from
-  (`CONFIG_DOCS`, `ACCEPTED_DANGERS_DOCS`, `FINDINGS_DOCS`, the help's `Manual` line). It is an
-  area of its own, importing nothing, so `review`, whose record carries a link to the findings
-  page, need not import `output`, which draws text.
+- **`manual`** (as of 2026-12-07): `constants.ts` (`BLOB_ADDRESS`, the repository's files on
+  GitHub without a ref, `MANUAL_PATH`, the manual's folder from the repository's root, and
+  `MANUAL_PAGES`, the file name of each page the CLI links to), `page.ts` (`manualFolder` and
+  `manualPage`, the address of the folder and of a page, with an anchor if asked, at the ref of a
+  version: the one place a link to the manual is made, so moving the links to the website's
+  addresses is a change there) and `folder.ts` (`MANUAL_FOLDER`, the folder at this build's own
+  `VERSION`, which the help's `Manual` lines are made from; `CONFIG_DOCS`, `ACCEPTED_DANGERS_DOCS`
+  and the pipeline's links are made by `manualPage` at that `VERSION`). A link in a record or in
+  what shows one is made by `manualPage` at the record's own `bflooVersion`, so an old record
+  keeps opening the manual of the release that wrote it; `folder.ts` is apart from the rest of
+  the area so that `report` and `review` cannot import it (the table below). The area imports
+  only `version`, so `review`, whose record carries a link to the findings page, need not import
+  `output`, which draws text.
+- **`version`** (as of 2026-12-07): `version.ts` (`VERSION`, the version `bfloo --version` prints
+  and the records and the crash report carry: what a release build stamped as `BFLOO_VERSION`,
+  or `0.0.0-dev`), `constants.ts` (`DEV_REF`, `main`, the ref a development build reads from, and
+  `DEV_VERSION_SUFFIX`, `-dev`, which marks a development build's version) and `release-ref.ts`
+  (`releaseRef`, the one rule that tells a release from a development build: `main` for a
+  version ending in exactly `-dev`, else the tag `v<version>`, which the manual's links and the
+  comment's images are both read at). `version.ts` is listed apart from the area in the table
+  below, so only the areas that say what the CLI is of itself can read the build's version.
 - **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
   what it is, a label, a link or a layout mark, and the outcome), `constants.ts` (how much is
   shown, the list of exit codes `ExitCode` is made from, the codes signals give, the exit code of a
@@ -1022,10 +1048,11 @@ this list: a change that adds, moves or removes a file updates it.
   2026-11-23: it draws no text, imports no `output`, `report` or `@bfloo/terminal`, so a program
   that only builds and reads records, such as the delivery worker later, can take it whole), in
   the order the work flows: `constants.ts` (the record's format version, the severities that fail
-  the check, the longest definition a sentence shows, `FINDINGS_DOCS`, the findings page's URL,
-  the phases the SQL of the changes runs in and the line a change that cannot be written gets),
+  the check, the longest definition a sentence shows, the phases the SQL of the changes runs in
+  and the line a change that cannot be written gets),
   `finding-docs.ts` (`findingDocs`: a finding's
-  link, the page and its code as the anchor), `types.ts` (the review record as
+  link, the findings page of the manual at the version that made the record, as of 2026-12-07,
+  and the finding's code as the anchor), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the database checked, the
   changes, the findings, each with its `sentence` and `docs` and how it was accepted, or `null`
   (`RecordFinding`; `AcceptedWay`), what
@@ -1169,32 +1196,35 @@ is at`, which also outputs the tag's version, empty for any other ref: the build
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area              | May import                                                                                                                                    | Runtime modules                                                                                                                  |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/utils`       | nothing                                                                                                                                       |                                                                                                                                  |
-| `lib/problems.ts` | nothing                                                                                                                                       |                                                                                                                                  |
-| `lib/yaml`        | lib/problems.ts, lib/utils                                                                                                                    | `@bfloo/words`, `yaml`                                                                                                           |
-| `lib/git.ts`      | nothing                                                                                                                                       | `@bfloo/error-code`, `node:child_process`, `node:path`                                                                           |
-| `lib/command.ts`  | nothing                                                                                                                                       | `node:child_process`, `node:process`                                                                                             |
-| `lib/docker.ts`   | nothing                                                                                                                                       | `node:child_process`                                                                                                             |
-| `lib/process.ts`  | nothing                                                                                                                                       | `node:process`                                                                                                                   |
-| `lib/worktree.ts` | lib/git.ts, lib/process.ts                                                                                                                    | `node:fs`, `node:os`, `node:path`, `node:process`                                                                                |
-| `output`          | lib/problems.ts                                                                                                                               | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
-| `manual`          | nothing                                                                                                                                       |                                                                                                                                  |
-| `config`          | manual, output, lib/yaml, lib/problems.ts, lib/utils, snapshot                                                                                | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
-| `acceptance`      | config, findings, review, project, manual, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                           | `@bfloo/words`, `zod`                                                                                                            |
-| `project`         | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                                | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
-| `variables`       | config, project                                                                                                                               | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
-| `snapshot`        | nothing                                                                                                                                       | `@bfloo/database`, `@bfloo/words`                                                                                                |
-| `replay`          | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                                         | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`                                                                             |
-| `diff`            | snapshot                                                                                                                                      |                                                                                                                                  |
-| `findings`        | diff                                                                                                                                          |                                                                                                                                  |
-| `review`          | diff, findings, snapshot, manual                                                                                                              |                                                                                                                                  |
-| `report`          | output, review, findings, diff, snapshot, acceptance, lib/git.ts                                                                              | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
-| `program`         | project, config, manual, output, lib/utils                                                                                                    | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
-| `pipeline`        | program, manual, variables, replay, diff, findings, review, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/process.ts, lib/utils | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
-| `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils                | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
-| `main.ts`         | program, commands, output                                                                                                                     | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                                     |
+| Area                 | May import                                                                                                                                                        | Runtime modules                                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/utils`          | nothing                                                                                                                                                           |                                                                                                                                  |
+| `lib/problems.ts`    | nothing                                                                                                                                                           |                                                                                                                                  |
+| `lib/yaml`           | lib/problems.ts, lib/utils                                                                                                                                        | `@bfloo/words`, `yaml`                                                                                                           |
+| `lib/git.ts`         | nothing                                                                                                                                                           | `@bfloo/error-code`, `node:child_process`, `node:path`                                                                           |
+| `lib/command.ts`     | nothing                                                                                                                                                           | `node:child_process`, `node:process`                                                                                             |
+| `lib/docker.ts`      | nothing                                                                                                                                                           | `node:child_process`                                                                                                             |
+| `lib/process.ts`     | nothing                                                                                                                                                           | `node:process`                                                                                                                   |
+| `lib/worktree.ts`    | lib/git.ts, lib/process.ts                                                                                                                                        | `node:fs`, `node:os`, `node:path`, `node:process`                                                                                |
+| `output`             | lib/problems.ts                                                                                                                                                   | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
+| `version`            | nothing                                                                                                                                                           |                                                                                                                                  |
+| `version/version.ts` | nothing                                                                                                                                                           |                                                                                                                                  |
+| `manual`             | version                                                                                                                                                           |                                                                                                                                  |
+| `manual/folder.ts`   | manual, version/version.ts                                                                                                                                        |                                                                                                                                  |
+| `config`             | manual, version/version.ts, output, lib/yaml, lib/problems.ts, lib/utils, snapshot                                                                                | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
+| `acceptance`         | config, findings, review, project, manual, version/version.ts, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                           | `@bfloo/words`, `zod`                                                                                                            |
+| `project`            | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                                                    | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
+| `variables`          | config, project                                                                                                                                                   | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
+| `snapshot`           | nothing                                                                                                                                                           | `@bfloo/database`, `@bfloo/words`                                                                                                |
+| `replay`             | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                                                             | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`                                                                             |
+| `diff`               | snapshot                                                                                                                                                          |                                                                                                                                  |
+| `findings`           | diff                                                                                                                                                              |                                                                                                                                  |
+| `review`             | diff, findings, snapshot, manual                                                                                                                                  |                                                                                                                                  |
+| `report`             | output, review, findings, diff, snapshot, acceptance, manual, version, project, lib/git.ts                                                                        | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
+| `program`            | project, config, manual, manual/folder.ts, version/version.ts, output, lib/utils                                                                                  | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
+| `pipeline`           | program, manual, version/version.ts, variables, replay, diff, findings, review, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/process.ts, lib/utils | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
+| `commands`           | program, version/version.ts, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils                | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
+| `main.ts`            | program, commands, output                                                                                                                                         | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                                     |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
   width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A
@@ -1246,7 +1276,9 @@ keeps to the areas, but is free of the modules column.
 | Where the config is found, read, and checked    | `project/find.ts`, `project/load.ts`, then `config/read.ts`    |
 | A config message                                | beside its rule: `config/schema/`, or `config/rules/`          |
 | How many problems are shown                     | `output/constants.ts`                                          |
-| The folder of the manual                        | `manual/constants.ts` (`MANUAL_FOLDER`)                        |
+| The address of a manual page, at a version      | `manual/page.ts` (`manualPage`, `manualFolder`)                |
+| The manual's folder at this build's version     | `manual/folder.ts` (`MANUAL_FOLDER`)                           |
+| The version, and the ref a version reads at     | `version/version.ts` (`VERSION`), `version/release-ref.ts`     |
 | What an exit code means                         | `output/types.ts`                                              |
 | The exit code of a review or gate not made      | `output/constants.ts` (`COULD_NOT_BE_MADE`)                    |
 | What a command is                               | `program/types.ts`                                             |
@@ -1266,9 +1298,13 @@ it treats one way) lives in its `constants.ts`, from the first one. Three kinds 
 they are used instead: a lookup table that is part of how one function works (the YAML refusals,
 the failure words by code, the parameters an address may hold), a fact of a format (the byte-order
 mark, TCP's 65535), and a message, which sits beside its rule. What PostgreSQL and libpq define is
-in `@bfloo/database`'s `lib/postgres.ts`. `program/version.ts` holds the version alone, as the
+in `@bfloo/database`'s `lib/postgres.ts`. `version/version.ts` holds the version alone, as the
 seam a release build stamps: `VERSION` is `BFLOO_VERSION` when `bun build --define` replaced it,
-and `0.0.0-dev` when it did not (as of 2026-11-30).
+and `0.0.0-dev` when it did not (as of 2026-11-30). What a version reads the repository's files at
+(the manual's pages, the comment's images) is `releaseRef` of `version/release-ref.ts`: the tag
+`v<version>` for a release, `main` for a version ending in `-dev`; a link made for a record is
+made at the record's own `bflooVersion`, never at `VERSION`, which only what the CLI says of
+itself reads.
 
 **The build script.** `packages/cli/scripts/build.ts` compiles the binary, and takes
 `--version <x.y.z>` (or `x.y.z-rc.N`), the version stamped as `BFLOO_VERSION`, `--outfile

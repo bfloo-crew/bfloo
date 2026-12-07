@@ -162,6 +162,75 @@ describe('manualProblems', () => {
     ]);
   });
 
+  test('refuses the manual on main, in prose and in a code block, and passes the relative link', () => {
+    const main = 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md';
+
+    expect(
+      problemsOf({
+        'manual/cli/a.md': `# A\n\nSee ${main}.\n\n\`\`\`text\nOpen ${main}\n\`\`\`\n\n[B](b.md)\n`,
+        'manual/cli/b.md': '# B\n'
+      })
+    ).toEqual([
+      "manual/cli/a.md:3 links the manual on main: the manual's examples show a release's link (blob/v0.1.0/), and its pages link each other by relative links",
+      "manual/cli/a.md:6 links the manual on main: the manual's examples show a release's link (blob/v0.1.0/), and its pages link each other by relative links"
+    ]);
+  });
+
+  test('refuses the manual on main in its other forms: the folder, a tree and a raw address', () => {
+    const onMain = (line: number): string =>
+      `manual/cli/a.md:${line} links the manual on main: the manual's examples show a release's link (blob/v0.1.0/), and its pages link each other by relative links`;
+
+    expect(
+      problemsOf({
+        'manual/cli/a.md':
+          '# A\n\n```text\n' +
+          'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli\n' +
+          'https://github.com/bfloo-crew/bfloo/tree/main/manual/cli/\n' +
+          'https://raw.githubusercontent.com/bfloo-crew/bfloo/refs/heads/main/manual/cli/b.md\n' +
+          'https://github.com/bfloo-crew/bfloo/blob/main/manual/client.md\n```\n',
+        'manual/cli/b.md': '# B\n'
+      })
+    ).toEqual([onMain(4), onMain(5), onMain(6)]);
+  });
+
+  test('passes a release address whose anchor has a letter outside ASCII', () => {
+    expect(
+      problemsOf({
+        'manual/cli/a.md':
+          '# A\n\nhttps://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/b.md#café-noir\n',
+        'manual/cli/b.md': '# B\n\n## Café noir\n'
+      })
+    ).toEqual([]);
+  });
+
+  test('passes a release address of a page and an anchor that exist, a candidate and a changelog', () => {
+    const tag = 'https://github.com/bfloo-crew/bfloo/blob';
+
+    expect(
+      problemsOf({
+        'manual/cli/a.md':
+          '# A\n\n```text\n' +
+          `${tag}/v0.1.0/manual/cli/b.md\n${tag}/v0.1.0-rc.1/manual/cli/b.md#exit-codes\n` +
+          `${tag}/main/CHANGELOG.md\n\`\`\`\n`,
+        'manual/cli/b.md': '# B\n\n## Exit codes\n'
+      })
+    ).toEqual([]);
+  });
+
+  test('refuses a release address of a page or an anchor that does not exist', () => {
+    const tag = 'https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli';
+
+    expect(
+      problemsOf({
+        'manual/cli/a.md': `# A\n\n\`\`\`text\n${tag}/missing.md\n${tag}/b.md#nowhere\n\`\`\`\n`,
+        'manual/cli/b.md': '# B\n'
+      })
+    ).toEqual([
+      `manual/cli/a.md:4 links to ${tag}/missing.md, and there is no such page`,
+      `manual/cli/a.md:5 links to ${tag}/b.md#nowhere, and manual/cli/b.md has no heading with the anchor #nowhere`
+    ]);
+  });
+
   test('holds a page that is not the manual own to the link rules only', () => {
     expect(
       manualProblems(

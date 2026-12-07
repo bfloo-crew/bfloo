@@ -19,7 +19,6 @@ import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
-import { FINDINGS_DOCS } from '../../review/constants.ts';
 import {
   at,
   CHANGES,
@@ -32,6 +31,7 @@ import {
   revision
 } from '../../review/review.fixtures.ts';
 import type { RecordReference } from '../../review/types.ts';
+import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // The direction lines every review of the fixtures' record shows, and under them, after a blank
@@ -1345,5 +1345,41 @@ describe('exitCodeOf', () => {
 
   test('is unmoved by a finding the tree shows under an enum type', () => {
     expect(exitCodeOf(recordOf({ findings: [foundEnum('enum-label-removed', 'danger')] }))).toBe(1);
+  });
+});
+
+describe('renderReview: the links follow the record’s version', () => {
+  test('writes every manual address at the tag of the record, none on main', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingFor(findings, [entryFor('column-dropped')]);
+    const record = recordOf({
+      version: '0.1.0',
+      findings,
+      accepted,
+      schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] }
+    });
+
+    const text = render(
+      renderReview(record, {}, undefined, accepting, {
+        imageNotUsed: {
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        }
+      }),
+      0
+    );
+    const addresses = text.match(
+      /github\.com\/bfloo-crew\/bfloo\/blob\/[^/\s)]+\/manual\/cli\/\S+/g
+    );
+
+    // The review reaches each link it can give: the findings, accepting a danger, the typo and the
+    // note of an image not used, so a report that draws none cannot pass
+    expect(addresses?.length).toBe(4);
+    expect(text).toContain('/v0.1.0/manual/cli/findings.md');
+    expect(text).toContain('/v0.1.0/manual/cli/accepted-dangers.md');
+    expect(text).toContain('/v0.1.0/manual/cli/config.md');
+    expect(addresses?.filter((address) => !address.includes('/blob/v0.1.0/'))).toEqual([]);
+    expect(text).not.toContain('/blob/main/');
   });
 });

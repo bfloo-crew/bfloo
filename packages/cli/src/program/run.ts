@@ -13,11 +13,11 @@ import { nextStep } from '../output/next-step.ts';
 import { mark } from '../output/spans.ts';
 import type { Outcome } from '../output/types.ts';
 import { loadConfig } from '../project/load.ts';
+import { VERSION } from '../version/version.ts';
 import { commandHelp, help } from './help.ts';
 import { commandOptions, formatAsked, formatOf, GLOBAL_OPTIONS } from './options.ts';
 import { parse } from './parse.ts';
 import type { Command, Context } from './types.ts';
-import { VERSION } from './version.ts';
 import { NO_PROJECT, withoutConfig } from './without-config.ts';
 import { wrongCall } from './wrong-call.ts';
 

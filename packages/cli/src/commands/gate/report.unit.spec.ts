@@ -12,7 +12,6 @@ import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { render } from '../../output/terminal.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
-import { FINDINGS_DOCS } from '../../review/constants.ts';
 import {
   at,
   CHANGES,
@@ -24,6 +23,7 @@ import {
   indexOf,
   revision
 } from '../../review/review.fixtures.ts';
+import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
 import { SHOWN_DRIFT } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 
@@ -1426,5 +1426,51 @@ describe('exitCodeOf', () => {
         })
       )
     ).toBe(1);
+  });
+});
+
+describe('renderGate: the links follow the record’s version', () => {
+  test('writes every manual address at the tag of the record, none on main', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entryFor('column-dropped')], earlier: [], path: FILE, shown: FILE },
+      findings
+    });
+    const record = gateRecordWith({
+      version: '0.1.0',
+      findings,
+      accepted,
+      schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] }
+    });
+
+    const text = render(
+      renderGate(
+        record,
+        undefined,
+        undefined,
+        accepting,
+        { configured: 17, running: 16, database: 'main', environment: 'production' },
+        {
+          imageNotUsed: {
+            image: 'supabase/postgres:17.12.0.002',
+            databases: ['main'],
+            variable: 'BFLOO_REPLAY_DATABASE_URL'
+          }
+        }
+      ),
+      0
+    );
+    const addresses = text.match(
+      /github\.com\/bfloo-crew\/bfloo\/blob\/[^/\s)]+\/manual\/cli\/\S+/g
+    );
+
+    // The gate reaches each link it can give: the findings, accepting a danger, the typo, the
+    // major's note and the note of an image not used, so a report that draws none cannot pass
+    expect(addresses?.length).toBe(5);
+    expect(text).toContain('/v0.1.0/manual/cli/findings.md');
+    expect(text).toContain('/v0.1.0/manual/cli/accepted-dangers.md');
+    expect(text).toContain('/v0.1.0/manual/cli/config.md');
+    expect(addresses?.filter((address) => !address.includes('/blob/v0.1.0/'))).toEqual([]);
+    expect(text).not.toContain('/blob/main/');
   });
 });

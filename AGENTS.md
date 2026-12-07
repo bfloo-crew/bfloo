@@ -175,7 +175,10 @@ notes are made from).
   (`review/findings-docs.unit.spec.ts`), what a snapshot reads and does not read against the
   snapshot's two lists (`report/scope-docs.unit.spec.ts`), the config page's Databases section
   against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
-  page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`), and the
+  page's links, anchors and headings, and its addresses of the manual (none on `main`, each at a
+  release's tag to a page and heading that exist; `packages/verify`, `manual.integration.spec.ts`),
+  every link the CLI can give against the manual's files and headings
+  (`manual/links-docs.unit.spec.ts`), and the
   install page's hand-check commands run against a made-up release
   (`packages/verify`, `install-docs.integration.spec.ts`), the guard for a base with no migrations
   yet, run as written (`packages/verify`, `migrate-guard-docs.integration.spec.ts`), the link of
@@ -246,7 +249,7 @@ notes are made from).
   The CLI's binary test holds both halves. The script also removes the full copy of the binary
   each compile leaves behind, wherever the binary goes (oven-sh/bun#14020, open as of
   2026-10-16). It takes `--version <x.y.z>` (or `x.y.z-rc.N`), which stamps a release's version
-  into the binary (`BFLOO_VERSION`, read in `program/version.ts`; a build without it prints
+  into the binary (`BFLOO_VERSION`, read in `version/version.ts`; a build without it prints
   `0.0.0-dev`), `--outfile <path>`, where the binary is written in place of `dist/bfloo`, and for
   another platform `--target <bun-os-arch>` with `--compile-executable-path <path>`, the pinned Bun
   executable it is built on (an executable is never given without a target, and a release gives

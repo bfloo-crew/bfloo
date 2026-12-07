@@ -21,7 +21,7 @@ import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
 import { CONFIG_DOCS, CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import type { Problem } from '../lib/problems.ts';
-import { MANUAL_FOLDER } from '../manual/constants.ts';
+import { MANUAL_FOLDER } from '../manual/folder.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { refusal } from '../pipeline/refusal.ts';
 import { noTablesProblem, replayProblemOf } from '../pipeline/replay-problem.ts';
@@ -33,6 +33,7 @@ import { optionsHelp } from '../program/wrong-call.ts';
 import { acceptingAdvice, uncommittedNote } from '../report/accepting.ts';
 import { deployedNameWords, earlierNoteWords, skippedWords } from '../report/review-words.ts';
 import { checkedWords, notCheckedWords, replayedWords } from '../report/scope-words.ts';
+import { VERSION } from '../version/version.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
 import { errorBlock } from './error-block.ts';
@@ -339,17 +340,22 @@ const PASTE_REVIEW: Text = [
     '751f309'
   ).map((line) => indented(line, 2)),
   [],
-  ...acceptingAdvice('review', 1, {
-    ...NO_ACCEPTING,
-    newFile: true,
-    entries: [
-      '- code: column-dropped',
-      '  schema: public',
-      '  table: users',
-      '  column: nickname',
-      '  reason: <why it is safe>'
-    ]
-  }).map((line) => ('flush' in line ? line.flush : indented(line, 2))),
+  ...acceptingAdvice(
+    'review',
+    1,
+    {
+      ...NO_ACCEPTING,
+      newFile: true,
+      entries: [
+        '- code: column-dropped',
+        '  schema: public',
+        '  table: users',
+        '  column: nickname',
+        '  reason: <why it is safe>'
+      ]
+    },
+    VERSION
+  ).map((line) => ('flush' in line ? line.flush : indented(line, 2))),
   indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
 

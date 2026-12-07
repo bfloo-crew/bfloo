@@ -14,19 +14,27 @@ const NOTE = { configured: 17, running: 16, database: 'main', environment: 'prod
 
 describe('gateMajorNoteLine', () => {
   test('is the note mark, what the config says and the target runs, and the link', () => {
-    expect(render([gateMajorNoteLine(NOTE)], 0)).toBe(
+    expect(render([gateMajorNoteLine(NOTE, '0.0.0-dev')], 0)).toBe(
       `• bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. ${CONFIG_DOCS}\n`
     );
   });
 
   test('names the database and the environment it was given', () => {
     expect(
-      render([gateMajorNoteLine({ ...NOTE, database: 'analytics', environment: 'staging' })], 0)
+      render(
+        [
+          gateMajorNoteLine({ ...NOTE, database: 'analytics', environment: 'staging' }, '0.0.0-dev')
+        ],
+        0
+      )
     ).toContain('for analytics; staging runs 16');
   });
 
   test('points at the page of every config option', () => {
-    expect(gateMajorNoteLine(NOTE)).toContainEqual({ link: CONFIG_DOCS, href: CONFIG_DOCS });
+    expect(gateMajorNoteLine(NOTE, '0.0.0-dev')).toContainEqual({
+      link: CONFIG_DOCS,
+      href: CONFIG_DOCS
+    });
   });
 });
 
@@ -35,11 +43,14 @@ describe('imageNotUsedLine', () => {
     expect(
       render(
         [
-          imageNotUsedLine({
-            image: 'supabase/postgres:17.12.0.002',
-            databases: ['main'],
-            variable: 'BFLOO_REPLAY_DATABASE_URL'
-          })
+          imageNotUsedLine(
+            {
+              image: 'supabase/postgres:17.12.0.002',
+              databases: ['main'],
+              variable: 'BFLOO_REPLAY_DATABASE_URL'
+            },
+            '0.0.0-dev'
+          )
         ],
         0
       )
@@ -51,11 +62,11 @@ describe('imageNotUsedLine', () => {
 
 describe('schemaTypoLines', () => {
   test('is no lines when every listed schema is in a database', () => {
-    expect(schemaTypoLines([])).toEqual([]);
+    expect(schemaTypoLines([], '0.0.0-dev')).toEqual([]);
   });
 
   test('says the schema, quoted, and the config’s path, then the link to the config’s page under it', () => {
-    expect(render(schemaTypoLines(['pubic']), 0)).toBe(
+    expect(render(schemaTypoLines(['pubic'], '0.0.0-dev'), 0)).toBe(
       [
         "⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.",
         `  ${CONFIG_DOCS}`,
@@ -65,7 +76,7 @@ describe('schemaTypoLines', () => {
   });
 
   test('says a line for each schema and the link once, under them all', () => {
-    const lines = render(schemaTypoLines(['pubic', 'Ap p']), 0).split('\n');
+    const lines = render(schemaTypoLines(['pubic', 'Ap p'], '0.0.0-dev'), 0).split('\n');
 
     expect(lines).toEqual([
       "⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.",
@@ -76,7 +87,7 @@ describe('schemaTypoLines', () => {
   });
 
   test('marks the warning, the name bold inside its quotes, and the path cyan', () => {
-    const text = render(schemaTypoLines(['pubic']), 16);
+    const text = render(schemaTypoLines(['pubic'], '0.0.0-dev'), 16);
 
     expect(text).toStartWith(
       "\x1b[33m⚠\x1b[39m '\x1b[1mpubic\x1b[22m' is in \x1b[36mbfloo/config.yaml\x1b[39m"
@@ -84,7 +95,7 @@ describe('schemaTypoLines', () => {
   });
 
   test('carries a wrapped line on under its words, not under its mark', () => {
-    const lines = render(schemaTypoLines(['pubic']), 0, 50).split('\n');
+    const lines = render(schemaTypoLines(['pubic'], '0.0.0-dev'), 0, 50).split('\n');
 
     expect(lines.slice(0, 3)).toEqual([
       "⚠ 'pubic' is in bfloo/config.yaml but in none of",
@@ -94,7 +105,7 @@ describe('schemaTypoLines', () => {
   });
 
   test('points at the page of every config option', () => {
-    expect(schemaTypoLines(['pubic']).at(-1)).toContainEqual({
+    expect(schemaTypoLines(['pubic'], '0.0.0-dev').at(-1)).toContainEqual({
       link: CONFIG_DOCS,
       href: CONFIG_DOCS
     });

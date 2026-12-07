@@ -27,7 +27,7 @@ function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null)
     ...finding,
     changes: finding.changes.map(recordChangeFor),
     sentence: findingSentence(finding),
-    docs: findingDocs(finding.code),
+    docs: findingDocs(finding.code, '0.0.0-dev'),
     accepted
   };
 }
@@ -184,7 +184,15 @@ describe('gateRecordOf', () => {
     const record = gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true });
 
     expect(record.findings[0]?.sentence).toBe(findingSentence(FINDINGS['column-dropped']));
-    expect(record.findings[0]?.docs).toBe(findingDocs('column-dropped'));
+    expect(record.findings[0]?.docs).toBe(findingDocs('column-dropped', '0.0.0-dev'));
+  });
+
+  test('links each finding at the tag of the release that made the record, not the build’s', () => {
+    const record = gateRecordWith({ version: '0.1.0', findings: [FINDINGS['column-dropped']] });
+
+    expect(record.findings[0]?.docs).toBe(
+      'https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped'
+    );
   });
 
   test('holds no list of accepted findings beside the findings', () => {

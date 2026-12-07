@@ -5,13 +5,14 @@
 
 import { asCommand, say, type Words } from '@bfloo/words';
 
-import { MANUAL_FOLDER } from '../manual/constants.ts';
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { MANUAL_FOLDER } from '../manual/folder.ts';
 import { COLUMN_GAP } from '../output/constants.ts';
 import { columnLine, verbatim } from '../output/layout.ts';
 import { urlLink } from '../output/links.ts';
 import { asDim, asTogether } from '../output/spans.ts';
 import type { Line, Text } from '../output/types.ts';
-import { BFLOO_EXAMPLES, BFLOO_EXIT_CODES, BFLOO_SUMMARY, MANUAL_INDEX } from './constants.ts';
+import { BFLOO_EXAMPLES, BFLOO_EXIT_CODES, BFLOO_SUMMARY } from './constants.ts';
 import { commandOptions, GLOBAL_OPTIONS, optionLabel } from './options.ts';
 import type { Command, CommandOptions, ExitCodeMeaning } from './types.ts';
 
@@ -55,7 +56,7 @@ export function help(commands: ReadonlyMap<string, Command>): Text {
     ...part('Options', table(optionRows(GLOBAL_OPTIONS))),
     ...part('Examples', examples(BFLOO_EXAMPLES)),
     [],
-    ...closing(BFLOO_EXIT_CODES, `${MANUAL_FOLDER}${MANUAL_INDEX}`)
+    ...closing(BFLOO_EXIT_CODES, `${MANUAL_FOLDER}${MANUAL_PAGES.index}`)
   ];
 }
 

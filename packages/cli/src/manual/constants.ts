@@ -1,11 +1,25 @@
-// The settings of where the user manual is: the one address every link to a page of it starts with
+// The settings of where the user manual is: what every link to a page of it is made from, which
+// does not depend on the build (as of 2026-12-07)
 
 /**
- * The folder of the user manual on GitHub, with its closing slash, until the manual has a site
- * (as of 2026-11-21): every link to a page of `manual/cli/` is this and the page's name, so one
- * line moves them all when the manual does (`CONFIG_DOCS`, `FINDINGS_DOCS`, the help's `Manual`
- * line). It has an area of its own (as of 2026-11-23) because `review`, whose record a program
- * that draws nothing builds, links each finding to the manual and so may not import `output`,
- * where the constant used to sit; `config`, `acceptance` and `program` import it from here too.
+ * The address of the repository's files on GitHub, without a ref: a link to a file is this, the
+ * ref (`releaseRef`), and the file's path, until the manual has a site (as of 2026-12-07).
  */
-export const MANUAL_FOLDER = 'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/';
+export const BLOB_ADDRESS = 'https://github.com/bfloo-crew/bfloo/blob';
+
+/** The folder of the user manual in the repository, from its root, without a closing slash. */
+export const MANUAL_PATH = 'manual/cli';
+
+/**
+ * Every page of the manual the CLI links to, by what it is, with its file name (as of 2026-12-07):
+ * `index` the page that opens the manual, `config` every config option, `findings` what each
+ * finding means, `acceptedDangers` how to accept a danger and `migrateCommand` the migrate command
+ * a run needs. Each command's own page is its name and `.md` (`review.md`), made by the help.
+ */
+export const MANUAL_PAGES = {
+  index: 'README.md',
+  config: 'config.md',
+  findings: 'findings.md',
+  acceptedDangers: 'accepted-dangers.md',
+  migrateCommand: 'migrate-command.md'
+} as const;

@@ -5,8 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../output/terminal.ts';
+import { VERSION } from '../version/version.ts';
 import { crashed } from './crash.ts';
-import { VERSION } from './version.ts';
 
 // What every crash ends with, whatever it threw
 const NEXT =

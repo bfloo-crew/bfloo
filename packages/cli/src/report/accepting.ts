@@ -79,13 +79,16 @@ export function entryBlock(entries: readonly string[], newFile = false): (Line |
  * @param dangers - How many dangers no entry accepts.
  * @param accepting - What the run tells of the accepted dangers: the file, the entries to paste
  * and whether the file is new.
+ * @param version - The version of bfloo that made the record, whose manual the link opens
+ * (`ReviewRecord.bflooVersion`).
  * @returns The lines. With no entries to show: the next step, which then says only to fix the
  * dangers, and a gate's deploy line, but no block and no link.
  */
 export function acceptingAdvice(
   via: 'review' | 'gate',
   dangers: number,
-  accepting: Accepting
+  accepting: Accepting,
+  version: string
 ): (Line | FlushLine)[] {
   // 1. The next step, which names an entry to paste only when there is one, and the gate's way
   // at deploy, which stays when the file cannot name the dangers (a gate's only way through)
@@ -103,7 +106,7 @@ export function acceptingAdvice(
     next,
     ...entryBlock(accepting.entries, accepting.newFile),
     ...deploy,
-    acceptedDangersLink()
+    acceptedDangersLink(version)
   ];
 }
 

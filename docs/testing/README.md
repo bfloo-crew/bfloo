@@ -67,7 +67,12 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     migrate command page shows for a base with no migrations yet, read from the page in both of
     its forms and run through `sh` (`migrate-guard-docs.integration.spec.ts`, in
     `packages/verify`), the link a failed command's error gives for that case against a
-    heading of the page (`pipeline/first-migrations-docs.unit.spec.ts`);
+    heading of the page (`pipeline/first-migrations-docs.unit.spec.ts`), every link the CLI can
+    give (each page it names, each command's page, each finding's section) against the files and
+    headings of the manual at this commit, which a release's tag keeps
+    (`manual/links-docs.unit.spec.ts`), and every address of the manual a page holds, code blocks
+    included: none on `main`, and each at a release's tag to a page and heading that exist
+    (`manual.integration.spec.ts`, in `packages/verify`);
   - each quick start of the manual (`quick-start-<tool>.md`, held by
     `quick-start.integration.spec.ts` in `packages/verify`). All of them have the same headings.
     Each has a config the CLI reads, and commands whose options the CLI takes. Its migrate command
