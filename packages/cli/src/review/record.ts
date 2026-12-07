@@ -48,18 +48,20 @@ function recordChangeOf(change: Change, context: SqlContext): RecordChange {
 // and the terminal's text tell a finding in parts, `findingParts`). The entry that accepts it is
 // found among the input's by the finding's identity: the run's findings are the very objects
 // `matchDangers` was given, and a finding has no key of its own that two findings never share.
-// Its changes carry their SQL as the record's do
+// Its changes carry their SQL as the record's do, and its link opens the manual of the version
+// that made the record (as of 2026-12-07)
 function recordFindingOf(
   finding: Finding,
   acceptances: readonly FileAcceptance[] | undefined,
-  context: SqlContext
+  context: SqlContext,
+  version: string
 ): RecordFinding {
   const match = acceptances?.find((one) => one.finding === finding);
   return {
     ...finding,
     changes: finding.changes.map((change) => recordChangeOf(change, context)),
     sentence: findingSentence(finding),
-    docs: findingDocs(finding.code),
+    docs: findingDocs(finding.code, version),
     accepted: match === undefined ? null : { by: 'file', match: match.match, entry: match.entry }
   };
 }
@@ -103,7 +105,9 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
   const context: SqlContext = { ...input.snapshots, major: majorOf(input.engineVersion) };
 
   // 2. The findings as the record holds them, each with how the file accepts it, if it does
-  const findings = input.findings.map((found) => recordFindingOf(found, input.accepted, context));
+  const findings = input.findings.map((found) =>
+    recordFindingOf(found, input.accepted, context, input.version)
+  );
 
   // 3. The outcome: failed when a finding of a severity that fails the check is not accepted
   const failed = findings.some(

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import { severityOf } from '../findings/severity.ts';
 import type { DependentCode } from '../findings/types.ts';
-import { FINDINGS_DOCS } from './constants.ts';
+import { FINDINGS_DOCS } from '../test/manual.fixtures.ts';
 
 // The page's path in the repository
 const PAGE_PATH = join(import.meta.dirname, '../../../../manual/cli/findings.md');

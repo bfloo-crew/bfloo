@@ -37,6 +37,9 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   `idle_in_transaction_session_timeout` or `idle_session_timeout`) is said as that setting, with
   what to change, where it was said to be a server that didn't answer in time or a connection
   closed partway.
+- A release's links open the manual of that release, at its tag: every link the CLI gives, in the
+  terminal, the pull request comment and the JSON record's `docs`, and the header of the config
+  `bfloo init` writes. A build from source links the manual on `main`.
 
 For anyone who tried `v0.1.0-rc.1`, three things in what scripts read are different:
 

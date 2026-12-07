@@ -25,14 +25,13 @@ import {
 } from '@bfloo/test-harness';
 
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
-import { MANUAL_FOLDER } from '../../manual/constants.ts';
+import { MANUAL_FOLDER } from '../../manual/folder.ts';
 import { render } from '../../output/terminal.ts';
 import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
-import { VERSION } from '../../program/version.ts';
-import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { SOUND } from '../../test/config.fixtures.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
+import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import {
@@ -41,6 +40,7 @@ import {
   PLATFORM_REFERENCES,
   PLATFORM_STAND_IN
 } from '../../test/supabase.fixtures.ts';
+import { VERSION } from '../../version/version.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in

@@ -2,9 +2,11 @@
 // told, and the keys each danger's entry takes
 
 import type { DangerCode } from '../findings/types.ts';
-import { MANUAL_FOLDER } from '../manual/constants.ts';
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { manualPage } from '../manual/page.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
 import { BFLOO_FOLDER } from '../project/constants.ts';
+import { VERSION } from '../version/version.ts';
 import type { EntryField, EntryKey } from './types.ts';
 
 /**
@@ -26,11 +28,12 @@ export const ACCEPTED_DANGERS_MAX_BYTES = BYTES_PER_MIB;
 
 /**
  * Where every option of `bfloo/accepted-dangers.yaml` is told, for a person reading the file: the
- * repository's `manual/cli/accepted-dangers.md` on GitHub, until the manual has a site (as of
- * 2026-11-23, built from `MANUAL_FOLDER`). A spec holds the page to this file's keys and to the
- * messages of `rules.ts`.
+ * repository's `manual/cli/accepted-dangers.md` on GitHub, at the tag of this build's own release,
+ * or on `main` for a development build, until the manual has a site (as of 2026-12-07,
+ * `manualPage` of `VERSION`). A spec holds the page to this file's keys and to the messages of
+ * `rules.ts`. A record's own link to the page follows the record's version, never this constant.
  */
-export const ACCEPTED_DANGERS_DOCS = `${MANUAL_FOLDER}accepted-dangers.md`;
+export const ACCEPTED_DANGERS_DOCS = manualPage(VERSION, MANUAL_PAGES.acceptedDangers);
 
 /**
  * What the last line of the file's problems says (`renderProblems`): the words, then the link of

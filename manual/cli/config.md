@@ -37,7 +37,7 @@ already sets. This is the text `bfloo init --dry-run --yes` prints for a folder 
 ```yaml
 # bfloo's config: the project's databases, and where they run. It is committed with the code,
 # so it holds no secret: a password, or an address with one, is read from a variable.
-# Every option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+# Every option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 
 # Each database, by a name you choose: each environment below says how to reach it.
 databases:
@@ -297,7 +297,7 @@ names every one it finds, in the `holds` line of the error (the whole error is o
     migrations   ran at both commits
 
     Next: check the names of the schemas in bfloo/config.yaml, then run it again.
-    See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+    See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
   ```
 
 - **What the gate reports as drift.** The gate compares the listed schemas only. A schema it lists
@@ -372,7 +372,7 @@ schemas, roles and extensions of Supabase's own image, say
   comment says it in `How it was run`, as a line `Image … not used` under the database given):
 
   ```text
-  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
   ```
 
   There is no such line when `--engine-image` was given, or no database names an image. A database
@@ -631,7 +631,7 @@ Comments are welcome anywhere.
        │ password: { env: DB_PASSWORD }
 
     Next: put them right in bfloo/config.yaml.
-    See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+    See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
   ```
 
   A file that is not YAML at all says what is wrong with it in plain words, such as

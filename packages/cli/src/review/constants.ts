@@ -1,10 +1,9 @@
 // The review area's named settings: the record's format version, how long a definition a finding's
-// sentence shows, the page a finding links to, which severities fail the check (as of
-// 2026-11-23, what only shows a record is `report/constants.ts`'s), and what the SQL of the changes
-// is ordered and worded by (as of 2026-11-30)
+// sentence shows, which severities fail the check (as of 2026-11-23, what only shows a record is
+// `report/constants.ts`'s), and what the SQL of the changes is ordered and worded by (as of
+// 2026-11-30)
 
 import type { FindingSeverity } from '../findings/types.ts';
-import { MANUAL_FOLDER } from '../manual/constants.ts';
 
 /**
  * The version of the review record's format; a change to the record's shape raises it. The JSON's
@@ -19,13 +18,6 @@ export const FORMAT_VERSION = 1;
  * the whole definition.
  */
 export const DEFINITION_MAX_CHARS = 300;
-
-/**
- * The page that tells every finding code and the safe way to write each step, as it is on GitHub
- * until the manual has a site (as of 2026-11-21, built from `MANUAL_FOLDER`). A finding's own link
- * is this page and its code as the anchor (`findingDocs`).
- */
-export const FINDINGS_DOCS = `${MANUAL_FOLDER}findings.md`;
 
 /**
  * The severities that fail the check. A maintainer decides later whether a warning fails it too:

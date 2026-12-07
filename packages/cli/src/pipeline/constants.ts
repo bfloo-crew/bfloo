@@ -4,8 +4,10 @@
 // of a tool's output an error shows, under which heading, and the page a migrate command's job is
 // told on
 
-import { MANUAL_FOLDER } from '../manual/constants.ts';
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { manualPage } from '../manual/page.ts';
 import { MS_PER_MINUTE } from '../replay/constants.ts';
+import { VERSION } from '../version/version.ts';
 import type { PostgresMajor } from './types.ts';
 
 /**
@@ -50,10 +52,11 @@ export const POSTGRES_IMAGES: Record<PostgresMajor, string> = {
 export const DEFAULT_POSTGRES_MAJOR: PostgresMajor = 16;
 
 /**
- * Where a migrate command's job is told: the manual's `migrate-command.md` (as of 2026-11-23,
- * built from `MANUAL_FOLDER`), which a run that made no tables links to.
+ * Where a migrate command's job is told: the manual's `migrate-command.md` at the tag of this
+ * build's own release, or on `main` for a development build (as of 2026-12-07, `manualPage` of
+ * `VERSION`), which a run that made no tables links to.
  */
-export const MIGRATE_COMMAND_DOCS = `${MANUAL_FOLDER}migrate-command.md`;
+export const MIGRATE_COMMAND_DOCS = manualPage(VERSION, MANUAL_PAGES.migrateCommand);
 
 /** The words before that link in the error of a migrate command that made no tables. */
 export const MIGRATE_COMMAND_SEE = 'See what a migrate command must do:';
@@ -61,9 +64,13 @@ export const MIGRATE_COMMAND_SEE = 'See what a migrate command must do:';
 /**
  * Where the manual tells what to write when the base has no migrations yet (as of 2026-12-04): the
  * section of `migrate-command.md` that the error of a command that failed at a base with none
- * links to, built from `MIGRATE_COMMAND_DOCS`.
+ * links to, at the same ref as `MIGRATE_COMMAND_DOCS` (as of 2026-12-07).
  */
-export const FIRST_MIGRATIONS_DOCS = `${MIGRATE_COMMAND_DOCS}#when-the-base-has-no-migrations-yet`;
+export const FIRST_MIGRATIONS_DOCS = manualPage(
+  VERSION,
+  MANUAL_PAGES.migrateCommand,
+  'when-the-base-has-no-migrations-yet'
+);
 
 /** The words before that link in that error. */
 export const FIRST_MIGRATIONS_SEE = 'See what to do when the base has no migrations yet:';

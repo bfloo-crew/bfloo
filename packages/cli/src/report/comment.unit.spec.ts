@@ -14,7 +14,6 @@ import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import type { Change } from '../diff/types.ts';
 import type { Finding } from '../findings/types.ts';
-import { FINDINGS_DOCS } from '../review/constants.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import {
   at,
@@ -34,6 +33,7 @@ import {
 } from '../review/review.fixtures.ts';
 import type { RecordReference, ReviewInput, ScriptLine } from '../review/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { FINDINGS_DOCS } from '../test/manual.fixtures.ts';
 import { commentOf } from './comment.ts';
 import { COMMENT_MAX_CHARS, SUMMARY_MAX_BYTES } from './constants.ts';
 
@@ -1587,5 +1587,43 @@ describe('commentOf', () => {
       expect(open).toBeGreaterThan(-1);
       expect(comment.indexOf('\n````\n', open)).toBeGreaterThan(comment.indexOf('# @octocat'));
     });
+  });
+});
+
+describe('commentOf: the links follow the record’s version', () => {
+  test('writes every manual and image address at the tag of the record, none on main', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped')],
+        earlier: [],
+        path: 'bfloo/accepted-dangers.yaml',
+        shown: 'bfloo/accepted-dangers.yaml'
+      },
+      findings
+    });
+    const record = recordOf({
+      version: '0.1.0',
+      findings,
+      accepted,
+      schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] }
+    });
+
+    const comment = commentOf(record, accepting);
+    const manual = comment.match(/github\.com\/bfloo-crew\/bfloo\/blob\/[^/\s)]+\/manual\/cli\//g);
+    const images = comment.match(
+      /raw\.githubusercontent\.com\/bfloo-crew\/bfloo\/[^/\s)]+\/assets\//g
+    );
+
+    // The comment reaches each kind of link: so a comment that draws none cannot pass
+    expect(manual?.length).toBeGreaterThan(0);
+    expect(images?.length).toBeGreaterThan(0);
+    expect(comment).toContain('how to accept a danger');
+    expect(comment).toContain('/v0.1.0/manual/cli/accepted-dangers.md');
+    expect(comment).toContain('/v0.1.0/manual/cli/findings.md#column-dropped');
+    // Each address is at the record's tag, none on the development ref
+    expect(manual?.filter((address) => !address.includes('/blob/v0.1.0/'))).toEqual([]);
+    expect(images?.filter((address) => !address.includes('/bfloo/v0.1.0/'))).toEqual([]);
+    expect(comment).not.toMatch(/bfloo-crew\/bfloo\/(?:blob\/)?main\/(?:manual|assets)\//);
   });
 });

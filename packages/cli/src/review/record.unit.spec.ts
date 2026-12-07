@@ -8,7 +8,7 @@ import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { Finding } from '../findings/types.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
-import { FINDINGS_DOCS } from './constants.ts';
+import { FINDINGS_DOCS } from '../test/manual.fixtures.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
 import {
@@ -44,7 +44,7 @@ function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null)
     ...finding,
     changes: finding.changes.map(recordChangeFor),
     sentence: findingSentence(finding),
-    docs: findingDocs(finding.code),
+    docs: findingDocs(finding.code, '0.0.0-dev'),
     accepted
   };
 }
@@ -313,6 +313,14 @@ describe('reviewRecordOf', () => {
       `${FINDINGS_DOCS}#column-dropped`,
       `${FINDINGS_DOCS}#enum-renamed`
     ]);
+  });
+
+  test('links each finding at the tag of the release that made the record, not the build’s', () => {
+    const record = recordOf({ version: '0.1.0', findings: [FINDINGS['column-dropped']] });
+
+    expect(record.findings[0]?.docs).toBe(
+      'https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped'
+    );
   });
 
   test.each(FINDING_CODES.map((code) => ({ code })))(

@@ -238,7 +238,7 @@ drops a column, from a real run (written over several lines here):
         "virtual": false
       },
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped",
+      "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped",
       "accepted": null
     }
   ],
@@ -496,8 +496,11 @@ Each finding has these fields:
 | `changes`    | list of objects | Every change it takes in, in the diff's order ([below](#a-findings-changes))                |
 | `facts`      | object          | Details behind it, such as the type before and after                                        |
 | `sentence`   | string          | One sentence in Markdown, each name in a code span; its words are not kept between releases |
-| `docs`       | string          | The link to its section of the [findings page](findings.md)                                 |
+| `docs`       | string          | The link to its section of the [findings page](findings.md), at the release's tag           |
 | `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))                              |
+
+`docs` opens the page of the release that wrote the record, at that release's tag, so it keeps
+leading to the section that release meant. A build from source links the page on the `main` branch.
 
 A finding has `column` (a table or column finding), `constraint` (a constraint finding), `index` (an
 index finding) or `enum_type` (an enum finding); read `code` first. `facts` is a flat object of

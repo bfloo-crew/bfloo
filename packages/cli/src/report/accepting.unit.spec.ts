@@ -121,7 +121,7 @@ describe('acceptingAdvice', () => {
     render(assembled(['v'], [advice]), 0);
 
   test('tells a review the next step, the block and the link, and never the option', () => {
-    const text = printed(acceptingAdvice('review', 1, base));
+    const text = printed(acceptingAdvice('review', 1, base, '0.0.0-dev'));
 
     expect(text).toBe(
       [
@@ -142,7 +142,7 @@ describe('acceptingAdvice', () => {
   });
 
   test('tells a gate the same, in a pull request, and the way at deploy before the link', () => {
-    expect(printed(acceptingAdvice('gate', 2, base))).toBe(
+    expect(printed(acceptingAdvice('gate', 2, base, '0.0.0-dev'))).toBe(
       [
         'v',
         '',
@@ -161,7 +161,7 @@ describe('acceptingAdvice', () => {
   });
 
   test('says to create the file and shows it whole when the head commit holds none', () => {
-    const text = printed(acceptingAdvice('review', 1, { ...base, newFile: true }));
+    const text = printed(acceptingAdvice('review', 1, { ...base, newFile: true }, '0.0.0-dev'));
 
     expect(text).toContain(
       '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.'
@@ -170,7 +170,7 @@ describe('acceptingAdvice', () => {
   });
 
   test('keeps a gate’s deploy line, with no block and no link, when there are no entries', () => {
-    const text = printed(acceptingAdvice('gate', 1, NO_ACCEPTING));
+    const text = printed(acceptingAdvice('gate', 1, NO_ACCEPTING, '0.0.0-dev'));
 
     expect(text).toBe(
       [
@@ -184,14 +184,14 @@ describe('acceptingAdvice', () => {
   });
 
   test('is the fix alone for a review with no entries, never naming an entry or the option', () => {
-    const text = printed(acceptingAdvice('review', 2, NO_ACCEPTING));
+    const text = printed(acceptingAdvice('review', 2, NO_ACCEPTING, '0.0.0-dev'));
 
     expect(text).toBe('v\n\n  Next: fix the dangers.\n');
   });
 
   test('names the file as it is shown from where bfloo runs', () => {
     const text = printed(
-      acceptingAdvice('review', 1, { ...base, file: '../bfloo/accepted-dangers.yaml' })
+      acceptingAdvice('review', 1, { ...base, file: '../bfloo/accepted-dangers.yaml' }, '0.0.0-dev')
     );
 
     expect(text).toContain('add this entry to ../bfloo/accepted-dangers.yaml.');

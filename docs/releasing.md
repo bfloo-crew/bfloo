@@ -12,8 +12,8 @@ The workflow's checks are conveniences and not controls (below), so what keeps a
 set up in GitHub, once, by the maintainer. Do not push a release tag before all of these exist.
 
 1. **A tag ruleset on `v[0-9]*`.** Only maintainers may create such a tag, and nobody may move or
-   change one. Just before `v0.1.0`, add a rule that blocks deleting such a tag too. A tag a
-   release was made from must stay what it was.
+   change one. A rule that blocks deleting such a tag is set too (7 December 2026): a release's
+   links read its tag, so a tag a release was made from must stay what it was.
 2. **Two environments, `release` and `tap`.** Each has its tag policy saved (only `v[0-9]*` tags
    may deploy to it). The `release` environment is the one the `publish` job runs in. `tap` is the
    one the Homebrew tap's `push` job runs in, and holds the tap's credential (item 5). Add the
@@ -81,8 +81,9 @@ the changelog's section of that version, and every job compares against the same
   binary. A failed candidate is followed by `rc.N+1`.
 - **Kept.** Candidates stay on the releases page, marked pre-release, and are not deleted: a
   deleted immutable release burns its tag name anyway. The first candidate, `v0.1.0-rc.1`
-  (3 December 2026), stays too, as every candidate does. It was published before immutable
-  releases were turned on, so its tag name could be used again, but it is not.
+  (3 December 2026), stays too, as every candidate does. Immutable releases were not yet turned on
+  when it was published (step 3 above, before `v0.1.0`), so its tag name could be used again, but
+  it is not.
 - **Pre-release and latest.** `publish` says which a release is, with `--prerelease` for a
   candidate and `--latest` for a final release, and does not leave it to GitHub, which sorts
   "latest" by creation time and an RC and its final can share a commit. GitHub documents that the

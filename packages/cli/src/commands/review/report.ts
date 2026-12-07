@@ -61,8 +61,10 @@ function listing(record: ReviewRecord, accepting: Accepting): Line[] {
 function advice(record: ReviewRecord, accepting: Accepting): (Line | FlushLine)[] {
   const refused = record.counts.danger - record.counts.accepted;
   return [
-    ...(record.outcome === 'failed' ? acceptingAdvice('review', refused, accepting) : []),
-    ...(record.findings.length > 0 ? [findingsLink()] : [])
+    ...(record.outcome === 'failed'
+      ? acceptingAdvice('review', refused, accepting, record.bflooVersion)
+      : []),
+    ...(record.findings.length > 0 ? [findingsLink(record.bflooVersion)] : [])
   ];
 }
 
@@ -92,6 +94,7 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
     record.engineVersion,
     record.submodules,
     reviewReferencesLines(record.references),
+    record.bflooVersion,
     notes
   );
 }
@@ -175,7 +178,7 @@ export function renderReview(
       note: branchNote(headName, record.base.ref)
     }),
     schemasLines(record.schemas),
-    schemaTypoLines(record.schemas.notFound),
+    schemaTypoLines(record.schemas.notFound, record.bflooVersion),
     [recordCounts(record)],
     listing(record, accepting),
     uncommittedNote(accepting, 'review', headName, record.head.commit),

@@ -237,8 +237,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -301,9 +301,9 @@ If this is your project's first pull request with migrations, the base has none 
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped)
 
-**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md)).
 
 <details>
 <summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
@@ -597,8 +597,8 @@ dangers:
   ──────────────────────────────
 
   Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -633,7 +633,7 @@ bfloo gate · passed · 1 danger accepted
   users
   └─ ✗ nickname   dropped: its data is lost (accepted, --accept-danger)  column-dropped
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 

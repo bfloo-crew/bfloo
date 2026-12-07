@@ -10,7 +10,6 @@ import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
 import type { Change } from '../diff/types.ts';
 import type { Finding } from '../findings/types.ts';
-import { FINDINGS_DOCS } from '../review/constants.ts';
 import {
   at,
   CHANGES,
@@ -22,6 +21,7 @@ import {
   recordOf
 } from '../review/review.fixtures.ts';
 import type { RecordFinding, ReviewRecord } from '../review/types.ts';
+import { FINDINGS_DOCS } from '../test/manual.fixtures.ts';
 import { commentItems } from './comment-items.ts';
 import { COMMENT_GROUP_ORDER, COMMENT_GROUPS } from './constants.ts';
 

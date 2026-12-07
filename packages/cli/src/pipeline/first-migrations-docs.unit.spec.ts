@@ -4,22 +4,10 @@
 // 2026-12-04)
 
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { manualAnchors } from '../test/manual.fixtures.ts';
 import { FIRST_MIGRATIONS_DOCS, MIGRATE_COMMAND_DOCS } from './constants.ts';
-
-// The page's path in the repository
-const PAGE_PATH = join(import.meta.dirname, '../../../../manual/cli/migrate-command.md');
-
-// The anchor GitHub gives a heading: its text in lower case with the punctuation taken out, a
-// hyphen for each space
-function anchorOf(heading: string): string {
-  return heading
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N} _-]/gu, '')
-    .replaceAll(' ', '-');
-}
 
 describe('FIRST_MIGRATIONS_DOCS', () => {
   test('goes to the migrate command page, at an anchor', () => {
@@ -27,13 +15,8 @@ describe('FIRST_MIGRATIONS_DOCS', () => {
   });
 
   test('has an anchor that is the heading of a section of the page', () => {
-    const page = readFileSync(PAGE_PATH, 'utf8');
-    const anchors = page
-      .split('\n')
-      .map((line) => /^#{1,6} (.+)$/.exec(line)?.[1])
-      .filter((heading) => heading !== undefined)
-      .map(anchorOf);
-
-    expect(anchors).toContain(FIRST_MIGRATIONS_DOCS.slice(MIGRATE_COMMAND_DOCS.length + 1));
+    expect(manualAnchors(MANUAL_PAGES.migrateCommand)).toContain(
+      FIRST_MIGRATIONS_DOCS.slice(MIGRATE_COMMAND_DOCS.length + 1)
+    );
   });
 });

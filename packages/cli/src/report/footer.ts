@@ -75,6 +75,8 @@ export interface FooterNotes {
  * @param submodules - Whether the repository has git submodules (`ReviewRecord.submodules`).
  * @param references - The references not checked, already drawn, a heading line and its trees:
  * the lines `gateReferencesLines` or `reviewReferencesLines` drew; none for none.
+ * @param version - The version of bfloo that made the record, whose manual the note of an unused
+ * image links to (`ReviewRecord.bflooVersion`).
  * @param notes - What the command adds ({@link FooterNotes}); left out: none.
  * @returns The lines: always the version's and the two of what was checked, as a report that was
  * made says them whatever its verdict, and the other groups when there is anything for them.
@@ -85,6 +87,7 @@ export function reportFooter(
   engineVersion: string,
   submodules: boolean,
   references: readonly Line[],
+  version: string,
   notes: FooterNotes = {}
 ): Line[] {
   // 1. The warning of submodules, then which PostgreSQL it ran on: they hold for the whole report
@@ -107,7 +110,7 @@ export function reportFooter(
   const ending = [
     ...files,
     ...(notes.after ?? []),
-    ...(notes.imageNotUsed === undefined ? [] : [imageNotUsedLine(notes.imageNotUsed)])
+    ...(notes.imageNotUsed === undefined ? [] : [imageNotUsedLine(notes.imageNotUsed, version)])
   ];
 
   // 4. The groups that have anything, a blank line between two; the references are already drawn

@@ -1,8 +1,9 @@
 // The manual's checks `verify` runs over its Markdown pages: every relative link leads to a file,
-// every `#anchor` to a heading of that file, no link's text is its file's bare name, and every page has one H1, no dated note, no code
-// block without a language and no `<` or `{` outside code; a command page also has its H1 and its
-// sections in the manual's order. The pages are read by the caller, so a spec can hand these
-// functions a page that is wrong
+// every `#anchor` to a heading of that file, no web address of the manual is on `main` and each one
+// at a release's tag leads to a page and heading that exist, no link's text is its file's bare
+// name, and every page has one H1, no dated note, no code block without a language and no `<` or
+// `{` outside code; a command page also has its H1 and its sections in the manual's order. The
+// pages are read by the caller, so a spec can hand these functions a page that is wrong
 
 // The sections of a command page, in their order: the manual's rule for init, env, ping, review
 // and gate
@@ -21,6 +22,17 @@ const COMMAND_SECTIONS = [
 const COMMAND_PAGES = new Map(
   ['init', 'env', 'ping', 'review', 'gate'].map((name) => [`manual/cli/${name}.md`, name])
 );
+
+// An address of the manual's folder or a page of it on the `main` branch, in any of GitHub's forms
+// (`blob/main/`, `tree/main/`, `raw/main/`, and `raw.githubusercontent.com`'s `main/` or
+// `refs/heads/main/`), which no page may hold
+const MANUAL_ON_MAIN =
+  /bfloo-crew\/bfloo\/(?:(?:blob|tree|raw)\/)?(?:refs\/heads\/)?main\/manual\/cli(?![\w-])/;
+
+// An address of a page of the manual at a release's tag (`v0.1.0`, or a candidate's `v0.1.0-rc.1`),
+// with its page's file name and, when it has one, its anchor, letters of any script included
+const MANUAL_AT_TAG =
+  /https:\/\/github\.com\/bfloo-crew\/bfloo\/blob\/v\d+\.\d+\.\d+(?:-rc\.\d+)?\/manual\/cli\/([\w-]+\.md)(?:#([\p{L}\p{N}_-]+))?/gu;
 
 /**
  * The text of the lines outside fenced code blocks, each with its line number, so a `#` in a
@@ -188,7 +200,7 @@ function linksOf(page: string): { text: string; target: string; line: number }[]
  * @param from - The page's path, from the root, with `/`.
  * @param path - The link's path, relative to the page; empty for an anchor on the page itself.
  * @returns The path, without `.` and `..` parts; `undefined` when the link climbs out of the
- *   repository.
+ * repository.
  */
 function resolve(from: string, path: string): string | undefined {
   const parts =
@@ -203,19 +215,66 @@ function resolve(from: string, path: string): string | undefined {
 }
 
 /**
+ * What is wrong with the web addresses of the manual's own pages that a page's text holds, code
+ * blocks included, since an example's output shows them: none is on the `main` branch (an example
+ * shows a release's link, and pages link each other by relative links), and each at a release's tag
+ * names a page of the manual and, when it has one, a heading of that page.
+ *
+ * @param path - The page's path, for the sentences.
+ * @param page - The page's Markdown.
+ * @param pages - Every page being checked, by path from the repository's root, with its text.
+ * @param read - Reads any file of the repository, by path from the root: its text, or `undefined`
+ * when there is none.
+ * @returns One sentence for each fault, naming the page and the line.
+ */
+function manualAddressProblems(
+  path: string,
+  page: string,
+  pages: ReadonlyMap<string, string>,
+  read: (path: string) => string | undefined
+): string[] {
+  const problems: string[] = [];
+  for (const [index, text] of page.split('\n').entries()) {
+    // 1. The address of a page of the manual on `main`
+    if (MANUAL_ON_MAIN.test(text)) {
+      problems.push(
+        `${path}:${index + 1} links the manual on main: the manual's examples show a release's link ` +
+          '(blob/v0.1.0/), and its pages link each other by relative links'
+      );
+    }
+
+    // 2. Each address at a release's tag: its page, then its anchor in that page's headings
+    for (const match of text.matchAll(MANUAL_AT_TAG)) {
+      const [address = '', file = '', anchor] = match;
+      const target = `manual/cli/${file}`;
+      const targetText = pages.get(target) ?? read(target);
+      if (targetText === undefined) {
+        problems.push(`${path}:${index + 1} links to ${address}, and there is no such page`);
+      } else if (anchor !== undefined && !anchorsOf(targetText).includes(anchor)) {
+        problems.push(
+          `${path}:${index + 1} links to ${address}, and ${target} has no heading with the anchor #${anchor}`
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+/**
  * Holds a set of manual pages to the manual's rules: each relative link leads to a file that
  * exists, each `#anchor` to a heading of the page it names (by GitHub's rule, {@link anchorsOf}),
  * and no link's text is its file's bare name (`[json](json.md)`), since a reader and an agent
  * must learn from the text where the link leads; and, for the pages that are the manual's own, the
- * prose rules ({@link proseProblems}), one H1, and, for a command page, its H1 and sections.
+ * prose rules ({@link proseProblems}), one H1, and, for a command page, its H1 and sections; and,
+ * for every page, the manual's web addresses ({@link manualAddressProblems}).
  *
  * @param pages - The pages to check, by path from the repository's root, with their text.
  * @param manualPages - The paths among `pages` that are the manual's own, held to the page rules.
- *   The rest (the root README) are held to the link rules only.
+ * The rest (the root README) are held to the link rules only.
  * @param read - Reads any file of the repository, which a link may lead to, by path from the
- *   root: its text, or `undefined` when there is none.
+ * root: its text, or `undefined` when there is none.
  * @returns What is wrong, one sentence for each, naming the page and the line: empty when
- *   nothing is.
+ * nothing is.
  */
 export function manualProblems(
   pages: ReadonlyMap<string, string>,
@@ -235,7 +294,10 @@ export function manualProblems(
       if (command !== undefined) problems.push(...commandPageProblems(path, command, page));
     }
 
-    // 2. Each link: its text, then its file, then its anchor in that file's headings
+    // 2. The addresses of the manual on the web, code blocks included
+    problems.push(...manualAddressProblems(path, page, pages, read));
+
+    // 3. Each link: its text, then its file, then its anchor in that file's headings
     for (const { text: linkText, target, line } of linksOf(page)) {
       const [file = '', anchor] = target.split('#', 2);
 

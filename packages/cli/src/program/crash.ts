@@ -5,7 +5,7 @@ import { asCommand, say } from '@bfloo/words';
 
 import { errorBlock } from '../output/error-block.ts';
 import type { Outcome } from '../output/types.ts';
-import { VERSION } from './version.ts';
+import { VERSION } from '../version/version.ts';
 
 // The heading of what was thrown, shown above its lines: the rest of the message and the stack
 const DETAILS_HEADING = 'Details';

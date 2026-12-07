@@ -11,8 +11,21 @@ import { asCommand, asPath, asVariable, say } from '@bfloo/words';
 import { render } from '../output/terminal.ts';
 import type { RecordReference } from '../review/types.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
-import { reportFooter } from './footer.ts';
+import { type FooterNotes, reportFooter as footerOf } from './footer.ts';
 import { gateReferencesLines, reviewReferencesLines } from './references-lines.ts';
+
+// `reportFooter` for a record made by a development build, `0.0.0-dev`, which every call below
+// is: its arguments are the function's but the version of bfloo that made the record
+function reportFooter(
+  leftOut: Parameters<typeof footerOf>[0],
+  files: Parameters<typeof footerOf>[1],
+  engineVersion: Parameters<typeof footerOf>[2],
+  submodules: Parameters<typeof footerOf>[3],
+  references: Parameters<typeof footerOf>[4],
+  notes?: FooterNotes
+): ReturnType<typeof footerOf> {
+  return footerOf(leftOut, files, engineVersion, submodules, references, '0.0.0-dev', notes);
+}
 
 // A table bfloo left out as its own
 const OWN = { namespace: 'bfloo', name: 'runs', why: 'bfloo' as const };

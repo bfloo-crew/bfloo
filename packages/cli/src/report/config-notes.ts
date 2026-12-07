@@ -4,7 +4,8 @@
 // no database has. The footer places the first two last; `bfloo review` and `bfloo gate` place
 // the third under the Schemas block
 
-import { CONFIG_DOCS } from '../config/constants.ts';
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { manualPage } from '../manual/page.ts';
 import { hung } from '../output/layout.ts';
 import { urlLink } from '../output/links.ts';
 import { mark } from '../output/spans.ts';
@@ -21,16 +22,24 @@ import {
 // space
 const LINK_INDENT = 2;
 
+// The page that tells every config option, in the manual of the record's own version (as of
+// 2026-12-07), which each note of this file ends with
+function configPage(version: string): string {
+  return manualPage(version, MANUAL_PAGES.config);
+}
+
 /**
  * The note of a gate whose target's database has a `version` that differs from the major
  * the target runs, to stand under the footer: `• bfloo/config.yaml says PostgreSQL 17 for main;
  * production runs 16, which the gate replayed on.` and the link to the config's page.
  *
  * @param note - What the config says and the target runs ({@link GateMajorNote}).
+ * @param version - The version of bfloo that made the record, whose manual the link opens
+ * (`GateRecord.bflooVersion`).
  * @returns The line.
  */
-export function gateMajorNoteLine(note: GateMajorNote): Line {
-  return [mark('note'), ' ', ...gateMajorNoteWords(note), ' ', urlLink(CONFIG_DOCS)];
+export function gateMajorNoteLine(note: GateMajorNote, version: string): Line {
+  return [mark('note'), ' ', ...gateMajorNoteWords(note), ' ', urlLink(configPage(version))];
 }
 
 /**
@@ -41,10 +50,12 @@ export function gateMajorNoteLine(note: GateMajorNote): Line {
  * config's page.
  *
  * @param note - The image and the databases that name it ({@link ImageNotUsedNote}).
+ * @param version - The version of bfloo that made the record, whose manual the link opens
+ * (`ReviewRecord.bflooVersion`).
  * @returns The line.
  */
-export function imageNotUsedLine(note: ImageNotUsedNote): Line {
-  return [mark('note'), ' ', ...imageNotUsedWords(note), ' ', urlLink(CONFIG_DOCS)];
+export function imageNotUsedLine(note: ImageNotUsedNote, version: string): Line {
+  return [mark('note'), ' ', ...imageNotUsedWords(note), ' ', urlLink(configPage(version))];
 }
 
 /**
@@ -54,15 +65,17 @@ export function imageNotUsedLine(note: ImageNotUsedNote): Line {
  * config's page once, under them. They are outside the counts and leave the verdict as it is.
  *
  * @param notFound - The listed schemas that no database has (`RecordSchemas.notFound`).
+ * @param version - The version of bfloo that made the record, whose manual the link opens
+ * (`ReviewRecord.bflooVersion`).
  * @returns The lines; none when every listed schema is in a database.
  */
-export function schemaTypoLines(notFound: readonly string[]): Line[] {
+export function schemaTypoLines(notFound: readonly string[], version: string): Line[] {
   // 1. Nothing to say when every listed schema is somewhere
   if (notFound.length === 0) return [];
 
   // 2. A warning for each, then the link to the page that tells the config under them
   return [
     ...notFound.map((name) => hung([mark('warn'), ' '], schemaTypoWords(name))),
-    [' '.repeat(LINK_INDENT), urlLink(CONFIG_DOCS)]
+    [' '.repeat(LINK_INDENT), urlLink(configPage(version))]
   ];
 }

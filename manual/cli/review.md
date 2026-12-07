@@ -93,7 +93,7 @@ the image with `--engine-image`:
   analytics   postgres:17-alpine
 
   Next: replay one database with --db <name>, or say the image with --engine-image.
-  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 ```
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
@@ -243,7 +243,7 @@ pull request comment has the note too, as a line of "How it was run" under the d
 There is no such note with `--engine-image`, or when no database names an image:
 
 ```text
-• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 ```
 
 In the pull request comment, the two lines of "How it was run":
@@ -264,7 +264,7 @@ names each database with its major, and the two ways out:
   analytics   PostgreSQL 17
 
   Next: replay one database with --db <name>, or say the version with --engine-version.
-  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 ```
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
@@ -305,7 +305,7 @@ call (exit code `2`) before anything runs. It names each database with its list,
   analytics   app
 
   Next: replay one database with --db <name>.
-  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 ```
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
@@ -340,7 +340,7 @@ ever. It is refused after the migrations ran, as a review that could not be made
   migrations   ran at both commits
 
   Next: check the names of the schemas in bfloo/config.yaml, then run it again.
-  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 ```
 
 If only some of the names are missing, the review goes on and the record says which, in
@@ -359,7 +359,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
     – not compared (1)   app
 
   ⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.
-    https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+    https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 
   1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
@@ -410,7 +410,7 @@ its place and the text that puts it right, and the link to [every config option]
      │ version: 17
 
   Next: put it right in bfloo/config.yaml.
-  See every config option: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
 ```
 
 With `--json` the problems are the same document of `config` problems every command prints (one for
@@ -590,9 +590,9 @@ https://github.com/acme/shop`:
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped)
 
-**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md)).
 
 <details>
 <summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
@@ -613,7 +613,7 @@ dangers:
 
 #### Changes to `public` schema
 
-1. Index **`users_email_idx`** on `users` added: if it is not built CONCURRENTLY, writes to `users` wait until it is done. [`index-added`](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#index-added)
+1. Index **`users_email_idx`** on `users` added: if it is not built CONCURRENTLY, writes to `users` wait until it is done. [`index-added`](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#index-added)
 
 ---
 
@@ -801,7 +801,7 @@ with its index `users_email_idx` and its foreign key …``), never as an item of
 - Then, after a failed review, the next step, with the entries to copy folded away under it:
 
   ```text
-  **Next:** fix the danger, or accept it by adding this entry to `bfloo/accepted-dangers.yaml` ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md)).
+  **Next:** fix the danger, or accept it by adding this entry to `bfloo/accepted-dangers.yaml` ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md)).
   ```
 
   The step counts the dangers no entry accepts (`these entries` for several; `creating
@@ -1152,7 +1152,7 @@ that drops one column, formatted here for reading:
       ],
       "facts": { "type": "text", "virtual": false },
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md#column-dropped",
+      "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped",
       "accepted": null
     }
   ],
@@ -1256,8 +1256,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1308,8 +1308,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1354,7 +1354,7 @@ bfloo review · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1389,7 +1389,7 @@ bfloo review · passed · 1 danger accepted earlier
   │                      the entry is older than this pull request: check that its reason still holds
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1556,7 +1556,7 @@ bfloo review --base main --migrate 'true'
   ended     exit code 0 at both
 
   Next: check that the command runs your migrations on the database in DATABASE_URL.
-  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/migrate-command.md
+  See what a migrate command must do: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/migrate-command.md
 ```
 
 The command ran at both commits and ended with exit code 0, but left the schemas compared with no

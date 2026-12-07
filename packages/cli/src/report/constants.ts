@@ -100,19 +100,6 @@ export const COMMENT_IMAGES_ROOT = 'https://raw.githubusercontent.com/bfloo-crew
 export const COMMENT_IMAGES_FOLDER = 'assets/comment';
 
 /**
- * The ref the comment's images are read at for a development build, which has no release tag:
- * the repository's main branch.
- */
-export const COMMENT_IMAGES_DEV_REF = 'main';
-
-/**
- * The suffix of a development build's version (`0.0.0-dev`), which reads its images from
- * `COMMENT_IMAGES_DEV_REF`. Only a version that ends in exactly this counts: `0.1.0-dev.1` or
- * `0.1.0-develop` is read at its own tag.
- */
-export const DEV_VERSION_SUFFIX = '-dev';
-
-/**
  * Every image of the pull request comment, with the size, the title of its file and the
  * alternative text the comment writes it with (as of 2026-11-30). A banner is two files, a wide
  * one (720 by 48) and a narrow one (280 by 48) for a narrow window; a group's title has an icon
