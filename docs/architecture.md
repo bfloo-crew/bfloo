@@ -192,7 +192,9 @@ its specs read), and the release's page: `release-tag.ts` (what a release tag is
 `release-notes.ts` (the changelog's section of a version, and the page made of it) and
 `release-notes-write.ts` (the entry that writes it), described below, and the release workflow's
 own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
-and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), described below;
+and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), with
+`workflow-parts.ts` (the readers of a parsed workflow's jobs and steps they share with
+`tap-workflow.ts`, the safety rules of `.github/workflows/tap.yml`), described below;
 the Homebrew formula: `homebrew-formula.ts` (the formula of a release, written from its tag,
 `SHA256SUMS` and `LICENSE`) and `homebrew-formula-write.ts` (the entry the tap workflow runs),
 described below; and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
@@ -1375,8 +1377,8 @@ point). Its specs are `homebrew-formula.unit.spec.ts` and
 `homebrew-formula-write.integration.spec.ts`, over a formula written out in
 `src/test/homebrew-formula.fixtures.ts`.
 
-**The release workflow** (as of 2026-11-30). `.github/workflows/release.yml` runs only for a pushed
-tag `v*`, and makes a release in five jobs: `plan` (the tag read by `release-notes-write.ts`, the
+**The release workflow** (as of 2026-12-07). `.github/workflows/release.yml` runs only for a pushed
+tag `v*`, and makes a release in six jobs: `plan` (the tag read by `release-notes-write.ts`, the
 notes, and for a final release the `IMMUTABLE_ON` variable and the whole `bun run verify`), `build`
 (the four binaries built once on Linux, each on the pinned Bun zip checked against its sha256, the
 Linux ones through `glibc-check.ts`, the macOS ones signed with `rcodesign` and through
@@ -1384,8 +1386,8 @@ Linux ones through `glibc-check.ts`, the macOS ones signed with `rcodesign` and 
 `verify` (a matrix over the four runners: the files downloaded, the digest compared, `install.sh`
 run from a local folder, the version, `--help` and `init --yes`, and each platform's own checks),
 `publish` (the only job with `contents: write`, no checkout and no action but the download; a draft
-release, the uploads, then public) and `verify-install` (the real address, when the repository is
-public). The build job never holds a copy of the table: `release-targets-list.ts` prints
+release, the uploads, then public), `verify-install` (the real address, when the repository is
+public) and `tap` (the call of the tap workflow, below, when the repository is public). The build job never holds a copy of the table: `release-targets-list.ts` prints
 `release-targets.ts`'s rows as tab-separated lines (`releaseTargetLines`) and each step reads them.
 The `verify` matrix is written out, as a matrix is read before any step runs, and
 `release-workflow.ts` holds it equal to the table. `release-workflow.ts` is the workflow's rules, a
@@ -1393,13 +1395,38 @@ pure function of the parsed file and the table (`releaseWorkflowProblems`): the 
 `permissions: {}`, `contents: write` in publish alone, publish's environment, its steps and its
 one action, no cache (and `no-cache: true` on `setup-bun`), only a tag push as trigger, what
 publish and each verify job wait for, nothing that lets publish run after a failure (an `if`
-but on the job after publish, `continue-on-error`, a matrix `exclude`), the digest taken into a
-step's `env` and read by its script in each verify job and in publish, a time limit on each job, `persist-credentials: false` on each checkout, the matrix and the runners
+but on a job that needs publish, `continue-on-error`, a matrix `exclude`), the digest taken into a
+step's `env` and read by its script in each verify job and in publish, a time limit on each job
+but one that calls a workflow (GitHub refuses one there), a called workflow that is the tap's alone
+and runs after publish, `persist-credentials: false` on each checkout, the matrix and the runners
 (none larger or retired), no expression in a script (a value reaches it through `env`) and the
-token in the publish job's steps alone. Its specs are `release-workflow.unit.spec.ts` (small
+token in the publish job's steps alone. It reads the parsed file with `workflow-parts.ts`, which
+`tap-workflow.ts` shares. Its specs are `release-workflow.unit.spec.ts` (small
 examples, one rule broken each) and `release-workflow.integration.spec.ts` (the real file, and its
 shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
 maintainer's page for it.
+
+**The tap workflow** (as of 2026-12-07). `.github/workflows/tap.yml` is called by the release
+workflow's job `tap` alone (`workflow_call`, with the version, whether it is a candidate and
+`sums_digest`) and writes the release's Homebrew formula to the tap `bfloo-crew/homebrew-tap`. Two
+jobs: `formula` (no credential: the release's files from their public address checked against the
+digest, `gh release verify` for a final release with the run's read-only token, the formula written
+by `homebrew-formula-write.ts`, then `ruby -c`, `brew style` and `brew audit --strict --online` in a
+trusted local tap, and the formula kept as an artifact) and `push` (the `tap` environment, no
+checkout: the formula's every line against a fixed template before the token, a token of the
+GitHub App for the tap's contents alone, and the file written through GitHub's contents API to the
+tap's `main` for a final release, which then deletes `rehearsal`, or to the branch `rehearsal`,
+made again from `main`, for a candidate). `tap-workflow.ts` is its rules, a pure function of the
+parsed file (`tapWorkflowProblems`): `workflow_call` as the only trigger, `permissions: {}` at the
+top and stated on each job with no write, a time limit on each job, a secret, a variable, the
+App's token action and an environment in `push` alone (in the `tap` environment), the run's token
+in the step that verifies the release alone, `push` using only the download and the token action,
+its template check before its one token step, the token's inputs exactly, each step after the
+token writing `main` under the final release's condition or `rehearsal` under the candidate's,
+`push` waiting for `formula`, and no kept checkout credentials, cache or expression in a script.
+Its specs are `tap-workflow.unit.spec.ts` (small examples, one rule broken each) and
+`tap-workflow.integration.spec.ts` (the real file, and the template check's script taken from it
+and run on formulas written by `homebrew-formula.ts` and on altered ones).
 
 **What a `0.x` release keeps** (as of 2026-11-30). `manual/cli/versioning.md` says the exit codes,
 the Action's inputs and outputs and the fields of the JSON record stay within `0.x`, and that a name

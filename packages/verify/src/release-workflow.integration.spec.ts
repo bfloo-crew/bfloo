@@ -83,8 +83,15 @@ describe('.github/workflows/release.yml', () => {
     expect(releaseWorkflowProblems(PARSED, RELEASE_TARGETS)).toEqual([]);
   });
 
-  test('has the five jobs, plan, build, verify, publish and verify-install', () => {
-    expect(Object.keys(JOBS)).toEqual(['plan', 'build', 'verify', 'publish', 'verify-install']);
+  test('has the six jobs, plan, build, verify, publish, verify-install and tap', () => {
+    expect(Object.keys(JOBS)).toEqual([
+      'plan',
+      'build',
+      'verify',
+      'publish',
+      'verify-install',
+      'tap'
+    ]);
   });
 
   test('runs for a tag that starts with v', () => {
@@ -259,5 +266,20 @@ describe('.github/workflows/release.yml', () => {
     expect(scriptCalling('verify-install', 'curl')).toContain(
       'https://github.com/bfloo-crew/bfloo/releases/download/$TAG/install.sh'
     );
+  });
+
+  test('calls the tap workflow in tap, after publish, with its three inputs and no secret', () => {
+    const job = recordOf(JOBS.tap);
+
+    expect(job.uses).toBe('./.github/workflows/tap.yml');
+    expect(job.needs).toEqual(['plan', 'build', 'publish']);
+    expect(job.permissions).toEqual({ contents: 'read' });
+    expect(job.with).toEqual({
+      version: '${{ needs.plan.outputs.version }}',
+      prerelease: '${{ needs.plan.outputs.prerelease }}',
+      sums_digest: '${{ needs.build.outputs.sums_digest }}'
+    });
+    expect(job.if).toBe(recordOf(JOBS['verify-install']).if);
+    expect('secrets' in job).toBe(false);
   });
 });

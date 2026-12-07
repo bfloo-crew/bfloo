@@ -8,6 +8,16 @@
 // specs hold them to examples and to the real file
 
 import type { ReleaseTarget } from './release-targets.ts';
+import {
+  isRecord,
+  isString,
+  jobsOf,
+  listOf,
+  needsOf,
+  recordOf,
+  stepsOf,
+  stringsIn
+} from './workflow-parts.ts';
 
 /**
  * What the rules need of a platform of the release table: its name and the runner it is run on.
@@ -51,52 +61,8 @@ const EXPRESSION = /\$\{\{/;
 // A token a job could write with: the workflow's own, a secret, or the variable `gh` reads one from
 const TOKEN = /github\.token|secrets\.|GH_TOKEN|GITHUB_TOKEN/;
 
-// Whether a value is a plain object, a parsed YAML mapping
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-// Whether a value is text
-function isString(value: unknown): value is string {
-  return typeof value === 'string';
-}
-
-// A value as a list: itself when it is a list, otherwise empty
-function listOf(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-// A value as a mapping: itself when it is one, otherwise empty
-function recordOf(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : {};
-}
-
-// Every job of the workflow, by its id; a job that is no mapping is left out
-function jobsOf(parsed: unknown): [string, Record<string, unknown>][] {
-  const jobs: [string, Record<string, unknown>][] = [];
-  for (const [id, job] of Object.entries(recordOf(recordOf(parsed).jobs))) {
-    if (isRecord(job)) jobs.push([id, job]);
-  }
-  return jobs;
-}
-
-// The steps of a job that are mappings
-function stepsOf(job: Record<string, unknown>): Record<string, unknown>[] {
-  return listOf(job.steps).filter(isRecord);
-}
-
-// The ids of the jobs a job waits for: `needs` is one id or a list
-function needsOf(job: Record<string, unknown>): string[] {
-  return isString(job.needs) ? [job.needs] : listOf(job.needs).filter(isString);
-}
-
-// Every text inside a value, at any depth
-function stringsIn(value: unknown): string[] {
-  if (isString(value)) return [value];
-  if (Array.isArray(value)) return value.flatMap(stringsIn);
-  if (isRecord(value)) return Object.values(value).flatMap(stringsIn);
-  return [];
-}
+// The one workflow a job of the release may call, which tap-workflow.ts holds to its own rules
+const CALLED_WORKFLOW = './.github/workflows/tap.yml';
 
 // The ids of the jobs that run each platform's binary: `verify` and any job named `verify-…` that
 // comes before publish
@@ -240,16 +206,17 @@ function needsProblems(parsed: unknown): string[] {
   return problems;
 }
 
-// Nothing lets publish run after a failure or a skipped platform: no job but the one after publish
+// Nothing lets publish run after a failure or a skipped platform: no job but those after publish
 // has an `if`, no step of publish has one, nothing continues on error, and no matrix leaves a
 // platform out
 function gateProblems(parsed: unknown): string[] {
   const problems: string[] = [];
   for (const [id, job] of jobsOf(parsed)) {
     // 1. A condition on the job, which `always()` or `!cancelled()` would turn into a run after a
-    // failure; only the job that runs after publish has one, to wait for a public repository
-    if (id !== AFTER_PUBLISH && 'if' in job) {
-      problems.push(`job ${id} has an \`if\`: only ${AFTER_PUBLISH} may have one`);
+    // failure; only a job that waits for publish has one, to wait for a public repository, and
+    // publish can't wait for it in turn
+    if (!needsOf(job).includes(PUBLISH) && 'if' in job) {
+      problems.push(`job ${id} has an \`if\`: only a job after ${PUBLISH} may have one`);
     }
 
     // 2. A failure that does not fail: on the job or on any step
@@ -302,11 +269,28 @@ function digestProblems(parsed: unknown): string[] {
   return problems;
 }
 
-// A time limit on every job, so a run that hangs ends
+// A time limit on every job, so a run that hangs ends. A job that calls a workflow can't carry one
+// (GitHub refuses it there), and the called workflow's jobs carry their own (tap-workflow.ts)
 function timeoutProblems(parsed: unknown): string[] {
   return jobsOf(parsed)
+    .filter(([, job]) => !isString(job.uses))
     .filter(([, job]) => typeof job['timeout-minutes'] !== 'number' || job['timeout-minutes'] <= 0)
     .map(([id]) => `job ${id} has no timeout-minutes`);
+}
+
+// A job that calls a workflow calls the tap's alone, whose rules are held elsewhere, and only after
+// publish: a workflow held to no rule could otherwise run in the release, or before it
+function calledWorkflowProblems(parsed: unknown): string[] {
+  const problems: string[] = [];
+  for (const [id, job] of jobsOf(parsed).filter(([, job]) => 'uses' in job)) {
+    if (job.uses !== CALLED_WORKFLOW) {
+      problems.push(`job ${id} calls ${String(job.uses)}: only ${CALLED_WORKFLOW} may be called`);
+    }
+    if (!needsOf(job).includes(PUBLISH)) {
+      problems.push(`job ${id} calls a workflow and must need the job ${PUBLISH}`);
+    }
+  }
+  return problems;
 }
 
 // A checkout leaves no credentials in the folder: the token is not kept for later steps to read
@@ -414,7 +398,7 @@ function tokenProblems(parsed: unknown): string[] {
  * job's matrix must hold with the same runners.
  * @returns Each problem, in a sentence naming the job or the key; none when the workflow is sound.
  * The order is the rules': permissions, writes, publish, cache, triggers, needs, gates, digest,
- * timeouts, checkouts, runners, scripts, token.
+ * timeouts, called workflows, checkouts, runners, scripts, token.
  */
 export function releaseWorkflowProblems(
   parsed: unknown,
@@ -430,6 +414,7 @@ export function releaseWorkflowProblems(
     ...gateProblems(parsed),
     ...digestProblems(parsed),
     ...timeoutProblems(parsed),
+    ...calledWorkflowProblems(parsed),
     ...checkoutProblems(parsed),
     ...runnerProblems(parsed, targets),
     ...scriptProblems(parsed),

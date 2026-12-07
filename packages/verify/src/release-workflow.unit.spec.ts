@@ -91,6 +91,15 @@ jobs:
     permissions: {}
     steps:
       - run: echo hi
+  tap:
+    if: \${{ !github.event.repository.private }}
+    needs: [plan, build, publish]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tap.yml
+    with:
+      version: \${{ needs.plan.outputs.version }}
+      sums_digest: \${{ needs.build.outputs.sums_digest }}
 `;
 
 // Judges a workflow given as YAML, parsed as the integration spec parses the real one
@@ -237,7 +246,9 @@ describe('releaseWorkflowProblems', () => {
       const text = editJob('publish', 'steps:\n', 'uses: ./.github/workflows/x.yml\n    steps:\n');
 
       expect(problemsOf(text)).toEqual([
-        'job publish must hold its own steps and call no reusable workflow'
+        'job publish must hold its own steps and call no reusable workflow',
+        'job publish calls ./.github/workflows/x.yml: only ./.github/workflows/tap.yml may be called',
+        'job publish calls a workflow and must need the job publish'
       ]);
     });
   });
@@ -443,7 +454,7 @@ describe('releaseWorkflowProblems', () => {
       );
 
       expect(problemsOf(text)).toEqual([
-        'job publish has an `if`: only verify-install may have one'
+        'job publish has an `if`: only a job after publish may have one'
       ]);
     });
 
@@ -455,8 +466,33 @@ describe('releaseWorkflowProblems', () => {
       );
 
       expect(problemsOf(text)).toEqual([
-        'job verify has an `if`: only verify-install may have one'
+        'job verify has an `if`: only a job after publish may have one'
       ]);
+    });
+
+    test('refuses an `if` on the build job', () => {
+      const text = editJob(
+        'build',
+        '    timeout-minutes: 5\n',
+        '    timeout-minutes: 5\n    if: ${{ always() }}\n'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job build has an `if`: only a job after publish may have one'
+      ]);
+    });
+
+    test('allows an `if` on a job that needs publish', () => {
+      expect(
+        problemsOf(
+          editJob(
+            'verify-install',
+            'if: ${{ !github.event.repository.private }}',
+            "if: ${{ github.ref_name != 'v0' }}"
+          )
+        )
+      ).toEqual([]);
+      expect(SOUND).toContain('  tap:\n    if:');
     });
 
     test('refuses `continue-on-error` on a job', () => {
@@ -525,6 +561,59 @@ describe('releaseWorkflowProblems', () => {
       expect(problemsOf(editJob('plan', 'timeout-minutes: 5', 'timeout-minutes: soon'))).toEqual([
         'job plan has no timeout-minutes'
       ]);
+    });
+  });
+
+  describe('called workflows', () => {
+    test('passes a job after publish that calls the tap workflow, with no timeout-minutes', () => {
+      expect(SOUND).toContain('uses: ./.github/workflows/tap.yml');
+      expect(SOUND).not.toMatch(/\n {2}tap:[\s\S]*timeout-minutes/);
+      expect(problemsOf(SOUND)).toEqual([]);
+    });
+
+    test('refuses a call to any other workflow', () => {
+      const text = editJob('tap', './.github/workflows/tap.yml', './.github/workflows/other.yml');
+
+      expect(problemsOf(text)).toEqual([
+        'job tap calls ./.github/workflows/other.yml: only ./.github/workflows/tap.yml may be called'
+      ]);
+    });
+
+    test('refuses a call to a workflow of another repository', () => {
+      const text = editJob(
+        'tap',
+        './.github/workflows/tap.yml',
+        'acme/x/.github/workflows/tap.yml@main'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job tap calls acme/x/.github/workflows/tap.yml@main: only ./.github/workflows/tap.yml may be called'
+      ]);
+    });
+
+    test('refuses a call from a job that does not need publish', () => {
+      const text = editJob('tap', 'needs: [plan, build, publish]', 'needs: [plan, build]');
+
+      expect(problemsOf(text)).toEqual([
+        'job tap has an `if`: only a job after publish may have one',
+        'job tap calls a workflow and must need the job publish'
+      ]);
+    });
+
+    test('asks a call without an `if` for the need alone', () => {
+      const text = editJob('tap', '    if: ${{ !github.event.repository.private }}\n', '');
+      const without = editJob('tap', 'needs: [plan, build, publish]', 'needs: build', text);
+
+      expect(problemsOf(text)).toEqual([]);
+      expect(problemsOf(without)).toEqual([
+        'job tap calls a workflow and must need the job publish'
+      ]);
+    });
+
+    test('still asks a job with no `uses` for its timeout-minutes', () => {
+      expect(
+        problemsOf(editJob('tap', 'uses: ./.github/workflows/tap.yml', 'runs-on: ubuntu-24.04'))
+      ).toEqual(['job tap has no timeout-minutes']);
     });
   });
 
@@ -689,6 +778,12 @@ describe('releaseWorkflowProblems', () => {
       expect(problemsOf(text)).toEqual([
         'job verify gives a token outside a step of the publish job'
       ]);
+    });
+
+    test('refuses a secret passed to a called workflow', () => {
+      const text = editJob('tap', 'with:\n', 'secrets:\n      K: ${{ secrets.X }}\n    with:\n');
+
+      expect(problemsOf(text)).toEqual(['job tap gives a token outside a step of the publish job']);
     });
 
     test('refuses the token in the env of a job other than publish', () => {
