@@ -18,8 +18,8 @@ The first release candidate, `v0.1.0-rc.1`, was published on 3 December 2026 wit
 script's smokes; the Homebrew ones run from the next release on (as of 2026-12-07). The release
 workflow (`.github/workflows/release.yml`, [how a release is made](../releasing.md)) holds the
 install script's smokes, in two jobs of its own, the tap workflow (`.github/workflows/tap.yml`,
-which the release calls) holds Homebrew's, and the Windows route has a workflow of its own. A release ships
-one binary per platform: macOS on Apple and Intel chips, and Linux on x64 and arm64. Windows runs
+which the release calls) holds Homebrew's, and the Windows route has a workflow of its own. A
+release ships one binary per platform: macOS on Apple and Intel chips, and Linux on x64 and arm64. Windows runs
 the Linux binary inside WSL 2.
 
 - **`verify`**, before anything is published, on each platform's own runner: the files downloaded,
@@ -37,8 +37,8 @@ the Linux binary inside WSL 2.
 - **The tap workflow's `gate`**, before the formula is pushed: the formula installed and tested
   from a local tap on Linux x64 and on macOS on Apple and Intel chips, the version compared with
   the tag's, and on macOS no quarantine mark and the ad-hoc signature kept.
-- **The tap workflow's `confirm`**, after the push, on Linux and macOS: `brew install
-bfloo-crew/tap/bfloo` as the install page says it (a release candidate from the tap's
+- **The tap workflow's `confirm`**, after the push, on Linux and macOS:
+  `brew install bfloo-crew/tap/bfloo` as the install page says it (a release candidate from the tap's
   `rehearsal` branch), the version and the macOS signature checked, then the uninstall. It ends
   with `ok  brew install (<runner>, tap, <version>)`.
 

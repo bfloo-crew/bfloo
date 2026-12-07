@@ -69,14 +69,14 @@ jobs:
           mkdir -p "$folder"
           cd "$folder"
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
-          curl --proto '=https' --tlsv1.2 -fsSLO "$base/SHA256SUMS"
+          curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSLO "$base/SHA256SUMS"
           actual=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
           if [ "$actual" != "$EXPECTED_DIGEST" ]; then
             echo "::error::The published SHA256SUMS is not the file the build made."
             exit 1
           fi
           while read -r -u 3 _ name; do
-            curl --proto '=https' --tlsv1.2 -fsSLO "$base/$name"
+            curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSLO "$base/$name"
           done 3< SHA256SUMS
           sha256sum -c SHA256SUMS
 
@@ -197,7 +197,9 @@ jobs:
         run: |
           set -euo pipefail
           file="$(brew --cellar bfloo)/$VERSION/bin/bfloo"
-          if xattr "$file" | grep -qx 'com.apple.quarantine'; then
+          # The attributes read whole first: a reader cut off by `grep -q` would fail the pipe
+          attributes=$(xattr "$file")
+          if printf '%s\n' "$attributes" | grep -qx 'com.apple.quarantine'; then
             echo "::error::The installed file carries com.apple.quarantine."
             exit 1
           fi
@@ -219,6 +221,7 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ inputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
     steps:
       - name: Get the formula
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -233,11 +236,28 @@ jobs:
         id: template
         run: |
           set -euo pipefail
+          # 1. The tag a release's, the version its own, and the kind the inputs say the tag's: a
+          # candidate's tag never reaches the write of `main`, whatever the caller passed
           tag_shape='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
           if ! [[ "$TAG" =~ $tag_shape ]] || [ "$VERSION" != "${TAG#v}" ]; then
             echo "::error::The tag or the version is not a release's."
             exit 1
           fi
+          if [[ "$TAG" == *-rc.* ]]; then kind='true'; else kind='false'; fi
+          if [ "$PRERELEASE" != "$kind" ]; then
+            echo "::error::The input prerelease is not what the tag says."
+            exit 1
+          fi
+          # 2. The file read byte for byte: `read` drops a NUL and a last line with no newline (a
+          # command substitution drops a last newline, so the last byte reads empty if it is one)
+          file="$RUNNER_TEMP/formula/bfloo.rb"
+          with_nul=$(wc -c < "$file")
+          without_nul=$(tr -d '\000' < "$file" | wc -c)
+          if [ "$without_nul" -ne "$with_nul" ] || [ -n "$(tail -c 1 "$file")" ]; then
+            echo "::error::The formula holds a NUL byte or does not end with a newline."
+            exit 1
+          fi
+          # 3. Every line against the template's
           address="https://github.com/bfloo-crew/bfloo/releases/download/$TAG"
           sha='      sha256 "[0-9a-f]{64}"'
           template=(
@@ -279,7 +299,7 @@ jobs:
             'end'
           )
           lines=()
-          while IFS= read -r line || [ -n "$line" ]; do lines+=("$line"); done < "$RUNNER_TEMP/formula/bfloo.rb"
+          while IFS= read -r line; do lines+=("$line"); done < "$file"
           if [ "${#lines[@]}" -ne "${#template[@]}" ]; then
             echo "::error::The formula has ${#lines[@]} lines, and the template ${#template[@]}."
             exit 1
@@ -412,12 +432,17 @@ jobs:
         run: |
           set -euo pipefail
           file="$(brew --cellar bfloo)/$VERSION/bin/bfloo"
-          if xattr "$file" | grep -qx 'com.apple.quarantine'; then
+          # The attributes read whole first: a reader cut off by `grep -q` would fail the pipe
+          attributes=$(xattr "$file")
+          if printf '%s\n' "$attributes" | grep -qx 'com.apple.quarantine'; then
             echo "::error::The installed file carries com.apple.quarantine."
             exit 1
           fi
           codesign --verify --strict --verbose=2 "$file"
-          codesign --display --verbose=4 "$file" 2>&1 | grep -q '^Signature=adhoc$'
+          details=$(codesign --display --verbose=4 "$file" 2>&1)
+          echo "$details"
+          echo "$details" | grep -q '^Identifier=com.bfloo.cli$'
+          echo "$details" | grep -q '^Signature=adhoc$'
 
       # The uninstall steps of the install page, then the one line that says what was proved
       - name: Uninstall as a user does

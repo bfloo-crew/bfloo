@@ -5,7 +5,7 @@
 // examples are in tap-workflow.unit.spec.ts
 
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { runProcess, tempFolder } from '@bfloo/test-harness';
@@ -15,6 +15,14 @@ import { tapWorkflowProblems } from './tap-workflow.ts';
 import { ROOT } from './test/checks.ts';
 import { FORMULA, SUMS } from './test/homebrew-formula.fixtures.ts';
 import { jobsOf, recordOf, stepsOf } from './workflow-parts.ts';
+
+// Every workflow and action file of the repository but tap.yml, by its path from the root
+const OTHER_WORKFLOWS = [
+  ...readdirSync(join(ROOT, '.github', 'workflows'))
+    .filter((name) => name !== 'tap.yml')
+    .map((name) => join('.github', 'workflows', name)),
+  'action.yml'
+].map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }));
 
 // What the workflow parses to
 const PARSED: unknown = Bun.YAML.parse(
@@ -35,8 +43,14 @@ interface TemplateRun {
   stdout: string;
 }
 
-// Runs the template check with bash on a formula, for a tag and a version, in a folder of its own
-async function check(formula: string, tag: string, version: string): Promise<TemplateRun> {
+// Runs the template check with bash on a formula, for a tag, a version and the input `prerelease`
+// (by default what the tag says), in a folder of its own
+async function check(
+  formula: string,
+  tag: string,
+  version: string,
+  prerelease = String(tag.includes('-rc.'))
+): Promise<TemplateRun> {
   // 1. The script and the formula where the workflow has them: `$RUNNER_TEMP/formula/bfloo.rb`
   const folder = tempFolder();
   mkdirSync(join(folder, 'formula'));
@@ -44,10 +58,10 @@ async function check(formula: string, tag: string, version: string): Promise<Tem
   const script = join(folder, 'template.sh');
   writeFileSync(script, TEMPLATE_SCRIPT);
 
-  // 2. The run, with the three variables the step reads and nothing else of the shell's
+  // 2. The run, with the four variables the step reads and nothing else of the shell's
   const run = await runProcess(['bash', script], {
     cwd: folder,
-    env: { TAG: tag, VERSION: version, RUNNER_TEMP: folder }
+    env: { TAG: tag, VERSION: version, PRERELEASE: prerelease, RUNNER_TEMP: folder }
   });
   return { exitCode: run.exitCode, stdout: run.stdout };
 }
@@ -81,6 +95,13 @@ describe('.github/workflows/tap.yml', () => {
     expect(jobsOf(PARSED).map(([id]) => id)).toEqual(['formula', 'gate', 'push', 'confirm']);
     expect(Object.keys(recordOf(recordOf(PARSED).on))).toEqual(['workflow_call']);
   });
+
+  test.each(OTHER_WORKFLOWS)(
+    'is called by the release workflow alone, so not by $path',
+    ({ path, text }) => {
+      expect(text.includes('tap.yml')).toBe(path === join('.github', 'workflows', 'release.yml'));
+    }
+  );
 });
 
 // A job of the workflow by its id, as a mapping
@@ -240,6 +261,47 @@ describe("the push job's template check", () => {
 
     expect(run.exitCode).toBe(1);
     expect(run.stdout).toBe("::error::The tag or the version is not a release's.\n");
+  });
+
+  test("refuses a candidate's tag called as a final release, which would write main", async () => {
+    const formula = await candidateFormula('v0.1.0-rc.2');
+
+    const run = await check(formula, 'v0.1.0-rc.2', '0.1.0-rc.2', 'false');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe('::error::The input prerelease is not what the tag says.\n');
+  });
+
+  test("refuses a final release's tag called as a candidate", async () => {
+    const run = await check(FORMULA, 'v0.1.0', '0.1.0', 'true');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe('::error::The input prerelease is not what the tag says.\n');
+  });
+
+  test('refuses an input prerelease that is neither true nor false', async () => {
+    const run = await check(FORMULA, 'v0.1.0', '0.1.0', 'False');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe('::error::The input prerelease is not what the tag says.\n');
+  });
+
+  test('refuses a NUL byte, which bash would drop from the line it reads', async () => {
+    const run = await check(changed('end\n', 'end\0\n'), 'v0.1.0', '0.1.0');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe(
+      '::error::The formula holds a NUL byte or does not end with a newline.\n'
+    );
+  });
+
+  test('refuses a formula with no newline at its end', async () => {
+    const run = await check(FORMULA.slice(0, -1), 'v0.1.0', '0.1.0');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe(
+      '::error::The formula holds a NUL byte or does not end with a newline.\n'
+    );
   });
 
   test("refuses the final release's formula checked with a candidate's tag", async () => {

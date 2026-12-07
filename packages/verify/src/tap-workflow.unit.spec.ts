@@ -416,6 +416,17 @@ describe('tapWorkflowProblems', () => {
       ]);
     });
 
+    test("refuses the candidate's step changing main with --method", () => {
+      const text = edit(
+        'run: gh api -X PUT repos/x -f branch=rehearsal',
+        'run: |\n          gh api --method DELETE repos/x/git/refs/heads/main\n          gh api -X PUT repos/x -f branch=rehearsal'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        "job push: the step under ${{ inputs.prerelease == 'true' }} must not change main"
+      ]);
+    });
+
     test("refuses the run's own token in the push job", () => {
       const text = edit(
         'GH_TOKEN: ${{ steps.token.outputs.token }}\n        run: gh api -X PUT repos/x -f branch=main',

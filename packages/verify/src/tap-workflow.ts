@@ -169,8 +169,8 @@ function pushProblems(parsed: unknown): string[] {
     );
   }
 
-  // 3. The steps after the token: each writes one branch, under its condition
-  for (const step of steps.slice(tokenAt + 1)) {
+  // 3. The steps after the token, when there is one: each writes one branch, under its condition
+  for (const step of tokenAt === -1 ? [] : steps.slice(tokenAt + 1)) {
     const write = WRITES.find((candidate) => candidate.condition === step.if);
     const script = isString(step.run) ? step.run : '';
     if (write === undefined) {
@@ -195,10 +195,13 @@ function pushProblems(parsed: unknown): string[] {
   return problems;
 }
 
-// Whether a candidate's script changes the tap's main: a call that writes (`-X` with a method)
-// on a line that names main
+// Whether a candidate's script changes the tap's main: a call with a method (`-X`, `--method`) on
+// a line that names main. It catches a slip, not a design: a branch held in a variable or a call
+// split over lines passes it, and the token can write main, so review holds the rest
 function candidateWritesMain(script: string): boolean {
-  return script.split('\n').some((line) => /\s-X\s+[A-Z]+\s/.test(line) && /\bmain\b/.test(line));
+  return script
+    .split('\n')
+    .some((line) => /\s(?:-X\s*|--method[\s=]+)[A-Z]+\s/.test(line) && /\bmain\b/.test(line));
 }
 
 // What runs before the push: the formula job and the gate, which installs what the formula job

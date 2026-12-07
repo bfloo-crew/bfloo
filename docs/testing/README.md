@@ -23,8 +23,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
 - **Smoke tests** ask: **does what we ship start on the machines it ships to?** A released binary,
   installed the way a user installs it, on each system it's built for. They are jobs of the release
   workflow (`verify` on each platform's runner before publishing, `verify-install` from the real
-  address after it) and the WSL workflow; no release has been published yet, so none has run on
-  one (as of 2026-11-30). [What they are](smoke.md).
+  address after it), of the tap workflow it calls (`gate` before the formula is pushed, `confirm`
+  after) and the WSL workflow; `v0.1.0-rc.1` ran the release workflow's, and the tap workflow's
+  first run is the next release's (as of 2026-12-07). [What they are](smoke.md).
 - **Drift checks** ask: **do two things that must agree still agree?** They test no behaviour; they
   keep a second source of truth in step with the first, and name what is out of step:
   - the Bun version against `packageManager`, and the lockfile against every `package.json`
@@ -42,7 +43,11 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     against the workflow-safety rules (`workflow-safety.integration.spec.ts`);
   - the release workflow against its own rules, and the verify matrix against the release table
     (`release-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
-    examples by `release-workflow.unit.spec.ts`);
+    examples by `release-workflow.unit.spec.ts`), and the one workflow it calls, the tap workflow;
+  - the tap workflow (`.github/workflows/tap.yml`) against its own rules, no other workflow
+    calling it but the release's, and the formula template its push checks run in bash on the formula the generator writes and on altered ones
+    (`tap-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
+    examples by `tap-workflow.unit.spec.ts`);
   - the WSL workflow (`.github/workflows/wsl.yml`): its triggers and `paths` filter, its runners,
     no secret, the WSL 2 proof and the exact version (`wsl-workflow.integration.spec.ts`, in
     `packages/verify`);
@@ -57,7 +62,8 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     (`manual.integration.spec.ts` in `packages/verify`), every action in a `yaml` block against the
     pin the repository's workflows give it (`manual-workflows.integration.spec.ts`, in
     `packages/verify`), and the install page's two checksum commands, run as written against a
-    made-up release (`install-docs.integration.spec.ts`, in `packages/verify`), the guard the
+    made-up release, and its `brew` commands against the tap and formula the release writes
+    (`install-docs.integration.spec.ts`, in `packages/verify`), the guard the
     migrate command page shows for a base with no migrations yet, read from the page in both of
     its forms and run through `sh` (`migrate-guard-docs.integration.spec.ts`, in
     `packages/verify`), the link a failed command's error gives for that case against a

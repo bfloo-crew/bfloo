@@ -482,17 +482,21 @@ describe('releaseWorkflowProblems', () => {
       ]);
     });
 
-    test('allows an `if` on a job that needs publish', () => {
-      expect(
-        problemsOf(
-          editJob(
-            'verify-install',
-            'if: ${{ !github.event.repository.private }}',
-            "if: ${{ github.ref_name != 'v0' }}"
-          )
-        )
-      ).toEqual([]);
-      expect(SOUND).toContain('  tap:\n    if:');
+    test('allows a job that needs publish to wait for a public repository', () => {
+      expect(SOUND).toContain('  tap:\n    if: ${{ !github.event.repository.private }}');
+      expect(problemsOf(SOUND)).toEqual([]);
+    });
+
+    test('refuses any other `if` on a job that needs publish, which could run it after a failure', () => {
+      const text = editJob(
+        'tap',
+        'if: ${{ !github.event.repository.private }}',
+        'if: ${{ always() && !github.event.repository.private }}'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job tap has another `if` than ${{ !github.event.repository.private }}'
+      ]);
     });
 
     test('refuses `continue-on-error` on a job', () => {

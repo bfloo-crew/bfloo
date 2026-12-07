@@ -144,8 +144,9 @@ the changelog's section of that version, and every job compares against the same
     binary is run by `verify`, and its install through Homebrew was tried once by hand
     (7 December 2026, on a release candidate).
   - **`push`** runs in the `tap` environment, checks out nothing and runs no code of this
-    repository. It checks every line of the formula against a fixed template, in which only the
-    checksums may vary, before a token exists. Then it mints a token of the App for
+    repository. Before a token exists, it checks that the tag is a candidate's exactly when the
+    call says so, and the formula byte for byte against a fixed template, in which only the
+    checksums may vary. Then it mints a token of the App for
     `homebrew-tap`'s contents alone, revoked when the job ends, and writes `Formula/bfloo.rb`
     through GitHub's API, so the commit is signed by GitHub as the App. A final release writes the
     tap's `main`, only when the formula changes, and deletes the `rehearsal` branch; a candidate
@@ -212,8 +213,8 @@ policy, the App's one permission on one repository, and the tap's ruleset.
   followed by the next candidate, and a failed final release by the next patch number, with a note
   in its changelog section saying what was wrong.
 - **A `Homebrew tap` job.** The release is public by then and stays as it is. When the cause is
-  outside the code (a runner, a download, Homebrew), re-run the failed jobs from the run's page: the
-  push writes only when the formula changes. When the formula on the tap's `main` is wrong, the
+  outside the code (a runner, a download, Homebrew), re-run the failed jobs from the run's page: a
+  final release's push writes only when the formula changes, and a candidate's remakes `rehearsal`. When the formula on the tap's `main` is wrong, the
   answer is a revert commit in the tap, made by the maintainer, never a new tag; the next release
   writes the formula again.
 

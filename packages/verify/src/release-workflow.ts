@@ -45,6 +45,10 @@ const VERIFY = 'verify';
 // The job that installs from the real release and runs after publish, so publish can't need it
 const AFTER_PUBLISH = 'verify-install';
 
+// The one condition a job after publish may have: it waits for a public repository, as a private
+// copy has no release to install from
+const PUBLIC_ONLY = '${{ !github.event.repository.private }}';
+
 // The expression of the digest the build job made of SHA256SUMS, which each job that holds the
 // files compares its own digest with
 const SUMS_DIGEST = `needs.${BUILD}.outputs.${SUMS_DIGEST_OUTPUT}`;
@@ -206,17 +210,20 @@ function needsProblems(parsed: unknown): string[] {
   return problems;
 }
 
-// Nothing lets publish run after a failure or a skipped platform: no job but those after publish
-// has an `if`, no step of publish has one, nothing continues on error, and no matrix leaves a
+// Nothing lets publish run after a failure or a skipped platform, nor a job after it run after a
+// failure: no job but those after publish has an `if`, and theirs is only `PUBLIC_ONLY`, no step
+// of publish has one, nothing continues on error, and no matrix leaves a
 // platform out
 function gateProblems(parsed: unknown): string[] {
   const problems: string[] = [];
   for (const [id, job] of jobsOf(parsed)) {
     // 1. A condition on the job, which `always()` or `!cancelled()` would turn into a run after a
-    // failure; only a job that waits for publish has one, to wait for a public repository, and
-    // publish can't wait for it in turn
+    // failure; only a job that waits for publish has one, and only the one that waits for a public
+    // repository, and publish can't wait for it in turn
     if (!needsOf(job).includes(PUBLISH) && 'if' in job) {
       problems.push(`job ${id} has an \`if\`: only a job after ${PUBLISH} may have one`);
+    } else if ('if' in job && job.if !== PUBLIC_ONLY) {
+      problems.push(`job ${id} has another \`if\` than ${PUBLIC_ONLY}`);
     }
 
     // 2. A failure that does not fail: on the job or on any step
