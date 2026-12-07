@@ -2,7 +2,7 @@
 // against a made-up release (archives and a SHA256SUMS in a temporary folder): the check passes for
 // the file the release lists and fails for a damaged one, so the page cannot drift from what works.
 // The page's install commands, download addresses, archive names and glibc floor are held to the
-// release's address and table.
+// release's address and table, and its Homebrew commands to the tap and formula the release writes.
 
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import { runProcess, tempFolder } from '@bfloo/test-harness';
 
+import { FORMULA_NAME, TAP_NAME } from './homebrew-formula.ts';
 import { RELEASE_TARGETS } from './release-targets.ts';
 import { ROOT } from './test/checks.ts';
 
@@ -54,6 +55,21 @@ const PINS = BASH_LINES.flatMap(
       .exec(line)
       ?.slice(1) ?? []
 );
+
+// Every `brew` command of the page, in a code block (indented in a list too) or a code span
+const BREW_COMMANDS = [...PAGE.matchAll(/(?:^ *|`)(brew [^`\n]+)/gm)].map(
+  (found) => found[1] ?? ''
+);
+
+// The formula's full name, which every `brew` command but the tap's own names
+const FORMULA = `${TAP_NAME}/${FORMULA_NAME}`;
+
+// Whether a `brew` command ends with what it should name, in any case: the tap when it adds or
+// removes it, the formula otherwise
+function namesBfloo(command: string): boolean {
+  const target = command.toLowerCase().split(' ').at(-1);
+  return /^brew (?:un)?tap /.test(command) ? target === TAP_NAME : target === FORMULA;
+}
 
 // The release table's archives, which the page's by-hand download names the first of
 const ASSETS = RELEASE_TARGETS.map((target) => target.asset);
@@ -158,5 +174,24 @@ describe('the install page', () => {
       expect(run.stdout).toBe('');
       expect(run.signal).toBeNull();
     });
+  });
+});
+
+describe('its Homebrew commands', () => {
+  test('each name the formula, or the tap for adding and removing it', () => {
+    expect(BREW_COMMANDS.length).toBeGreaterThan(0);
+    expect(BREW_COMMANDS.filter((command) => !namesBfloo(command))).toEqual([]);
+  });
+
+  test('install, trust, upgrade and uninstall the formula, then untap', () => {
+    expect(BREW_COMMANDS).toEqual(
+      expect.arrayContaining([
+        `brew install ${FORMULA}`,
+        `brew trust --formula ${FORMULA}`,
+        `brew upgrade ${FORMULA}`,
+        `brew uninstall ${FORMULA}`,
+        `brew untap ${TAP_NAME}`
+      ])
+    );
   });
 });

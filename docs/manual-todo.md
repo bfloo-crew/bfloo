@@ -7,9 +7,8 @@ and the item leaves this list.
 
 ## Installing
 
-- Two more ways to install, once they exist: a Homebrew formula (#93 adds its route to
-  `install.md`) and a package for npm users. The prebuilt binaries and the install script are on
-  the page.
+- One more way to install, once it exists: a package for npm users (#94). Homebrew, the prebuilt
+  binaries and the install script are on the page.
 - Docker inside WSL 2, which `install.md` says is not tested: it changes when it is.
 
 ## Versions (`versioning.md`)
