@@ -7,10 +7,12 @@
 #
 # The jobs, in order: `formula` downloads the release's files anonymously, checks them against the
 # digest the build took, writes the formula with packages/verify and audits it with Homebrew;
-# `push` holds the tap's credential and nothing else: it checks the formula's every line against a
-# fixed template, mints a token of the GitHub App "Bfloo release tap" that can write only the tap's
-# contents, and writes the file through GitHub's API. The App's key is a secret of the environment
-# `tap`, which only `push` runs in.
+# `gate` installs and tests it from a local tap on Linux x64 and on both kinds of Mac; `push`
+# holds the tap's credential and nothing else: it checks the formula's every line against a fixed
+# template, mints a token of the GitHub App "Bfloo release tap" that can write only the tap's
+# contents, and writes the file through GitHub's API; `confirm` installs from the tap itself, as a
+# user does, and uninstalls. The App's key is a secret of the environment `tap`, which only `push`
+# runs in.
 name: Tap
 
 on:
@@ -97,18 +99,20 @@ jobs:
             LICENSE --mode "$mode" > "$RUNNER_TEMP/formula/bfloo.rb"
           cat "$RUNNER_TEMP/formula/bfloo.rb"
 
-      # The runner's own Homebrew, which the image installs and leaves off the PATH; a runner
-      # without it fails here, loudly
+      # The runner's own Homebrew, which the Linux image installs and leaves off the PATH; a runner
+      # without it fails here, loudly (the same step in each job that uses Homebrew)
       - name: Set up Homebrew
         run: |
           set -euo pipefail
-          brew=/home/linuxbrew/.linuxbrew/bin/brew
-          if [ ! -x "$brew" ]; then
-            echo "::error::Homebrew is not installed on this runner."
-            exit 1
-          fi
-          dirname "$brew" >> "$GITHUB_PATH"
-          "$brew" --version
+          for brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$brew" ]; then
+              dirname "$brew" >> "$GITHUB_PATH"
+              "$brew" --version
+              exit 0
+            fi
+          done
+          echo "::error::Homebrew is not installed on this runner."
+          exit 1
 
       # Ruby's parse, Homebrew's style and its strict audit (with the checks that go online), in a
       # local tap of the run's own; a tap that is not Homebrew's must be trusted before it loads
@@ -131,9 +135,81 @@ jobs:
           overwrite: true # a re-run of the whole run uploads the name again
           retention-days: 14
 
+  # The formula installed and tested from a local tap on each system the gate can run, before
+  # anything is pushed: Linux x64, and macOS on Apple silicon and on Intel. The arm Linux runner
+  # has no Homebrew, so arm Linux is in the formula and not in this gate; its binary is run by the
+  # release's own verify job
+  gate:
+    name: Install from the formula (${{ matrix.runner }})
+    needs: formula
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: {}
+    strategy:
+      # Every system answers, so one run shows each that fails
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26, macos-15-intel]
+    env:
+      VERSION: ${{ inputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - name: Get the formula
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+
+      - name: Set up Homebrew
+        run: |
+          set -euo pipefail
+          for brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$brew" ]; then
+              dirname "$brew" >> "$GITHUB_PATH"
+              "$brew" --version
+              exit 0
+            fi
+          done
+          echo "::error::Homebrew is not installed on this runner."
+          exit 1
+
+      # Homebrew downloads the archive from the formula's address and checks its sha256, then runs
+      # the formula's own test, which compares `bfloo --version` with the formula's version
+      - name: Install and test from a local tap
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git bfloo-ci/check
+          cp "$RUNNER_TEMP/formula/bfloo.rb" "$(brew --repository bfloo-ci/check)/Formula/bfloo.rb"
+          brew trust --formula bfloo-ci/check/bfloo
+          brew install bfloo-ci/check/bfloo
+          brew test bfloo-ci/check/bfloo
+          if [ "$(bfloo --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi
+
+      # The file Homebrew installed carries no quarantine mark, and keeps the release's ad-hoc
+      # signature, as the release's verify job checks of a file the install script put in place
+      - name: The macOS binary is not quarantined, and is signed
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          file="$(brew --cellar bfloo)/$VERSION/bin/bfloo"
+          if xattr "$file" | grep -qx 'com.apple.quarantine'; then
+            echo "::error::The installed file carries com.apple.quarantine."
+            exit 1
+          fi
+          codesign --verify --strict --verbose=2 "$file"
+          details=$(codesign --display --verbose=4 "$file" 2>&1)
+          echo "$details"
+          echo "$details" | grep -q '^Identifier=com.bfloo.cli$'
+          echo "$details" | grep -q '^Signature=adhoc$'
+
   push:
     name: Push to the tap
-    needs: formula
+    needs: [formula, gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The environment holds the App's key and the tag policy; the job's own token can do nothing,
@@ -275,3 +351,82 @@ jobs:
           args=(-f message="bfloo $VERSION (rehearsal)" -f branch=rehearsal -f content="$(base64 -w 0 < "$file")")
           if [ -n "$current" ]; then args+=(-f sha="$current"); fi
           gh api -X PUT "$api/contents/Formula/bfloo.rb" "${args[@]}" --jq '.commit.html_url'
+
+  # The tap itself, as a user meets it, on Linux and macOS: a final release installed with the
+  # command the install page gives, a candidate from the rehearsal branch the push just wrote. A
+  # failure here is answered in the tap (a revert commit), never with a new tag
+  confirm:
+    name: Install from the tap (${{ matrix.runner }})
+    needs: push
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26]
+    env:
+      VERSION: ${{ inputs.version }}
+      RUNNER: ${{ matrix.runner }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - name: Set up Homebrew
+        run: |
+          set -euo pipefail
+          for brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$brew" ]; then
+              dirname "$brew" >> "$GITHUB_PATH"
+              "$brew" --version
+              exit 0
+            fi
+          done
+          echo "::error::Homebrew is not installed on this runner."
+          exit 1
+
+      # A candidate's formula is on the branch rehearsal alone: the tap is cloned, then held at that
+      # branch, which Homebrew leaves as it is while it does not update itself
+      - name: Hold the tap at the rehearsal branch, for a release candidate
+        if: ${{ inputs.prerelease == 'true' }}
+        run: |
+          set -euo pipefail
+          brew tap bfloo-crew/tap
+          tap="$(brew --repository bfloo-crew/tap)"
+          git -C "$tap" fetch --quiet origin rehearsal
+          git -C "$tap" checkout --quiet --detach FETCH_HEAD
+
+      # The fully qualified name, which trusts that one formula; the version tells this release's
+      # formula from an older one on the tap
+      - name: Install as a user does
+        run: |
+          set -euo pipefail
+          brew install bfloo-crew/tap/bfloo
+          if [ "$(bfloo --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi
+
+      - name: The macOS binary is not quarantined, and is signed
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          file="$(brew --cellar bfloo)/$VERSION/bin/bfloo"
+          if xattr "$file" | grep -qx 'com.apple.quarantine'; then
+            echo "::error::The installed file carries com.apple.quarantine."
+            exit 1
+          fi
+          codesign --verify --strict --verbose=2 "$file"
+          codesign --display --verbose=4 "$file" 2>&1 | grep -q '^Signature=adhoc$'
+
+      # The uninstall steps of the install page, then the one line that says what was proved
+      - name: Uninstall as a user does
+        run: |
+          set -euo pipefail
+          brew uninstall bfloo-crew/tap/bfloo
+          brew untap bfloo-crew/tap
+          if command -v bfloo > /dev/null; then
+            echo "::error::bfloo is still on the PATH after the uninstall."
+            exit 1
+          fi
+          echo "ok  brew install ($RUNNER, tap, $VERSION)"

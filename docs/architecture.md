@@ -1408,22 +1408,28 @@ maintainer's page for it.
 
 **The tap workflow** (as of 2026-12-07). `.github/workflows/tap.yml` is called by the release
 workflow's job `tap` alone (`workflow_call`, with the version, whether it is a candidate and
-`sums_digest`) and writes the release's Homebrew formula to the tap `bfloo-crew/homebrew-tap`. Two
+`sums_digest`) and writes the release's Homebrew formula to the tap `bfloo-crew/homebrew-tap`. Four
 jobs: `formula` (no credential: the release's files from their public address checked against the
 digest, `gh release verify` for a final release with the run's read-only token, the formula written
 by `homebrew-formula-write.ts`, then `ruby -c`, `brew style` and `brew audit --strict --online` in a
-trusted local tap, and the formula kept as an artifact) and `push` (the `tap` environment, no
-checkout: the formula's every line against a fixed template before the token, a token of the
-GitHub App for the tap's contents alone, and the file written through GitHub's contents API to the
-tap's `main` for a final release, which then deletes `rehearsal`, or to the branch `rehearsal`,
-made again from `main`, for a candidate). `tap-workflow.ts` is its rules, a pure function of the
+trusted local tap, and the formula kept as an artifact), `gate` (the formula installed and tested
+from a local tap on Linux x64 and both kinds of Mac, the version compared, and on macOS the missing
+quarantine mark and the ad-hoc signature; arm Linux has no Homebrew on its runner), `push` (the
+`tap` environment, no checkout: the formula's every line against a fixed template before the token,
+a token of the GitHub App for the tap's contents alone, and the file written through GitHub's
+contents API to the tap's `main` for a final release, which then deletes `rehearsal`, or to the
+branch `rehearsal`, made again from `main`, for a candidate) and `confirm` (`brew install
+bfloo-crew/tap/bfloo` from the tap itself on Linux and macOS, a candidate's from `rehearsal`, then
+the uninstall). `tap-workflow.ts` is its rules, a pure function of the
 parsed file (`tapWorkflowProblems`): `workflow_call` as the only trigger, `permissions: {}` at the
 top and stated on each job with no write, a time limit on each job, a secret, a variable, the
 App's token action and an environment in `push` alone (in the `tap` environment), the run's token
 in the step that verifies the release alone, `push` using only the download and the token action,
 its template check before its one token step, the token's inputs exactly, each step after the
-token writing `main` under the final release's condition or `rehearsal` under the candidate's,
-`push` waiting for `formula`, and no kept checkout credentials, cache or expression in a script.
+token writing `main` under the final release's condition or `rehearsal` under the candidate's
+(and a candidate's never changing `main`), no run token in `push`, `push` waiting for `formula`
+and `gate` and every other job waiting for `push`, and no kept checkout credentials, cache or
+expression in a script.
 Its specs are `tap-workflow.unit.spec.ts` (small examples, one rule broken each) and
 `tap-workflow.integration.spec.ts` (the real file, and the template check's script taken from it
 and run on formulas written by `homebrew-formula.ts` and on altered ones).

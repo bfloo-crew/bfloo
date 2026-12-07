@@ -42,8 +42,15 @@ jobs:
         run: gh release verify "$TAG" --repo "$GITHUB_REPOSITORY"
       - name: Write the formula
         run: bun write.ts "$TAG" > "$RUNNER_TEMP/formula/bfloo.rb"
-  push:
+  gate:
     needs: formula
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - run: echo "$VERSION"
+  push:
+    needs: [formula, gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: tap
@@ -70,6 +77,13 @@ jobs:
         env:
           GH_TOKEN: \${{ steps.token.outputs.token }}
         run: gh api -X PUT repos/x -f branch=rehearsal
+  confirm:
+    needs: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - run: echo "$VERSION"
 `;
 
 // Judges a workflow given as YAML, parsed as the integration spec parses the real one
@@ -412,15 +426,62 @@ describe('tapWorkflowProblems', () => {
     });
   });
 
-  describe('what push waits for', () => {
+  describe('what each job waits for', () => {
+    test('refuses a workflow with no gate job', () => {
+      const text = edit(
+        '  gate:\n    needs: formula\n    runs-on: ubuntu-24.04\n    timeout-minutes: 20\n    permissions: {}\n    steps:\n      - run: echo "$VERSION"\n',
+        ''
+      );
+
+      expect(problemsOf(text)).toEqual(['the workflow has no job gate']);
+    });
+
+    test('refuses a gate job that does not need the formula job', () => {
+      expect(problemsOf(edit('  gate:\n    needs: formula\n', '  gate:\n'))).toEqual([
+        'job gate must need the job formula'
+      ]);
+    });
+
     test('refuses a push job that does not need the formula job', () => {
-      expect(problemsOf(edit('    needs: formula\n', ''))).toEqual([
+      expect(problemsOf(edit('needs: [formula, gate]', 'needs: gate'))).toEqual([
         'job push must need the job formula'
       ]);
     });
 
+    test('refuses a push job that does not need the gate job', () => {
+      expect(problemsOf(edit('needs: [formula, gate]', 'needs: formula'))).toEqual([
+        'job push must need the job gate'
+      ]);
+    });
+
+    test('refuses a job after the push that does not need it', () => {
+      expect(problemsOf(edit('needs: push', 'needs: gate'))).toEqual([
+        'job confirm must need the job push'
+      ]);
+    });
+
     test('takes needs given as a list', () => {
-      expect(problemsOf(edit('needs: formula', 'needs: [formula]'))).toEqual([]);
+      expect(problemsOf(edit('needs: push', 'needs: [push]'))).toEqual([]);
+    });
+  });
+
+  describe('the jobs that hold no credential', () => {
+    test('refuses a secret in the confirm job', () => {
+      const text = edit(
+        '    needs: push\n',
+        '    needs: push\n    env:\n      K: ${{ secrets.TAP_APP_PRIVATE_KEY }}\n'
+      );
+
+      expect(problemsOf(text)).toEqual(['job confirm names a credential: only push may']);
+    });
+
+    test('refuses an environment on the gate job', () => {
+      const text = edit(
+        '  gate:\n    needs: formula\n',
+        '  gate:\n    needs: formula\n    environment: tap\n'
+      );
+
+      expect(problemsOf(text)).toEqual(['job gate has an environment: only push may']);
     });
   });
 
@@ -475,6 +536,7 @@ describe('tapWorkflowProblems', () => {
 
   test('judges a file that is not a workflow without throwing', () => {
     expect(problemsOf('just text')).toContain('the workflow has no job formula');
+    expect(problemsOf('just text')).toContain('the workflow has no job gate');
     expect(tapWorkflowProblems(null)).toContain('the workflow has no job push');
   });
 });

@@ -12,6 +12,9 @@ import { isRecord, isString, jobsOf, needsOf, recordOf, stepsOf } from './workfl
 // The job that writes the formula and audits it, which holds no credential
 const FORMULA = 'formula';
 
+// The job that installs the formula from a local tap on each system it can, the gate before a push
+const GATE = 'gate';
+
 // The job that holds the tap's credential and writes the tap
 const PUSH = 'push';
 
@@ -198,16 +201,32 @@ function candidateWritesMain(script: string): boolean {
   return script.split('\n').some((line) => /\s-X\s+[A-Z]+\s/.test(line) && /\bmain\b/.test(line));
 }
 
-// What runs before the push: the push job waits for the formula job, and every job after it waits
-// for the push
+// What runs before the push: the formula job and the gate, which installs what the formula job
+// wrote, both exist and the push waits for both; every other job comes after the push and waits
+// for it, so nothing is pushed that was not installed first
 function needsProblems(parsed: unknown): string[] {
   const problems: string[] = [];
   const jobs = jobsOf(parsed);
-  const push = jobs.find(([id]) => id === PUSH)?.[1];
-  if (push !== undefined && !needsOf(push).includes(FORMULA)) {
-    problems.push(`job ${PUSH} must need the job ${FORMULA}`);
+
+  // 1. The two jobs before the push
+  for (const id of [FORMULA, GATE]) {
+    if (!jobs.some(([jobId]) => jobId === id)) problems.push(`the workflow has no job ${id}`);
   }
-  if (!jobs.some(([id]) => id === FORMULA)) problems.push(`the workflow has no job ${FORMULA}`);
+  const gate = jobs.find(([id]) => id === GATE)?.[1];
+  if (gate !== undefined && !needsOf(gate).includes(FORMULA)) {
+    problems.push(`job ${GATE} must need the job ${FORMULA}`);
+  }
+  const push = jobs.find(([id]) => id === PUSH)?.[1];
+  for (const id of [FORMULA, GATE]) {
+    if (push !== undefined && !needsOf(push).includes(id)) {
+      problems.push(`job ${PUSH} must need the job ${id}`);
+    }
+  }
+
+  // 2. Every other job, after the push
+  for (const [id, job] of jobs.filter(([id]) => ![FORMULA, GATE, PUSH].includes(id))) {
+    if (!needsOf(job).includes(PUSH)) problems.push(`job ${id} must need the job ${PUSH}`);
+  }
   return problems;
 }
 

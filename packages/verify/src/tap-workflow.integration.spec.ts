@@ -77,9 +77,61 @@ describe('.github/workflows/tap.yml', () => {
     expect(tapWorkflowProblems(PARSED)).toEqual([]);
   });
 
-  test('has the two jobs, formula and push, and is a call and nothing else', () => {
-    expect(jobsOf(PARSED).map(([id]) => id)).toEqual(['formula', 'push']);
+  test('has the four jobs, formula, gate, push and confirm, and is a call and nothing else', () => {
+    expect(jobsOf(PARSED).map(([id]) => id)).toEqual(['formula', 'gate', 'push', 'confirm']);
     expect(Object.keys(recordOf(recordOf(PARSED).on))).toEqual(['workflow_call']);
+  });
+});
+
+// A job of the workflow by its id, as a mapping
+function jobNamed(id: string): Record<string, unknown> {
+  return jobsOf(PARSED).find(([jobId]) => jobId === id)?.[1] ?? {};
+}
+
+// A job's step by its name, as a mapping
+function stepNamed(id: string, name: string): Record<string, unknown> {
+  return stepsOf(jobNamed(id)).find((step) => step.name === name) ?? {};
+}
+
+describe('the jobs that install with Homebrew', () => {
+  test('run gate on three systems and confirm on two', () => {
+    expect(recordOf(recordOf(jobNamed('gate').strategy).matrix).runner).toEqual([
+      'ubuntu-24.04',
+      'macos-26',
+      'macos-15-intel'
+    ]);
+    expect(recordOf(recordOf(jobNamed('confirm').strategy).matrix).runner).toEqual([
+      'ubuntu-24.04',
+      'macos-26'
+    ]);
+  });
+
+  test.each(['formula', 'gate', 'confirm'])('set up Homebrew in %s with one script', (id) => {
+    const script = stepNamed(id, 'Set up Homebrew').run;
+
+    expect(typeof script).toBe('string');
+    expect(script).toBe(stepNamed('formula', 'Set up Homebrew').run);
+  });
+
+  test.each(['gate', 'confirm'])('keep Homebrew from updating itself in %s', (id) => {
+    expect(recordOf(jobNamed(id).env).HOMEBREW_NO_AUTO_UPDATE).toBe('1');
+  });
+
+  test("hold confirm's tap at the rehearsal branch for a candidate only", () => {
+    const step = stepNamed(
+      'confirm',
+      'Hold the tap at the rehearsal branch, for a release candidate'
+    );
+
+    expect(step.if).toBe("${{ inputs.prerelease == 'true' }}");
+    expect(String(step.run)).toContain('fetch --quiet origin rehearsal');
+  });
+
+  test('end confirm with the line that says what was proved', () => {
+    const steps = stepsOf(jobNamed('confirm'));
+    const last = steps[steps.length - 1] ?? {};
+
+    expect(String(last.run)).toContain('echo "ok  brew install ($RUNNER, tap, $VERSION)"');
   });
 });
 

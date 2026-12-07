@@ -137,6 +137,12 @@ the changelog's section of that version, and every job compares against the same
     writes the formula with `homebrew-formula-write.ts` (a candidate in rehearse mode), then runs
     `ruby -c`, `brew style` and `brew audit --strict --online` in a local tap, which Homebrew
     refuses to load until it is trusted (`brew trust`).
+  - **`gate`** installs and tests the formula from a local tap on `ubuntu-24.04`, `macos-26` and
+    `macos-15-intel`, compares the version with the tag's, and on macOS checks that the installed
+    file has no quarantine mark and keeps the ad-hoc signature. `push` waits for all three. GitHub's
+    arm Linux runner has no Homebrew, so arm Linux is in the formula and not in this gate: its
+    binary is run by `verify`, and its install through Homebrew was tried once by hand
+    (7 December 2026, on a release candidate).
   - **`push`** runs in the `tap` environment, checks out nothing and runs no code of this
     repository. It checks every line of the formula against a fixed template, in which only the
     checksums may vary, before a token exists. Then it mints a token of the App for
@@ -145,6 +151,10 @@ the changelog's section of that version, and every job compares against the same
     tap's `main`, only when the formula changes, and deletes the `rehearsal` branch; a candidate
     makes `rehearsal` again from `main` and writes the formula there, so no user ever installs a
     candidate.
+  - **`confirm`** installs from the tap itself on `ubuntu-24.04` and `macos-26`: a final release
+    with `brew install bfloo-crew/tap/bfloo`, as the install page says, a candidate from the tap's
+    `rehearsal` branch. It checks the version and, on macOS, the signature, then uninstalls and
+    untaps.
 
 ## Windows, inside WSL 2
 
