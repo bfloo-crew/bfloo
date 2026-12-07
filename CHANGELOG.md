@@ -5,9 +5,11 @@ headed `## <version> - <YYYY-MM-DD>`. A section says what the release adds, chan
 words a user can read. A name that [the manual says a `0.x` release keeps](manual/cli/versioning.md)
 (an exit code, an input or output of the GitHub Action, a field of the JSON record) is never removed
 or renamed without a line here saying so. A release candidate has no section of its own: it uses
-the section of the version it is a candidate for. The release commit adds the date to the heading.
+the section of the version it is a candidate for. The heading gets the release's date before the
+tag: with the last candidate where there is one, as the release is tagged on that candidate's
+commit.
 
-## 0.1.0
+## 0.1.0 - 2026-12-11
 
 The first release of the Bfloo CLI, which reviews the database migrations of a pull request.
 
@@ -44,7 +46,7 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
   comment and the record name the release, and its images and links are read at its tag. The Action
   used from a fork, at a tag or a hash, is a development build.
 
-For anyone who tried `v0.1.0-rc.1`, three things in what scripts read are different:
+For anyone who tried `v0.1.0-rc.1`, six things in what scripts read are different:
 
 - `bfloo review` ends with exit code `4`, as `bfloo gate` does, where it ended with `2`: when there
   is no `bfloo/config.yaml`, when it has problems or can't be read, and when none of the schemas it
@@ -53,3 +55,12 @@ For anyone who tried `v0.1.0-rc.1`, three things in what scripts read are differ
   `name`, where it was a text: `.column.name` reads a column added, removed or changed.
 - In the JSON of `init`, `next` holds `bfloo env` and `bfloo ping` when no address was found because
   a `.env` file could not be read, as the text lists them, where it held `bfloo ping` alone.
+- With `--json`, a wrong call (an unknown command or option, an option given twice or without its
+  value) is answered by a problems document on stdout, an `unknown_command` or an `invalid_option`,
+  and still ends with `2`, where it was text on stderr alone.
+- In the JSON of `review` and `gate`, the `not_checked` name `policies` was renamed `row_security`,
+  which also covers a table's two row-level security flags, and `not_checked` holds more names than
+  it did.
+- In the JSON of `review` and `gate`, `run` has a new field, `migration_files_changed`: `true` when
+  a migration file was added, changed, removed or moved between the two commits, or when git cannot
+  say.

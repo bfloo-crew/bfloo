@@ -43,8 +43,11 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
 
 1. Write the changelog section of the version in `CHANGELOG.md`, a heading `## <version>` (a
    release candidate uses the section of the version it is a candidate for: `v0.2.0-rc.1` uses
-   `## 0.2.0`). The workflow fails without it, so no release goes out with no notes. The release
-   commit adds the date to the heading (`## 0.2.0 - 2026-12-01`). A name that
+   `## 0.2.0`). The workflow fails without it, so no release goes out with no notes. The heading
+   gets the release's date (`## 0.2.0 - 2026-12-01`) before the tag. For a release with candidates
+   that is the commit its last candidate is tagged on, because the final release is tagged on that
+   same commit ([Release candidates](#release-candidates)); when the release day moves, the date
+   is put right with the next candidate. A name that
    [`versioning.md`](../manual/cli/versioning.md) says `0.x` keeps (an exit code, an input or
    output of the Action, a field of the JSON record) that the release removes or renames needs a
    line here naming it in a code span and saying it was removed or renamed:
