@@ -11,8 +11,10 @@
 # makes the release from the files the verify jobs ran (and the plan's notes). `publish` is the
 # only job that can write, and it holds no code of this repository and runs no install: it
 # downloads, compares, and calls `gh`.
-# `verify-install` installs the release anonymously from its real address, with no token. It runs
-# only where the repository is public, and is skipped on a private copy.
+# `verify-install` installs the release anonymously from its real address, with no token, and `tap`
+# writes its Homebrew formula to the tap bfloo-crew/homebrew-tap (.github/workflows/tap.yml, which
+# holds the tap's credential in an environment of its own). Both run only where the repository is
+# public, and are skipped on a private copy.
 #
 # The checks in this file are conveniences and not controls: whoever can change this file can
 # change them. What controls a release is outside it, in the repository's tag ruleset, the
@@ -472,3 +474,20 @@ jobs:
             echo "::error::bfloo --version is not $VERSION."
             exit 1
           fi
+
+  # Writes the release's Homebrew formula to the tap: to its main for a final release, to its
+  # rehearsal branch for a candidate. The called workflow's jobs each carry their own time limit and
+  # permissions, and only its push job reads the tap's credential, from the `tap` environment; this
+  # job passes no secret. It needs the repository to be public, as Homebrew downloads the release
+  # with no token
+  tap:
+    name: Homebrew tap
+    if: ${{ !github.event.repository.private }}
+    needs: [plan, build, publish]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tap.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      prerelease: ${{ needs.plan.outputs.prerelease }}
+      sums_digest: ${{ needs.build.outputs.sums_digest }}

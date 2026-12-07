@@ -15,9 +15,10 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    change one. Just before `v0.1.0`, add a rule that blocks deleting such a tag too. A tag a
    release was made from must stay what it was.
 2. **Two environments, `release` and `tap`.** Each has its tag policy saved (only `v[0-9]*` tags
-   may deploy to it). The `release` environment is the one the `publish` job runs in. `tap` is for
-   the Homebrew formula, which a later job pushes. Add the maintainer as the required reviewer of
-   `release`, so each publish waits for a click.
+   may deploy to it). The `release` environment is the one the `publish` job runs in. `tap` is the
+   one the Homebrew tap's `push` job runs in, and holds the tap's credential (item 5). Add the
+   maintainer as the required reviewer of `release`, so each publish waits for a click; `tap`
+   needs none, as it runs only after a publish that was approved.
 3. **The repository variable `IMMUTABLE_ON`.** A published immutable release can never be changed
    or have its tag reused, which is what makes a release trustworthy, and a release cannot be
    un-announced once it is out. The workflow refuses a final release unless this variable is
@@ -28,6 +29,15 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    `true`. A release candidate does not need it.
 4. **Optionally, `sha_pinning_required`**, a repository setting that refuses an action not pinned
    by its commit hash. The workflow-safety rules already hold that for every file here.
+5. **The Homebrew tap** (done on 7 December 2026). The public repository `bfloo-crew/homebrew-tap`
+   with its README and licence, and its Actions turned off, so no workflow of its own can reach
+   what writes it. The GitHub App "Bfloo release tap", owned by the organisation, with the one
+   permission Contents: Read and write, no webhook, and installed on `homebrew-tap` alone. A
+   ruleset on the tap's default branch that restricts updates and blocks deletion and force
+   pushes, with the App and the repository's admins as its only bypass. And in the environment
+   `tap`, the App's client id as the variable `TAP_APP_CLIENT_ID` and a private key of the App as
+   the secret `TAP_APP_PRIVATE_KEY`. A key is replaced by generating a new one on the App's page,
+   saving it as the secret, and deleting the old one there.
 
 ## Making a release
 
@@ -53,7 +63,8 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
 4. Watch the run in the Actions tab. When `publish` is behind a required reviewer, approve it once
    every job before it has passed.
 5. Read the release page and the `verify-install` jobs: they install the release from its real
-   address, as a user does.
+   address, as a user does. Then the `Homebrew tap` jobs: a final release's formula is on the
+   tap's `main` (a commit `bfloo <version>`), a candidate's on its `rehearsal` branch alone.
 
 The tag is the only source of the version. The binary prints the tag without its `v`, the notes are
 the changelog's section of that version, and every job compares against the same one.
@@ -116,6 +127,35 @@ the changelog's section of that version, and every job compares against the same
   step leaves nothing public. Only the three steps that call `gh` have `GH_TOKEN`.
 - **`verify-install`** runs only when the repository is public. It installs the published release
   from its real address, anonymously, on Linux and macOS, and checks the version.
+- **`tap`** runs only when the repository is public, as Homebrew downloads the release with no
+  token. It calls `.github/workflows/tap.yml`, whose jobs hold their own permissions and time
+  limits (`tap-workflow.ts` holds that file's rules), and passes no secret.
+  - **`formula`** downloads `SHA256SUMS` and every file it names from the release's public address,
+    with no token, and stops when the digest differs from `sums_digest` or a file from its
+    checksum. For a final release it runs `gh release verify`, GitHub's own proof that the release
+    is the immutable one it published, the one step that holds the run's read-only token. It
+    writes the formula with `homebrew-formula-write.ts` (a candidate in rehearse mode), then runs
+    `ruby -c`, `brew style` and `brew audit --strict --online` in a local tap, which Homebrew
+    refuses to load until it is trusted (`brew trust`).
+  - **`gate`** installs and tests the formula from a local tap on `ubuntu-24.04`, `macos-26` and
+    `macos-15-intel`, compares the version with the tag's, and on macOS checks that the installed
+    file has no quarantine mark and keeps the ad-hoc signature. `push` waits for all three. GitHub's
+    arm Linux runner has no Homebrew, so arm Linux is in the formula and not in this gate: its
+    binary is run by `verify`, and its install through Homebrew was tried once by hand
+    (7 December 2026, on a release candidate).
+  - **`push`** runs in the `tap` environment, checks out nothing and runs no code of this
+    repository. Before a token exists, it checks that the tag is a candidate's exactly when the
+    call says so, and the formula byte for byte against a fixed template, in which only the
+    checksums may vary. Then it mints a token of the App for
+    `homebrew-tap`'s contents alone, revoked when the job ends, and writes `Formula/bfloo.rb`
+    through GitHub's API, so the commit is signed by GitHub as the App. A final release writes the
+    tap's `main`, only when the formula changes, and deletes the `rehearsal` branch; a candidate
+    makes `rehearsal` again from `main` and writes the formula there, so no user ever installs a
+    candidate.
+  - **`confirm`** installs from the tap itself on `ubuntu-24.04` and `macos-26`: a final release
+    with `brew install bfloo-crew/tap/bfloo`, as the install page says, a candidate from the tap's
+    `rehearsal` branch. It checks the version and, on macOS, the signature, then uninstalls and
+    untaps.
 
 ## Windows, inside WSL 2
 
@@ -154,7 +194,9 @@ Anyone who can change `release.yml` can change what its checks say. The rules th
 (`release-workflow.ts`, held by its specs) keep an edit from weakening it by accident, and a review
 catches the rest, but what actually controls a release is outside the file: the tag ruleset, which
 says who may create a release tag; the `release` environment, which says who may approve a publish;
-and immutable releases, which say that what was published stays. Keep those in place.
+and immutable releases, which say that what was published stays. Keep those in place. The same
+holds for `tap.yml` and `tap-workflow.ts`: what controls the tap is the `tap` environment's tag
+policy, the App's one permission on one repository, and the tap's ruleset.
 
 ## When a job fails
 
@@ -170,6 +212,11 @@ and immutable releases, which say that what was published stays. Keep those in p
   immutable releases the tag name is gone for good. Do not edit it. A failed candidate is
   followed by the next candidate, and a failed final release by the next patch number, with a note
   in its changelog section saying what was wrong.
+- **A `Homebrew tap` job.** The release is public by then and stays as it is. When the cause is
+  outside the code (a runner, a download, Homebrew), re-run the failed jobs from the run's page: a
+  final release's push writes only when the formula changes, and a candidate's remakes `rehearsal`. When the formula on the tap's `main` is wrong, the
+  answer is a revert commit in the tap, made by the maintainer, never a new tag; the next release
+  writes the formula again.
 
 ## Things that end, and what the checksum is for
 

@@ -1,0 +1,457 @@
+# Writes the Homebrew formula of a published release to the tap bfloo-crew/homebrew-tap. Only the
+# release workflow calls it (its job `tap`, after `publish`), so it runs for a release tag and for
+# nothing else. A final release's formula goes to the tap's `main`, which is what `brew install
+# bfloo-crew/tap/bfloo` reads; a release candidate's goes to the branch `rehearsal` alone, so a
+# candidate rehearses the whole chain and no user ever installs one. docs/releasing.md says what a
+# maintainer does when a job fails; tap-workflow.ts holds this file's safety rules.
+#
+# The jobs, in order: `formula` downloads the release's files anonymously, checks them against the
+# digest the build took, writes the formula with packages/verify and audits it with Homebrew;
+# `gate` installs and tests it from a local tap on Linux x64 and on both kinds of Mac; `push`
+# holds the tap's credential and nothing else: it checks the formula's every line against a fixed
+# template, mints a token of the GitHub App "Bfloo release tap" that can write only the tap's
+# contents, and writes the file through GitHub's API; `confirm` installs from the tap itself, as a
+# user does, and uninstalls. The App's key is a secret of the environment `tap`, which only `push`
+# runs in.
+name: Tap
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the binaries print, the tag without its `v`
+        type: string
+        required: true
+      prerelease:
+        description: "'true' for a release candidate, 'false' for a final release"
+        type: string
+        required: true
+      sums_digest:
+        description: The digest of SHA256SUMS the build job took
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  formula:
+    name: Formula
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The read-only token reaches the one step that asks GitHub whether the release is the
+    # immutable one it published; nothing in this job can write
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ inputs.prerelease }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true # it would restore a Bun from a cache; the release restores none
+
+      # The release's files from its public address, with no token, as a user's Homebrew gets them;
+      # SHA256SUMS must be the file the build made, and every file it names must match it
+      - name: Get the release's files and check them
+        env:
+          EXPECTED_DIGEST: ${{ inputs.sums_digest }}
+        run: |
+          set -euo pipefail
+          folder="$RUNNER_TEMP/release"
+          mkdir -p "$folder"
+          cd "$folder"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSLO "$base/SHA256SUMS"
+          actual=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_DIGEST" ]; then
+            echo "::error::The published SHA256SUMS is not the file the build made."
+            exit 1
+          fi
+          while read -r -u 3 _ name; do
+            curl --proto '=https' --tlsv1.2 --proto-redir '=https' -fsSLO "$base/$name"
+          done 3< SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      # A final release is immutable once published, and GitHub signs what it holds; a candidate
+      # is published before immutable releases are turned on, so it has nothing to show
+      - name: The release is the one GitHub made immutable, for a final release
+        if: ${{ inputs.prerelease == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release verify "$TAG" --repo "$GITHUB_REPOSITORY"
+
+      # The generator refuses any line of SHA256SUMS, tag or licence it does not expect, so the
+      # formula holds nothing but the checked values
+      - name: Write the formula
+        run: |
+          set -euo pipefail
+          if [ "$PRERELEASE" = 'true' ]; then mode='rehearse'; else mode='final'; fi
+          mkdir -p "$RUNNER_TEMP/formula"
+          bun packages/verify/src/homebrew-formula-write.ts "$TAG" "$RUNNER_TEMP/release/SHA256SUMS" \
+            LICENSE --mode "$mode" > "$RUNNER_TEMP/formula/bfloo.rb"
+          cat "$RUNNER_TEMP/formula/bfloo.rb"
+
+      # The runner's own Homebrew, which the Linux image installs and leaves off the PATH; a runner
+      # without it fails here, loudly (the same step in each job that uses Homebrew)
+      - name: Set up Homebrew
+        run: |
+          set -euo pipefail
+          for brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$brew" ]; then
+              dirname "$brew" >> "$GITHUB_PATH"
+              "$brew" --version
+              exit 0
+            fi
+          done
+          echo "::error::Homebrew is not installed on this runner."
+          exit 1
+
+      # Ruby's parse, Homebrew's style and its strict audit (with the checks that go online), in a
+      # local tap of the run's own; a tap that is not Homebrew's must be trusted before it loads
+      - name: Check the formula with Homebrew
+        run: |
+          set -euo pipefail
+          ruby -c "$RUNNER_TEMP/formula/bfloo.rb"
+          brew tap-new --no-git bfloo-ci/check
+          cp "$RUNNER_TEMP/formula/bfloo.rb" "$(brew --repository bfloo-ci/check)/Formula/bfloo.rb"
+          brew trust --formula bfloo-ci/check/bfloo
+          brew style bfloo-ci/check/bfloo
+          brew audit --strict --online bfloo-ci/check/bfloo
+
+      - name: Keep the formula for the push job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula/bfloo.rb
+          if-no-files-found: error
+          overwrite: true # a re-run of the whole run uploads the name again
+          retention-days: 14
+
+  # The formula installed and tested from a local tap on each system the gate can run, before
+  # anything is pushed: Linux x64, and macOS on Apple silicon and on Intel. The arm Linux runner
+  # has no Homebrew, so arm Linux is in the formula and not in this gate; its binary is run by the
+  # release's own verify job
+  gate:
+    name: Install from the formula (${{ matrix.runner }})
+    needs: formula
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: {}
+    strategy:
+      # Every system answers, so one run shows each that fails
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26, macos-15-intel]
+    env:
+      VERSION: ${{ inputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - name: Get the formula
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+
+      - name: Set up Homebrew
+        run: |
+          set -euo pipefail
+          for brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$brew" ]; then
+              dirname "$brew" >> "$GITHUB_PATH"
+              "$brew" --version
+              exit 0
+            fi
+          done
+          echo "::error::Homebrew is not installed on this runner."
+          exit 1
+
+      # Homebrew downloads the archive from the formula's address and checks its sha256, then runs
+      # the formula's own test, which compares `bfloo --version` with the formula's version
+      - name: Install and test from a local tap
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git bfloo-ci/check
+          cp "$RUNNER_TEMP/formula/bfloo.rb" "$(brew --repository bfloo-ci/check)/Formula/bfloo.rb"
+          brew trust --formula bfloo-ci/check/bfloo
+          brew install bfloo-ci/check/bfloo
+          brew test bfloo-ci/check/bfloo
+          if [ "$(bfloo --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi
+
+      # The file Homebrew installed carries no quarantine mark, and keeps the release's ad-hoc
+      # signature, as the release's verify job checks of a file the install script put in place
+      - name: The macOS binary is not quarantined, and is signed
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          file="$(brew --cellar bfloo)/$VERSION/bin/bfloo"
+          # The attributes read whole first: a reader cut off by `grep -q` would fail the pipe
+          attributes=$(xattr "$file")
+          if printf '%s\n' "$attributes" | grep -qx 'com.apple.quarantine'; then
+            echo "::error::The installed file carries com.apple.quarantine."
+            exit 1
+          fi
+          codesign --verify --strict --verbose=2 "$file"
+          details=$(codesign --display --verbose=4 "$file" 2>&1)
+          echo "$details"
+          echo "$details" | grep -q '^Identifier=com.bfloo.cli$'
+          echo "$details" | grep -q '^Signature=adhoc$'
+
+  push:
+    name: Push to the tap
+    needs: [formula, gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The environment holds the App's key and the tag policy; the job's own token can do nothing,
+    # and it checks out nothing and runs no code of this repository
+    environment: tap
+    permissions: {}
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ inputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - name: Get the formula
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+
+      # Every line of the formula against the template of what the generator writes, before the
+      # token exists: only the checksums may differ from it, so nothing but a formula of this
+      # release's archives reaches the tap, whatever ran in the job before
+      - name: The formula is the template's
+        id: template
+        run: |
+          set -euo pipefail
+          # 1. The tag a release's, the version its own, and the kind the inputs say the tag's: a
+          # candidate's tag never reaches the write of `main`, whatever the caller passed
+          tag_shape='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+          if ! [[ "$TAG" =~ $tag_shape ]] || [ "$VERSION" != "${TAG#v}" ]; then
+            echo "::error::The tag or the version is not a release's."
+            exit 1
+          fi
+          if [[ "$TAG" == *-rc.* ]]; then kind='true'; else kind='false'; fi
+          if [ "$PRERELEASE" != "$kind" ]; then
+            echo "::error::The input prerelease is not what the tag says."
+            exit 1
+          fi
+          # 2. The file read byte for byte: `read` drops a NUL and a last line with no newline (a
+          # command substitution drops a last newline, so the last byte reads empty if it is one)
+          file="$RUNNER_TEMP/formula/bfloo.rb"
+          with_nul=$(wc -c < "$file")
+          without_nul=$(tr -d '\000' < "$file" | wc -c)
+          if [ "$without_nul" -ne "$with_nul" ] || [ -n "$(tail -c 1 "$file")" ]; then
+            echo "::error::The formula holds a NUL byte or does not end with a newline."
+            exit 1
+          fi
+          # 3. Every line against the template's
+          address="https://github.com/bfloo-crew/bfloo/releases/download/$TAG"
+          sha='      sha256 "[0-9a-f]{64}"'
+          template=(
+            'class Bfloo < Formula'
+            '  desc "Reviews database migrations on a throwaway PostgreSQL"'
+            '  homepage "https://github.com/bfloo-crew/bfloo"'
+            "  version \"$VERSION\""
+            '  license "Apache-2.0"'
+            ''
+            '  on_macos do'
+            '    on_arm do'
+            "      url \"$address/bfloo-darwin-arm64.tar.gz\""
+            "~$sha"
+            '    end'
+            '    on_intel do'
+            "      url \"$address/bfloo-darwin-x64.tar.gz\""
+            "~$sha"
+            '    end'
+            '  end'
+            ''
+            '  on_linux do'
+            '    on_arm do'
+            "      url \"$address/bfloo-linux-arm64.tar.gz\""
+            "~$sha"
+            '    end'
+            '    on_intel do'
+            "      url \"$address/bfloo-linux-x64.tar.gz\""
+            "~$sha"
+            '    end'
+            '  end'
+            ''
+            '  def install'
+            '    bin.install "bfloo"'
+            '  end'
+            ''
+            '  test do'
+            '    assert_equal version.to_s, shell_output("#{bin}/bfloo --version").strip'
+            '  end'
+            'end'
+          )
+          lines=()
+          while IFS= read -r line; do lines+=("$line"); done < "$file"
+          if [ "${#lines[@]}" -ne "${#template[@]}" ]; then
+            echo "::error::The formula has ${#lines[@]} lines, and the template ${#template[@]}."
+            exit 1
+          fi
+          for i in "${!template[@]}"; do
+            expected=${template[$i]}
+            line=${lines[$i]}
+            # A line starting with `~` is a pattern, any other is the line exactly
+            if [[ "$expected" == '~'* ]]; then
+              pattern="^${expected#'~'}\$"
+              [[ "$line" =~ $pattern ]] && continue
+            elif [ "$line" = "$expected" ]; then
+              continue
+            fi
+            echo "::error::Line $((i + 1)) of the formula is not the template's."
+            exit 1
+          done
+
+      # A token of the App, for the tap alone and its contents alone, revoked when the job ends
+      - name: Get a token for the tap
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: bfloo-crew
+          repositories: homebrew-tap
+          permission-contents: write
+
+      # A final release: the formula on `main`, committed only when it changes, so a re-run makes no
+      # empty commit; then the rehearsal branch a candidate left, which no one needs any more
+      - name: Write the formula to the tap's main, for a final release
+        if: ${{ inputs.prerelease == 'false' }}
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          set -euo pipefail
+          api=repos/bfloo-crew/homebrew-tap
+          file="$RUNNER_TEMP/formula/bfloo.rb"
+          current=$(gh api "$api/git/trees/main?recursive=1" --jq '.tree[] | select(.path == "Formula/bfloo.rb") | .sha')
+          if [ "$current" = "$(git hash-object "$file")" ]; then
+            echo "The tap's main already holds this formula."
+          else
+            args=(-f message="bfloo $VERSION" -f branch=main -f content="$(base64 -w 0 < "$file")")
+            if [ -n "$current" ]; then args+=(-f sha="$current"); fi
+            gh api -X PUT "$api/contents/Formula/bfloo.rb" "${args[@]}" --jq '.commit.html_url'
+          fi
+          if [ "$(gh api "$api/git/matching-refs/heads/rehearsal" --jq 'map(select(.ref == "refs/heads/rehearsal")) | length')" = '1' ]; then
+            gh api -X DELETE "$api/git/refs/heads/rehearsal"
+          fi
+
+      # A candidate: the branch `rehearsal` made again from the tap's main, and the formula committed
+      # on it; `main`, which users install from, is not written
+      - name: Write the formula to the tap's rehearsal branch, for a release candidate
+        if: ${{ inputs.prerelease == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          set -euo pipefail
+          api=repos/bfloo-crew/homebrew-tap
+          file="$RUNNER_TEMP/formula/bfloo.rb"
+          base=$(gh api "$api/git/ref/heads/main" --jq '.object.sha')
+          if [ "$(gh api "$api/git/matching-refs/heads/rehearsal" --jq 'map(select(.ref == "refs/heads/rehearsal")) | length')" = '1' ]; then
+            gh api -X PATCH "$api/git/refs/heads/rehearsal" -f sha="$base" -F force=true > /dev/null
+          else
+            gh api -X POST "$api/git/refs" -f ref=refs/heads/rehearsal -f sha="$base" > /dev/null
+          fi
+          current=$(gh api "$api/git/trees/rehearsal?recursive=1" --jq '.tree[] | select(.path == "Formula/bfloo.rb") | .sha')
+          args=(-f message="bfloo $VERSION (rehearsal)" -f branch=rehearsal -f content="$(base64 -w 0 < "$file")")
+          if [ -n "$current" ]; then args+=(-f sha="$current"); fi
+          gh api -X PUT "$api/contents/Formula/bfloo.rb" "${args[@]}" --jq '.commit.html_url'
+
+  # The tap itself, as a user meets it, on Linux and macOS: a final release installed with the
+  # command the install page gives, a candidate from the rehearsal branch the push just wrote. A
+  # failure here is answered in the tap (a revert commit), never with a new tag
+  confirm:
+    name: Install from the tap (${{ matrix.runner }})
+    needs: push
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26]
+    env:
+      VERSION: ${{ inputs.version }}
+      RUNNER: ${{ matrix.runner }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - name: Set up Homebrew
+        run: |
+          set -euo pipefail
+          for brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            if [ -x "$brew" ]; then
+              dirname "$brew" >> "$GITHUB_PATH"
+              "$brew" --version
+              exit 0
+            fi
+          done
+          echo "::error::Homebrew is not installed on this runner."
+          exit 1
+
+      # A candidate's formula is on the branch rehearsal alone: the tap is cloned, then held at that
+      # branch, which Homebrew leaves as it is while it does not update itself
+      - name: Hold the tap at the rehearsal branch, for a release candidate
+        if: ${{ inputs.prerelease == 'true' }}
+        run: |
+          set -euo pipefail
+          brew tap bfloo-crew/tap
+          tap="$(brew --repository bfloo-crew/tap)"
+          git -C "$tap" fetch --quiet origin rehearsal
+          git -C "$tap" checkout --quiet --detach FETCH_HEAD
+
+      # The fully qualified name, which trusts that one formula; the version tells this release's
+      # formula from an older one on the tap
+      - name: Install as a user does
+        run: |
+          set -euo pipefail
+          brew install bfloo-crew/tap/bfloo
+          if [ "$(bfloo --version)" != "$VERSION" ]; then
+            echo "::error::bfloo --version is not $VERSION."
+            exit 1
+          fi
+
+      - name: The macOS binary is not quarantined, and is signed
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          file="$(brew --cellar bfloo)/$VERSION/bin/bfloo"
+          # The attributes read whole first: a reader cut off by `grep -q` would fail the pipe
+          attributes=$(xattr "$file")
+          if printf '%s\n' "$attributes" | grep -qx 'com.apple.quarantine'; then
+            echo "::error::The installed file carries com.apple.quarantine."
+            exit 1
+          fi
+          codesign --verify --strict --verbose=2 "$file"
+          details=$(codesign --display --verbose=4 "$file" 2>&1)
+          echo "$details"
+          echo "$details" | grep -q '^Identifier=com.bfloo.cli$'
+          echo "$details" | grep -q '^Signature=adhoc$'
+
+      # The uninstall steps of the install page, then the one line that says what was proved
+      - name: Uninstall as a user does
+        run: |
+          set -euo pipefail
+          brew uninstall bfloo-crew/tap/bfloo
+          brew untap bfloo-crew/tap
+          if command -v bfloo > /dev/null; then
+            echo "::error::bfloo is still on the PATH after the uninstall."
+            exit 1
+          fi
+          echo "ok  brew install ($RUNNER, tap, $VERSION)"

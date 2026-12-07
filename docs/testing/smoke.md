@@ -1,8 +1,8 @@
 # Smoke tests
 
 A smoke test answers one question: **does what we ship start on the machines it ships to?** It runs
-a released `bfloo` the way a user gets it, installed through the install script (and, once a
-release offers them, other channels such as Homebrew), on each system it's built for, and checks
+a released `bfloo` the way a user gets it, installed through the install script and through
+Homebrew, on each system it's built for, and checks
 one path through it. It tests no logic: a build that passes
 every other check here can still fail to start on a system nobody ran it on, or install a file that
 isn't the one that was tested.
@@ -14,10 +14,12 @@ lands. The other kinds of test, and the question each answers, are in [the overv
 
 ## Where things stand
 
-No release has been published yet, so no smoke has run on one (as of 2026-11-30). The release
+The first release candidate, `v0.1.0-rc.1`, was published on 3 December 2026 with the install
+script's smokes; the Homebrew ones run from the next release on (as of 2026-12-07). The release
 workflow (`.github/workflows/release.yml`, [how a release is made](../releasing.md)) holds the
-smokes, in two jobs of its own, and the Windows route has a workflow of its own. A release ships
-one binary per platform: macOS on Apple and Intel chips, and Linux on x64 and arm64. Windows runs
+install script's smokes, in two jobs of its own, the tap workflow (`.github/workflows/tap.yml`,
+which the release calls) holds Homebrew's, and the Windows route has a workflow of its own. A
+release ships one binary per platform: macOS on Apple and Intel chips, and Linux on x64 and arm64. Windows runs
 the Linux binary inside WSL 2.
 
 - **`verify`**, before anything is published, on each platform's own runner: the files downloaded,
@@ -32,9 +34,16 @@ the Linux binary inside WSL 2.
   tag's. It runs only where the repository is public, and is skipped on a private copy.
 - **`.github/workflows/wsl.yml`**, apart from any release: the Linux binary installed with
   `install.sh` inside WSL 2 on a Windows runner, the version compared exactly.
+- **The tap workflow's `gate`**, before the formula is pushed: the formula installed and tested
+  from a local tap on Linux x64 and on macOS on Apple and Intel chips, the version compared with
+  the tag's, and on macOS no quarantine mark and the ad-hoc signature kept.
+- **The tap workflow's `confirm`**, after the push, on Linux and macOS:
+  `brew install bfloo-crew/tap/bfloo` as the install page says it (a release candidate from the tap's
+  `rehearsal` branch), the version and the macOS signature checked, then the uninstall. It ends
+  with `ok  brew install (<runner>, tap, <version>)`.
 
-What is not run is a smoke through each channel the release will offer once it offers more than
-the install script (Homebrew, #93), and the one real path through the database: `bfloo ping`
+What is not run is Homebrew on arm Linux, as GitHub's arm Linux runner has no Homebrew (the arm
+binary itself is run by `verify`), and the one real path through the database: `bfloo ping`
 against a PostgreSQL started for the smoke, which takes the config, the variables, the driver and
 TLS working together in the shipped file. The shipped file is only started (`--version`, `--help`,
 `init --yes`), so a driver or a library the build left out is not found by it.

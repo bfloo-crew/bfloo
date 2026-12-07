@@ -52,11 +52,20 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   2026-11-30).
 - **The release workflow** (`.github/workflows/release.yml`, as of 2026-11-30): `packages/verify`'s
   `release-workflow.integration.spec.ts` parses the real file and holds it to the rules of
-  `release-workflow.ts` and to the parts of its shape the rules do not say: the five jobs, no copy
+  `release-workflow.ts` and to the parts of its shape the rules do not say: the six jobs, no copy
   of a row of `release-targets.ts`, the sha256 checks before a download is opened, and the order of
   the draft, the uploads and the publish. `release-workflow.unit.spec.ts` breaks each rule once, on
-  a small sound workflow. Nothing runs the workflow: only a pushed tag does, and the first run is
-  the proof of what the specs cannot see (a runner's tools, qemu, rcodesign's tarball).
+  a small sound workflow. Nothing runs the workflow: only a pushed tag does, and each run is the
+  proof of what the specs cannot see (a runner's tools, qemu, rcodesign's tarball); `v0.1.0-rc.1`
+  was the first (as of 2026-12-07).
+- **The tap workflow** (`.github/workflows/tap.yml`, as of 2026-12-07): `packages/verify`'s
+  `tap-workflow.integration.spec.ts` parses the real file and holds it to the rules of
+  `tap-workflow.ts`, its four jobs and their runners, no workflow but the release's calling it, and
+  runs the push job's template check, taken from the file, with bash on the formula
+  `homebrew-formula.ts` writes and on altered ones (a line added or changed, a NUL byte, a tag of
+  the other kind). `tap-workflow.unit.spec.ts` breaks each rule once, on a small sound workflow.
+  Nothing runs the workflow but the release's call of it, and its first run is the next release's:
+  the proof of what the specs cannot see (Homebrew on the runners, the App's token, the tap's API).
 - **The WSL workflow** (`.github/workflows/wsl.yml`, as of 2026-11-30): `packages/verify`'s
   `wsl-workflow.integration.spec.ts` parses the real file and holds the parts of its shape that
   make it a proof: it runs for a pull request that touches the install route and by hand only, has

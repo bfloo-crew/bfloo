@@ -1,7 +1,7 @@
 # Install the Bfloo CLI
 
 This page tells you what the Bfloo CLI runs on and how to get the `bfloo` command on your machine:
-with one command, by hand, or by building it from source.
+with Homebrew, with one command, by hand, or by building it from source.
 
 ## What it runs on
 
@@ -35,8 +35,33 @@ your project needs.
 
 ## Install
 
-The release files download from GitHub with no token and no account, so the `curl` command below
-works as it is.
+There are two ways, and each takes the newest release, never a release candidate. The release
+files download from GitHub with no token and no account, so the commands below work as they are.
+
+### With Homebrew
+
+On macOS or Linux with [Homebrew](https://brew.sh), run this in a terminal:
+
+```bash
+brew install bfloo-crew/tap/bfloo
+```
+
+It adds Bfloo's tap, `bfloo-crew/tap`, and installs the formula `bfloo` from it. Homebrew
+downloads the release's archive for your platform and installs nothing unless its sha256 is the one
+the formula holds, which the formula takes from the release's `SHA256SUMS`
+([what the checksum guards](#what-the-checksum-guards)).
+
+- **Linux.** The binary needs glibc 2.17 or newer, as above: Homebrew does not change that.
+  Homebrew on 64-bit ARM Linux is not tested on each release; the binary it installs is.
+- **A tap you added first.** Homebrew trusts the formula when you install it by its full name, as
+  above. If you added the tap first, with `brew tap bfloo-crew/tap`, and Homebrew refuses to load
+  it, trust the one formula and run the install again:
+
+  ```bash
+  brew trust --formula bfloo-crew/tap/bfloo
+  ```
+
+### With the install script
 
 Run this in a terminal:
 
@@ -61,7 +86,9 @@ open a new terminal:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Check it works:
+### Check it works
+
+Whichever way you installed it:
 
 ```bash
 bfloo --version
@@ -90,7 +117,8 @@ curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.
 `bfloo --version` then prints the version without the `v`: `0.1.0`.
 
 A release candidate, such as `v0.2.0-rc.1`, is installed only this way, with its own tag in both
-places: the plain command above never picks one. The releases are listed on the
+places: the plain command above never picks one. Homebrew installs the newest release alone; for
+any other, use the script as above. The releases are listed on the
 [releases page](https://github.com/bfloo-crew/bfloo/releases).
 
 ## The same steps by hand
@@ -139,18 +167,33 @@ The check tells you the archive is the file the release lists, and that it arriv
 download cut short or changed on the way fails it.
 
 It does not tell you who made the release. `SHA256SUMS` is in the same release as the archives, so
-whoever could change an archive could change `SHA256SUMS` too. And when you run the script, the
-script itself is what you trust: it is a file of the release, and you run it as you download it.
-Read it first if you want to know what it does; it is a shell script.
+whoever could change an archive could change `SHA256SUMS` too. The same holds for Homebrew: the
+formula's checksums are copied from that `SHA256SUMS`, so they catch damage, not a changed
+release. And when you run the script, the script itself is what you trust: it is a file of the
+release, and you run it as you download it. Read it first if you want to know what it does; it is
+a shell script.
 
 ## Upgrade
 
-Run the install again. It puts the newest release over the one you have, and leaves the old one in
-place when anything fails.
+With Homebrew:
+
+```bash
+brew upgrade bfloo-crew/tap/bfloo
+```
+
+With the install script, run the install again. It puts the newest release over the one you have,
+and leaves the old one in place when anything fails.
 
 ## Uninstall
 
-Remove the file:
+With Homebrew, remove the formula, then the tap:
+
+```bash
+brew uninstall bfloo-crew/tap/bfloo
+brew untap bfloo-crew/tap
+```
+
+With the install script, remove the file:
 
 ```bash
 rm ~/.local/bin/bfloo
