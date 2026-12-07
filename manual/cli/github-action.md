@@ -59,13 +59,20 @@ If your pull request adds the first migrations, the base has none to run yet: se
 ## Pinning the Action
 
 Pin the Action to a release's tag, `uses: bfloo-crew/bfloo@v0.1.0`. A release's tag never moves, so
-a pinned tag is as safe as a commit. The full hash of a commit works too, with a note of what it is
-in a comment: `uses: bfloo-crew/bfloo@` and the hash, then `# v0.1.0`. This prints the hash of the
-commit the tag names:
+a pinned tag is as safe as a commit. The full hash of the release's commit works too and gives the
+same build as its tag, with a note of what it is in a comment: `uses: bfloo-crew/bfloo@` and the
+hash, then `# v0.1.0`. This prints the hash of the commit the tag names:
 
 ```bash
 git ls-remote https://github.com/bfloo-crew/bfloo 'refs/tags/v0.1.0^{}'
 ```
+
+At a full hash, the Action lists this repository's tags with `git`, which needs no token, and
+builds the release whose tag names that commit: the comment and the record name that release. When
+a release and its candidate share the commit, it is the release. Any other ref is a development
+build (`0.0.0-dev`): a short hash, a branch, a commit no release's tag names, and the Action used
+from a fork, which runs other code. If the tags cannot be listed, the run is a development build
+and the job's log has a warning that says so.
 
 There is no moving tag such as `@v0`: what `0.x` keeps can change in a `0.x.0` release, so each
 release is named whole ([what each version keeps](versioning.md)).
@@ -173,9 +180,10 @@ database you provide yourself through that variable is left alone.
 On each run, in your job:
 
 1. It builds the Bfloo CLI from the Action's own code (the version you name in `uses:`).
-   When you name a release's tag (`uses: bfloo-crew/bfloo@v0.1.0`) the Bfloo CLI it builds is that
-   release's version, which "How it was run" in the comment names and which the comment's images
-   are read at; for a branch or a commit it is a development build.
+   When you name a release's tag (`uses: bfloo-crew/bfloo@v0.1.0`), or the full hash of the commit
+   it names, the Bfloo CLI it builds is that release's version, which "How it was run" in the
+   comment names and which the comment's images and links are read at; for any other ref it is a
+   development build ([pinning the Action](#pinning-the-action)).
 2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
    the review replays on (16 unless the config or the `engine-version` input says another),
    reachable from the runner only, with a password made for the run, and removes it when the review
@@ -585,7 +593,8 @@ sentence that names the step that failed, the database and the folder the review
 run has them, a link to the run's log and, when the Bfloo CLI printed something, the last 40 lines of it in the dropdown, with the password of any address of the form
 `scheme://user:password@` replaced with `***`. In the case of a step before the review there is
 nothing to print, so there is no dropdown. The banner is read at the tag of the release the Action
-is used at (`uses: bfloo-crew/bfloo@v0.1.0`), and on `main` when it is used at a branch or a commit.
+is used at (`uses: bfloo-crew/bfloo@v0.1.0`, or that release's full hash), and on `main` for a
+development build.
 
 The Bfloo CLI sees only the database's structure at the merge base and at the head, so a migration
 done in two steps is told as one change: see

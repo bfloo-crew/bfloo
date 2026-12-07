@@ -40,6 +40,9 @@ The first release of the Bfloo CLI, which reviews the database migrations of a p
 - A release's links open the manual of that release, at its tag: every link the CLI gives, in the
   terminal, the pull request comment and the JSON record's `docs`, and the header of the config
   `bfloo init` writes. A build from source links the manual on `main`.
+- The Action used at the full hash of a release's commit builds that release, as its tag does: the
+  comment and the record name the release, and its images and links are read at its tag. The Action
+  used from a fork, at a tag or a hash, is a development build.
 
 For anyone who tried `v0.1.0-rc.1`, three things in what scripts read are different:
 

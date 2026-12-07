@@ -169,6 +169,20 @@ beforeEach(() => {
       'printf "%s" "${STUB_PAGES:-[]}"'
     ].join('\n')
   );
+
+  // 5. git: logs its call; the tag list given, or a failure as when GitHub cannot be reached
+  stub(
+    bin,
+    'git',
+    [
+      'echo "git $*" >> "$STUB_LOG"',
+      'if [ "${STUB_GIT:-}" = unreachable ]; then',
+      '  echo "fatal: unable to access \'https://github.com/bfloo-crew/bfloo/\'" >&2',
+      '  exit 128',
+      'fi',
+      'printf "%s" "${STUB_TAGS:-}"'
+    ].join('\n')
+  );
 });
 
 afterEach(() => {
@@ -220,19 +234,42 @@ const MARKER = '<!-- bfloo:review -->';
 const NOT_RUN_BANNER =
   '<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment/banner-not-run-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/main/assets/comment/banner-not-run.svg" width="720" height="48" alt="bfloo review could not run"></picture>';
 
+// The repository the Action is released from, as `github.action_repository` gives it
+const REPOSITORY = 'bfloo-crew/bfloo';
+
+// A commit the Action is used at by its full hash
+const COMMIT = '7552a1c25c14965e9e03a73a0c60079dc0d826a3';
+
+// Another commit, which a tag may name, or an annotated tag's own object
+const OTHER = 'a33dc4d3b0ab1d4eb9b1d3f2e3c3b0a1b2c3d4e5';
+
+// One line of `git ls-remote --tags`: the commit, a tab and the tag's ref
+function tagLine(commit: string, tag: string): string {
+  return `${commit}\trefs/tags/${tag}\n`;
+}
+
+// The `version` output of a run of the step that reads the release
+function versionOf(run: StepRun): string {
+  const line = run.outputs.split('\n').find((entry) => entry.startsWith('version='));
+  return line?.slice('version='.length) ?? 'no version output';
+}
+
 describe('Read the release the Action is at', () => {
   const step = stepNamed('Read the release the Action is at');
 
-  // The banner line the step hands on, for the ref the Action is used at
-  function bannerFor(ref: string): string {
-    const run = runStep(step, { ACTION_REF: ref });
+  // The banner line the step hands on, for the ref the Action is used at in this repository
+  function bannerFor(ref: string, tags = ''): string {
+    const run = runStep(step, { ACTION_REPOSITORY: REPOSITORY, ACTION_REF: ref, STUB_TAGS: tags });
     const line = run.outputs.split('\n').find((entry) => entry.startsWith('line='));
     return line?.slice('line='.length) ?? 'no line output';
   }
 
-  test('takes the ref through env: and writes none into its script', () => {
+  test('takes the repository and the ref through env: and writes neither into its script', () => {
     expect(step.run).not.toContain('${{');
-    expect(step.env).toEqual({ ACTION_REF: '${{ github.action_ref }}' });
+    expect(step.env).toEqual({
+      ACTION_REPOSITORY: '${{ github.action_repository }}',
+      ACTION_REF: '${{ github.action_ref }}'
+    });
   });
 
   test.each([
@@ -269,12 +306,9 @@ describe('Read the release the Action is at', () => {
     expect(bannerFor(ref)).toBe(bannerMarkdown('not-run', '0.0.0-dev'));
   });
 
-  // The `version` output the step hands on, for the ref the Action is used at
+  // The `version` output the step hands on, for the ref the Action is used at in this repository
   function versionFor(ref: string): string {
-    const line = runStep(step, { ACTION_REF: ref })
-      .outputs.split('\n')
-      .find((entry) => entry.startsWith('version='));
-    return line?.slice('version='.length) ?? 'no version output';
+    return versionOf(runStep(step, { ACTION_REPOSITORY: REPOSITORY, ACTION_REF: ref }));
   }
 
   test.each([
@@ -291,6 +325,116 @@ describe('Read the release the Action is at', () => {
     ['a33dc4d3b0ab1d4eb9b1d3f2e3c3b0a1b2c3d4e5', '']
   ])('gives the version of the ref %j: %j', (ref, version) => {
     expect(versionFor(ref)).toBe(version);
+  });
+
+  // The run of the step at a commit's full hash, with the tag list git gives, or git unreachable
+  function atHash(tags: string, git: 'reachable' | 'unreachable' = 'reachable'): StepRun {
+    return runStep(step, {
+      ACTION_REPOSITORY: REPOSITORY,
+      ACTION_REF: COMMIT,
+      STUB_TAGS: tags,
+      STUB_GIT: git
+    });
+  }
+
+  test('asks the repository’s own address for its tags at a full hash, with no token', () => {
+    const run = atHash('');
+
+    expect(run.calls).toContain('ls-remote --tags https://github.com/bfloo-crew/bfloo');
+    expect(run.calls).not.toMatch(/token|@github\.com/i);
+  });
+
+  test.each([
+    ['a lightweight tag', tagLine(COMMIT, 'v0.1.0'), '0.1.0'],
+    [
+      'an annotated tag, by the commit it names',
+      `${tagLine(OTHER, 'v0.1.0')}${tagLine(COMMIT, 'v0.1.0^{}')}`,
+      '0.1.0'
+    ],
+    ['a candidate', tagLine(COMMIT, 'v0.1.0-rc.2'), '0.1.0-rc.2'],
+    [
+      'a candidate and its final, as the final',
+      `${tagLine(COMMIT, 'v0.1.0-rc.2')}${tagLine(COMMIT, 'v0.1.0')}`,
+      '0.1.0'
+    ],
+    [
+      'two finals, as the higher by number',
+      `${tagLine(COMMIT, 'v0.10.0')}${tagLine(COMMIT, 'v0.9.0')}`,
+      '0.10.0'
+    ],
+    [
+      'two candidates, as the higher by number',
+      `${tagLine(COMMIT, 'v0.1.0-rc.10')}${tagLine(COMMIT, 'v0.1.0-rc.9')}`,
+      '0.1.0-rc.10'
+    ],
+    [
+      'a release tag among others, leaving a moving tag and another commit’s tag out',
+      `${tagLine(COMMIT, 'v1')}${tagLine(OTHER, 'v0.2.0')}${tagLine(COMMIT, 'v0.1.0')}`,
+      '0.1.0'
+    ]
+  ])('builds the release a full hash is when %s names it', (_case, tags, version) => {
+    const run = atHash(tags);
+
+    expect(run.exitCode).toBe(0);
+    expect(versionOf(run)).toBe(version);
+    expect(run.stdout).toContain(`The commit ${COMMIT} is the release v${version}.`);
+  });
+
+  test('links the banner at the tag a full hash is the release of', () => {
+    expect(bannerFor(COMMIT, tagLine(COMMIT, 'v0.1.0-rc.2'))).toBe(
+      bannerMarkdown('not-run', '0.1.0-rc.2')
+    );
+  });
+
+  test.each([
+    ['no tag at all', ''],
+    ['only another commit’s release tag', tagLine(OTHER, 'v0.1.0')],
+    ['only tags of no release’s shape', `${tagLine(COMMIT, 'v1')}${tagLine(COMMIT, 'nightly')}`]
+  ])('builds a development build at a full hash with %s, and warns of nothing', (_case, tags) => {
+    const run = atHash(tags);
+
+    expect(run.exitCode).toBe(0);
+    expect(versionOf(run)).toBe('');
+    expect(run.stdout).not.toContain('::warning');
+  });
+
+  test('builds a development build and warns why when the tags cannot be listed', () => {
+    const run = atHash(tagLine(COMMIT, 'v0.1.0'), 'unreachable');
+
+    expect(run.exitCode).toBe(0);
+    expect(versionOf(run)).toBe('');
+    expect(run.stdout).toContain(
+      `::warning title=Bfloo::The tags of bfloo-crew/bfloo could not be listed, so which release the commit ${COMMIT} is cannot be told`
+    );
+  });
+
+  test.each(['a33dc4d', 'v0.1.0', 'main', 'feat/x', ''])(
+    'never lists tags for the ref %j, which is no full hash',
+    (ref) => {
+      expect(runStep(step, { ACTION_REPOSITORY: REPOSITORY, ACTION_REF: ref }).calls).toBe('');
+    }
+  );
+
+  test.each([
+    ['a fork', 'someone/bfloo'],
+    ['a repository of the same name elsewhere', 'bfloo-crew/bfloo-fork'],
+    ['no repository, as `uses: ./` gives', '']
+  ])('builds a development build for %s, at a release tag or its hash', (_case, repository) => {
+    const atTag = runStep(step, { ACTION_REPOSITORY: repository, ACTION_REF: 'v0.1.0' });
+    const atCommit = runStep(step, {
+      ACTION_REPOSITORY: repository,
+      ACTION_REF: COMMIT,
+      STUB_TAGS: tagLine(COMMIT, 'v0.1.0')
+    });
+
+    expect([versionOf(atTag), versionOf(atCommit)]).toEqual(['', '']);
+    expect(atCommit.calls).toBe('');
+  });
+
+  test('reads the repository’s name in any case, as GitHub does', () => {
+    expect(
+      versionOf(runStep(step, { ACTION_REPOSITORY: 'Bfloo-Crew/Bfloo', ACTION_REF: 'v0.1.0' }))
+    ).toBe('0.1.0');
   });
 
   test('comes first, so every step after it can read what it chose', () => {

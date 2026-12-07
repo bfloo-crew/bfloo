@@ -1123,9 +1123,11 @@ this list: a change that adds, moves or removes a file updates it.
   `database` input; a review the CLI wrote no comment for (a wrong call, no config or a config with
   problems, a crash) gets the form of a review that could not run, as of 2026-11-30: the marker, the grey banner, a
   sentence naming its step, a link to the run and the end of stderr in a dropdown, a password of an
-  address in it masked as the CLI masks it; the banner, built once by the first step from
-  `github.action_ref` (a release's tag, else main) by the first step, `Read the release the Action
-is at`, which also outputs the tag's version, empty for any other ref: the build step passes it as
+  address in it masked as the CLI masks it; the banner, built once by the first step,
+  `Read the release the Action is at`, from `github.action_repository` and `github.action_ref` (this
+  repository's release tag, or the release whose tag names a full hash, read with
+  `git ls-remote --tags`, as of 2026-12-07; else main), which also outputs the release's version,
+  empty for any other ref or another repository: the build step passes it as
   `--version` (through the CLI's own `build` script, `bun run --cwd packages/cli build --version`),
   so a release's CLI is stamped with its version; and the last
   step before the outcome's, `Replace a stale comment`, which runs after a failure but not when the
