@@ -193,7 +193,9 @@ its specs read), and the release's page: `release-tag.ts` (what a release tag is
 `release-notes-write.ts` (the entry that writes it), described below, and the release workflow's
 own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
 and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), described below;
-and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
+the Homebrew formula: `homebrew-formula.ts` (the formula of a release, written from its tag,
+`SHA256SUMS` and `LICENSE`) and `homebrew-formula-write.ts` (the entry the tap workflow runs),
+described below; and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
 `kept-surface.ts` (what reads the code's names and judges the list), described below.
 Its own specs run the program in a throwaway repository
 (`src/test/fake-repository.ts`: real workspace packages `@bfloo/fake-<n>`, each
@@ -1353,6 +1355,25 @@ entry point). A candidate uses the section of its base version. Its specs are
 `release-tag.integration.spec.ts` holds to one table of texts (`src/test/release-tags.fixtures.ts`):
 `release-tag.ts`, the build script's check of `--version` (without the `v`) and the install
 script's `valid_tag`.
+
+**The Homebrew formula** (as of 2026-12-07). `homebrew-formula.ts` writes `Formula/bfloo.rb` for
+the tap `bfloo-crew/homebrew-tap` (`TAP_REPOSITORY`; users type `bfloo-crew/tap`, `TAP_NAME`, and
+the formula `bfloo`, `FORMULA_NAME`). `parseSums` holds a release's `SHA256SUMS` to the release's
+files: one `sha256sum` line for each archive of `release-targets.ts` and one for `install.sh`, each
+checksum 64 lowercase hexadecimal characters, no other line and no name twice. `licenseId` reads
+the SPDX id from the licence file's first two lines, from a table of the licences it knows
+(Apache-2.0), and never guesses. `homebrewFormula` checks the tag with `release-tag.ts` and its
+mode (`final` for a release, `rehearse` for a candidate, the other kind refused), so no text a
+release's files hold reaches the Ruby but the checked tag, checksums and asset names. The formula
+has an `on_macos` and an `on_linux` block, each with an `on_arm` and an `on_intel` address and
+checksum, and the table may hold no platform without its block (a bug, thrown). It writes the
+version out, as Homebrew would read `64` from `arm64` in the archives' names (tried 2026-12-07). The
+entry `homebrew-formula-write.ts <tag> <SHA256SUMS file> <LICENSE file> --mode final|rehearse`
+prints the formula on standard output: exit code 0, 1 with the problem on standard error and
+nothing on standard output, 2 for a wrong call (listed in the root `eslint.config.js` as an entry
+point). Its specs are `homebrew-formula.unit.spec.ts` and
+`homebrew-formula-write.integration.spec.ts`, over a formula written out in
+`src/test/homebrew-formula.fixtures.ts`.
 
 **The release workflow** (as of 2026-11-30). `.github/workflows/release.yml` runs only for a pushed
 tag `v*`, and makes a release in five jobs: `plan` (the tag read by `release-notes-write.ts`, the
