@@ -268,7 +268,7 @@ describe('.github/workflows/release.yml', () => {
     );
   });
 
-  test('calls the tap workflow in tap, after publish, with its three inputs and no secret', () => {
+  test('calls the tap workflow in tap, after publish, with its three inputs and the key alone', () => {
     const job = recordOf(JOBS.tap);
 
     expect(job.uses).toBe('./.github/workflows/tap.yml');
@@ -280,6 +280,6 @@ describe('.github/workflows/release.yml', () => {
       sums_digest: '${{ needs.build.outputs.sums_digest }}'
     });
     expect(job.if).toBe(recordOf(JOBS['verify-install']).if);
-    expect('secrets' in job).toBe(false);
+    expect(job.secrets).toEqual({ TAP_APP_PRIVATE_KEY: '${{ secrets.TAP_APP_PRIVATE_KEY }}' });
   });
 });

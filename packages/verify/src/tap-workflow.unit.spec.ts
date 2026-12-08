@@ -18,6 +18,9 @@ on:
     inputs:
       version:
         type: string
+    secrets:
+      TAP_APP_PRIVATE_KEY:
+        required: true
 permissions: {}
 jobs:
   formula:
@@ -106,6 +109,9 @@ const TOKEN_STEP = SOUND.slice(
   )
 );
 
+// The call's declaration of the App's key in the sound workflow, so a test can change or remove it
+const KEY_DECLARED = '    secrets:\n      TAP_APP_PRIVATE_KEY:\n        required: true\n';
+
 describe('tapWorkflowProblems', () => {
   test('passes a workflow that follows every rule', () => {
     expect(problemsOf(SOUND)).toEqual([]);
@@ -119,11 +125,39 @@ describe('tapWorkflowProblems', () => {
     });
 
     test('refuses a workflow with no trigger', () => {
-      expect(
-        problemsOf(
-          edit('on:\n  workflow_call:\n    inputs:\n      version:\n        type: string\n', '')
-        )
-      ).toEqual(['the workflow must be triggered by `workflow_call` and by nothing else']);
+      expect(problemsOf(edit(SOUND.slice(0, SOUND.indexOf('permissions: {}')), '\n'))).toEqual([
+        'the workflow must be triggered by `workflow_call` and by nothing else'
+      ]);
+    });
+
+    test('refuses a call that takes no secret', () => {
+      expect(problemsOf(edit(KEY_DECLARED, ''))).toEqual([
+        'the call must take one secret, TAP_APP_PRIVATE_KEY, required'
+      ]);
+    });
+
+    test('refuses the key when it is not required', () => {
+      const text = edit(KEY_DECLARED, KEY_DECLARED.replace('required: true', 'required: false'));
+
+      expect(problemsOf(text)).toEqual([
+        'the call must take one secret, TAP_APP_PRIVATE_KEY, required'
+      ]);
+    });
+
+    test('refuses a second secret beside the key', () => {
+      const text = edit(KEY_DECLARED, `${KEY_DECLARED}      OTHER:\n        required: false\n`);
+
+      expect(problemsOf(text)).toEqual([
+        'the call must take one secret, TAP_APP_PRIVATE_KEY, required'
+      ]);
+    });
+
+    test('refuses another secret in place of the key', () => {
+      const text = edit(KEY_DECLARED, KEY_DECLARED.replace('TAP_APP_PRIVATE_KEY', 'TAP_KEY'));
+
+      expect(problemsOf(text)).toEqual([
+        'the call must take one secret, TAP_APP_PRIVATE_KEY, required'
+      ]);
     });
   });
 
@@ -183,6 +217,36 @@ describe('tapWorkflowProblems', () => {
       const text = edit('TAG: ${{ github.ref_name }}', 'TAG: ${{ secrets.TAP_APP_PRIVATE_KEY }}');
 
       expect(problemsOf(text)).toEqual(['job formula names a credential: only push may']);
+    });
+
+    test('refuses the key read with brackets in the formula job', () => {
+      const text = edit(
+        'TAG: ${{ github.ref_name }}',
+        "TAG: ${{ secrets['TAP_APP_PRIVATE_KEY'] }}"
+      );
+
+      expect(problemsOf(text)).toEqual(['job formula names a credential: only push may']);
+    });
+
+    test('refuses every secret read whole in the formula job', () => {
+      const text = edit('TAG: ${{ github.ref_name }}', 'TAG: ${{ toJSON(secrets) }}');
+
+      expect(problemsOf(text)).toEqual(['job formula names a credential: only push may']);
+    });
+
+    test('refuses every variable read whole in the formula job', () => {
+      const text = edit('TAG: ${{ github.ref_name }}', 'TAG: ${{ toJSON(vars) }}');
+
+      expect(problemsOf(text)).toEqual(['job formula names a credential: only push may']);
+    });
+
+    test('passes the word secrets outside an expression', () => {
+      const text = edit(
+        'TAG: ${{ github.ref_name }}',
+        'TAG: ${{ github.ref_name }}\n      NOTE: no secrets here'
+      );
+
+      expect(problemsOf(text)).toEqual([]);
     });
 
     test('refuses a variable in the formula job', () => {

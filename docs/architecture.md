@@ -1438,8 +1438,8 @@ publish and each verify job wait for, nothing that lets publish run after a fail
 but the public-repository one on a job that needs publish, `continue-on-error`, a matrix
 `exclude`), the digest taken into a
 step's `env` and read by its script in each verify job and in publish, a time limit on each job
-but one that calls a workflow (GitHub refuses one there), a called workflow that is the tap's alone
-and runs after publish, `persist-credentials: false` on each checkout, the matrix and the runners
+but one that calls a workflow (GitHub refuses one there), a called workflow that is the tap's alone,
+runs after publish and is passed the App's key by its name and no other secret, `persist-credentials: false` on each checkout, the matrix and the runners
 (none larger or retired), no expression in a script (a value reaches it through `env`) and the
 token in the publish job's steps alone. It reads the parsed file with `workflow-parts.ts`, which
 `tap-workflow.ts` shares. Its specs are `release-workflow.unit.spec.ts` (small
@@ -1447,7 +1447,7 @@ examples, one rule broken each) and `release-workflow.integration.spec.ts` (the 
 shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
 maintainer's page for it.
 
-**The tap workflow** (as of 2026-12-07). `.github/workflows/tap.yml` is called by the release
+**The tap workflow** (as of 2026-12-08). `.github/workflows/tap.yml` is called by the release
 workflow's job `tap` alone (`workflow_call`, with the version, whether it is a candidate and
 `sums_digest`) and writes the release's Homebrew formula to the tap `bfloo-crew/homebrew-tap`. Four
 jobs: `formula` (no credential: the release's files from their public address checked against the
@@ -1463,7 +1463,8 @@ contents API to the tap's `main` for a final release, which then deletes `rehear
 branch `rehearsal`, made again from `main`, for a candidate) and `confirm` (`brew install
 bfloo-crew/tap/bfloo` from the tap itself on Linux and macOS, a candidate's from `rehearsal`, then
 the uninstall). `tap-workflow.ts` is its rules, a pure function of the
-parsed file (`tapWorkflowProblems`): `workflow_call` as the only trigger, `permissions: {}` at the
+parsed file (`tapWorkflowProblems`): `workflow_call` as the only trigger, taking one secret, the
+App's key, required (its name is `TAP_KEY_SECRET`, which `release-workflow.ts` reads), `permissions: {}` at the
 top and stated on each job with no write, a time limit on each job, a secret, a variable, the
 App's token action and an environment in `push` alone (in the `tap` environment), the run's token
 in the step that verifies the release alone, `push` using only the download and the token action,

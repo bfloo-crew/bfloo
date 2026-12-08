@@ -8,12 +8,14 @@
 // specs hold them to examples and to the real file
 
 import type { ReleaseTarget } from './release-targets.ts';
+import { TAP_KEY_SECRET } from './tap-workflow.ts';
 import {
   isRecord,
   isString,
   jobsOf,
   listOf,
   needsOf,
+  readsContext,
   recordOf,
   stepsOf,
   stringsIn
@@ -65,8 +67,18 @@ const EXPRESSION = /\$\{\{/;
 // A token a job could write with: the workflow's own, a secret, or the variable `gh` reads one from
 const TOKEN = /github\.token|secrets\.|GH_TOKEN|GITHUB_TOKEN/;
 
+// Whether a value gives a token: the pattern above anywhere, or an expression that reads the
+// secrets in any form (`secrets['X']`, `toJSON(secrets)`), which the pattern alone lets through
+function givesToken(value: unknown): boolean {
+  return TOKEN.test(JSON.stringify(value)) || readsContext(value, 'secrets');
+}
+
 // The one workflow a job of the release may call, which tap-workflow.ts holds to its own rules
 const CALLED_WORKFLOW = './.github/workflows/tap.yml';
+
+// What the call passes as its secrets, exactly: the App's key by its own name, which the called
+// workflow reads from its environment `tap` only because the call names it
+const CALLED_SECRETS = { [TAP_KEY_SECRET]: `\${{ secrets.${TAP_KEY_SECRET} }}` };
 
 // The ids of the jobs that run each platform's binary: `verify` and any job named `verify-…` that
 // comes before publish
@@ -285,8 +297,9 @@ function timeoutProblems(parsed: unknown): string[] {
     .map(([id]) => `job ${id} has no timeout-minutes`);
 }
 
-// A job that calls a workflow calls the tap's alone, whose rules are held elsewhere, and only after
-// publish: a workflow held to no rule could otherwise run in the release, or before it
+// A job that calls a workflow calls the tap's alone, whose rules are held elsewhere, only after
+// publish, and passes it the App's key and no other secret: a workflow held to no rule could
+// otherwise run in the release, or before it, and an unpassed key reaches the tap's push job empty
 function calledWorkflowProblems(parsed: unknown): string[] {
   const problems: string[] = [];
   for (const [id, job] of jobsOf(parsed).filter(([, job]) => 'uses' in job)) {
@@ -296,8 +309,20 @@ function calledWorkflowProblems(parsed: unknown): string[] {
     if (!needsOf(job).includes(PUBLISH)) {
       problems.push(`job ${id} calls a workflow and must need the job ${PUBLISH}`);
     }
+    if (!passesCalledSecrets(job.secrets)) {
+      problems.push(`job ${id} must pass the secret ${TAP_KEY_SECRET} by its name, and no other`);
+    }
   }
   return problems;
+}
+
+// Whether a calling job's `secrets` are exactly what the call passes: the App's key by its name
+function passesCalledSecrets(secrets: unknown): boolean {
+  return (
+    isRecord(secrets) &&
+    Object.keys(secrets).length === Object.keys(CALLED_SECRETS).length &&
+    Object.entries(CALLED_SECRETS).every(([name, value]) => secrets[name] === value)
+  );
 }
 
 // A checkout leaves no credentials in the folder: the token is not kept for later steps to read
@@ -377,20 +402,27 @@ function scriptProblems(parsed: unknown): string[] {
 }
 
 // The token: the publish job's steps hold it (`GH_TOKEN`), and nothing else does: not another job,
-// not the workflow's or the publish job's own `env`
+// not the workflow's or the publish job's own `env`. The one secret a call passes is held exactly
+// by calledWorkflowProblems, so a calling job's `secrets` is left to it
 function tokenProblems(parsed: unknown): string[] {
   const problems: string[] = [];
   const top = recordOf(parsed);
 
   // 1. The workflow's own keys, but for its jobs
-  if (TOKEN.test(JSON.stringify({ ...top, jobs: undefined }))) {
+  if (givesToken({ ...top, jobs: undefined })) {
     problems.push('the workflow gives a token outside a step of the publish job');
   }
 
-  // 2. Each job; the publish job's steps are left out, as they are where the token belongs
+  // 2. Each job; the publish job's steps are left out, as they are where the token belongs, and a
+  // calling job's secrets, which calledWorkflowProblems holds
   for (const [id, job] of jobsOf(parsed)) {
-    const held = id === PUBLISH ? { ...job, steps: undefined } : job;
-    if (TOKEN.test(JSON.stringify(held))) {
+    const held =
+      id === PUBLISH
+        ? { ...job, steps: undefined }
+        : 'uses' in job && passesCalledSecrets(job.secrets)
+          ? { ...job, secrets: undefined }
+          : job;
+    if (givesToken(held)) {
       problems.push(`job ${id} gives a token outside a step of the publish job`);
     }
   }
