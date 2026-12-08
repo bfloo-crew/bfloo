@@ -9,7 +9,7 @@ the section of the version it is a candidate for. The heading gets the release's
 tag: with the last candidate where there is one, as the release is tagged on that candidate's
 commit.
 
-## 0.1.0 - 2026-12-11
+## 0.1.0 - 2026-12-09
 
 The first release of the Bfloo CLI, which reviews the database migrations of a pull request.
 
