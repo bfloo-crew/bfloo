@@ -89,3 +89,18 @@ export function stringsIn(value: unknown): string[] {
   if (isRecord(value)) return Object.values(value).flatMap(stringsIn);
   return [];
 }
+
+/**
+ * Whether an expression (`${{ … }}`) inside a value reads a context, in any form: `secrets.X`,
+ * `secrets['X']` and `toJSON(secrets)` alike, which a search for `secrets.` alone lets through.
+ *
+ * @param value - Any parsed value.
+ * @param context - The context's name, such as `secrets` or `vars`.
+ * @returns `true` when one of the value's expressions names the context as a word.
+ */
+export function readsContext(value: unknown, context: string): boolean {
+  const word = new RegExp(`\\b${context}\\b`);
+  return stringsIn(value).some((text) =>
+    [...text.matchAll(/\$\{\{([\s\S]*?)\}\}/g)].some(([, inside]) => word.test(inside ?? ''))
+  );
+}

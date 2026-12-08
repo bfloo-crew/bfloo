@@ -100,6 +100,8 @@ jobs:
     with:
       version: \${{ needs.plan.outputs.version }}
       sums_digest: \${{ needs.build.outputs.sums_digest }}
+    secrets:
+      TAP_APP_PRIVATE_KEY: \${{ secrets.TAP_APP_PRIVATE_KEY }}
 `;
 
 // Judges a workflow given as YAML, parsed as the integration spec parses the real one
@@ -248,7 +250,8 @@ describe('releaseWorkflowProblems', () => {
       expect(problemsOf(text)).toEqual([
         'job publish must hold its own steps and call no reusable workflow',
         'job publish calls ./.github/workflows/x.yml: only ./.github/workflows/tap.yml may be called',
-        'job publish calls a workflow and must need the job publish'
+        'job publish calls a workflow and must need the job publish',
+        'job publish must pass the secret TAP_APP_PRIVATE_KEY by its name, and no other'
       ]);
     });
   });
@@ -614,10 +617,62 @@ describe('releaseWorkflowProblems', () => {
       ]);
     });
 
+    test('refuses a call that passes no secret, as the key would reach the tap empty', () => {
+      const text = editJob(
+        'tap',
+        '    secrets:\n      TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}\n',
+        ''
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job tap must pass the secret TAP_APP_PRIVATE_KEY by its name, and no other'
+      ]);
+    });
+
+    test('refuses a call that passes every secret', () => {
+      const text = editJob(
+        'tap',
+        'secrets:\n      TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}',
+        'secrets: inherit'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job tap must pass the secret TAP_APP_PRIVATE_KEY by its name, and no other'
+      ]);
+    });
+
+    test('refuses the key passed from another secret', () => {
+      const text = editJob(
+        'tap',
+        'TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}',
+        'TAP_APP_PRIVATE_KEY: ${{ secrets.OTHER_KEY }}'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job tap must pass the secret TAP_APP_PRIVATE_KEY by its name, and no other',
+        'job tap gives a token outside a step of the publish job'
+      ]);
+    });
+
     test('still asks a job with no `uses` for its timeout-minutes', () => {
-      expect(
-        problemsOf(editJob('tap', 'uses: ./.github/workflows/tap.yml', 'runs-on: ubuntu-24.04'))
-      ).toEqual(['job tap has no timeout-minutes']);
+      const text = editJob('tap', 'uses: ./.github/workflows/tap.yml', 'runs-on: ubuntu-24.04');
+      const stepsOnly = editJob(
+        'tap',
+        '    secrets:\n      TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}\n',
+        '',
+        text
+      );
+
+      expect(problemsOf(stepsOnly)).toEqual(['job tap has no timeout-minutes']);
+    });
+
+    test('refuses the key in a job that calls no workflow', () => {
+      const text = editJob('tap', 'uses: ./.github/workflows/tap.yml', 'runs-on: ubuntu-24.04');
+
+      expect(problemsOf(text)).toEqual([
+        'job tap has no timeout-minutes',
+        'job tap gives a token outside a step of the publish job'
+      ]);
     });
   });
 
@@ -784,10 +839,17 @@ describe('releaseWorkflowProblems', () => {
       ]);
     });
 
-    test('refuses a secret passed to a called workflow', () => {
-      const text = editJob('tap', 'with:\n', 'secrets:\n      K: ${{ secrets.X }}\n    with:\n');
+    test('refuses another secret passed to a called workflow, beside the key', () => {
+      const text = editJob(
+        'tap',
+        'TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}',
+        'TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}\n      K: ${{ secrets.X }}'
+      );
 
-      expect(problemsOf(text)).toEqual(['job tap gives a token outside a step of the publish job']);
+      expect(problemsOf(text)).toEqual([
+        'job tap must pass the secret TAP_APP_PRIVATE_KEY by its name, and no other',
+        'job tap gives a token outside a step of the publish job'
+      ]);
     });
 
     test('refuses the token in the env of a job other than publish', () => {
@@ -807,6 +869,30 @@ describe('releaseWorkflowProblems', () => {
         'build',
         'run: echo ok',
         'run: echo ok\n        env:\n          X: ${{ secrets.TAP_KEY }}'
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job build gives a token outside a step of the publish job'
+      ]);
+    });
+
+    test('refuses a secret read with brackets in a job other than publish', () => {
+      const text = editJob(
+        'build',
+        'run: echo ok',
+        "run: echo ok\n        env:\n          X: ${{ secrets['TAP_KEY'] }}"
+      );
+
+      expect(problemsOf(text)).toEqual([
+        'job build gives a token outside a step of the publish job'
+      ]);
+    });
+
+    test('refuses every secret read whole in a job other than publish', () => {
+      const text = editJob(
+        'build',
+        'run: echo ok',
+        'run: echo ok\n        env:\n          X: ${{ toJSON(secrets) }}'
       );
 
       expect(problemsOf(text)).toEqual([

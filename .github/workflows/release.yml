@@ -477,9 +477,10 @@ jobs:
 
   # Writes the release's Homebrew formula to the tap: to its main for a final release, to its
   # rehearsal branch for a candidate. The called workflow's jobs each carry their own time limit and
-  # permissions, and only its push job reads the tap's credential, from the `tap` environment; this
-  # job passes no secret. It needs the repository to be public, as Homebrew downloads the release
-  # with no token
+  # permissions, and only its push job reads the tap's credential, the App's key, from the `tap`
+  # environment. This job names that one secret and no other: GitHub gives a called workflow an
+  # environment's secret only when its caller passes it, and an empty string otherwise. It needs
+  # the repository to be public, as Homebrew downloads the release with no token
   tap:
     name: Homebrew tap
     if: ${{ !github.event.repository.private }}
@@ -491,3 +492,5 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       prerelease: ${{ needs.plan.outputs.prerelease }}
       sums_digest: ${{ needs.build.outputs.sums_digest }}
+    secrets:
+      TAP_APP_PRIVATE_KEY: ${{ secrets.TAP_APP_PRIVATE_KEY }}

@@ -133,7 +133,12 @@ the changelog's section of that version, and every job compares against the same
   from its real address, anonymously, on Linux and macOS, and checks the version.
 - **`tap`** runs only when the repository is public, as Homebrew downloads the release with no
   token. It calls `.github/workflows/tap.yml`, whose jobs hold their own permissions and time
-  limits (`tap-workflow.ts` holds that file's rules), and passes no secret.
+  limits (`tap-workflow.ts` holds that file's rules), and passes it one secret,
+  `TAP_APP_PRIVATE_KEY`, by its name. The key lives in the environment `tap`, which only the
+  `push` job runs in, but GitHub gives a called workflow an environment's secret only when its
+  caller passes it: unpassed, it reads as an empty string with no error, which is how
+  `v0.1.0-rc.2`'s push failed (8 December 2026). The call declares the key required, so a caller
+  that leaves it out fails at once.
   - **`formula`** downloads `SHA256SUMS` and every file it names from the release's public address,
     with no token, and stops when the digest differs from `sums_digest` or a file from its
     checksum. For a final release it runs `gh release verify`, GitHub's own proof that the release

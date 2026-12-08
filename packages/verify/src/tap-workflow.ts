@@ -1,13 +1,22 @@
 // The safety rules of the tap workflow (.github/workflows/tap.yml), on top of the rules every
 // GitHub Actions file passes (workflow-safety.ts). The workflow writes the Homebrew formula users
 // install, with a credential that can write the tap, so what keeps it safe is held here: only the
-// release workflow calls it, the credential and the environment it lives in reach one job, that
+// release workflow calls it, passing the App's key and no other secret, the credential and the
+// environment it lives in reach one job, that
 // job runs no code of this repository and checks the formula before its token exists, the token
 // can write the tap's contents alone, and a release candidate never writes the branch users
 // install from. The rules are pure, judging a parsed file; its unit and integration specs hold them
 // to examples and to the real file
 
-import { isRecord, isString, jobsOf, needsOf, recordOf, stepsOf } from './workflow-parts.ts';
+import {
+  isRecord,
+  isString,
+  jobsOf,
+  needsOf,
+  readsContext,
+  recordOf,
+  stepsOf
+} from './workflow-parts.ts';
 
 // The job that writes the formula and audits it, which holds no credential
 const FORMULA = 'formula';
@@ -30,10 +39,18 @@ const DOWNLOAD_ARTIFACT = 'actions/download-artifact@';
 // The second: the action that mints the App's token
 const APP_TOKEN = 'actions/create-github-app-token@';
 
+/**
+ * The name of the secret that holds the App's key: a secret of the environment `tap`, which the
+ * workflow declares and its caller, the release workflow's job `tap`, passes by this name. GitHub
+ * gives a called workflow an environment's secret only when its caller passes it, and an empty
+ * string otherwise, with no error (as of 2026-12-08).
+ */
+export const TAP_KEY_SECRET = 'TAP_APP_PRIVATE_KEY';
+
 // The token step's inputs, exactly: the App, its key, and a token for the tap's contents alone
 const TOKEN_INPUTS: Record<string, string> = {
   'client-id': '${{ vars.TAP_APP_CLIENT_ID }}',
-  'private-key': '${{ secrets.TAP_APP_PRIVATE_KEY }}',
+  'private-key': `\${{ secrets.${TAP_KEY_SECRET} }}`,
   owner: 'bfloo-crew',
   repositories: 'homebrew-tap',
   'permission-contents': 'write'
@@ -49,6 +66,17 @@ const WRITES = [
 // What only the push job may name: a secret, a variable (the App's id) or the App's token action
 const CREDENTIAL = /secrets\.|vars\.|create-github-app-token/;
 
+// Whether a value names a credential: the pattern above anywhere, or an expression that reads the
+// secrets or the variables in any form (`secrets['X']`, `toJSON(secrets)`). The caller passes the
+// App's key, so it is in the secrets of every job of this workflow, not only push's
+function namesCredential(value: unknown): boolean {
+  return (
+    CREDENTIAL.test(JSON.stringify(value)) ||
+    readsContext(value, 'secrets') ||
+    readsContext(value, 'vars')
+  );
+}
+
 // The run's own token, which only the step that verifies the release may hold
 const RUN_TOKEN = /github\.token|GITHUB_TOKEN/;
 
@@ -59,12 +87,27 @@ const VERIFY_RELEASE = /^gh release verify /;
 const EXPRESSION = /\$\{\{/;
 
 // The trigger: a call from another workflow and nothing else, so no push, pull request or
-// hand-started run writes the tap
+// hand-started run writes the tap; and the one secret the call takes, the App's key, required, so
+// a caller that does not pass it fails at once instead of reaching the push job with an empty key
 function triggerProblems(parsed: unknown): string[] {
-  const on = recordOf(parsed).on;
-  const triggers = isRecord(on) ? Object.keys(on) : [];
-  if (triggers.length === 1 && triggers[0] === 'workflow_call') return [];
-  return ['the workflow must be triggered by `workflow_call` and by nothing else'];
+  // 1. A call alone
+  const on = recordOf(recordOf(parsed).on);
+  const triggers = Object.keys(on);
+  if (triggers.length !== 1 || triggers[0] !== 'workflow_call') {
+    return ['the workflow must be triggered by `workflow_call` and by nothing else'];
+  }
+
+  // 2. The App's key as its only secret, required
+  const secrets = recordOf(recordOf(on.workflow_call).secrets);
+  const names = Object.keys(secrets);
+  if (
+    names.length !== 1 ||
+    names[0] !== TAP_KEY_SECRET ||
+    recordOf(secrets[TAP_KEY_SECRET]).required !== true
+  ) {
+    return [`the call must take one secret, ${TAP_KEY_SECRET}, required`];
+  }
+  return [];
 }
 
 // Permissions and time: `permissions: {}` at the top, and each job states its own, writes nothing
@@ -103,14 +146,14 @@ function credentialProblems(parsed: unknown): string[] {
   const problems: string[] = [];
 
   // 1. The workflow's own keys, but for its jobs
-  if (CREDENTIAL.test(JSON.stringify({ ...recordOf(parsed), jobs: undefined }))) {
+  if (namesCredential({ ...recordOf(parsed), jobs: undefined })) {
     problems.push(`the workflow names a credential outside the job ${PUSH}`);
   }
 
   // 2. Each job but push: no credential, no environment, and the run's token in the verify step
   // alone
   for (const [id, job] of jobsOf(parsed).filter(([id]) => id !== PUSH)) {
-    if (CREDENTIAL.test(JSON.stringify(job))) {
+    if (namesCredential(job)) {
       problems.push(`job ${id} names a credential: only ${PUSH} may`);
     }
     if ('environment' in job) problems.push(`job ${id} has an environment: only ${PUSH} may`);

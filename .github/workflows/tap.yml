@@ -12,7 +12,9 @@
 # template, mints a token of the GitHub App "Bfloo release tap" that can write only the tap's
 # contents, and writes the file through GitHub's API; `confirm` installs from the tap itself, as a
 # user does, and uninstalls. The App's key is a secret of the environment `tap`, which only `push`
-# runs in.
+# runs in. The caller must still name it, as GitHub gives a called workflow an environment's secret
+# only when its caller passes that secret: unpassed, it reads as an empty string, with no error
+# (as of 2026-12-08).
 name: Tap
 
 on:
@@ -29,6 +31,10 @@ on:
       sums_digest:
         description: The digest of SHA256SUMS the build job took
         type: string
+        required: true
+    secrets:
+      TAP_APP_PRIVATE_KEY:
+        description: The key of the GitHub App that writes the tap, which only the push job reads
         required: true
 
 permissions: {}
