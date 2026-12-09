@@ -124,7 +124,8 @@ you spend time on the code.
    an AI agent), and check names run just those, such as `bun run verify types lint` (the Bun
    version always first;
    the names are `bun`, `lockfile`, `formatting`, `types`, `lint`, `tests`). The pre-push hook
-   runs all of them.
+   runs all of them, but for a push of deletions alone or of tags alone whose commits `main`
+   already holds ([what the git hooks do](#what-the-git-hooks-do)).
 4. Open the pull request against `main`, as a draft while it's still in progress. The template
    asks for what changed, why, what to look at, and how you checked it; delete its comments.
 5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is
@@ -210,7 +211,9 @@ the next push runs it again.
   files and stage them again.
 - **On each commit message**, a check holds the format and the sign-off below.
 - **Before each push**, `bun run verify` runs, and the push waits for it to pass. A push that only
-  deletes branches skips it.
+  deletes branches skips it, and so does one of tags alone whose commits `main` already holds (as
+  your clone last fetched it), which passed it in their pull requests: a line says so. A tag of a
+  commit `main` lacks, or a branch in the push, runs it.
 - **After a checkout or a pull**, you are told when the dependencies changed, so you know to run
   `bun install`.
 

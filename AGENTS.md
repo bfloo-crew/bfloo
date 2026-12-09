@@ -23,10 +23,10 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `eslint-config` and `typescript-config`: the lint rules and the tsconfig bases every package uses.
 - `test-harness`: what every package's tests run with, the playground script, and `bfloo-dev`, which
   runs the CLI of any branch or folder.
-- `verify`: runs every check, and holds the specs of the credential and sign-off checks
-  (`.husky/checks`) and the workflow-safety rules, the table of the release's platforms, the
-  glibc check of a Linux binary, the signature check of a macOS binary, the release workflow's
-  rules and the list of what a `0.x` release keeps.
+- `verify`: runs every check, and holds the specs of the credential and sign-off checks and the
+  pre-push hook's choice to skip `verify` (`.husky/checks`) and the workflow-safety rules, the
+  table of the release's platforms, the glibc check of a Linux binary, the signature check of a
+  macOS binary, the release workflow's rules and the list of what a `0.x` release keeps.
 
 The commands are `init`, `env`, `ping`, `review` and `gate`, each as text or, with `--json`, as
 JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Action is the root

@@ -572,7 +572,8 @@ the day it is found.
 ## When each runs
 
 - **Before every push**, the pre-push hook runs `bun run verify`
-  ([the git hooks](../../CONTRIBUTING.md#what-the-git-hooks-do)). The PostgreSQL specs run when
+  ([the git hooks](../../CONTRIBUTING.md#what-the-git-hooks-do)), but for a push of deletions
+  alone or of tags alone whose commits `main` already holds. The PostgreSQL specs run when
   Docker is running, and their TLS specs when openssl is there too; when either isn't, the specs
   that need it are skipped, and `verify`'s Tests line says how many and why even when everything
   else passes. `bun run test` lists them by name.

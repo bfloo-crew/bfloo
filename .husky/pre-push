@@ -1,15 +1,10 @@
 . "$(dirname -- "$0")/common.sh"
 require_bun
 
-# Git passes one line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>. A
-# push that only deletes remote refs (an all-zero local sha) sends no code, so it isn't held up
-pushes_code=""
-while read -r _local_ref local_sha _remote_ref _remote_sha; do
-  case "$local_sha" in
-  *[!0]*) pushes_code=1 ;;
-  esac
-done
-[ -n "$pushes_code" ] || exit 0
+# A push that sends no code, or only tags of commits the remote's main holds, isn't held up: git
+# passes the hook its refs on standard input and the remote's name as its first argument, and the
+# check says why it skips (.husky/checks/push-skips-verify.sh)
+sh "$(dirname -- "$0")/checks/push-skips-verify.sh" "$1" && exit 0
 
 # The checks of the code and the lockfile, on the working tree as it is, so a push doesn't wait a
 # CI run to find out. CI runs them again on the pull request, with the credential and sign-off
