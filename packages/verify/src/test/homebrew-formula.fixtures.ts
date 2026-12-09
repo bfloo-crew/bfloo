@@ -21,12 +21,12 @@ export const SUMS = [
 
 /**
  * The formula of `v0.1.0` made from {@link SUMS} and an Apache-2.0 licence, written out in full
- * and not computed, so a change to the generator's text shows as a change here.
+ * and not computed, so a change to the generator's text shows as a change here. A final release's
+ * has no `version` line: Homebrew reads the version from the addresses.
  */
 export const FORMULA = `class Bfloo < Formula
   desc "Reviews database migrations on a throwaway PostgreSQL"
   homepage "https://github.com/bfloo-crew/bfloo"
-  version "0.1.0"
   license "Apache-2.0"
 
   on_macos do

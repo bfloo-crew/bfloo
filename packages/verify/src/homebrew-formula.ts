@@ -181,14 +181,15 @@ export function homebrewFormula(input: {
     ''
   ]);
 
-  // 4. The formula: the version is written out, as Homebrew would read `64` from `arm64` in the
-  // archives' names
+  // 4. The formula. Homebrew reads a final release's version from its tag in the addresses, and
+  // its strict audit refuses one written out beside it; it reads a candidate's as `64`, from
+  // `arm64` in the archives' names, so a candidate's is written out
   return {
     formula: [
       'class Bfloo < Formula',
       `  desc "${DESCRIPTION}"`,
       `  homepage "${HOMEPAGE}"`,
-      `  version "${tag.version}"`,
+      ...(tag.candidate === null ? [] : [`  version "${tag.version}"`]),
       `  license "${license.license}"`,
       '',
       ...blocks,

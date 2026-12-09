@@ -1,8 +1,9 @@
 // The real tap workflow (.github/workflows/tap.yml) held to its safety rules, and the push job's
 // template check run for real: the step's script is taken from the parsed file and run with bash
 // on formulas made here, so what the rules cannot see (what the script accepts and refuses) is
-// held as well. The script is written for bash 3.2, the Mac's, and bash 5, CI's. The rules'
-// examples are in tap-workflow.unit.spec.ts
+// held as well. The script is written for bash 3.2, the Mac's, and bash 5, CI's. Also the formula
+// job's check, for a candidate, of its final release's formula. The rules' examples are in
+// tap-workflow.unit.spec.ts
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -174,14 +175,14 @@ describe("the push job's template check", () => {
     const run = await check(`${FORMULA}system "x"\n`, 'v0.1.0', '0.1.0');
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe('::error::The formula has 37 lines, and the template 36.\n');
+    expect(run.stdout).toBe('::error::The formula has 36 lines, and the template 35.\n');
   });
 
   test('refuses a line removed', async () => {
     const run = await check(changed('  license "Apache-2.0"\n', ''), 'v0.1.0', '0.1.0');
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe('::error::The formula has 35 lines, and the template 36.\n');
+    expect(run.stdout).toBe('::error::The formula has 34 lines, and the template 35.\n');
   });
 
   test('refuses a url on another host', async () => {
@@ -195,7 +196,7 @@ describe("the push job's template check", () => {
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe("::error::Line 9 of the formula is not the template's.\n");
+    expect(run.stdout).toBe("::error::Line 8 of the formula is not the template's.\n");
   });
 
   test('refuses a line inserted inside install in place of one', async () => {
@@ -206,7 +207,7 @@ describe("the push job's template check", () => {
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe("::error::Line 30 of the formula is not the template's.\n");
+    expect(run.stdout).toBe("::error::Line 29 of the formula is not the template's.\n");
   });
 
   test('refuses a line inserted inside install, which makes the formula longer', async () => {
@@ -217,7 +218,7 @@ describe("the push job's template check", () => {
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe('::error::The formula has 37 lines, and the template 36.\n');
+    expect(run.stdout).toBe('::error::The formula has 36 lines, and the template 35.\n');
   });
 
   test('refuses a checksum in capitals', async () => {
@@ -228,7 +229,7 @@ describe("the push job's template check", () => {
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe("::error::Line 10 of the formula is not the template's.\n");
+    expect(run.stdout).toBe("::error::Line 9 of the formula is not the template's.\n");
   });
 
   test('refuses a checksum of the wrong length', async () => {
@@ -239,7 +240,7 @@ describe("the push job's template check", () => {
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe("::error::Line 10 of the formula is not the template's.\n");
+    expect(run.stdout).toBe("::error::Line 9 of the formula is not the template's.\n");
   });
 
   test('refuses a version that is not the tag', async () => {
@@ -308,6 +309,56 @@ describe("the push job's template check", () => {
     const run = await check(FORMULA, 'v0.1.0-rc.1', '0.1.0-rc.1');
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toBe("::error::Line 4 of the formula is not the template's.\n");
+    expect(run.stdout).toBe('::error::The formula has 35 lines, and the template 36.\n');
+  });
+
+  test("refuses a final release's formula with a version line, which Homebrew's audit refuses", async () => {
+    const run = await check(
+      changed('  license "Apache-2.0"\n', '  version "0.1.0"\n  license "Apache-2.0"\n'),
+      'v0.1.0',
+      '0.1.0'
+    );
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe('::error::The formula has 36 lines, and the template 35.\n');
+  });
+
+  test("refuses a candidate's formula without its version line", async () => {
+    const formula = (await candidateFormula('v0.1.0-rc.2')).replace('  version "0.1.0-rc.2"\n', '');
+
+    const run = await check(formula, 'v0.1.0-rc.2', '0.1.0-rc.2');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe('::error::The formula has 35 lines, and the template 36.\n');
+  });
+});
+
+describe("the formula job's check of a final release's formula", () => {
+  // The step, by its name
+  const step = stepNamed(
+    'formula',
+    "Check the final release's formula too, for a release candidate"
+  );
+
+  test('runs for a release candidate alone', () => {
+    expect(step.if).toBe("${{ inputs.prerelease == 'true' }}");
+  });
+
+  test('writes the formula in final mode under the final tag, and audits it strictly offline', () => {
+    const script = String(step.run);
+
+    expect(script).toContain('final_tag="${TAG%-rc.*}"');
+    expect(script).toContain('--mode final');
+    expect(script).toContain('brew style bfloo-ci/final/bfloo');
+    expect(script).toContain('brew audit --strict bfloo-ci/final/bfloo');
+    expect(script).not.toContain('--online');
+  });
+
+  test('comes after the check of the formula the job keeps, and before it is kept', () => {
+    const names = stepsOf(jobNamed('formula')).map((candidate) => candidate.name);
+    const at = names.indexOf("Check the final release's formula too, for a release candidate");
+
+    expect(at).toBe(names.indexOf('Check the formula with Homebrew') + 1);
+    expect(names[at + 1]).toBe('Keep the formula for the push job');
   });
 });

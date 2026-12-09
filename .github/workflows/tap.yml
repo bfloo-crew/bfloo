@@ -6,7 +6,8 @@
 # maintainer does when a job fails; tap-workflow.ts holds this file's safety rules.
 #
 # The jobs, in order: `formula` downloads the release's files anonymously, checks them against the
-# digest the build took, writes the formula with packages/verify and audits it with Homebrew;
+# digest the build took, writes the formula with packages/verify and audits it with Homebrew (for
+# a candidate, its final release's formula too, offline);
 # `gate` installs and tests it from a local tap on Linux x64 and on both kinds of Mac; `push`
 # holds the tap's credential and nothing else: it checks the formula's every line against a fixed
 # template, mints a token of the GitHub App "Bfloo release tap" that can write only the tap's
@@ -131,6 +132,24 @@ jobs:
           brew trust --formula bfloo-ci/check/bfloo
           brew style bfloo-ci/check/bfloo
           brew audit --strict --online bfloo-ci/check/bfloo
+
+      # A candidate's formula is not the one its final release will have (no version line there),
+      # so the final release's is written too, from the candidate's files under the final tag, and
+      # checked with Homebrew's style and strict audit offline: the final tag has no files yet
+      - name: Check the final release's formula too, for a release candidate
+        if: ${{ inputs.prerelease == 'true' }}
+        run: |
+          set -euo pipefail
+          final_tag="${TAG%-rc.*}"
+          bun packages/verify/src/homebrew-formula-write.ts "$final_tag" \
+            "$RUNNER_TEMP/release/SHA256SUMS" LICENSE --mode final > "$RUNNER_TEMP/final-bfloo.rb"
+          cat "$RUNNER_TEMP/final-bfloo.rb"
+          ruby -c "$RUNNER_TEMP/final-bfloo.rb"
+          brew tap-new --no-git bfloo-ci/final
+          cp "$RUNNER_TEMP/final-bfloo.rb" "$(brew --repository bfloo-ci/final)/Formula/bfloo.rb"
+          brew trust --formula bfloo-ci/final/bfloo
+          brew style bfloo-ci/final/bfloo
+          brew audit --strict bfloo-ci/final/bfloo
 
       - name: Keep the formula for the push job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -263,14 +282,17 @@ jobs:
             echo "::error::The formula holds a NUL byte or does not end with a newline."
             exit 1
           fi
-          # 3. Every line against the template's
+          # 3. Every line against the template's; a candidate's version is written out, as Homebrew
+          # reads `64` from its addresses, and a final release's is not, as Homebrew reads it there
           address="https://github.com/bfloo-crew/bfloo/releases/download/$TAG"
           sha='      sha256 "[0-9a-f]{64}"'
           template=(
             'class Bfloo < Formula'
             '  desc "Reviews database migrations on a throwaway PostgreSQL"'
             '  homepage "https://github.com/bfloo-crew/bfloo"'
-            "  version \"$VERSION\""
+          )
+          if [ "$kind" = 'true' ]; then template+=("  version \"$VERSION\""); fi
+          template+=(
             '  license "Apache-2.0"'
             ''
             '  on_macos do'

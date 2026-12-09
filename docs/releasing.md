@@ -145,7 +145,12 @@ the changelog's section of that version, and every job compares against the same
     is the immutable one it published, the one step that holds the run's read-only token. It
     writes the formula with `homebrew-formula-write.ts` (a candidate in rehearse mode), then runs
     `ruby -c`, `brew style` and `brew audit --strict --online` in a local tap, which Homebrew
-    refuses to load until it is trusted (`brew trust`).
+    refuses to load until it is trusted (`brew trust`). A candidate's formula has a `version` line
+    and a final release's has none, so for a candidate it also writes the final release's formula
+    from the same files under the final tag, and runs the same checks on it offline, as that tag
+    has no files yet. That line is how `v0.1.0`'s formula was refused (9 December 2026): written
+    for a final release too, Homebrew's strict audit calls it redundant, and no candidate could
+    show it.
   - **`gate`** installs and tests the formula from a local tap on `ubuntu-24.04`, `macos-26` and
     `macos-15-intel`, compares the version with the tag's, and on macOS checks that the installed
     file has no quarantine mark and keeps the ad-hoc signature. `push` waits for all three. GitHub's

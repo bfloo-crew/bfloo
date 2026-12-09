@@ -9,6 +9,15 @@ the section of the version it is a candidate for. The heading gets the release's
 tag: with the last candidate where there is one, as the release is tagged on that candidate's
 commit.
 
+## 0.1.1 - 2026-12-09
+
+The Homebrew formula, which `0.1.0` was meant to have and never reached the tap.
+
+- `brew install bfloo-crew/tap/bfloo` installs Bfloo, from this release on. `0.1.0`'s formula was
+  refused by Homebrew's own check before it was written to the tap: it stated the version, which
+  Homebrew already reads from the download's address. Nothing else changes: the CLI, the GitHub
+  Action and the install script work as in `0.1.0`.
+
 ## 0.1.0 - 2026-12-09
 
 The first release of the Bfloo CLI, which reviews the database migrations of a pull request.
