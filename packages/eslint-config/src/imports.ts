@@ -16,8 +16,9 @@ import perfectionist from 'eslint-plugin-perfectionist';
  * | This package's files | Relative paths                                                  |
  *
  * A type-only import sorts with the others from its place. The names inside one import are
- * sorted too. A side-effect import (`import './setup.ts'`) stays where it is, and the imports
- * above and below it are sorted apart, as it may have to run before them.
+ * sorted too. A side-effect import (`import './setup.ts'`) goes above the three groups, a blank
+ * line below it, so it runs before every import it may set up for, and side-effect imports keep
+ * the order they are written in, as one may need another to run first.
  */
 export const importOrder: Linter.Config = {
   plugins: { perfectionist },
@@ -28,7 +29,13 @@ export const importOrder: Linter.Config = {
         type: 'natural',
         environment: 'bun',
         internalPattern: ['^@bfloo/'],
-        groups: [['builtin', 'external'], 'internal', ['parent', 'sibling', 'index'], 'unknown'],
+        groups: [
+          'side-effect',
+          ['builtin', 'external'],
+          'internal',
+          ['parent', 'sibling', 'index'],
+          'unknown'
+        ],
         newlinesBetween: 1
       }
     ],
