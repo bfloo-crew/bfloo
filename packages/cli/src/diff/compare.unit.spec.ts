@@ -10,6 +10,7 @@ import type {
   GeneratedKind,
   PortableColumn,
   PortableConstraint,
+  PortableIndex,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -79,7 +80,7 @@ function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}):
     indexes: [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { columns: [], constraints: [] },
+    portable: { columns: [], constraints: [], indexes: [] },
     ...rest
   };
 }
@@ -3349,7 +3350,11 @@ describe('diffSnapshots', () => {
         const extensionType = { extension, type };
         return snapshot(
           table(1, 'users', [column(1, 'email', { type: `${schema}.${type}` })], {
-            portable: { columns: [portable('email', { extensionType })], constraints: [] }
+            portable: {
+              columns: [portable('email', { extensionType })],
+              constraints: [],
+              indexes: []
+            }
           })
         );
       }
@@ -3358,7 +3363,7 @@ describe('diffSnapshots', () => {
       function plainEmailOf(type: string): Snapshot {
         return snapshot(
           table(1, 'users', [column(1, 'email', { type })], {
-            portable: { columns: [portable('email')], constraints: [] }
+            portable: { columns: [portable('email')], constraints: [], indexes: [] }
           })
         );
       }
@@ -3476,7 +3481,8 @@ describe('diffSnapshots', () => {
             portable: {
               columns:
                 form === null ? [] : [portable('c', { [field]: form.text, uses: form.uses })],
-              constraints: []
+              constraints: [],
+              indexes: []
             }
           })
         );
@@ -3668,7 +3674,7 @@ describe('diffSnapshots', () => {
       const withForms = (form: Partial<PortableColumn>) =>
         snapshot(
           table(1, 'users', [column(1, 'c', { default: '1' })], {
-            portable: { columns: [portable('c', form)], constraints: [] }
+            portable: { columns: [portable('c', form)], constraints: [], indexes: [] }
           })
         );
       const before = withForms({ default: 'a', uses: ['relation app'], generated: 'g' });
@@ -4020,7 +4026,8 @@ describe('diffSnapshots', () => {
               constraints: [one],
               portable: {
                 columns: [],
-                constraints: form === null ? [] : [{ name: one.name, ...form }]
+                constraints: form === null ? [] : [{ name: one.name, ...form }],
+                indexes: []
               }
             })
           );
@@ -4239,6 +4246,134 @@ describe('diffSnapshots', () => {
         expect(
           diffSnapshots(withIndexes(kept), withIndexes(kept, index(8, 'new', [1])), apart)
         ).toEqual([{ type: 'index-added', table: users, index: index(8, 'new', [1]) }]);
+      });
+
+      describe('the portable form of an index', () => {
+        // The table `users` with the index given and its portable form, if any: the definition
+        // printed under the portable path and the objects it uses
+        function withForm(
+          one: SnapshotIndex,
+          form: Pick<PortableIndex, 'definition' | 'uses'> | null
+        ): Snapshot {
+          return snapshot(
+            table(1, 'users', [column(1, 'id')], {
+              indexes: [one],
+              portable: {
+                columns: [],
+                constraints: [],
+                indexes: form === null ? [] : [{ name: one.name, ...form }]
+              }
+            })
+          );
+        }
+
+        // A trigram index printed with the schema the extension sits in, and its portable form
+        const trigramIn = (schema: string, rest: Partial<SnapshotIndex> = {}) =>
+          index(7, 'i', [1], {
+            definition: `CREATE INDEX i ON public.users USING gin (code ${schema}.gin_trgm_ops)`,
+            ...rest
+          });
+        const portableTrigram = {
+          definition: 'CREATE INDEX i ON users USING gin (code gin_trgm_ops)',
+          uses: ['operator class gin_trgm_ops']
+        };
+
+        test('gives no change for an index that differs only in the schema of an extension', () => {
+          const before = withForm(trigramIn('extensions'), portableTrigram);
+          const after = withForm(trigramIn('public'), portableTrigram);
+
+          expect(diffSnapshots(before, after, apart)).toEqual([]);
+        });
+
+        test('tells an index whose objects are the same names in other schemas', () => {
+          const printed = 'CREATE INDEX i ON public.users USING btree (code COLLATE c2)';
+          const portableText = 'CREATE INDEX i ON users USING btree (code COLLATE c2)';
+          const before = withForm(index(7, 'i', [1], { definition: printed }), {
+            definition: portableText,
+            uses: ['collation app.c2']
+          });
+          const after = withForm(index(7, 'i', [1], { definition: printed }), {
+            definition: portableText,
+            uses: ['collation public.c2']
+          });
+
+          // Printed alike too, the objects it uses alone tell
+          expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+        });
+
+        test('tells an index whose portable text is another', () => {
+          const before = withForm(trigramIn('extensions'), portableTrigram);
+          const after = withForm(trigramIn('public'), {
+            ...portableTrigram,
+            definition: 'CREATE INDEX i ON users USING gist (code gist_trgm_ops)'
+          });
+
+          expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+        });
+
+        test('compares as printed where a side has no entry for the index', () => {
+          const bare = withForm(trigramIn('public'), null);
+
+          expect(
+            indexFields(
+              diffSnapshots(withForm(trigramIn('extensions'), portableTrigram), bare, apart)
+            )
+          ).toEqual([['definition']]);
+          expect(
+            indexFields(
+              diffSnapshots(bare, withForm(trigramIn('extensions'), portableTrigram), apart)
+            )
+          ).toEqual([['definition']]);
+          expect(
+            diffSnapshots(bare, withForm(trigramIn('public'), portableTrigram), apart)
+          ).toEqual([]);
+        });
+
+        test('carries the printed definition in the change, never the portable text', () => {
+          const earlier = trigramIn('extensions');
+          const later = trigramIn('public', {
+            definition: 'CREATE INDEX i ON public.users USING gist (code public.gist_trgm_ops)'
+          });
+          const before = withForm(earlier, portableTrigram);
+          const after = withForm(later, {
+            definition: 'CREATE INDEX i ON users USING gist (code gist_trgm_ops)',
+            uses: ['operator class gist_trgm_ops']
+          });
+
+          expect(diffSnapshots(before, after, apart)).toEqual([
+            {
+              type: 'index-changed',
+              table: users,
+              before: earlier,
+              after: later,
+              fields: ['definition']
+            }
+          ]);
+        });
+
+        test('reads no portable form within one database', () => {
+          // One oid, one stored form, other objects used: nothing a database stores has moved
+          const before = withForm(trigramIn('extensions'), {
+            ...portableTrigram,
+            uses: ['collation a.c']
+          });
+          const after = withForm(trigramIn('public'), {
+            ...portableTrigram,
+            uses: ['collation b.c']
+          });
+
+          expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
+        });
+
+        test('reads no portable form for an index made again within one database', () => {
+          // Another oid, the same printed definition: the same index, whatever the forms say
+          const earlier = trigramIn('public');
+          const later = trigramIn('public', { oid: 70 });
+          const before = withForm(earlier, { ...portableTrigram, uses: ['collation a.c'] });
+          const after = withForm(later, { ...portableTrigram, uses: ['collation b.c'] });
+
+          expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
+        });
       });
     });
 

@@ -1725,9 +1725,11 @@ describePostgres(
 
     describe('bfloo gate, an extension the platform keeps in a schema of its own', () => {
       // A deploy whose base turns `citext`, `uuid-ossp`, `pg_trgm` and `btree_gist` on and uses
-      // their types, functions and operators in a table's columns and constraints (checks, a
-      // foreign key between citext columns and an exclusion constraint), and two functions of its
-      // own, `norm` in a generated column and `fold` in a check, on a target where the platform
+      // their types, functions and operators in a table's columns, constraints (checks, a
+      // foreign key between citext columns and an exclusion constraint) and indexes (a trigram
+      // one, a partial one over a citext operator, one on a column of a domain over citext), and
+      // three functions of its own, `norm` in a generated column, `fold` in a check and
+      // `initials` in an index, on a target where the platform
       // installed the extensions in `extensions` first and put that schema on the database's
       // search_path, as Supabase does: the migration's CREATE EXTENSION does nothing there, and
       // installs them in `public` in the replay
@@ -1740,6 +1742,9 @@ describePostgres(
             CREATE EXTENSION IF NOT EXISTS btree_gist;
             CREATE FUNCTION norm(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)';
             CREATE FUNCTION fold(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT upper($1)';
+            CREATE FUNCTION initials(text) RETURNS text LANGUAGE sql IMMUTABLE
+              AS 'SELECT left($1, 1)';
+            CREATE DOMAIN email_address AS citext;
             CREATE TABLE teams (handle citext PRIMARY KEY);
             CREATE TABLE users (
               id integer PRIMARY KEY,
@@ -1752,11 +1757,16 @@ describePostgres(
               team citext REFERENCES teams (handle),
               grp text,
               during tsrange,
+              contact email_address,
               CONSTRAINT users_code_filled CHECK (code <> ''::citext),
               CONSTRAINT users_name_alike CHECK (similarity(name, 'x') >= 0),
               CONSTRAINT users_name_folded CHECK (fold(name) <> ''),
               CONSTRAINT users_no_overlap EXCLUDE USING gist (grp WITH =, during WITH &&)
-            );`
+            );
+            CREATE INDEX users_name_trgm ON users USING gin (name gin_trgm_ops);
+            CREATE INDEX users_code_set ON users (id) WHERE code <> ''::citext;
+            CREATE INDEX users_name_initials ON users (initials(name));
+            CREATE INDEX users_contact ON users (contact);`
           },
           { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
           CONFIG,
@@ -1851,6 +1861,46 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             before: checkWith("CHECK ((public.fold(name) <> ''::text))"),
             after: checkWith("CHECK ((extensions.fold(name) <> ''::text))"),
+            fields: ['definition']
+          }
+        ]);
+      });
+
+      test('still blocks an index over a function of the team’s own that the target moved', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER FUNCTION public.initials(text) SET SCHEMA extensions');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+
+        // The oids and the stored form of the expression hold ids of the target, so they are told
+        // by their kind alone
+        const indexWith = (definition: string) => ({
+          oid: expect.any(Number),
+          name: 'users_name_initials',
+          definition,
+          method: 'btree',
+          unique: false,
+          columns: [0],
+          includes: [],
+          expressions_stored: expect.stringContaining('FUNCEXPR'),
+          predicate_stored: null,
+          nulls_not_distinct: false,
+          valid: true,
+          options: null
+        });
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'index-changed',
+            table: { namespace: 'public', name: 'users' },
+            before: indexWith(
+              'CREATE INDEX users_name_initials ON public.users USING btree (public.initials(name))'
+            ),
+            after: indexWith(
+              'CREATE INDEX users_name_initials ON public.users USING btree (extensions.initials(name))'
+            ),
             fields: ['definition']
           }
         ]);

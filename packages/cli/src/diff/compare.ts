@@ -198,7 +198,10 @@ function keptChanges(
       after: after.portable.columns
     }),
     ...constraints,
-    ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted)
+    ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted, {
+      before: before.portable.indexes,
+      after: after.portable.indexes
+    })
   ];
 }
 

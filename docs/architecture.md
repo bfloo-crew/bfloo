@@ -831,9 +831,9 @@ this list: a change that adds, moves or removes a file updates it.
   databases reads, never shown and never in the JSON record: for each column the extension that
   made its type, with the type without its schema (`extensionType`), its default and generation
   expression printed without the schema of an extension, and the objects those depend on
-  (`uses`), and for each constraint its definition printed the same way and the objects it
-  depends on (`PortableConstraint`)),
-  `catalog.ts` (the ten set-based queries over the catalogs, and the rows they answer with: six
+  (`uses`), and for each constraint and, since 2026-12-10, each index its definition printed the
+  same way and the objects it depends on (`PortableConstraint`, `PortableIndex`)),
+  `catalog.ts` (the eleven set-based queries over the catalogs, and the rows they answer with: six
   read the schemas they are given, as one parameter of exact names, the seventh reads the schemas
   the database has, and the eighth, `REFERENCES`, reads the references from the objects of the
   given schemas onto objects in schemas not given: PostgreSQL's dependency records of kinds `n`
@@ -855,7 +855,13 @@ this list: a change that adds, moves or removes a file updates it.
   classes and a person's collation; a foreign key's `conindid` is the referenced table's index, so
   none of its records are read; the records of a partition's index attached to its parent's, kinds
   `P` and `S`, are left out); and each operator of `conexclop`, which an exclusion has and, from
-  PostgreSQL 18, a key `WITHOUT OVERLAPS`, as of 2026-12-10),
+  PostgreSQL 18, a key `WITHOUT OVERLAPS`, as of 2026-12-10; the eleventh, `PORTABLE_INDEXES`,
+  answers the same indexes as `INDEXES` under that path, the two selected by one private fragment
+  so they cannot read different ones: each one's definition and the objects it depends on, named
+  by the same rule, from the index's own dependency records, its operator classes (an
+  extension's default one too), a collation that is not the column's, and the functions,
+  operators and types of its expressions and its condition, with its columns and its table, which
+  an expression index depends on as a whole, left out, as of 2026-12-10),
   `references.ts` (the references query's rows made into the snapshot's `references`, for the kept
   tables, sorted in byte order), `added-references.ts` (which of a head's references its base
   lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
@@ -880,18 +886,18 @@ this list: a change that adds, moves or removes a file updates it.
   of `pg_catalog` that is in no item fails the spec, naming it, so a new catalog of a later major
   is placed when it appears),
   `left-out.ts` (which table is left out and why),
-  `portable.ts` (`readPortableForms`: the columns' and the constraints' portable forms read under
-  the portable path and put back to the pinned one, each table's by its `oid`, their `uses`
-  sorted in byte order and the extension type of each column made from its row, as of
-  2026-12-09),
+  `portable.ts` (`readPortableForms`: the columns', the constraints' and the indexes' portable
+  forms read under the portable path and put back to the pinned one, each table's by its `oid`,
+  their `uses` sorted in byte order and the extension type of each column made from its row, as
+  of 2026-12-10),
   `read.ts` (the snapshot of the schemas it is given, read in a session already open, read-only
   and at one moment, which it checks with the server first and refuses otherwise, with
   `search_path` and the settings of `PRINT_SETTINGS` pinned so the role's, the database's and the
   server's do not change the text; from settings on a connection opened and ended there; and the
   schemas the database has, `readSchemasIn`, which the snapshot also records in `schemas`: every
   one PostgreSQL does not own and bfloo does not, empty ones included, as of 2026-11-28; and the
-  references, in `references`, and, since 2026-12-09, each table's `portable` forms, columns and
-  constraints, whose counts it holds to the table's own.
+  references, in `references`, and, since 2026-12-09, each table's `portable` forms, columns,
+  constraints and, since 2026-12-10, indexes, whose counts it holds to the table's own.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
   name PostgreSQL owns in it reads nothing), `order.ts` (`byBytes`, the
   byte order names are sorted in, which the diff, the review and the references use),
@@ -986,8 +992,9 @@ this list: a change that adds, moves or removes a file updates it.
   three states of a constraint (enforced and validated, NOT VALID, NOT ENFORCED) are told as of
   2026-11-25. `compare.ts` passes the retyped columns down, their attnums by table oid),
   `indexes.ts` (one table's indexes compared the same way; one dropped and created again under its
-  name is no change when it is the same one, else one change of it), `enums.ts` (the enum types
-  compared, matched by oid
+  name is no change when it is the same one, else one change of it; across two databases an index
+  is the same by its printed definition or its portable form, as of 2026-12-10, and in one
+  database the portable forms are never read), `enums.ts` (the enum types compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
   label added, renamed, removed or reordered each means something else to a reviewer. In one
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
@@ -996,17 +1003,17 @@ this list: a change that adds, moves or removes a file updates it.
   `definitions.ts` (a printed constraint definition without its trailing state words),
   `portable.ts` (the one rule that tells a printed definition the same in two databases: printed
   alike, or, with a portable form on both sides, the same objects used in the same order and the
-  same text, printed or portable, which the column's and the constraint's comparisons share, as of
-  2026-12-10), `numbers.ts` (two lists of attnums told the same, as a list or as a set),
-  `strings.ts` (two lists of strings, as an index's storage options, told the same), `compare.ts`
-  (two snapshots compared: tables matched by oid or by schema and name, the changes in a fixed
-  order: the enum types' first, as a type is made before a column uses it, then each table's own,
-  including the partition it leaves and the one it joins, or its bounds, its columns, its
-  constraints and its indexes; the clones of either snapshot are left out of the constraints and
-  indexes compared; the byte order names are sorted in is the snapshot's, `snapshot/order.ts`). It
-  sits after `replay` in the flow:
-  the gate reads a snapshot at the base and at the head, then compares them; with both read from
-  one database the ids tell a rename from a drop (as of 2026-11-12). Beside them,
+  same text, printed or portable, which the column's, the constraint's and the index's comparisons
+  share, as of 2026-12-10), `numbers.ts` (two lists of attnums told the same, as a list or as a
+  set), `strings.ts` (two lists of strings, as an index's storage options, told the same),
+  `compare.ts` (two snapshots compared: tables matched by oid or by schema and name, the changes
+  in a fixed order: the enum types' first, as a type is made before a column uses it, then each
+  table's own, including the partition it leaves and the one it joins, or its bounds, its columns,
+  its constraints and its indexes; the clones of either snapshot are left out of the constraints
+  and indexes compared; the byte order names are sorted in is the snapshot's,
+  `snapshot/order.ts`). It sits after `replay` in the flow: the gate reads a snapshot at the base
+  and at the head, then compares them; with both read from one database the ids tell a rename from
+  a drop (as of 2026-11-12). Beside them,
   `stack-prisma.integration.spec.ts`, `stack-drizzle.integration.spec.ts`,
   `stack-rails.integration.spec.ts`, `stack-django.integration.spec.ts` and
   `stack-plain-sql.integration.spec.ts` each hold the snapshot and the diff to a schema written the

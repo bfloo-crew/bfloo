@@ -1729,7 +1729,7 @@ describe('findingsOf', () => {
             indexes: [],
             clonedConstraints: [],
             clonedIndexes: [],
-            portable: { columns: [], constraints: [] }
+            portable: { columns: [], constraints: [], indexes: [] }
           }
         ],
         enums: [],

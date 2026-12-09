@@ -375,15 +375,41 @@ export interface PortableConstraint {
 }
 
 /**
+ * One index's forms for a comparison across two databases, read with the schemas of extensions on
+ * the `search_path` (`PORTABLE_INDEXES`): never shown to a person and never in the JSON record
+ * (as of 2026-12-10).
+ */
+export interface PortableIndex {
+  /** The index's name, which ties this entry to its `SnapshotIndex`. */
+  name: string;
+  /**
+   * `pg_get_indexdef` printed under the portable path, so an extension's objects and the objects
+   * of the schemas compared come without their schema.
+   */
+  definition: string;
+  /**
+   * The objects the index depends on, each named as `PortableColumn.uses` names them, in byte
+   * order and without duplicates: the operator classes of its keys (an extension's default one
+   * too), a collation that is not the column's default, and the functions, operators and types of
+   * its expressions and its `WHERE` condition. The printed text alone would pass a person's own
+   * object moved to another schema; this tells it apart. The index's columns and its table are
+   * left out.
+   */
+  uses: string[];
+}
+
+/**
  * What a comparison across two databases reads beside the printed forms, as an extension may sit
- * in another schema in each (as of 2026-12-09): the columns' (`PortableColumn`) and the
- * constraints' (`PortableConstraint`).
+ * in another schema in each (as of 2026-12-10): the columns' (`PortableColumn`), the constraints'
+ * (`PortableConstraint`) and the indexes' (`PortableIndex`).
  */
 export interface PortableForms {
   /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */
   columns: PortableColumn[];
   /** One entry for each constraint of the table, in the order `constraints` holds them. */
   constraints: PortableConstraint[];
+  /** One entry for each index of the table, in the order `indexes` holds them. */
+  indexes: PortableIndex[];
 }
 
 /** One table of a snapshot. */

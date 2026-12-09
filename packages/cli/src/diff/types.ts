@@ -371,9 +371,10 @@ export type ConstraintField =
 /**
  * A kept constraint whose fields changed: one change for the constraint. Within one database a
  * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
- * because a column it uses was renamed is no change; across two, when the printed definition
- * without its trailing state words (`withoutStateWords`), `deferrable`, `deferred`, `enforced` or
- * `validated` differ. Also, in one database, the one change of a constraint dropped and added
+ * because a column it uses was renamed is no change; across two, when the definition without its
+ * trailing state words (`withoutStateWords`: printed, or in its portable form with the objects it
+ * uses, which an extension in another schema leaves alone), `deferrable`, `deferred`, `enforced`
+ * or `validated` differ. Also, in one database, the one change of a constraint dropped and added
  * again under its name with a new oid that is not the same one (a check rebuilt for a retyped
  * column, which cannot be told from one rewritten, is shown with both printed forms, and marked
  * `retyped` when only its stored form differs).
@@ -473,9 +474,10 @@ export type IndexField =
 /**
  * A kept index whose fields changed: one change for the index. Within one database a field counts
  * when what PostgreSQL stores for it differs, so a definition reprinted because a column it uses
- * was renamed is no change; across two, when the printed definition or the validity differ. Also,
- * in one database, the one change of an index dropped and created again under its name with a
- * new oid that is not the same one.
+ * was renamed is no change; across two, when the definition (printed, or in its portable form with
+ * the objects it uses, which an extension in another schema leaves alone) or the validity differ.
+ * Also, in one database, the one change of an index dropped and created again under its name with
+ * a new oid that is not the same one.
  */
 export interface IndexChanged {
   /** The change's kind. */

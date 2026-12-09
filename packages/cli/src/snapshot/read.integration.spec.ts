@@ -113,6 +113,16 @@ function portableConstraintsByName(
   );
 }
 
+// A table's index forms by the index's name, each as `[definition, ...uses]`, which is what a test
+// asserts
+function portableIndexesByName(
+  table: SnapshotTable
+): Record<string, [definition: string, ...uses: string[]]> {
+  return Object.fromEntries(
+    table.portable.indexes.map((form) => [form.name, [form.definition, ...form.uses]])
+  );
+}
+
 // The one table of a snapshot named so, or the test fails with the tables it has
 function tableNamed(snapshot: Snapshot, name: string): SnapshotTable {
   const found = snapshot.tables.find((table) => table.name === name);
@@ -357,7 +367,8 @@ describePostgres(
           clonedIndexes: [],
           portable: {
             columns: 'abcdefgh'.split('').map((name) => portableColumn(name)),
-            constraints: []
+            constraints: [],
+            indexes: []
           }
         });
       });
@@ -2164,6 +2175,157 @@ describePostgres(
           });
         });
       });
+
+      describe('the portable forms of an index', () => {
+        // The portable forms of the indexes of the table named so, by name, each as its definition
+        // then what it uses, with a check that they come in the order of the table's `indexes`
+        async function indexFormsOf(connection: DatabaseConnection, name: string) {
+          const read = await readSnapshot(settingsOf(connection), ['public']);
+          if ('problem' in read) throw new Error(problemOf(read));
+          const table = tableNamed(read.snapshot, name);
+
+          expect(table.portable.indexes.map((form) => form.name)).toEqual(
+            table.indexes.map((index) => index.name)
+          );
+
+          return portableIndexesByName(table);
+        }
+
+        // A database whose extensions are in `extensions`, which is not compared, and a person's
+        // own function, collation and operator class in `public`
+        async function createObjects(sql: Client) {
+          await sql.query(`CREATE SCHEMA extensions;
+          CREATE EXTENSION citext SCHEMA extensions;
+          CREATE EXTENSION pg_trgm SCHEMA extensions;
+          CREATE EXTENSION "uuid-ossp" SCHEMA extensions;
+          CREATE EXTENSION btree_gist SCHEMA extensions;
+          CREATE FUNCTION public.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+            AS 'SELECT lower($1)';
+          CREATE COLLATION public.c2 FROM "C";
+          CREATE OPERATOR CLASS public.my_text_ops FOR TYPE text USING btree AS
+            OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,
+            FUNCTION 1 bttextcmp(text, text)`);
+        }
+
+        // Each index is printed without the extension's schema and names what it depends on: its
+        // operator classes (an extension's default one too), a collation that is not the column's,
+        // and the functions, operators and types of its expressions and its condition. Its own
+        // table, which an expression index depends on as a whole, and its columns are left out,
+        // and so is an index that backs a key
+        test('prints without the extension’s schema, and names what each index depends on', async () => {
+          const { connection, sql } = await freshDatabase();
+          await createObjects(sql);
+          await sql.query(`CREATE TABLE items (
+            id integer, name text, email extensions.citext, uq extensions.citext,
+            tsr tstzrange, uid uuid, CONSTRAINT items_pk PRIMARY KEY (id),
+            CONSTRAINT items_uq UNIQUE (uq)
+          );
+          CREATE INDEX i_gin ON items USING gin (name extensions.gin_trgm_ops);
+          CREATE INDEX i_gist ON items USING gist (name extensions.gist_trgm_ops (siglen = 32));
+          CREATE INDEX i_uuid ON items (extensions.uuid_generate_v5(extensions.uuid_ns_url(), name));
+          CREATE INDEX i_op ON items (id) WHERE email OPERATOR(extensions.<>) ''::extensions.citext;
+          CREATE INDEX i_sim ON items (id) WHERE extensions.similarity(name, 'x') > 0.5;
+          CREATE INDEX i_cast ON items ((name::extensions.citext));
+          CREATE UNIQUE INDEX i_citext ON items (email);
+          CREATE INDEX i_gist_int ON items USING gist (id, tsr);
+          CREATE INDEX i_incl ON items (id) INCLUDE (name, email);
+          CREATE INDEX i_c ON items (name COLLATE "C" DESC NULLS LAST);
+          CREATE INDEX i_coll ON items (name COLLATE public.c2);
+          CREATE INDEX i_ops ON items (name public.my_text_ops);
+          CREATE INDEX i_fn ON items (public.norm(name))`);
+
+          expect(await indexFormsOf(connection, 'items')).toEqual({
+            i_c: [
+              'CREATE INDEX i_c ON public.items USING btree (name COLLATE "C" DESC NULLS LAST)'
+            ],
+            i_cast: [
+              'CREATE INDEX i_cast ON public.items USING btree (((name)::citext))',
+              'extension citext operator class citext_ops USING btree',
+              'extension citext type citext'
+            ],
+            i_citext: [
+              'CREATE UNIQUE INDEX i_citext ON public.items USING btree (email)',
+              'extension citext operator class citext_ops USING btree'
+            ],
+            i_coll: [
+              'CREATE INDEX i_coll ON public.items USING btree (name COLLATE c2)',
+              'collation public.c2'
+            ],
+            i_fn: [
+              'CREATE INDEX i_fn ON public.items USING btree (norm(name))',
+              'function public.norm(text)'
+            ],
+            i_gin: [
+              'CREATE INDEX i_gin ON public.items USING gin (name gin_trgm_ops)',
+              'extension pg_trgm operator class gin_trgm_ops USING gin'
+            ],
+            i_gist: [
+              "CREATE INDEX i_gist ON public.items USING gist (name gist_trgm_ops (siglen='32'))",
+              'extension pg_trgm operator class gist_trgm_ops USING gist'
+            ],
+            i_gist_int: [
+              'CREATE INDEX i_gist_int ON public.items USING gist (id, tsr)',
+              'extension btree_gist operator class gist_int4_ops USING gist'
+            ],
+            i_incl: ['CREATE INDEX i_incl ON public.items USING btree (id) INCLUDE (name, email)'],
+            i_op: [
+              "CREATE INDEX i_op ON public.items USING btree (id) WHERE (email <> ''::citext)",
+              'extension citext operator <>(citext, citext)',
+              'extension citext type citext'
+            ],
+            i_ops: [
+              'CREATE INDEX i_ops ON public.items USING btree (name my_text_ops)',
+              'operator class public.my_text_ops USING btree'
+            ],
+            i_sim: [
+              'CREATE INDEX i_sim ON public.items USING btree (id) WHERE ' +
+                "(similarity(name, 'x'::text) > (0.5)::double precision)",
+              'extension pg_trgm function similarity(text, text)'
+            ],
+            i_uuid: [
+              'CREATE INDEX i_uuid ON public.items USING btree ' +
+                '(uuid_generate_v5(uuid_ns_url(), name))',
+              'extension "uuid-ossp" function uuid_generate_v5(uuid, text)',
+              'extension "uuid-ossp" function uuid_ns_url()'
+            ]
+          });
+        });
+
+        // An index of a partitioned table is read once, on the table that declares it, `ON ONLY`
+        // included; the copy PostgreSQL makes on each partition is not read, and an index a
+        // partition has of its own is
+        test('reads an index of a partitioned table once, and a partition’s own index', async () => {
+          const { connection, sql } = await freshDatabase();
+          await createObjects(sql);
+          await sql.query(`CREATE TABLE ev (id integer, name text) PARTITION BY LIST (id);
+          CREATE TABLE ev_a PARTITION OF ev FOR VALUES IN (1);
+          CREATE INDEX ev_trgm ON ev USING gin (name extensions.gin_trgm_ops);
+          CREATE INDEX ev_only ON ONLY ev USING gin (name extensions.gin_trgm_ops);
+          CREATE INDEX ev_a_own ON ev_a USING gin (name extensions.gin_trgm_ops)`);
+
+          expect([
+            await indexFormsOf(connection, 'ev'),
+            await indexFormsOf(connection, 'ev_a')
+          ]).toEqual([
+            {
+              ev_only: [
+                'CREATE INDEX ev_only ON ONLY public.ev USING gin (name gin_trgm_ops)',
+                'extension pg_trgm operator class gin_trgm_ops USING gin'
+              ],
+              ev_trgm: [
+                'CREATE INDEX ev_trgm ON ONLY public.ev USING gin (name gin_trgm_ops)',
+                'extension pg_trgm operator class gin_trgm_ops USING gin'
+              ]
+            },
+            {
+              ev_a_own: [
+                'CREATE INDEX ev_a_own ON public.ev_a USING gin (name gin_trgm_ops)',
+                'extension pg_trgm operator class gin_trgm_ops USING gin'
+              ]
+            }
+          ]);
+        });
+      });
     });
 
     describe('readSnapshot, whatever the database or the role sets', () => {
@@ -2618,14 +2780,14 @@ describePostgres(
             };
           });
 
-        // Fifteen statements: the transaction asked, the search_path pinned, the print settings
+        // Sixteen statements: the transaction asked, the search_path pinned, the print settings
         // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
         // types, the schemas the database has, the references onto schemas not given, and the
-        // portable path set, the portable forms of the columns and of the constraints read and the
-        // pinned path put back (as of 2026-12-09)
+        // portable path set, the portable forms of the columns, of the constraints and of the
+        // indexes read and the pinned path put back (as of 2026-12-10)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 15, tables: 1, columns: 2 },
-          { queries: 15, tables: 60, columns: 600 }
+          { queries: 16, tables: 1, columns: 2 },
+          { queries: 16, tables: 60, columns: 600 }
         ]);
       });
 

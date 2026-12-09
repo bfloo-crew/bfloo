@@ -2772,6 +2772,101 @@ describePostgres(
           expect(constraintChanges(changes)).toEqual([['items', 'x_coll', ['definition']]]);
         });
       });
+
+      describe('the indexes, across two databases', () => {
+        // The SQL of a platform's database: `citext`, `pg_trgm` and `uuid-ossp` in the schema
+        // given, a person's collation `c2` in the schema `collationSchema` and operator class
+        // `my_ops` in the schema `opclassSchema`, and tables whose indexes use them: a gin and a
+        // gist trigram index (the second with `siglen`), a uuid-ossp expression index, partial
+        // indexes with a citext operator and with `similarity`, a citext unique index, a trigram
+        // index on a partitioned table, an index on a column of a domain over citext, and one
+        // each on the person's collation, the person's operator class and the access method given
+        // (`trgmMethod`, `gin` or `gist`). The extension's objects are written with their schema,
+        // as `extensions` is not on the path
+        function platformIn(
+          extensionSchema: string,
+          collationSchema = 'public',
+          opclassSchema = 'public',
+          trgmMethod = 'gin'
+        ): string {
+          const e = extensionSchema;
+          const schemas = [...new Set([e, collationSchema, opclassSchema])]
+            .filter((schema) => schema !== 'public')
+            .map((schema) => `CREATE SCHEMA ${schema};`)
+            .join(' ');
+          return `${schemas}
+          CREATE EXTENSION citext SCHEMA ${e};
+          CREATE EXTENSION pg_trgm SCHEMA ${e};
+          CREATE EXTENSION "uuid-ossp" SCHEMA ${e};
+          CREATE COLLATION ${collationSchema}.c2 FROM "C";
+          CREATE OPERATOR CLASS ${opclassSchema}.my_ops FOR TYPE text USING btree AS
+            OPERATOR 1 <(text, text), OPERATOR 2 <=(text, text), OPERATOR 3 =(text, text),
+            OPERATOR 4 >=(text, text), OPERATOR 5 >(text, text), FUNCTION 1 bttextcmp(text, text);
+          CREATE DOMAIN email_address AS ${e}.citext;
+          CREATE TABLE items (
+            id integer PRIMARY KEY, code ${e}.citext, name text, nm text, cc text, tag text,
+            mail email_address
+          );
+          CREATE INDEX i_gin ON items USING gin (name ${e}.gin_trgm_ops);
+          CREATE INDEX i_gist ON items USING gist (name ${e}.gist_trgm_ops(siglen=32));
+          CREATE INDEX i_uuid ON items
+            ((${e}.uuid_generate_v5('6ba7b810-9dad-11d1-80b4-00c04fd430c8'::uuid, name)));
+          CREATE INDEX i_part_code ON items (id) WHERE code OPERATOR(${e}.<>) ''::${e}.citext;
+          CREATE INDEX i_part_sim ON items (id) WHERE ${e}.similarity(name, 'x') > 0.5;
+          CREATE UNIQUE INDEX i_citext ON items (code);
+          CREATE INDEX i_mail ON items (mail);
+          CREATE INDEX i_coll ON items (cc COLLATE ${collationSchema}.c2);
+          CREATE INDEX i_ops ON items (nm ${opclassSchema}.my_ops);
+          CREATE INDEX i_method ON items USING ${trgmMethod} (tag ${e}.${trgmMethod}_trgm_ops);
+          CREATE TABLE parts (id integer, name text) PARTITION BY RANGE (id);
+          CREATE TABLE parts_1 PARTITION OF parts FOR VALUES FROM (0) TO (10);
+          CREATE INDEX i_parts ON parts USING gin (name ${e}.gin_trgm_ops)`;
+        }
+
+        // The index changes of a diff, each as its table, its name and its fields
+        function indexChanges(changes: Change[]) {
+          return changes.map((change) =>
+            change.type === 'index-changed'
+              ? [change.table.name, change.after.name, change.fields]
+              : [change.type]
+          );
+        }
+
+        test('tells no change when the extensions sit in another schema', async () => {
+          expect(await across(platformIn('extensions'), platformIn('public'))).toEqual([]);
+        });
+
+        test('tells no change when the extensions sit in a schema on both sides', async () => {
+          expect(await across(platformIn('extensions'), platformIn('extensions'))).toEqual([]);
+        });
+
+        test('tells a collation of a person’s in another schema', async () => {
+          const changes = await across(
+            platformIn('extensions', 'app'),
+            platformIn('extensions', 'public')
+          );
+
+          expect(indexChanges(changes)).toEqual([['items', 'i_coll', ['definition']]]);
+        });
+
+        test('tells an operator class of a person’s in another schema', async () => {
+          const changes = await across(
+            platformIn('extensions', 'public', 'app'),
+            platformIn('extensions', 'public', 'public')
+          );
+
+          expect(indexChanges(changes)).toEqual([['items', 'i_ops', ['definition']]]);
+        });
+
+        test('tells an access method that differs, with the extension in another schema', async () => {
+          const changes = await across(
+            platformIn('extensions'),
+            platformIn('public', 'public', 'public', 'gist')
+          );
+
+          expect(indexChanges(changes)).toEqual([['items', 'i_method', ['definition']]]);
+        });
+      });
     });
   },
   { versions: 'every' }
