@@ -235,7 +235,8 @@ notes are made from).
   `node:*`, `bun` and `bun:*`, and npm's packages), the workspace's `@bfloo/*`, then relative
   paths, each sorted by where it imports from. Lint holds the order, and `eslint --fix` (the commit
   hook runs it) puts it right; no comment labels the groups. A side-effect import
-  (`import './setup.ts'`) stays where it is, and the imports on each side of it are sorted apart.
+  (`import './setup.ts'`) goes above the three groups, so it runs first, and side-effect imports
+  keep the order they are written in.
 - Test-only code lives in `src/test/`, a `*.fixtures.ts` file or `@bfloo/test-harness`, and opens
   with a `// Test only:` line saying what uses it; the harness's playground script and its
   machinery, used by no test, and `bfloo-dev`, which only its own specs import, open with

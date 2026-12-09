@@ -1,5 +1,5 @@
 // The order of imports, fixed as the commit hook fixes it: the three groups, the order in each,
-// a side-effect import left where it is, and the names inside an import
+// side-effect imports first, and the names inside an import
 
 import { describe, expect, test } from 'bun:test';
 
@@ -61,14 +61,16 @@ describe('importOrder', () => {
     );
   });
 
-  test('keeps a side-effect import in place, sorting the imports on each side apart', () => {
+  // `./a.ts` sorts before `./z.ts` by name, and `node:path` before both: only a group of their
+  // own above the others keeps the side-effect imports first, in their written order
+  test('puts side-effect imports first, in the order they are written', () => {
     const fixed = fix(
       [
-        "import { b } from './b.ts';",
-        "import { a } from './a.ts';",
+        "import { z } from './z.ts';",
         "import './setup.ts';",
-        "import { d } from './d.ts';",
-        "import { c } from './c.ts';",
+        "import { a } from './a.ts';",
+        "import { join } from 'node:path';",
+        "import 'a-polyfill';",
         ''
       ].join('\n'),
       FILE
@@ -76,11 +78,13 @@ describe('importOrder', () => {
 
     expect(fixed).toBe(
       [
-        "import { a } from './a.ts';",
-        "import { b } from './b.ts';",
         "import './setup.ts';",
-        "import { c } from './c.ts';",
-        "import { d } from './d.ts';",
+        "import 'a-polyfill';",
+        '',
+        "import { join } from 'node:path';",
+        '',
+        "import { a } from './a.ts';",
+        "import { z } from './z.ts';",
         ''
       ].join('\n')
     );
