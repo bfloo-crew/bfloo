@@ -16,8 +16,9 @@
 // not cut to 150 lines, every failing test is shown whole; in every form a failure shows the lane
 // it ran in (the step summary is cut, as the page has a size limit). Exit code: 0 when every check
 // passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143 when stopped
-// with SIGTERM. The pre-push hook runs it bare, before each push, and CI on a pull request, with
-// the checks that need the registry or the pull request's commits. The checks themselves are
+// with SIGTERM. The pre-push hook runs it bare, before a push that sends code (not one of tags
+// alone whose commits main holds: .husky/checks/push-skips-verify.sh), and CI on a pull request,
+// with the checks that need the registry or the pull request's commits. The checks themselves are
 // `CHECKS`; what it says is `report.ts`, how it is asked is `options.ts`, and what a failure shows
 // is `trim.ts` and `failure-report.ts`. A failed Tests check is followed by the log
 // the test script wrote of the run, which holds everything trimmed away: in CI, after the failures

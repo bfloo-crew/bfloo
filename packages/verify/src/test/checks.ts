@@ -1,6 +1,7 @@
 // Test only: the repository's root, for the specs that read its own files (the lockfile specs and
 // no-secrets.integration.spec.ts), and running the checks in .husky/checks the way the hooks and CI
-// do, for their specs (no-secrets.integration.spec.ts, sign-off.integration.spec.ts)
+// do, for their specs (no-secrets.integration.spec.ts, sign-off.integration.spec.ts,
+// push-skips-verify.integration.spec.ts)
 
 import { join } from 'node:path';
 
@@ -27,19 +28,47 @@ export interface CheckRun {
  * @throws {Error} When a signal ended the script, which no exit code would describe.
  */
 export function runCheck(script: string, repo: string, ...args: string[]): CheckRun {
-  // 1. The script under `sh`, as the hooks run it, in the repository it checks
+  // The script under `sh`, as the hooks run it, in the repository it checks
   const run = Bun.spawnSync(['sh', join(ROOT, '.husky', 'checks', script), ...args], {
     cwd: repo,
     env: gitEnvironment()
   });
+  return checkRunOf(script, run);
+}
 
-  // 2. A signal's end thrown. Bun's types promise a number, but a script ended by a signal has
-  // none: read as 1, it would pass every test that expects a refusal
+/**
+ * Runs one of the scripts in .husky/checks in a repository, with git's settings shut out, and a
+ * text on its standard input, as git gives the pre-push hook its refs.
+ *
+ * @param script - The script's file name, such as `push-skips-verify.sh`.
+ * @param repo - The repository it checks, its working folder.
+ * @param input - What it reads on standard input.
+ * @param args - The script's arguments, such as the remote's name.
+ * @returns Its exit code, and what it printed.
+ * @throws {Error} When a signal ended the script, which no exit code would describe.
+ */
+export function runCheckWithInput(
+  script: string,
+  repo: string,
+  input: string,
+  ...args: string[]
+): CheckRun {
+  // The script under `sh`, in the repository it checks, reading the input
+  const run = Bun.spawnSync(['sh', join(ROOT, '.husky', 'checks', script), ...args], {
+    cwd: repo,
+    env: gitEnvironment(),
+    stdin: Buffer.from(input)
+  });
+  return checkRunOf(script, run);
+}
+
+// What a finished run of a check gave: its code, and both streams as one text
+function checkRunOf(script: string, run: Bun.SyncSubprocess<'pipe', 'pipe'>): CheckRun {
+  // A signal's end thrown. Bun's types promise a number, but a script ended by a signal has none:
+  // read as 1, it would pass every test that expects a refusal
   if (run.signalCode) {
     throw new Error(`${script} was ended by ${run.signalCode}.`);
   }
-
-  // 3. Its code, and both streams as one text
   return {
     exitCode: run.exitCode,
     output: `${run.stdout.toString()}${run.stderr.toString()}`

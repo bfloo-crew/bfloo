@@ -63,6 +63,12 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    git push origin v0.2.0-rc.1
    ```
 
+   The push takes seconds: the pre-push hook skips `bun run verify` for tags whose commits
+   `origin/main` holds, which passed it in their pull requests, and says so in a line. Pull `main`
+   first, so the clone knows the merge; a tag of a commit it doesn't know runs the checks, and the
+   minutes they take can drop the connection git opened before the hook, so the tag never arrives
+   (`v0.1.0`'s first push, 9 December 2026).
+
 4. Watch the run in the Actions tab. When `publish` is behind a required reviewer, approve it once
    every job before it has passed.
 5. Read the release page and the `verify-install` jobs: they install the release from its real

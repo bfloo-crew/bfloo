@@ -215,8 +215,10 @@ folder as the real one is, several at the same time). The harness's
 `run.ts` and `setup.ts` add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it,
 and write nothing otherwise.
 
-`packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
-(`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), the
+`packages/verify` also holds the specs of three scripts of `.husky/checks`, the credential check
+(`no-secrets.integration.spec.ts`), the sign-off check (`sign-off.integration.spec.ts`) and the
+pre-push hook's choice to skip `verify` for deletions and for tags of commits `main` holds
+(`push-skips-verify.integration.spec.ts`, which runs the hook itself too, as of 2026-12-09), the
 spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
 Action), the release workflow's own rules (`release-workflow.ts`, below), the tap workflow's
