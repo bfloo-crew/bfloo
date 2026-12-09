@@ -1,7 +1,8 @@
-// The Homebrew formula's text and what it refuses: the golden formula of a final release, a
-// candidate in rehearse mode, each tag, mode, checksum line and licence it will not write a formula
-// from (with the one sentence each is answered with), the licence read from the repository's own
-// file, the tap's name, and a block in the formula for every platform of the release table
+// The Homebrew formula's text and what it refuses: the golden formula of a final release (no
+// version line), a candidate in rehearse mode (with one), each tag, mode, checksum line and licence
+// it will not write a formula from (with the one sentence each is answered with), the licence read
+// from the repository's own file, the tap's name, and a block in the formula for every platform of
+// the release table
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -44,6 +45,10 @@ describe('homebrewFormula', () => {
     expect(final(SUMS)).toEqual({ formula: FORMULA });
   });
 
+  test('writes no version line for a final release, as Homebrew reads it from the addresses', () => {
+    expect(formulaOf(SUMS)).not.toContain('version "');
+  });
+
   test('writes a release candidate in rehearse mode with its version and tag in every address', () => {
     const result = homebrewFormula({
       tag: 'v0.1.0-rc.2',
@@ -54,8 +59,8 @@ describe('homebrewFormula', () => {
 
     expect(result).toEqual({
       formula: FORMULA.replaceAll('v0.1.0/', 'v0.1.0-rc.2/').replace(
-        'version "0.1.0"',
-        'version "0.1.0-rc.2"'
+        '  license "Apache-2.0"\n',
+        '  version "0.1.0-rc.2"\n  license "Apache-2.0"\n'
       )
     });
   });

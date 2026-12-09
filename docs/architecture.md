@@ -1398,7 +1398,7 @@ entry point). A candidate uses the section of its base version. Its specs are
 `release-tag.ts`, the build script's check of `--version` (without the `v`) and the install
 script's `valid_tag`.
 
-**The Homebrew formula** (as of 2026-12-07). `homebrew-formula.ts` writes `Formula/bfloo.rb` for
+**The Homebrew formula** (as of 2026-12-09). `homebrew-formula.ts` writes `Formula/bfloo.rb` for
 the tap `bfloo-crew/homebrew-tap` (`TAP_REPOSITORY`; users type `bfloo-crew/tap`, `TAP_NAME`, and
 the formula `bfloo`, `FORMULA_NAME`). `parseSums` holds a release's `SHA256SUMS` to the release's
 files: one `sha256sum` line for each archive of `release-targets.ts` and one for `install.sh`, each
@@ -1408,8 +1408,10 @@ the SPDX id from the licence file's first two lines, from a table of the licence
 mode (`final` for a release, `rehearse` for a candidate, the other kind refused), so no text a
 release's files hold reaches the Ruby but the checked tag, checksums and asset names. The formula
 has an `on_macos` and an `on_linux` block, each with an `on_arm` and an `on_intel` address and
-checksum, and the table may hold no platform without its block (a bug, thrown). It writes the
-version out, as Homebrew would read `64` from `arm64` in the archives' names (tried 2026-12-07). The
+checksum, and the table may hold no platform without its block (a bug, thrown). It writes a
+candidate's version out, as Homebrew would read `64` from `arm64` in its archives' names (tried
+2026-12-07), and no final release's, which Homebrew reads from the tag in the addresses and whose
+strict audit refuses one written beside it (2026-12-09). The
 entry `homebrew-formula-write.ts <tag> <SHA256SUMS file> <LICENSE file> --mode final|rehearse`
 prints the formula on standard output: exit code 0, 1 with the problem on standard error and
 nothing on standard output, 2 for a wrong call (listed in the root `eslint.config.js` as an entry
@@ -1447,14 +1449,15 @@ examples, one rule broken each) and `release-workflow.integration.spec.ts` (the 
 shape: no copy of the table, the order of the release's steps). `docs/releasing.md` is the
 maintainer's page for it.
 
-**The tap workflow** (as of 2026-12-08). `.github/workflows/tap.yml` is called by the release
+**The tap workflow** (as of 2026-12-09). `.github/workflows/tap.yml` is called by the release
 workflow's job `tap` alone (`workflow_call`, with the version, whether it is a candidate and
 `sums_digest`) and writes the release's Homebrew formula to the tap `bfloo-crew/homebrew-tap`. Four
 jobs: `formula` (no credential: the release's files from their public address checked against the
 digest, `gh release verify` for a final release with the run's read-only token, the formula written
 by `homebrew-formula-write.ts`, then `ruby -c`, `brew style` and `brew audit --strict --online` in a
-trusted local tap, and the formula kept as an artifact), `gate` (the formula installed and tested
-from a local tap on Linux x64 and both kinds of Mac, the version compared, and on macOS the missing
+trusted local tap; for a candidate, the final release's formula too, written under the final tag
+and checked offline, as a final release's formula alone has no `version` line; and the formula
+kept as an artifact), `gate` (the formula installed and tested from a local tap on Linux x64 and both kinds of Mac, the version compared, and on macOS the missing
 quarantine mark and the ad-hoc signature; arm Linux has no Homebrew on its runner), `push` (the
 `tap` environment, no checkout: the tag's kind against the call's `prerelease`, and the formula
 byte for byte against a fixed template, before the token,
