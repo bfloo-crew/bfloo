@@ -3,6 +3,7 @@
 
 import { byBytes } from '../snapshot/order.ts';
 import type { PortableColumn, SnapshotColumn } from '../snapshot/types.ts';
+import { type PortableDefinition, sameDefinitionAcrossDatabases } from './portable.ts';
 import type { Change, ColumnChanged, ColumnFieldChanges, TableName } from './types.ts';
 
 // A change with the place it sorts at: its column's attnum, then its column's name
@@ -51,17 +52,22 @@ function sameExpressionAcrossDatabases(
     return true;
   }
 
-  // 3. No portable form to compare on a side: the same only when printed alike
-  if (portable.before === undefined || portable.after === undefined) {
-    return printedBefore === printedAfter;
-  }
+  // 3. The rest is the rule every printed definition follows across two databases
+  return sameDefinitionAcrossDatabases(
+    { before: printedBefore, after: printedAfter },
+    { before: portableOf(field, portable.before), after: portableOf(field, portable.after) }
+  );
+}
 
-  // 4. Both use the same objects, and the text is the same, as printed or in the portable form
-  const usesBefore = portable.before.uses;
-  const usesAfter = portable.after.uses;
-  if (usesBefore.length !== usesAfter.length) return false;
-  if (usesBefore.some((used, index) => used !== usesAfter[index])) return false;
-  return printedBefore === printedAfter || portable.before[field] === portable.after[field];
+// One expression of a column's portable form as a portable definition; undefined where the column
+// has no portable form, or none for this expression
+function portableOf(
+  field: 'default' | 'generated',
+  form: PortableColumn | undefined
+): PortableDefinition | undefined {
+  const text = form?.[field];
+  if (form === undefined || text === null || text === undefined) return undefined;
+  return { text, uses: form.uses };
 }
 
 // Whether two columns' types, printed by two databases, are the same type. A type an extension

@@ -103,6 +103,16 @@ function portableColumn(name: string, rest: Partial<PortableColumn> = {}): Porta
   return { name, extensionType: null, default: null, generated: null, uses: [], ...rest };
 }
 
+// A table's constraint forms by the constraint's name, each as `[definition, ...uses]`, which is
+// what a test asserts
+function portableConstraintsByName(
+  table: SnapshotTable
+): Record<string, [definition: string, ...uses: string[]]> {
+  return Object.fromEntries(
+    table.portable.constraints.map((form) => [form.name, [form.definition, ...form.uses]])
+  );
+}
+
 // The one table of a snapshot named so, or the test fails with the tables it has
 function tableNamed(snapshot: Snapshot, name: string): SnapshotTable {
   const found = snapshot.tables.find((table) => table.name === name);
@@ -110,6 +120,14 @@ function tableNamed(snapshot: Snapshot, name: string): SnapshotTable {
     throw new Error(`no table '${name}' in ${snapshot.tables.map((t) => t.name).join(', ')}`);
   }
   return found;
+}
+
+// The portable forms of the constraints of one table of the schema `public` that `connection`
+// reads, by name, each as its definition then what it uses, or the test fails with why not
+async function formsOfTable(connection: DatabaseConnection, table: string) {
+  const read = await readSnapshot(settingsOf(connection), ['public']);
+  if ('problem' in read) throw new Error(problemOf(read));
+  return portableConstraintsByName(tableNamed(read.snapshot, table));
 }
 
 // The [namespace, name] of each table of a snapshot, in its order
@@ -337,7 +355,10 @@ describePostgres(
           indexes: [],
           clonedConstraints: [],
           clonedIndexes: [],
-          portable: { columns: 'abcdefgh'.split('').map((name) => portableColumn(name)) }
+          portable: {
+            columns: 'abcdefgh'.split('').map((name) => portableColumn(name)),
+            constraints: []
+          }
         });
       });
 
@@ -2008,6 +2029,141 @@ describePostgres(
           ]);
         });
       });
+
+      describe('the portable forms of a constraint', () => {
+        // The portable forms of the constraints of the table `items`, by name, each as its
+        // definition then what it uses, in a database whose extensions are in `extensions`, which
+        // is not compared, and a person's own objects in `public`
+        async function formsOfItems(connection: DatabaseConnection, sql: Client) {
+          await sql.query(`CREATE SCHEMA extensions;
+          CREATE EXTENSION citext SCHEMA extensions;
+          CREATE EXTENSION pg_trgm SCHEMA extensions;
+          CREATE EXTENSION btree_gist SCHEMA extensions;
+          CREATE FUNCTION public.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+            AS 'SELECT lower($1)';
+          CREATE TYPE public.mood AS ENUM ('good', 'bad');
+          CREATE COLLATION public.c2 FROM "C";
+          CREATE TABLE owners (handle extensions.citext PRIMARY KEY);
+          CREATE TABLE items (
+            id integer, code extensions.citext, name text, feel public.mood,
+            owner extensions.citext, uq extensions.citext, grp text, during tsrange,
+            nm text, cc text, tag extensions.citext,
+            CONSTRAINT c_code CHECK (code OPERATOR(extensions.<>) ''::extensions.citext),
+            CONSTRAINT c_sim CHECK (extensions.similarity(name, 'x') >= 0),
+            CONSTRAINT c_norm CHECK (public.norm(name) <> ''),
+            CONSTRAINT c_feel CHECK (feel <> 'bad'::public.mood),
+            CONSTRAINT c_true CHECK (true),
+            CONSTRAINT fk_owner FOREIGN KEY (owner) REFERENCES owners (handle),
+            CONSTRAINT u_citext UNIQUE (uq),
+            CONSTRAINT pk_id PRIMARY KEY (id),
+            CONSTRAINT x_gist EXCLUDE USING gist (grp WITH =, during WITH &&),
+            CONSTRAINT x_trgm EXCLUDE USING gist (nm extensions.gist_trgm_ops WITH =),
+            CONSTRAINT x_coll EXCLUDE USING btree (cc COLLATE public.c2 WITH =),
+            CONSTRAINT x_citext EXCLUDE USING btree (tag WITH OPERATOR(extensions.=))
+          )`);
+          return formsOfTable(connection, 'items');
+        }
+
+        // Each constraint is printed without the extension's schema and names what it depends on:
+        // a check's own objects; a foreign key's operator and the referenced key's index, a whole
+        // relation named by its schema, and nothing of that key's own operator class; the operator
+        // class and the collation of a key and an exclusion, which sit on the index that backs it;
+        // and an exclusion's operators, which PostgreSQL records nowhere. A check on no column
+        // (`c_true`) depends on its table as a whole, which is no use of an object: it uses nothing
+        test('prints without the extension’s schema, and names what each constraint depends on', async () => {
+          const { connection, sql } = await freshDatabase();
+
+          expect(await formsOfItems(connection, sql)).toEqual({
+            c_code: [
+              "CHECK ((code <> ''::citext))",
+              'extension citext operator <>(citext, citext)',
+              'extension citext type citext'
+            ],
+            c_feel: ["CHECK ((feel <> 'bad'::mood))", 'type public.mood'],
+            c_norm: ["CHECK ((norm(name) <> ''::text))", 'function public.norm(text)'],
+            c_sim: [
+              "CHECK ((similarity(name, 'x'::text) >= (0)::double precision))",
+              'extension pg_trgm function similarity(text, text)'
+            ],
+            c_true: ['CHECK (true)'],
+            fk_owner: [
+              'FOREIGN KEY (owner) REFERENCES owners(handle)',
+              'extension citext operator =(citext, citext)',
+              'relation public'
+            ],
+            pk_id: ['PRIMARY KEY (id)'],
+            u_citext: ['UNIQUE (uq)', 'extension citext operator class citext_ops USING btree'],
+            x_citext: [
+              'EXCLUDE USING btree (tag WITH =)',
+              'extension citext operator =(citext, citext)',
+              'extension citext operator class citext_ops USING btree'
+            ],
+            x_coll: [
+              'EXCLUDE USING btree (cc COLLATE c2 WITH =)',
+              'collation public.c2',
+              'operator pg_catalog.=(text, text)'
+            ],
+            x_gist: [
+              'EXCLUDE USING gist (grp WITH =, during WITH &&)',
+              'extension btree_gist operator class gist_text_ops USING gist',
+              'operator pg_catalog.&&(anyrange, anyrange)',
+              'operator pg_catalog.=(text, text)'
+            ],
+            x_trgm: [
+              'EXCLUDE USING gist (nm gist_trgm_ops WITH =)',
+              'extension pg_trgm operator class gist_trgm_ops USING gist',
+              'operator pg_catalog.=(text, text)'
+            ]
+          });
+        });
+
+        // The operator class of a citext key sits on its index alone, so the key names it
+        test('names the operator class of a primary key on a citext column', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE SCHEMA extensions;
+          CREATE EXTENSION citext SCHEMA extensions;
+          CREATE TABLE owners (handle extensions.citext PRIMARY KEY)`);
+
+          expect(await formsOfTable(connection, 'owners')).toEqual({
+            owners_pkey: [
+              'PRIMARY KEY (handle)',
+              'extension citext operator class citext_ops USING btree'
+            ]
+          });
+        });
+
+        // A partition's own key, whose index is attached to the index of its partitioned parent,
+        // has `pg_depend` records of kinds `P` and `S` on that index: a partition link, no use
+        test('names nothing for a partition’s key attached to its parent’s index', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE TABLE par (id integer, v integer) PARTITION BY RANGE (id);
+          CREATE UNIQUE INDEX par_idx ON par (id, v);
+          CREATE TABLE p1 (id integer, v integer, CONSTRAINT p1_uq UNIQUE (id, v));
+          ALTER TABLE par ATTACH PARTITION p1 FOR VALUES FROM (0) TO (10)`);
+
+          expect(await formsOfTable(connection, 'p1')).toEqual({
+            p1_uq: ['UNIQUE (id, v)']
+          });
+        });
+
+        // The index of a key an extension's table holds is named through that table, as the
+        // table is a member of the extension and the index is not
+        test('names the extension and the table of a key to a table an extension owns', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE SCHEMA extensions;
+          CREATE EXTENSION citext SCHEMA extensions;
+          CREATE TABLE extensions.reftab (id integer PRIMARY KEY);
+          ALTER EXTENSION citext ADD TABLE extensions.reftab;
+          CREATE TABLE child (ref integer REFERENCES extensions.reftab (id))`);
+
+          expect(await formsOfTable(connection, 'child')).toEqual({
+            child_ref_fkey: [
+              'FOREIGN KEY (ref) REFERENCES reftab(id)',
+              'extension citext relation reftab'
+            ]
+          });
+        });
+      });
     });
 
     describe('readSnapshot, whatever the database or the role sets', () => {
@@ -2462,14 +2618,14 @@ describePostgres(
             };
           });
 
-        // Fourteen statements: the transaction asked, the search_path pinned, the print settings
+        // Fifteen statements: the transaction asked, the search_path pinned, the print settings
         // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
         // types, the schemas the database has, the references onto schemas not given, and the
-        // portable path set, the portable forms of the columns read and the pinned path put back
-        // (as of 2026-12-09)
+        // portable path set, the portable forms of the columns and of the constraints read and the
+        // pinned path put back (as of 2026-12-09)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 14, tables: 1, columns: 2 },
-          { queries: 14, tables: 60, columns: 600 }
+          { queries: 15, tables: 1, columns: 2 },
+          { queries: 15, tables: 60, columns: 600 }
         ]);
       });
 
@@ -2671,6 +2827,32 @@ describePostgres(
     });
   },
   { versions: 'every' }
+);
+
+// What PostgreSQL 18 adds to a key's operators: `WITHOUT OVERLAPS` records them in `conexclop`
+// (as of 2026-12-10), as an exclusion constraint's, and no `pg_depend` row holds them
+describePostgres(
+  'the portable forms of a key WITHOUT OVERLAPS',
+  () => {
+    test('names the operators of the key, as of an exclusion constraint', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(`CREATE EXTENSION btree_gist;
+      CREATE TABLE bookings (
+        id integer, valid daterange,
+        CONSTRAINT bk PRIMARY KEY (id, valid WITHOUT OVERLAPS)
+      )`);
+
+      expect(await formsOfTable(connection, 'bookings')).toEqual({
+        bk: [
+          'PRIMARY KEY (id, valid WITHOUT OVERLAPS)',
+          'extension btree_gist operator class gist_int4_ops USING gist',
+          'operator pg_catalog.&&(anyrange, anyrange)',
+          'operator pg_catalog.=(integer, integer)'
+        ]
+      });
+    });
+  },
+  { versions: 'every', from: 18 }
 );
 
 // What needs no server of the run's: a port nothing listens on

@@ -182,7 +182,8 @@ function keptChanges(
     constraintsBefore,
     constraintsAfter,
     same,
-    retyped
+    retyped,
+    { before: before.portable.constraints, after: after.portable.constraints }
   );
   const adopted = new Set<number>();
   for (const constraint of constraintsAfter) {

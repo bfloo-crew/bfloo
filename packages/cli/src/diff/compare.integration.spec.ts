@@ -2664,6 +2664,114 @@ describePostgres(
           ]);
         });
       });
+
+      describe('the constraints, across two databases', () => {
+        // The SQL of a platform's database: `citext`, `pg_trgm` and `btree_gist` in the schema
+        // given, a person's own `norm` in the schema `normSchema` and collation `c2` in the schema
+        // `collationSchema`, and a table whose constraints use them: checks (one on an enum of a
+        // person's), a foreign key between citext columns, a primary key and a unique key on
+        // citext columns, and exclusion constraints (one on citext's own `=`). A citext `<>` is
+        // written with its schema, as `extensions` is not on the path
+        function platformIn(
+          extensionSchema: string,
+          normSchema = 'public',
+          collationSchema = 'public'
+        ): string {
+          const schemas = [...new Set([extensionSchema, normSchema, collationSchema])]
+            .filter((schema) => schema !== 'public')
+            .map((schema) => `CREATE SCHEMA ${schema};`)
+            .join(' ');
+          return `${schemas}
+          CREATE EXTENSION citext SCHEMA ${extensionSchema};
+          CREATE EXTENSION pg_trgm SCHEMA ${extensionSchema};
+          CREATE EXTENSION btree_gist SCHEMA ${extensionSchema};
+          CREATE FUNCTION ${normSchema}.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+            AS 'SELECT lower($1)';
+          CREATE COLLATION ${collationSchema}.c2 FROM "C";
+          CREATE TYPE public.mood AS ENUM ('good', 'bad');
+          CREATE TABLE owners (handle ${extensionSchema}.citext PRIMARY KEY);
+          CREATE TABLE items (
+            id integer PRIMARY KEY, code ${extensionSchema}.citext, name text,
+            owner ${extensionSchema}.citext, uq ${extensionSchema}.citext UNIQUE,
+            grp text, during tsrange, nm text, cc text, feel public.mood,
+            tag ${extensionSchema}.citext,
+            CONSTRAINT c_code CHECK (code OPERATOR(${extensionSchema}.<>) ''::${extensionSchema}.citext),
+            CONSTRAINT c_feel CHECK (feel <> 'bad'::public.mood),
+            CONSTRAINT c_sim CHECK (${extensionSchema}.similarity(name, 'x') >= 0),
+            CONSTRAINT c_norm CHECK (${normSchema}.norm(name) <> ''),
+            CONSTRAINT fk_owner FOREIGN KEY (owner) REFERENCES owners (handle),
+            CONSTRAINT x_gist EXCLUDE USING gist (grp WITH =, during WITH &&),
+            CONSTRAINT x_trgm EXCLUDE USING gist (nm ${extensionSchema}.gist_trgm_ops WITH =),
+            CONSTRAINT x_coll EXCLUDE USING btree (cc COLLATE ${collationSchema}.c2 WITH =),
+            CONSTRAINT x_citext EXCLUDE USING btree (tag WITH OPERATOR(${extensionSchema}.=))
+          )`;
+        }
+
+        // The SQL of a database whose extension `citext`, in the schema given, owns the table
+        // `reftab` (a platform's own table, as PostGIS's `spatial_ref_sys` is), and a table of
+        // a person's whose foreign key references it
+        function ownedTableIn(extensionSchema: string): string {
+          const schema = extensionSchema === 'public' ? '' : `CREATE SCHEMA ${extensionSchema};`;
+          return `${schema}
+          CREATE EXTENSION citext SCHEMA ${extensionSchema};
+          CREATE TABLE ${extensionSchema}.reftab (id integer PRIMARY KEY);
+          ALTER EXTENSION citext ADD TABLE ${extensionSchema}.reftab;
+          CREATE TABLE child (ref integer REFERENCES ${extensionSchema}.reftab (id))`;
+        }
+
+        // The constraint changes of a diff, each as its table, its name and its fields
+        function constraintChanges(changes: Change[]) {
+          return changes.map((change) =>
+            change.type === 'constraint-changed'
+              ? [change.table.name, change.after.name, change.fields]
+              : [change.type]
+          );
+        }
+
+        test('tells no change when the extensions sit in another schema', async () => {
+          expect(await across(platformIn('extensions'), platformIn('public'))).toEqual([]);
+        });
+
+        test('tells no change when the extensions sit in a schema on both sides', async () => {
+          expect(await across(platformIn('extensions'), platformIn('extensions'))).toEqual([]);
+        });
+
+        test('tells no change for a key to a table an extension owns, in another schema', async () => {
+          // The referenced key's index is no member of the extension, but its table is: it is
+          // named through its table, so `extensions` and `public` are not told apart
+          expect(await across(ownedTableIn('extensions'), ownedTableIn('public'))).toEqual([]);
+        });
+
+        test('tells a function of a person’s moved to the schema of the extensions', async () => {
+          const changes = await across(
+            platformIn('extensions', 'extensions'),
+            platformIn('extensions')
+          );
+
+          // Only the check that calls it, whose printed definition each database tells as it is
+          expect(constraintChanges(changes)).toEqual([['items', 'c_norm', ['definition']]]);
+          expect(changes).toEqual([
+            expect.objectContaining({
+              before: expect.objectContaining({
+                definition: "CHECK ((extensions.norm(name) <> ''::text))"
+              }),
+              after: expect.objectContaining({
+                definition: "CHECK ((public.norm(name) <> ''::text))"
+              })
+            })
+          ]);
+        });
+
+        test('tells a collation of a person’s moved to another schema', async () => {
+          const changes = await across(
+            platformIn('extensions', 'public', 'app'),
+            platformIn('extensions')
+          );
+
+          // The exclusion constraint that sorts by it; the collation is no constraint of its own
+          expect(constraintChanges(changes)).toEqual([['items', 'x_coll', ['definition']]]);
+        });
+      });
     });
   },
   { versions: 'every' }

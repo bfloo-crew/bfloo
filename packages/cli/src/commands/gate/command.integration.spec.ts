@@ -1724,30 +1724,46 @@ describePostgres(
     });
 
     describe('bfloo gate, an extension the platform keeps in a schema of its own', () => {
-      // A deploy whose base turns `citext` and `uuid-ossp` on and uses their types and functions,
-      // and a function of its own, on a target where the platform installed the extensions in
-      // `extensions` first and put that schema on the database's search_path, as Supabase does:
-      // the migration's CREATE EXTENSION does nothing there, and installs them in `public` in the
-      // replay
+      // A deploy whose base turns `citext`, `uuid-ossp`, `pg_trgm` and `btree_gist` on and uses
+      // their types, functions and operators in a table's columns and constraints (checks, a
+      // foreign key between citext columns and an exclusion constraint), and two functions of its
+      // own, `norm` in a generated column and `fold` in a check, on a target where the platform
+      // installed the extensions in `extensions` first and put that schema on the database's
+      // search_path, as Supabase does: the migration's CREATE EXTENSION does nothing there, and
+      // installs them in `public` in the replay
       async function citextDeploy() {
         return await deploy(
           {
             'migrations/001.sql': `CREATE EXTENSION IF NOT EXISTS citext;
             CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+            CREATE EXTENSION IF NOT EXISTS pg_trgm;
+            CREATE EXTENSION IF NOT EXISTS btree_gist;
             CREATE FUNCTION norm(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)';
+            CREATE FUNCTION fold(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT upper($1)';
+            CREATE TABLE teams (handle citext PRIMARY KEY);
             CREATE TABLE users (
               id integer PRIMARY KEY,
               name text,
               email citext NOT NULL,
               tags citext[],
               uid uuid DEFAULT uuid_generate_v4(),
-              slug text GENERATED ALWAYS AS (norm(name)) STORED
+              slug text GENERATED ALWAYS AS (norm(name)) STORED,
+              code citext,
+              team citext REFERENCES teams (handle),
+              grp text,
+              during tsrange,
+              CONSTRAINT users_code_filled CHECK (code <> ''::citext),
+              CONSTRAINT users_name_alike CHECK (similarity(name, 'x') >= 0),
+              CONSTRAINT users_name_folded CHECK (fold(name) <> ''),
+              CONSTRAINT users_no_overlap EXCLUDE USING gist (grp WITH =, during WITH &&)
             );`
           },
           { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
           CONFIG,
           `CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
           CREATE EXTENSION "uuid-ossp" SCHEMA extensions;
+          CREATE EXTENSION pg_trgm SCHEMA extensions;
+          CREATE EXTENSION btree_gist SCHEMA extensions;
           DO $$ BEGIN EXECUTE format(
             'ALTER DATABASE %I SET search_path = "$user", public, extensions', current_database()
           ); END $$;`
@@ -1800,6 +1816,42 @@ describePostgres(
             column: { name: 'slug' },
             fields: { generated: { before: 'public.norm(name)', after: 'extensions.norm(name)' } },
             generation: { kind: 'stored', expression: 'extensions.norm(name)', not_null: false }
+          }
+        ]);
+      });
+
+      test('still blocks a check over a function of the team’s own that the target moved', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER FUNCTION public.fold(text) SET SCHEMA extensions');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+        // The oids and the stored form of the check hold ids of the target, so they are told by
+        // their kind alone
+        const checkWith = (definition: string) => ({
+          oid: expect.any(Number),
+          name: 'users_name_folded',
+          kind: 'check',
+          definition,
+          columns: [2],
+          deferrable: false,
+          deferred: false,
+          validated: true,
+          enforced: true,
+          references: null,
+          check_stored: expect.stringContaining('FUNCEXPR'),
+          no_inherit: false,
+          backing_index_oid: null
+        });
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'constraint-changed',
+            table: { namespace: 'public', name: 'users' },
+            before: checkWith("CHECK ((public.fold(name) <> ''::text))"),
+            after: checkWith("CHECK ((extensions.fold(name) <> ''::text))"),
+            fields: ['definition']
           }
         ]);
       });

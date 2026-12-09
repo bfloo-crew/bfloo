@@ -9,6 +9,7 @@ import type {
   ConstraintReference,
   GeneratedKind,
   PortableColumn,
+  PortableConstraint,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -78,7 +79,7 @@ function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}):
     indexes: [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { columns: [] },
+    portable: { columns: [], constraints: [] },
     ...rest
   };
 }
@@ -3348,7 +3349,7 @@ describe('diffSnapshots', () => {
         const extensionType = { extension, type };
         return snapshot(
           table(1, 'users', [column(1, 'email', { type: `${schema}.${type}` })], {
-            portable: { columns: [portable('email', { extensionType })] }
+            portable: { columns: [portable('email', { extensionType })], constraints: [] }
           })
         );
       }
@@ -3357,7 +3358,7 @@ describe('diffSnapshots', () => {
       function plainEmailOf(type: string): Snapshot {
         return snapshot(
           table(1, 'users', [column(1, 'email', { type })], {
-            portable: { columns: [portable('email')] }
+            portable: { columns: [portable('email')], constraints: [] }
           })
         );
       }
@@ -3473,7 +3474,9 @@ describe('diffSnapshots', () => {
         return snapshot(
           table(1, 'users', [column(1, 'c', { [field]: printed })], {
             portable: {
-              columns: form === null ? [] : [portable('c', { [field]: form.text, uses: form.uses })]
+              columns:
+                form === null ? [] : [portable('c', { [field]: form.text, uses: form.uses })],
+              constraints: []
             }
           })
         );
@@ -3665,7 +3668,7 @@ describe('diffSnapshots', () => {
       const withForms = (form: Partial<PortableColumn>) =>
         snapshot(
           table(1, 'users', [column(1, 'c', { default: '1' })], {
-            portable: { columns: [portable('c', form)] }
+            portable: { columns: [portable('c', form)], constraints: [] }
           })
         );
       const before = withForms({ default: 'a', uses: ['relation app'], generated: 'g' });
@@ -4002,6 +4005,165 @@ describe('diffSnapshots', () => {
           expect(
             fieldsOf(diffSnapshots(key(''), key(' NOT ENFORCED NOT VALID', off), apart))
           ).toEqual([['enforced']]);
+        });
+      });
+
+      describe('the portable form of a constraint', () => {
+        // The table `users` with the constraint given (named `c`) and its portable form, if any:
+        // the definition printed under the portable path and the objects it uses
+        function withForm(
+          one: SnapshotConstraint,
+          form: Pick<PortableConstraint, 'definition' | 'uses'> | null
+        ): Snapshot {
+          return snapshot(
+            table(1, 'users', [column(1, 'id')], {
+              constraints: [one],
+              portable: {
+                columns: [],
+                constraints: form === null ? [] : [{ name: one.name, ...form }]
+              }
+            })
+          );
+        }
+
+        // A check on citext printed with the schema the extension sits in, and its portable form
+        const checkIn = (schema: string, rest: Partial<SnapshotConstraint> = {}) =>
+          check(7, 'c', '{A}', {
+            definition: `CHECK ((code OPERATOR(${schema}.<>) ''::${schema}.citext))`,
+            ...rest
+          });
+        const portableCheck = { definition: "CHECK ((code <> ''::citext))", uses: [] };
+
+        // A foreign key printed with the schema of the table it points at
+        const keyTo = (schema: string, rest: Partial<SnapshotConstraint> = {}) => ({
+          ...foreignKey(7, 'c', [1]),
+          definition: `FOREIGN KEY (a) REFERENCES ${schema}.teams(id)`,
+          ...rest
+        });
+
+        test('gives no change for a check that differs only in the schema of an extension', () => {
+          const before = withForm(checkIn('extensions'), portableCheck);
+          const after = withForm(checkIn('public'), portableCheck);
+
+          expect(diffSnapshots(before, after, apart)).toEqual([]);
+        });
+
+        test('tells a check whose objects are the same names in other schemas', () => {
+          const earlier = checkIn('extensions', { definition: 'CHECK ((norm(code) <> 1))' });
+          const later = checkIn('public', { definition: 'CHECK ((norm(code) <> 1))' });
+          const before = withForm(earlier, {
+            definition: 'CHECK ((norm(code) <> 1))',
+            uses: ['function extensions.norm(text)']
+          });
+          const after = withForm(later, {
+            definition: 'CHECK ((norm(code) <> 1))',
+            uses: ['function public.norm(text)']
+          });
+
+          // Printed alike too, the objects it uses alone tell
+          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+        });
+
+        test('tells a check whose portable text is another', () => {
+          const before = withForm(checkIn('extensions'), portableCheck);
+          const after = withForm(checkIn('public'), {
+            definition: "CHECK ((code = ''::citext))",
+            uses: []
+          });
+
+          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+        });
+
+        test('tells a foreign key that points into another schema, however it prints', () => {
+          const form = (schema: string) => ({
+            definition: 'FOREIGN KEY (a) REFERENCES teams(id)',
+            uses: [`relation ${schema}`]
+          });
+          const before = withForm(keyTo('app'), form('app'));
+          const after = withForm(keyTo('public'), form('public'));
+
+          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+        });
+
+        test('gives no change for a foreign key into the same schema, printed alike', () => {
+          const form = {
+            definition: 'FOREIGN KEY (a) REFERENCES teams(id)',
+            uses: ['relation app']
+          };
+
+          expect(
+            diffSnapshots(withForm(keyTo('app'), form), withForm(keyTo('app'), form), apart)
+          ).toEqual([]);
+        });
+
+        test('tells a foreign key whose portable text is another', () => {
+          const before = withForm(keyTo('app'), {
+            definition: 'FOREIGN KEY (a) REFERENCES teams(id)',
+            uses: ['relation app']
+          });
+          const after = withForm(
+            keyTo('app', { definition: 'FOREIGN KEY (a) REFERENCES t2(id)' }),
+            {
+              definition: 'FOREIGN KEY (a) REFERENCES t2(id)',
+              uses: ['relation app']
+            }
+          );
+
+          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+        });
+
+        test('tells NOT VALID on one side only as validated, never as the definition', () => {
+          const before = withForm(checkIn('extensions'), portableCheck);
+          const after = withForm(
+            checkIn('public', {
+              definition: `CHECK ((code OPERATOR(public.<>) ''::public.citext)) NOT VALID`,
+              validated: false
+            }),
+            { ...portableCheck, definition: `${portableCheck.definition} NOT VALID` }
+          );
+
+          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['validated']]);
+        });
+
+        test('compares as printed where a side has no entry for the constraint', () => {
+          const bare = withForm(checkIn('public'), null);
+
+          expect(
+            fieldsOf(diffSnapshots(withForm(checkIn('extensions'), portableCheck), bare, apart))
+          ).toEqual([['definition']]);
+          expect(
+            fieldsOf(diffSnapshots(bare, withForm(checkIn('extensions'), portableCheck), apart))
+          ).toEqual([['definition']]);
+          expect(diffSnapshots(bare, withForm(checkIn('public'), portableCheck), apart)).toEqual(
+            []
+          );
+        });
+
+        test('carries the printed definition in the change, never the portable text', () => {
+          const earlier = checkIn('extensions');
+          const later = checkIn('public', { definition: 'CHECK ((code > 0))' });
+          const before = withForm(earlier, portableCheck);
+          const after = withForm(later, { definition: 'CHECK ((code > 0))', uses: [] });
+
+          expect(diffSnapshots(before, after, apart)).toEqual([
+            {
+              type: 'constraint-changed',
+              table: users,
+              before: earlier,
+              after: later,
+              fields: ['definition']
+            }
+          ]);
+        });
+
+        test('reads no portable form within one database', () => {
+          // One oid, one stored form, other objects used: nothing a database stores has moved
+          const earlier = checkIn('extensions');
+          const later = checkIn('public');
+          const before = withForm(earlier, { ...portableCheck, uses: ['function a.f(text)'] });
+          const after = withForm(later, { ...portableCheck, uses: ['function b.f(text)'] });
+
+          expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
         });
       });
 

@@ -1,12 +1,26 @@
-// The forms of each column a comparison across two databases reads, read under a path that names
-// the schemas of extensions (`readPortableColumns`)
+// The forms of each column and each constraint a comparison across two databases reads, read under
+// a path that names the schemas of extensions (`readPortableForms`)
 
 import type { Client } from 'pg';
 
-import { PORTABLE_COLUMNS, PORTABLE_PATH, type PortableColumnRow } from './catalog.ts';
+import {
+  PORTABLE_COLUMNS,
+  PORTABLE_CONSTRAINTS,
+  PORTABLE_PATH,
+  type PortableColumnRow,
+  type PortableConstraintRow
+} from './catalog.ts';
 import { PINNED_SEARCH_PATH } from './constants.ts';
 import { byBytes } from './order.ts';
-import type { ExtensionType, PortableColumn } from './types.ts';
+import type { ExtensionType, PortableColumn, PortableConstraint } from './types.ts';
+
+/** The portable forms of the columns and of the constraints, each by its table's `oid`. */
+export interface PortableByTable {
+  /** Every covered table's column forms, in `attnum` order. */
+  columns: Map<number, PortableColumn[]>;
+  /** Every covered table's constraint forms, in the order of `SnapshotTable.constraints`. */
+  constraints: Map<number, PortableConstraint[]>;
+}
 
 // The extension that made a portable row's type, with the type without its schema; the query sets
 // both or neither, so one without the other is a bug
@@ -18,48 +32,72 @@ function extensionTypeOf(row: PortableColumnRow): ExtensionType | null {
   return { extension: row.type_extension, type: row.type_without_schema };
 }
 
-// A portable row as the snapshot holds it: its `uses` sorted in byte order, never the server's
-// collation, and without duplicates
-function portableOf(row: PortableColumnRow): PortableColumn {
+// The names a portable row depends on, in byte order, never the server's collation, and without
+// duplicates (two dependencies named alike)
+function usesSorted(uses: string[]): string[] {
+  return [...new Set(uses)].sort(byBytes);
+}
+
+// A portable column row as the snapshot holds it
+function portableColumnOf(row: PortableColumnRow): PortableColumn {
   return {
     name: row.name,
     extensionType: extensionTypeOf(row),
     default: row.default,
     generated: row.generated,
-    uses: [...new Set(row.uses)].sort(byBytes)
+    uses: usesSorted(row.uses)
   };
 }
 
+// A portable constraint row as the snapshot holds it
+function portableConstraintOf(row: PortableConstraintRow): PortableConstraint {
+  return { name: row.name, definition: row.definition, uses: usesSorted(row.uses) };
+}
+
+// The rows grouped by their table's oid, each group in the order the query gave
+function groupByTable<Row extends { table_oid: number }, Form>(
+  rows: Row[],
+  formOf: (row: Row) => Form
+): Map<number, Form[]> {
+  const byTable = new Map<number, Form[]>();
+  for (const row of rows) {
+    const oid = Number(row.table_oid);
+    const group = byTable.get(oid) ?? [];
+    group.push(formOf(row));
+    byTable.set(oid, group);
+  }
+  return byTable;
+}
+
 /**
- * Reads the portable forms of every covered column, grouped by table `oid`, in `attnum` order. The
- * `search_path` is set to the portable path ({@link PORTABLE_PATH}: `pg_catalog`, the schemas
- * given, the schemas of the database's extensions, `pg_temp`) for the one query, and put back to
- * the pinned one ({@link PINNED_SEARCH_PATH}) after it, so what follows prints as the rest of the
- * read does (as of 2026-12-09).
+ * Reads the portable forms of every covered column and constraint, grouped by table `oid`, the
+ * columns in `attnum` order and the constraints in the order of `CONSTRAINTS`. The `search_path`
+ * is set to the portable path ({@link PORTABLE_PATH}: `pg_catalog`, the schemas given, the schemas
+ * of the database's extensions, `pg_temp`) for the two queries, and put back to the pinned one
+ * ({@link PINNED_SEARCH_PATH}) after them, so what follows prints as the rest of the read does (as
+ * of 2026-12-09).
  *
  * @param client - An open connection inside the snapshot's transaction, its `search_path` pinned
  * to {@link PINNED_SEARCH_PATH}.
  * @param schemas - The schemas to read, the same list the other queries of the read are given.
- * @returns The columns' portable forms by their table's `oid`.
+ * @returns The columns' and the constraints' portable forms by their table's `oid`.
  * @throws {Error} When a row has its extension or its type name alone.
  * @throws {unknown} What `pg` throws when a query fails.
  */
-export async function readPortableColumns(
+export async function readPortableForms(
   client: Client,
   schemas: readonly string[]
-): Promise<Map<number, PortableColumn[]>> {
-  // The portable path, then the columns read under it, then the pinned path back
+): Promise<PortableByTable> {
+  // 1. The portable path, then the columns and the constraints read under it, then the pinned
+  // path back
   await client.query(PORTABLE_PATH, [schemas]);
-  const rows = await client.query<PortableColumnRow>(PORTABLE_COLUMNS, [schemas]);
+  const columns = await client.query<PortableColumnRow>(PORTABLE_COLUMNS, [schemas]);
+  const constraints = await client.query<PortableConstraintRow>(PORTABLE_CONSTRAINTS, [schemas]);
   await client.query(`SET LOCAL search_path = ${PINNED_SEARCH_PATH}`);
 
-  // The rows grouped by their table's oid, in the order the query gave
-  const byTable = new Map<number, PortableColumn[]>();
-  for (const row of rows.rows) {
-    const oid = Number(row.table_oid);
-    const group = byTable.get(oid) ?? [];
-    group.push(portableOf(row));
-    byTable.set(oid, group);
-  }
-  return byTable;
+  // 2. Each kind of row grouped by its table
+  return {
+    columns: groupByTable(columns.rows, portableColumnOf),
+    constraints: groupByTable(constraints.rows, portableConstraintOf)
+  };
 }

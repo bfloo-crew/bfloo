@@ -68,7 +68,7 @@ const USERS: SnapshotTable = {
   indexes: [],
   clonedConstraints: [],
   clonedIndexes: [],
-  portable: { columns: [] }
+  portable: { columns: [], constraints: [] }
 };
 
 // A table a snapshot leaves out, told apart from another by its name

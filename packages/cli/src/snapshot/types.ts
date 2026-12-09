@@ -347,12 +347,43 @@ export interface PortableColumn {
 }
 
 /**
+ * One constraint's forms for a comparison across two databases, read with the schemas of
+ * extensions on the `search_path` (`PORTABLE_CONSTRAINTS`): never shown to a person and never in
+ * the JSON record (as of 2026-12-10).
+ */
+export interface PortableConstraint {
+  /** The constraint's name, which ties this entry to its `SnapshotConstraint`. */
+  name: string;
+  /**
+   * `pg_get_constraintdef` printed under the portable path, so an extension's objects and the
+   * objects of the schemas compared come without their schema.
+   */
+  definition: string;
+  /**
+   * The objects the constraint depends on, each named as `PortableColumn.uses` names them, in byte
+   * order and without duplicates: a check's functions, operators and types; a foreign key's
+   * equality operator and the index of the key it references (a whole relation, named by its
+   * schema alone, `relation public`, or by the extension and the table when the index belongs to a
+   * table an extension owns, `extension postgis relation spatial_ref_sys`); for a primary key, a
+   * unique or an exclusion constraint, the operator classes and a person's collation of the index
+   * that backs it (its link to a partitioned parent's index is no use of an object); and a
+   * constraint's operators from `conexclop`: an exclusion's, and, on PostgreSQL 18, those of a
+   * key `WITHOUT OVERLAPS`. The printed text alone would pass a person's own object moved to
+   * another schema; this tells it apart. The constraint's own table and its columns are left out.
+   */
+  uses: string[];
+}
+
+/**
  * What a comparison across two databases reads beside the printed forms, as an extension may sit
- * in another schema in each (as of 2026-12-09): today the columns' (`PortableColumn`).
+ * in another schema in each (as of 2026-12-09): the columns' (`PortableColumn`) and the
+ * constraints' (`PortableConstraint`).
  */
 export interface PortableForms {
   /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */
   columns: PortableColumn[];
+  /** One entry for each constraint of the table, in the order `constraints` holds them. */
+  constraints: PortableConstraint[];
 }
 
 /** One table of a snapshot. */

@@ -32,7 +32,7 @@ import { constraintOf } from './constraints.ts';
 import { enumsOf } from './enums.ts';
 import { indexOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
-import { readPortableColumns } from './portable.ts';
+import { readPortableForms } from './portable.ts';
 import { referencesOf } from './references.ts';
 import type {
   GeneratedKind,
@@ -126,13 +126,14 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * leaves out (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). It also records
  * the schemas the database has (`readSchemasIn`) in `schemas`, whichever it was given, and the
  * references from the kept tables' objects onto objects in schemas not given (`REFERENCES`) in
- * `references` (as of 2026-11-28), and, for each column, the forms a comparison across two
- * databases reads (`portable`, `PORTABLE_COLUMNS`, read under a path that names the schemas of the
- * database's extensions, then the pinned one again, as of 2026-12-09). Nine queries however many
- * tables there are, the columns, constraints, indexes and clones put with their tables here by
- * `oid`. It writes nothing, and it requires a read-only transaction that sees one moment ({@link
- * readOnly}: repeatable read): it asks the server first, in one query, and reads nothing from a
- * session that could change data or would read each query at a different moment. It pins
+ * `references` (as of 2026-11-28), and, for each column and each constraint, the forms a comparison
+ * across two databases reads (`portable`, `PORTABLE_COLUMNS` and `PORTABLE_CONSTRAINTS`, read under
+ * a path that names the schemas of the database's extensions, then the pinned one again, as of
+ * 2026-12-09). Ten queries however many tables there are, the columns, constraints, indexes and
+ * clones put with their tables here by `oid`. It writes nothing, and it requires a read-only
+ * transaction that sees one moment ({@link readOnly}: repeatable read): it asks the server first,
+ * in one query, and reads nothing from a session that could change data or would read each query
+ * at a different moment. It pins
  * `search_path` to `pg_catalog, pg_temp` for the transaction, so a type or a default outside
  * `pg_catalog` is written with its schema whatever the session had, and no temporary table of the
  * session stands in for a catalog; and each setting of `PRINT_SETTINGS` (time zone, date style and
@@ -160,8 +161,8 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * that wants them all names them (`readSchemasIn`).
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
  * @throws {Error} When the transaction can change data or reads each query at its own moment, or
- * there is none, or when a table's portable forms do not match its columns, or a portable row has
- * its extension or its type name alone: a bug.
+ * there is none, or when a table's portable forms do not match its columns or its constraints, or
+ * a portable row has its extension or its type name alone: a bug.
  * @throws {unknown} What `pg` throws when a query fails.
  */
 export async function readSnapshotIn(
@@ -223,9 +224,9 @@ export async function readSnapshotIn(
     OWN_SCHEMAS.prefix
   ]);
 
-  // 8. The portable forms of the columns, read under a path that names the extensions' schemas
-  // and put back to the pinned one
-  const portableByTable = await readPortableColumns(client, given);
+  // 8. The portable forms of the columns and the constraints, read under a path that names the
+  // extensions' schemas and put back to the pinned one
+  const portable = await readPortableForms(client, given);
 
   // 9. The columns, the constraints, the indexes and the clones grouped by their table's oid,
   // already in attnum order and in name order
@@ -272,10 +273,17 @@ export async function readSnapshotIn(
     }
     const oid = Number(row.oid);
     const columnsOfTable = byTable.get(oid) ?? [];
-    const portableOfTable = portableByTable.get(oid) ?? [];
-    if (portableOfTable.length !== columnsOfTable.length) {
+    const constraintsOfTable = constraintsByTable.get(oid) ?? [];
+    const portableColumns = portable.columns.get(oid) ?? [];
+    const portableConstraints = portable.constraints.get(oid) ?? [];
+    if (portableColumns.length !== columnsOfTable.length) {
       throw new Error(
-        `The table '${row.name}' has ${columnsOfTable.length} columns and ${portableOfTable.length} portable forms.`
+        `The table '${row.name}' has ${columnsOfTable.length} columns and ${portableColumns.length} portable forms.`
+      );
+    }
+    if (portableConstraints.length !== constraintsOfTable.length) {
+      throw new Error(
+        `The table '${row.name}' has ${constraintsOfTable.length} constraints and ${portableConstraints.length} portable forms.`
       );
     }
     kept.push({
@@ -286,11 +294,11 @@ export async function readSnapshotIn(
       partitionOf: parentOf(row),
       partitionKey: row.partition_key,
       columns: columnsOfTable,
-      constraints: constraintsByTable.get(oid) ?? [],
+      constraints: constraintsOfTable,
       indexes: indexesByTable.get(oid) ?? [],
       clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
       clonedIndexes: clonedIndexesByTable.get(oid) ?? [],
-      portable: { columns: portableOfTable }
+      portable: { columns: portableColumns, constraints: portableConstraints }
     });
   }
 

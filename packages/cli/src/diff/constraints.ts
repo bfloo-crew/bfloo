@@ -2,10 +2,25 @@
 // renamed, made again as the same rule, or kept with other fields
 
 import { byBytes } from '../snapshot/order.ts';
-import type { SnapshotConstraint } from '../snapshot/types.ts';
+import type { PortableConstraint, SnapshotConstraint } from '../snapshot/types.ts';
 import { withoutStateWords } from './definitions.ts';
 import { sameNumbers, sameNumberSet } from './numbers.ts';
+import { type PortableDefinition, sameDefinitionAcrossDatabases } from './portable.ts';
 import type { Change, ConstraintField, TableName } from './types.ts';
+
+// The portable forms of one constraint on each side of a comparison across two databases, matched
+// by the constraint's name; undefined where a snapshot has none for it (a fixture's)
+interface PortableSides {
+  before: PortableConstraint | undefined;
+  after: PortableConstraint | undefined;
+}
+
+// A constraint's portable form as a portable definition, its text without the state words as the
+// printed one is; undefined where the constraint has none
+function portableOf(form: PortableConstraint | undefined): PortableDefinition | undefined {
+  if (form === undefined) return undefined;
+  return { text: withoutStateWords(form.definition), uses: form.uses };
+}
 
 // A change with the name it sorts at: the constraint's later name, or its earlier one if removed
 interface Placed {
@@ -43,24 +58,35 @@ function referenceFieldsChanged(
 
 // The fields of a constraint that differ between its two snapshots; empty when none does. Within
 // one database they are told by what PostgreSQL stores, so a definition reprinted because a column
-// it uses was renamed is no change; across two, by the printed definition without its state words
-// and the flags
+// it uses was renamed is no change; across two, by the printed definition or its portable form
+// (both without their state words), which tells an extension's schema from a change only together
+// with the objects the definition uses (`sameDefinitionAcrossDatabases`, as of 2026-12-10), and by
+// the flags. `portable` is read only across two databases
 function fieldsChanged(
   before: SnapshotConstraint,
   after: SnapshotConstraint,
-  sameDatabase: boolean
+  sameDatabase: boolean,
+  portable: PortableSides
 ): ConstraintField[] {
   const fields: ConstraintField[] = [];
 
   // The covered columns, the reference and a check's expression are compared as stored in one
-  // database, and by the printed definition without its state words across two
+  // database, and by the definition without its state words across two
   if (sameDatabase) {
     if (!sameNumbers(before.columns, after.columns)) fields.push('columns');
     fields.push(...referenceFieldsChanged(before, after));
     if (before.checkStored !== after.checkStored) fields.push('check');
-  } else if (withoutStateWords(before.definition) !== withoutStateWords(after.definition)) {
-    // The state words are taken off by `withoutStateWords`: `validated` and `enforced` tell the
-    // state (below)
+  } else if (
+    !sameDefinitionAcrossDatabases(
+      {
+        before: withoutStateWords(before.definition),
+        after: withoutStateWords(after.definition)
+      },
+      { before: portableOf(portable.before), after: portableOf(portable.after) }
+    )
+  ) {
+    // The state words are taken off by `withoutStateWords`, from the printed and the portable
+    // text alike: `validated` and `enforced` tell the state (below)
     fields.push('definition');
   }
 
@@ -160,7 +186,8 @@ function madeAgain(
   if (sameMadeAgain(before, after)) {
     return byType ? null : { type: 'constraint-made-again', table, before, after };
   }
-  const fields = fieldsChanged(before, after, true);
+  // The fields as one database tells them, by what PostgreSQL stores: no portable forms are read
+  const fields = fieldsChanged(before, after, true, { before: undefined, after: undefined });
   // Whether PostgreSQL probably re-wrote this check for its column's new type: its stored form is
   // the only difference, NO INHERIT included, which `fields` does not list
   const isRetyped =
@@ -218,8 +245,9 @@ function pairUnderTwoNames(
  * @param sameDatabase - Whether both snapshots were read from one database: constraints are then
  * matched by oid, so a renamed one (one oid, another name: `constraint-renamed`) is told from one
  * dropped and added again, and compared as PostgreSQL stores them; otherwise matched by name, none
- * is renamed, and they are compared as printed, without the state words that end a definition
- * (`withoutStateWords`: `validated` and `enforced` tell the state).
+ * is renamed, and they are compared as printed, or by their portable forms (`portable`), without
+ * the state words that end a definition (`withoutStateWords`: `validated` and `enforced` tell the
+ * state).
  * In one database, a removal and an addition of the same name and kind are one constraint made
  * again with a new oid (a drop and an add does, and so does ALTER COLUMN ... TYPE): if it is the
  * same rule (equal flags and NO INHERIT; a foreign key by its stored columns and reference, a check
@@ -236,6 +264,11 @@ function pairUnderTwoNames(
  * and an addition.
  * @param retyped - The columns of kept tables whose stored type, modifier or collation changed
  * between the snapshots, as their attnums by the oid of their table; empty across two databases.
+ * @param portable - The portable forms of the table's constraints in each snapshot
+ * (`SnapshotTable.portable`), matched to the constraints by name; read only across two databases,
+ * where a constraint is the same when its definition, printed or as the portable text, is the same
+ * and it uses the same objects (`PortableConstraint`). A constraint with no entry on a side is
+ * compared as printed. A change carries the printed definition, never the portable forms.
  * @returns The changes; none for identical constraints.
  */
 export function diffConstraints(
@@ -244,12 +277,16 @@ export function diffConstraints(
   before: SnapshotConstraint[],
   after: SnapshotConstraint[],
   sameDatabase: boolean,
-  retyped: Map<number, Set<number>>
+  retyped: Map<number, Set<number>>,
+  portable: { before: PortableConstraint[]; after: PortableConstraint[] }
 ): Change[] {
-  // 1. The earlier constraints by the key that identifies one across the two snapshots
+  // 1. The earlier constraints by the key that identifies one across the two snapshots, and each
+  // side's portable forms by the constraint's name
   const keyOf = (constraint: SnapshotConstraint) =>
     sameDatabase ? constraint.oid : constraint.name;
   const earlier = new Map(before.map((constraint) => [keyOf(constraint), constraint]));
+  const portableBefore = new Map(portable.before.map((form) => [form.name, form]));
+  const portableAfter = new Map(portable.after.map((form) => [form.name, form]));
 
   // 2. Each later constraint: added, or matched with its earlier self and renamed or changed
   const placed: Placed[] = [];
@@ -276,7 +313,10 @@ export function diffConstraints(
       placed.push({ name, change: renamed });
     }
     // Same constraint, other fields: one change listing them
-    const fields = fieldsChanged(old, constraint, sameDatabase);
+    const fields = fieldsChanged(old, constraint, sameDatabase, {
+      before: portableBefore.get(old.name),
+      after: portableAfter.get(constraint.name)
+    });
     if (fields.length > 0) {
       const changed: Change = {
         type: 'constraint-changed',
