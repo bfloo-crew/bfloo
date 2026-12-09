@@ -10,6 +10,7 @@ function column(name: string, type: string): SnapshotColumn {
     attnum: 1,
     name,
     type,
+    extensionType: null,
     notNull: false,
     notNullValidated: true,
     default: null,

@@ -826,14 +826,18 @@ this list: a change that adds, moves or removes a file updates it.
   generated column holds its value (`generatedKind`, stored or virtual, with the expression read
   for both), whether a column's NOT NULL is validated (`notNullValidated`, from the NOT NULL row
   PostgreSQL 18 keeps in `pg_constraint`, which is never a constraint of the snapshot) and whether
-  a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18)),
+  a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18);
+  and, since 2026-12-09, the extension that made a column's type, with the type without its schema
+  (`extensionType`), which the comparison across two databases uses),
   `catalog.ts` (the eight set-based queries over the catalogs, and the rows they answer with: six
   read the schemas they are given, as one parameter of exact names, the seventh reads the schemas
   the database has, and the eighth, `REFERENCES`, reads the references from the objects of the
   given schemas onto objects in schemas not given: PostgreSQL's dependency records of kinds `n`
   and `a`, a foreign key's two records as one reference with its target columns from `confkey`, a
   column's type followed through arrays and compared schemas' domains, and the parents of a
-  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28),
+  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28; `COLUMNS` also names
+  the extension that made a column's type, from its dependency record of kind `e`, or that of the
+  type an array or a multirange is made over, of kind `i`, as of 2026-12-09),
   `references.ts` (the references query's rows made into the snapshot's `references`, for the kept
   tables, sorted in byte order), `added-references.ts` (which of a head's references its base
   lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
@@ -927,7 +931,8 @@ this list: a change that adds, moves or removes a file updates it.
   and, for a change, the fields that differ),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
-  its stored form in one database and by its printed text across two; a generation kind and a
+  its stored form in one database and by its printed text across two, a type an extension made by
+  the extension and the type without its schema (as of 2026-12-09); a generation kind and a
   NOT NULL are plain values, and the NOT NULL's validity is compared only while the column stays
   NOT NULL, a NOT NULL added NOT VALID being the change's own fact, `notNullNotValid`, as of
   2026-11-25; a change whose later column is generated also carries `generation`, its kind,

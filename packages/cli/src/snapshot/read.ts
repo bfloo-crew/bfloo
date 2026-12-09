@@ -34,6 +34,7 @@ import { indexOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
 import { referencesOf } from './references.ts';
 import type {
+  ExtensionType,
   GeneratedKind,
   IdentityKind,
   Snapshot,
@@ -56,12 +57,23 @@ function generatedKindOf(word: string | null): GeneratedKind | null {
   return word === 'stored' || word === 'virtual' ? word : null;
 }
 
+// The extension that made a column row's type, with the type without its schema; the query sets
+// both or neither, so one without the other is a bug
+function extensionTypeOf(row: ColumnRow): ExtensionType | null {
+  if (row.type_extension === null && row.type_without_schema === null) return null;
+  if (row.type_extension === null || row.type_without_schema === null) {
+    throw new Error(`The type of column '${row.name}' has its extension or its name alone.`);
+  }
+  return { extension: row.type_extension, type: row.type_without_schema };
+}
+
 // A column row as the snapshot holds it, its number converted explicitly as pg may type it
 function columnOf(row: ColumnRow): SnapshotColumn {
   return {
     attnum: Number(row.attnum),
     name: row.name,
     type: row.type,
+    extensionType: extensionTypeOf(row),
     notNull: row.not_null,
     notNullValidated: row.not_null_validated,
     default: row.default,

@@ -134,16 +134,19 @@ function urlOf(connection: DatabaseConnection, login?: { user: string; password:
 
 // A deploy to production: a repository whose `main~1` holds the base files (the deployed commit)
 // and `main` the head files laid over them, the throwaway database, and the target, which holds
-// what the base's migrations make because the migrator ran them on it
-async function deploy(base: Files, head: Files, config = CONFIG) {
+// what the base's migrations make because the migrator ran them on it, after the SQL a platform
+// ran on it first (`platform`), when one is given
+async function deploy(base: Files, head: Files, config = CONFIG, platform = '') {
   // 1. The repository, the config committed with the base
   const repo = createRepo();
   commitFiles(repo, { 'bfloo/config.yaml': config, ...base });
   commitFiles(repo, head);
 
-  // 2. The two databases, and the base's migrations run on the target as the team's tool would
+  // 2. The two databases, what the platform made on the target, and the base's migrations run on
+  // the target as the team's tool would
   const throwaway = await freshDatabase();
   const target = await freshDatabase();
+  if (platform !== '') await target.sql.query(platform);
   const folder = tempFolder();
   writeFiles(folder, base);
   const ran = await runProcess([process.execPath, MIGRATOR], {
@@ -1717,6 +1720,58 @@ describePostgres(
 
         expect(outcome.exitCode).toBe(2);
         expect(outcome.stderr).toStartWith('✗ bfloo gate has no option --engine-version\n');
+      });
+    });
+
+    describe('bfloo gate, an extension the platform keeps in a schema of its own', () => {
+      // A deploy whose base turns `citext` on and uses its types, on a target where the platform
+      // installed `citext` in `extensions` first and put that schema on the database's
+      // search_path, as Supabase does: the migration's CREATE EXTENSION does nothing there, and
+      // installs it in `public` in the replay
+      async function citextDeploy() {
+        return await deploy(
+          {
+            'migrations/001.sql': `CREATE EXTENSION IF NOT EXISTS citext;
+            CREATE TABLE users (id integer PRIMARY KEY, email citext NOT NULL, tags citext[]);`
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+          CONFIG,
+          `CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
+          DO $$ BEGIN EXECUTE format(
+            'ALTER DATABASE %I SET search_path = "$user", public, extensions', current_database()
+          ); END $$;`
+        );
+      }
+
+      test('passes when the type of a column sits in another schema on the target', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        const where = await target.sql.query(`SELECT n.nspname FROM pg_extension e
+          JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'citext'`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(where.rows).toEqual([{ nspname: 'extensions' }]);
+        expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+        expect(outcome.stdout).toContain('✓ no drift');
+      });
+
+      test('still blocks a column whose type the target changed', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER TABLE users ALTER COLUMN email TYPE text');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'users' },
+            column: { name: 'email' },
+            fields: { type: { before: 'public.citext', after: 'text' } },
+            not_null: true
+          }
+        ]);
       });
     });
   },

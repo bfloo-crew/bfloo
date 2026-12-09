@@ -16,9 +16,25 @@ export type IdentityKind = 'always' | 'by default';
 export type GeneratedKind = 'stored' | 'virtual';
 
 /**
+ * A type an extension made, as a column of a snapshot names it: what a comparison across two
+ * databases uses, as the extension may sit in another schema in each.
+ */
+export interface ExtensionType {
+  /** The extension's name (`citext`, `vector`). */
+  extension: string;
+  /**
+   * The type as `format_type` prints it, without the schema the extension sits in: `citext` for
+   * `extensions.citext`, `citext[]` for `public.citext[]`, `vector(3)` for `extensions.vector(3)`.
+   * A type in `pg_catalog` is printed without one already.
+   */
+  type: string;
+}
+
+/**
  * One column of a table, as PostgreSQL holds it. The printed fields (`type`, `default`,
- * `generated`, `collation`) are what a person is shown; the stored ones (`typeOid` and the fields
- * after it) are what a comparison within one database uses, as the printed text follows the
+ * `generated`, `collation`) are what a person is shown; `extensionType` is what a comparison
+ * across two databases uses for a type an extension made; the stored ones (`typeOid` and the
+ * fields after it) are what a comparison within one database uses, as the printed text follows the
  * renaming of other objects.
  */
 export interface SnapshotColumn {
@@ -35,6 +51,12 @@ export interface SnapshotColumn {
    * `format_type` does so.
    */
   type: string;
+  /**
+   * The extension that made the type, and the type without its schema, for a type an extension
+   * made, or an array or a multirange of one (`citext[]`); `null` for any other, a domain over an
+   * extension's type included, as a person made the domain.
+   */
+  extensionType: ExtensionType | null;
   /**
    * Whether the column refuses null (`attnotnull`). PostgreSQL 18 sets it for a NOT NULL added
    * NOT VALID too: `notNullValidated` tells those apart (as of 2026-11-25).

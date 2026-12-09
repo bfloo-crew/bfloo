@@ -27,15 +27,35 @@ function sameDefaultAcrossDatabases(before: string | null, after: string | null)
   );
 }
 
+// Whether two columns' types, printed by two databases, are the same type. A type an extension
+// made prints the schema the extension sits in, which may differ between the two
+// (`extensions.citext` and `public.citext`), so two such types are the same when one extension
+// made both and they print alike without it. A type a person made keeps its schema, and is never
+// the same as an extension's, even printed alike
+function sameTypeAcrossDatabases(before: SnapshotColumn, after: SnapshotColumn): boolean {
+  // 1. Two types no extension made: the same when printed alike
+  if (before.extensionType === null && after.extensionType === null) {
+    return before.type === after.type;
+  }
+  // 2. An extension's type against a person's: never the same
+  if (before.extensionType === null || after.extensionType === null) return false;
+  // 3. Two extensions' types: the same extension, and printed alike without the schema
+  return (
+    before.extensionType.extension === after.extensionType.extension &&
+    before.extensionType.type === after.extensionType.type
+  );
+}
+
 // The fields of a column that differ between its two snapshots; empty when none does. Whether it is
 // NOT NULL, and how a generated one is held (stored or virtual), are plain values; the validity of
 // its NOT NULL is compared only while it stays NOT NULL. Within one database a type and a
 // collation differ by what PostgreSQL stores, and a default and a generation expression by both
 // what it stores and the printed text, as the printed text alone changes when another object is
-// renamed and the stored form alone when a type is cast again; across two, by the printed text.
-// The change carries the printed text either way, which is what a person is shown. A column moved
-// from an enum type to the same type made again (`madeAgain`) has not changed its type, nor has
-// one moved from its array type to the later's
+// renamed and the stored form alone when a type is cast again; across two, by the printed text,
+// except that a type an extension made is compared by the extension and the type without its
+// schema (`sameTypeAcrossDatabases`). The change carries the printed text either way, which is
+// what a person is shown. A column moved from an enum type to the same type made again
+// (`madeAgain`) has not changed its type, nor has one moved from its array type to the later's
 function fieldsChanged(
   before: SnapshotColumn,
   after: SnapshotColumn,
@@ -49,7 +69,7 @@ function fieldsChanged(
     before.typeOid !== after.typeOid && madeAgain.get(before.typeOid) !== after.typeOid;
   const typeDiffers = sameDatabase
     ? typeMoved || before.typeModifier !== after.typeModifier
-    : before.type !== after.type;
+    : !sameTypeAcrossDatabases(before, after);
   if (typeDiffers) fields.type = { before: before.type, after: after.type };
   if (before.notNull !== after.notNull) {
     fields.notNull = { before: before.notNull, after: after.notNull };
@@ -98,7 +118,8 @@ function fieldsChanged(
  * default, generation expression and collation compared as PostgreSQL stores them (a default and
  * an expression also have to print differently); otherwise matched by name, none is renamed, and
  * those four are compared as printed, except that two defaults which each only call `nextval` on
- * a sequence count as one, whatever the sequences are named.
+ * a sequence count as one, whatever the sequences are named, and two types one extension made
+ * count as one when they print alike without their schemas (`SnapshotColumn.extensionType`).
  * @param madeAgain - The enum types made again under their name (`pairMadeAgain`), by the earlier
  * type's oid, and its array type's, to the later's; a column moved along one of these pairs has
  * not changed its type. Empty across two databases.

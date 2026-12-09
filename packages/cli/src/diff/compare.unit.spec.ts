@@ -36,6 +36,7 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
     attnum,
     name,
     type: 'integer',
+    extensionType: null,
     notNull: false,
     notNullValidated: true,
     default: null,
@@ -3329,6 +3330,98 @@ describe('diffSnapshots', () => {
           notNull: false
         }
       ]);
+    });
+
+    describe('a type an extension made', () => {
+      // The table `users` with one column, `email`, of a type an extension made, printed in the
+      // schema the extension sits in
+      function emailOf(schema: string, type: string, extension = 'citext'): Snapshot {
+        const extensionType = { extension, type };
+        return snapshot(
+          table(1, 'users', [column(1, 'email', { type: `${schema}.${type}`, extensionType })])
+        );
+      }
+
+      // The change of `email`'s type, as printed by each database
+      function retyped(before: string, after: string): Change[] {
+        return [
+          {
+            type: 'column-changed',
+            table: users,
+            column: { name: 'email' },
+            fields: { type: { before, after } },
+            notNull: false
+          }
+        ];
+      }
+
+      test('tells no change for the type in another schema, as one extension made both', () => {
+        const before = emailOf('extensions', 'citext');
+        const after = emailOf('public', 'citext');
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells no change for an array of the type in another schema', () => {
+        const before = emailOf('extensions', 'citext[]');
+        const after = emailOf('"Ext Schema"', 'citext[]');
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells the type against one no extension made, printed as each database prints it', () => {
+        const before = emailOf('extensions', 'citext');
+        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'text' })]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual(retyped('extensions.citext', 'text'));
+      });
+
+      test('tells the type against a type a person made that prints the same', () => {
+        const before = emailOf('public', 'citext');
+        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'public.citext' })]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('public.citext', 'public.citext')
+        );
+      });
+
+      test('tells a type of the same name that another extension made', () => {
+        const before = emailOf('extensions', 'citext');
+        const after = emailOf('public', 'citext', 'other');
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('extensions.citext', 'public.citext')
+        );
+      });
+
+      test('tells two different types of one extension', () => {
+        const before = emailOf('extensions', 'isbn', 'isn');
+        const after = emailOf('public', 'ean13', 'isn');
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('extensions.isbn', 'public.ean13')
+        );
+      });
+
+      test('tells another modifier of the type', () => {
+        const before = emailOf('extensions', 'vector(3)', 'vector');
+        const after = emailOf('public', 'vector(4)', 'vector');
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('extensions.vector(3)', 'public.vector(4)')
+        );
+      });
+
+      test('still tells a type a person made in another schema', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'email', { type: 'extensions.mood' })])
+        );
+        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'public.mood' })]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('extensions.mood', 'public.mood')
+        );
+      });
     });
 
     test('compares each stored field by its text, whatever the oids and stored forms', () => {

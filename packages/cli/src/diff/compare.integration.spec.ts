@@ -32,6 +32,7 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     attnum,
     name,
     type,
+    extensionType: null,
     notNull: false,
     notNullValidated: true,
     default: null,
@@ -159,6 +160,18 @@ async function migrate(sql: Client, connection: DatabaseConnection, migration: s
   const before = await snapshotOf(connection);
   await sql.query(migration);
   return diffSnapshots(before, await snapshotOf(connection), { sameDatabase: true });
+}
+
+// The diff by name of the snapshots of two databases, the first made with the SQL given, the
+// second with the other
+async function across(first: string, second: string) {
+  const one = await freshDatabase();
+  const two = await freshDatabase();
+  await one.sql.query(first);
+  await two.sql.query(second);
+  return diffSnapshots(await snapshotOf(one.connection), await snapshotOf(two.connection), {
+    sameDatabase: false
+  });
 }
 
 describePostgres(
@@ -2294,22 +2307,6 @@ describePostgres(
         });
 
         describe('across two databases, by name', () => {
-          // The diff by name of the snapshots of two databases, the first made with the SQL given,
-          // the second with the other
-          async function across(first: string, second: string) {
-            const one = await freshDatabase();
-            const two = await freshDatabase();
-            await one.sql.query(first);
-            await two.sql.query(second);
-            return diffSnapshots(
-              await snapshotOf(one.connection),
-              await snapshotOf(two.connection),
-              {
-                sameDatabase: false
-              }
-            );
-          }
-
           // A parent with a primary key, and `p1` as a partition of it or as a table of its own
           const PARENT = 'CREATE TABLE p (id int PRIMARY KEY) PARTITION BY RANGE (id);';
           const ATTACHED = `${PARENT} CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (10)`;
@@ -2531,6 +2528,63 @@ describePostgres(
               notNull: false
             }
           ]);
+        });
+      });
+
+      describe('a type an extension made, across two databases', () => {
+        // A table whose columns are of the types `citext` makes, in the schema given: as on a
+        // platform that keeps extensions in a schema of their own, or as a migration's bare
+        // CREATE EXTENSION makes it in `public`
+        function citextIn(schema: string): string {
+          const made = schema === 'public' ? '' : `CREATE SCHEMA ${schema};`;
+          return `${made} CREATE EXTENSION citext SCHEMA ${schema};
+          CREATE TABLE users (email ${schema}.citext, tags ${schema}.citext[])`;
+        }
+
+        test('tells no change when the extension sits in another schema', async () => {
+          expect(await across(citextIn('extensions'), citextIn('public'))).toEqual([]);
+        });
+
+        test('still tells a column of another type, printed as each database prints it', async () => {
+          const changes = await across(
+            citextIn('extensions'),
+            'CREATE TABLE users (email text, tags text[])'
+          );
+
+          expect(changes).toEqual([
+            {
+              type: 'column-changed',
+              table: { namespace: 'public', name: 'users' },
+              column: { name: 'email' },
+              fields: { type: { before: 'extensions.citext', after: 'text' } },
+              notNull: false
+            },
+            {
+              type: 'column-changed',
+              table: { namespace: 'public', name: 'users' },
+              column: { name: 'tags' },
+              fields: { type: { before: 'extensions.citext[]', after: 'text[]' } },
+              notNull: false
+            }
+          ]);
+        });
+
+        // The enum type itself is compared too, as one removed and one added, so only the
+        // column's change is looked for
+        test('still tells a type a person made in another schema', async () => {
+          const changes = await across(
+            `CREATE SCHEMA extensions; CREATE TYPE extensions.mood AS ENUM ('ok');
+            CREATE TABLE users (feel extensions.mood)`,
+            "CREATE TYPE mood AS ENUM ('ok'); CREATE TABLE users (feel mood)"
+          );
+
+          expect(changes).toContainEqual({
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'users' },
+            column: { name: 'feel' },
+            fields: { type: { before: 'extensions.mood', after: 'public.mood' } },
+            notNull: false
+          });
         });
       });
     });

@@ -101,6 +101,16 @@ export interface ColumnRow {
   name: string;
   /** `format_type` of its type and modifier. */
   type: string;
+  /**
+   * The name of the extension that made the column's type, or the type an array or a multirange
+   * is made over; null for a type no extension made.
+   */
+  type_extension: string | null;
+  /**
+   * `type` without its schema (`citext[]` for `extensions.citext[]`), for a type an extension
+   * made; null for any other.
+   */
+  type_without_schema: string | null;
   /** `attnotnull`; true too for a NOT NULL added NOT VALID (as of 2026-11-25). */
   not_null: boolean;
   /**
@@ -153,6 +163,13 @@ function stored(column: string): string {
 // A column's default or generation expression, stored
 const STORED = stored('d.adbin');
 
+// A column's type as `format_type` prints it
+const PRINTED_TYPE = 'format_type(a.atttypid, a.atttypmod)';
+
+// The schema `format_type` puts before a type outside `pg_catalog`, with its dot: an array's and a
+// multirange's schema is their element's and their range's, as PostgreSQL makes them there
+const TYPE_PREFIX = "quote_ident(tn.nspname) || '.'";
+
 /**
  * Every live column of every covered table, by table and column number. A column's default and
  * its generation expression both sit in `pg_attrdef`, told apart by `attgenerated`, each printed
@@ -166,9 +183,25 @@ const STORED = stored('d.adbin');
  * the snapshot ({@link CONSTRAINTS} leaves it out). Types and
  * defaults are written by `format_type` and `pg_get_expr` by the session's `search_path`, so the
  * caller pins it (`readSnapshotIn`).
+ *
+ * A type an extension made carries the extension's name and the type printed without its schema,
+ * which a comparison across two databases uses, as the extension may sit in another schema in
+ * each. The extension is found by the dependency PostgreSQL records for the type (`deptype` `e`),
+ * or else for the type it is made over (`deptype` `i`): PostgreSQL 15 and 16 record an
+ * extension's array and multirange types as no member of the extension (17 and 18 do), so the
+ * lookup follows the type each is made over, an array of a multirange two steps (as of
+ * 2026-12-09). A domain over an extension's type is a type of its own, made by a person, and
+ * carries none. Each lookup names the type's oid, so it reads `pg_depend` by its index, once per
+ * column rather than whole.
  */
 export const COLUMNS = `SELECT a.attrelid AS table_oid, a.attnum, a.attname AS name,
-  format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS not_null,
+  ${PRINTED_TYPE} AS type, x.extname AS type_extension,
+  CASE WHEN x.extname IS NOT NULL THEN
+    CASE WHEN starts_with(${PRINTED_TYPE}, ${TYPE_PREFIX})
+      THEN substr(${PRINTED_TYPE}, length(${TYPE_PREFIX}) + 1)
+      ELSE ${PRINTED_TYPE} END
+  END AS type_without_schema,
+  a.attnotnull AS not_null,
   COALESCE((
     SELECT bool_and(nn.convalidated) FROM pg_constraint nn
     WHERE nn.conrelid = a.attrelid AND nn.contype = 'n' AND nn.conkey = ARRAY[a.attnum]
@@ -188,6 +221,34 @@ FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
 JOIN pg_type t ON t.oid = a.atttypid
+JOIN pg_namespace tn ON tn.oid = t.typnamespace
+LEFT JOIN LATERAL (SELECT COALESCE(
+  -- The extension of the type itself, else of the type it is made over, else of the type that
+  -- is made over (nearest first). Each step is fixed and keyed on the oid of the type before it,
+  -- so pg_depend is read by its index and no step can loop; two steps cover an array of a
+  -- multirange, the longest chain PostgreSQL makes (as of 2026-12-09)
+  (SELECT e.extname FROM pg_depend xd
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xd.classid = 'pg_type'::regclass AND xd.objid = t.oid
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    LIMIT 1),
+  (SELECT e.extname FROM pg_depend xi
+    JOIN pg_depend xd ON xd.classid = 'pg_type'::regclass AND xd.objid = xi.refobjid
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xi.classid = 'pg_type'::regclass AND xi.objid = t.oid
+      AND xi.refclassid = 'pg_type'::regclass AND xi.deptype = 'i'
+    LIMIT 1),
+  (SELECT e.extname FROM pg_depend xi
+    JOIN pg_depend xj ON xj.classid = 'pg_type'::regclass AND xj.objid = xi.refobjid
+      AND xj.refclassid = 'pg_type'::regclass AND xj.deptype = 'i'
+    JOIN pg_depend xd ON xd.classid = 'pg_type'::regclass AND xd.objid = xj.refobjid
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xi.classid = 'pg_type'::regclass AND xi.objid = t.oid
+      AND xi.refclassid = 'pg_type'::regclass AND xi.deptype = 'i'
+    LIMIT 1)
+) AS extname) x ON true
 LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 LEFT JOIN pg_collation k ON k.oid = a.attcollation
 LEFT JOIN pg_namespace kn ON kn.oid = k.collnamespace

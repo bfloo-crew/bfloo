@@ -84,6 +84,7 @@ const KEYS = [
   'expression',
   'expressions_stored',
   'extension',
+  'extension_type',
   'facts',
   'fields',
   'findings',

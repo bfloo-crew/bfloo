@@ -81,6 +81,7 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     attnum,
     name,
     type,
+    extensionType: null,
     notNull: false,
     notNullValidated: true,
     default: null,
@@ -1780,6 +1781,66 @@ describePostgres(
           const [found] = (await snapshotOf(connection)).enums;
 
           expect([typeof found?.oid, typeof found?.labels[0]?.oid]).toEqual(['number', 'number']);
+        });
+      });
+
+      describe('the types an extension made', () => {
+        // The name, the printed type and the extension's type of each column of the table `t`
+        async function typesOf(connection: DatabaseConnection) {
+          const columns = tableNamed(await snapshotOf(connection), 't').columns;
+          return columns.map((column) => [column.name, column.type, column.extensionType]);
+        }
+
+        // An array type is asked through its element, as PostgreSQL 15 and 16 record no extension
+        // for it; a schema whose name needs quotes is cut as PostgreSQL quotes it
+        test('names the extension and the type without its schema, an array’s included', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE SCHEMA extensions; CREATE SCHEMA "Ext Schema";
+          CREATE EXTENSION citext SCHEMA extensions; CREATE EXTENSION hstore SCHEMA "Ext Schema";
+          CREATE EXTENSION isn SCHEMA pg_catalog;
+          CREATE TABLE t (a extensions.citext, b extensions.citext[], c "Ext Schema".hstore,
+            d "Ext Schema".hstore[], e isbn, f isbn[])`);
+
+          expect(await typesOf(connection)).toEqual([
+            ['a', 'extensions.citext', { extension: 'citext', type: 'citext' }],
+            ['b', 'extensions.citext[]', { extension: 'citext', type: 'citext[]' }],
+            ['c', '"Ext Schema".hstore', { extension: 'hstore', type: 'hstore' }],
+            ['d', '"Ext Schema".hstore[]', { extension: 'hstore', type: 'hstore[]' }],
+            ['e', 'isbn', { extension: 'isn', type: 'isbn' }],
+            ['f', 'isbn[]', { extension: 'isn', type: 'isbn[]' }]
+          ]);
+        });
+
+        // No contrib extension of the image creates a range type, so one is made to own a type with
+        // ALTER EXTENSION ... ADD TYPE; the multirange PostgreSQL makes beside it is asked through
+        // the range, like an array through its element; an array of the multirange is followed two
+        // steps, to the multirange and then to the range
+        test('names the extension of a range and of its multirange', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE EXTENSION pg_trgm SCHEMA public;
+          CREATE TYPE span AS RANGE (subtype = float8); ALTER EXTENSION pg_trgm ADD TYPE span;
+          CREATE TABLE t (a span, b span_multirange, c span_multirange[])`);
+
+          expect(await typesOf(connection)).toEqual([
+            ['a', 'public.span', { extension: 'pg_trgm', type: 'span' }],
+            ['b', 'public.span_multirange', { extension: 'pg_trgm', type: 'span_multirange' }],
+            ['c', 'public.span_multirange[]', { extension: 'pg_trgm', type: 'span_multirange[]' }]
+          ]);
+        });
+
+        test('names none for a type a person made, in an extension’s schema or over its type', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
+          CREATE TYPE extensions.mood AS ENUM ('a'); CREATE DOMAIN email AS extensions.citext;
+          CREATE TABLE t (a extensions.mood, b extensions.mood[], c email, d text, e text[])`);
+
+          expect(await typesOf(connection)).toEqual([
+            ['a', 'extensions.mood', null],
+            ['b', 'extensions.mood[]', null],
+            ['c', 'public.email', null],
+            ['d', 'text', null],
+            ['e', 'text[]', null]
+          ]);
         });
       });
     });

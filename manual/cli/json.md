@@ -181,6 +181,7 @@ drops a column, from a real run (written over several lines here):
         "attnum": 3,
         "name": "nickname",
         "type": "text",
+        "extension_type": null,
         "not_null": false,
         "not_null_validated": true,
         "default": null,
@@ -217,6 +218,7 @@ drops a column, from a real run (written over several lines here):
             "attnum": 3,
             "name": "nickname",
             "type": "text",
+            "extension_type": null,
             "not_null": false,
             "not_null_validated": true,
             "default": null,
@@ -658,17 +660,19 @@ migrations to the head's, and not on its `drift`.
 
 A change that holds a column (`column-added`, `column-removed`) holds this object, and a change
 that holds a constraint (`constraint-added`, `constraint-removed`, `constraint-made-again`,
-`constraint-changed`) holds one with the same fields. These are the fields that tell how a column
-is generated, whether its `NOT NULL` was checked, and whether a constraint is enforced:
+`constraint-changed`) holds one with the same fields. These are the fields that tell which
+extension made a column's type, how a column is generated, whether its `NOT NULL` was checked, and
+whether a constraint is enforced:
 
-| Field                | Type           | Holds                                                                                                                                                           |
-| -------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_null`           | boolean        | Whether the column refuses null; `true` for a `NOT NULL` added `NOT VALID` too                                                                                  |
-| `not_null_validated` | boolean        | Whether PostgreSQL has checked what the table already held against the column's `NOT NULL`; `false` only for one added `NOT VALID`, `true` before PostgreSQL 18 |
-| `generated`          | string or null | The expression of a generated column, stored or virtual, as PostgreSQL prints it; `null` for a column that is not generated                                     |
-| `generated_kind`     | string or null | `stored` or `virtual` (PostgreSQL 18 and later) for a generated column; `null` for any other                                                                    |
-| `validated`          | boolean        | Of a constraint: whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                    |
-| `enforced`           | boolean        | Of a constraint: whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                 |
+| Field                | Type           | Holds                                                                                                                                                                                                                                                                                                      |
+| -------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extension_type`     | object or null | Of a column: for a type an extension made, or an array or a multirange of one, `extension`, the extension's name, and `type`, the type without its schema (`{"extension": "citext", "type": "citext[]"}` for `extensions.citext[]`); `null` for any other type, a domain over an extension's type included |
+| `not_null`           | boolean        | Whether the column refuses null; `true` for a `NOT NULL` added `NOT VALID` too                                                                                                                                                                                                                             |
+| `not_null_validated` | boolean        | Whether PostgreSQL has checked what the table already held against the column's `NOT NULL`; `false` only for one added `NOT VALID`, `true` before PostgreSQL 18                                                                                                                                            |
+| `generated`          | string or null | The expression of a generated column, stored or virtual, as PostgreSQL prints it; `null` for a column that is not generated                                                                                                                                                                                |
+| `generated_kind`     | string or null | `stored` or `virtual` (PostgreSQL 18 and later) for a generated column; `null` for any other                                                                                                                                                                                                               |
+| `validated`          | boolean        | Of a constraint: whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                                                                                                                                                               |
+| `enforced`           | boolean        | Of a constraint: whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                                                                                                                                                            |
 
 The `column` of a `column-changed` is an object too, with only `name`, so `column.name` reads the
 name in all three changes. What changed is in its `fields`.
@@ -712,6 +716,7 @@ before `counts` are left out):
         "attnum": 4,
         "name": "phone",
         "type": "text",
+        "extension_type": null,
         "not_null": false,
         "not_null_validated": true,
         "default": null,

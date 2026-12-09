@@ -50,6 +50,7 @@ const USERS: SnapshotTable = {
       attnum: 1,
       name: 'id',
       type: 'integer',
+      extensionType: null,
       notNull: false,
       notNullValidated: true,
       default: null,
