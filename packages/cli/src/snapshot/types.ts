@@ -16,7 +16,7 @@ export type IdentityKind = 'always' | 'by default';
 export type GeneratedKind = 'stored' | 'virtual';
 
 /**
- * A type an extension made, as a column of a snapshot names it: what a comparison across two
+ * A type an extension made, as a table's portable forms name it: what a comparison across two
  * databases uses, as the extension may sit in another schema in each.
  */
 export interface ExtensionType {
@@ -32,9 +32,8 @@ export interface ExtensionType {
 
 /**
  * One column of a table, as PostgreSQL holds it. The printed fields (`type`, `default`,
- * `generated`, `collation`) are what a person is shown; `extensionType` is what a comparison
- * across two databases uses for a type an extension made; the stored ones (`typeOid` and the
- * fields after it) are what a comparison within one database uses, as the printed text follows the
+ * `generated`, `collation`) are what a person is shown; the stored ones (`typeOid` and the fields
+ * after it) are what a comparison within one database uses, as the printed text follows the
  * renaming of other objects.
  */
 export interface SnapshotColumn {
@@ -51,12 +50,6 @@ export interface SnapshotColumn {
    * `format_type` does so.
    */
   type: string;
-  /**
-   * The extension that made the type, and the type without its schema, for a type an extension
-   * made, or an array or a multirange of one (`citext[]`); `null` for any other, a domain over an
-   * extension's type included, as a person made the domain.
-   */
-  extensionType: ExtensionType | null;
   /**
    * Whether the column refuses null (`attnotnull`). PostgreSQL 18 sets it for a NOT NULL added
    * NOT VALID too: `notNullValidated` tells those apart (as of 2026-11-25).
@@ -314,6 +307,54 @@ export interface SnapshotClone {
   name: string;
 }
 
+/**
+ * One column's forms for a comparison across two databases, read with the schemas of extensions on
+ * the `search_path` (`PORTABLE_COLUMNS`): never shown to a person and never in the JSON record
+ * (as of 2026-12-09).
+ */
+export interface PortableColumn {
+  /** The column's name, which ties this entry to its `SnapshotColumn`. */
+  name: string;
+  /**
+   * The extension that made the column's type, and the type without its schema, for a type an
+   * extension made, or an array or a multirange of one (`citext[]`); `null` for any other, a domain
+   * over an extension's type included, as a person made the domain.
+   */
+  extensionType: ExtensionType | null;
+  /**
+   * The default expression printed under the portable path, so an extension's objects and the
+   * objects of the schemas compared come without their schema; `null` exactly where
+   * `SnapshotColumn.default` is.
+   */
+  default: string | null;
+  /**
+   * The generation expression printed under the portable path; `null` exactly where
+   * `SnapshotColumn.generated` is.
+   */
+  generated: string | null;
+  /**
+   * The objects the default or the generation expression depends on, each named by what it is and
+   * where it is, in byte order and without duplicates: `extension "uuid-ossp" function
+   * uuid_generate_v4()` for an extension's object (its schema left out), `function
+   * public.norm(text)` for any other, schema included. The printed text alone would pass a
+   * person's own function moved to another schema; this tells it apart. A whole relation (a
+   * sequence a `nextval` names, the table a `regclass` literal names) is named by its schema alone,
+   * `relation public`, its name left out so the entry stays the same when a sequence keeps its old
+   * name after a rename, or by the extension and its name if one owns it. The table's own columns
+   * are left out.
+   */
+  uses: string[];
+}
+
+/**
+ * What a comparison across two databases reads beside the printed forms, as an extension may sit
+ * in another schema in each (as of 2026-12-09): today the columns' (`PortableColumn`).
+ */
+export interface PortableForms {
+  /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */
+  columns: PortableColumn[];
+}
+
 /** One table of a snapshot. */
 export interface SnapshotTable {
   /**
@@ -370,6 +411,11 @@ export interface SnapshotTable {
    * is in `indexes`. A backing index is told by its constraint, also when that is a clone.
    */
   clonedIndexes: SnapshotClone[];
+  /**
+   * The forms a comparison across two databases reads beside the printed ones; never shown to a
+   * person and never in the JSON record (as of 2026-12-09).
+   */
+  portable: PortableForms;
 }
 
 /** One label of an enum type, with the id that tells a rename of the label from a new one. */

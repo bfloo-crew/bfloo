@@ -7,6 +7,8 @@ import { describe, expect, test } from 'bun:test';
 
 import type {
   ConstraintReference,
+  GeneratedKind,
+  PortableColumn,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -36,7 +38,6 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
     attnum,
     name,
     type: 'integer',
-    extensionType: null,
     notNull: false,
     notNullValidated: true,
     default: null,
@@ -51,6 +52,12 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
     generatedStored: printed.generated,
     ...rest
   };
+}
+
+// A column's portable forms with the fields a test doesn't care about at their plain values: no
+// extension type, no default, no generated expression and no object used
+function portable(name: string, rest: Partial<PortableColumn> = {}): PortableColumn {
+  return { name, extensionType: null, default: null, generated: null, uses: [], ...rest };
 }
 
 // A table in `public` with the given columns, no parent and no constraints, indexes or clones,
@@ -71,6 +78,7 @@ function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}):
     indexes: [],
     clonedConstraints: [],
     clonedIndexes: [],
+    portable: { columns: [] },
     ...rest
   };
 }
@@ -376,7 +384,8 @@ describe('diffColumns on a column moved to a type made again', () => {
       [column(1, 'c', { type: 'public.mood', ...before })],
       [column(1, 'c', { type: 'public.mood', ...after })],
       true,
-      new Map(madeAgain)
+      new Map(madeAgain),
+      { before: [], after: [] }
     );
   }
 
@@ -3334,11 +3343,22 @@ describe('diffSnapshots', () => {
 
     describe('a type an extension made', () => {
       // The table `users` with one column, `email`, of a type an extension made, printed in the
-      // schema the extension sits in
+      // schema the extension sits in; the portable forms name the extension
       function emailOf(schema: string, type: string, extension = 'citext'): Snapshot {
         const extensionType = { extension, type };
         return snapshot(
-          table(1, 'users', [column(1, 'email', { type: `${schema}.${type}`, extensionType })])
+          table(1, 'users', [column(1, 'email', { type: `${schema}.${type}` })], {
+            portable: { columns: [portable('email', { extensionType })] }
+          })
+        );
+      }
+
+      // The table `users` with one column, `email`, of a type no extension made
+      function plainEmailOf(type: string): Snapshot {
+        return snapshot(
+          table(1, 'users', [column(1, 'email', { type })], {
+            portable: { columns: [portable('email')] }
+          })
         );
       }
 
@@ -3371,14 +3391,14 @@ describe('diffSnapshots', () => {
 
       test('tells the type against one no extension made, printed as each database prints it', () => {
         const before = emailOf('extensions', 'citext');
-        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'text' })]));
+        const after = plainEmailOf('text');
 
         expect(diffSnapshots(before, after, apart)).toEqual(retyped('extensions.citext', 'text'));
       });
 
       test('tells the type against a type a person made that prints the same', () => {
         const before = emailOf('public', 'citext');
-        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'public.citext' })]));
+        const after = plainEmailOf('public.citext');
 
         expect(diffSnapshots(before, after, apart)).toEqual(
           retyped('public.citext', 'public.citext')
@@ -3413,15 +3433,249 @@ describe('diffSnapshots', () => {
       });
 
       test('still tells a type a person made in another schema', () => {
-        const before = snapshot(
-          table(1, 'users', [column(1, 'email', { type: 'extensions.mood' })])
-        );
-        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'public.mood' })]));
+        const before = plainEmailOf('extensions.mood');
+        const after = plainEmailOf('public.mood');
 
         expect(diffSnapshots(before, after, apart)).toEqual(
           retyped('extensions.mood', 'public.mood')
         );
       });
+
+      test('compares the types as printed where one side has no portable form', () => {
+        const before = emailOf('extensions', 'citext');
+        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'public.citext' })]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('extensions.citext', 'public.citext')
+        );
+      });
+
+      test('compares the types as printed where a snapshot has no portable forms', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'email', { type: 'extensions.citext' })])
+        );
+        const after = snapshot(table(1, 'users', [column(1, 'email', { type: 'public.citext' })]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual(
+          retyped('extensions.citext', 'public.citext')
+        );
+      });
+    });
+
+    describe('a default and a generated expression, across two databases', () => {
+      // The table `users` with one column, `c`, holding the field given (a default, or a
+      // generation expression) as printed, with its portable form and the objects it uses
+      function withField(
+        field: 'default' | 'generated',
+        printed: string | null,
+        form: { text: string | null; uses: string[] } | null
+      ): Snapshot {
+        return snapshot(
+          table(1, 'users', [column(1, 'c', { [field]: printed })], {
+            portable: {
+              columns: form === null ? [] : [portable('c', { [field]: form.text, uses: form.uses })]
+            }
+          })
+        );
+      }
+
+      // The change of `c`'s default, as printed by each database
+      function defaultChanged(before: string, after: string | null): Change[] {
+        return [
+          {
+            type: 'column-changed',
+            table: users,
+            column: { name: 'c' },
+            fields: { default: { before, after } }
+          }
+        ];
+      }
+
+      // The change of `c`'s generation expression, as printed by each database; a column left
+      // with none is no longer generated, which is a change of its kind too
+      function generatedChanged(before: string, after: string | null): Change[] {
+        const stored: GeneratedKind = 'stored';
+        const kind = after === null ? { generatedKind: { before: stored, after: null } } : {};
+        const generation =
+          after === null ? {} : { generation: { kind: stored, expression: after, notNull: false } };
+        return [
+          {
+            type: 'column-changed',
+            table: users,
+            column: { name: 'c' },
+            fields: { generated: { before, after }, ...kind },
+            ...generation
+          }
+        ];
+      }
+
+      // The two fields, each with the change a person is shown
+      const fields = [
+        ['default', defaultChanged],
+        ['generated', generatedChanged]
+      ] as const;
+
+      describe.each(fields)('the %s', (field, changed) => {
+        const uuid = {
+          text: 'uuid_generate_v4()',
+          uses: ['extension "uuid-ossp" function uuid_generate_v4()']
+        };
+
+        test('tells no change for an extension’s function in another schema', () => {
+          const before = withField(field, 'extensions.uuid_generate_v4()', uuid);
+          const after = withField(field, 'public.uuid_generate_v4()', uuid);
+
+          expect(diffSnapshots(before, after, apart)).toEqual([]);
+        });
+
+        test('tells a function of the same text that is another schema’s of a person', () => {
+          const before = withField(field, 'extensions.norm(name)', {
+            text: 'norm(name)',
+            uses: ['function extensions.norm(text)']
+          });
+          const after = withField(field, 'public.norm(name)', {
+            text: 'norm(name)',
+            uses: ['function public.norm(text)']
+          });
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('extensions.norm(name)', 'public.norm(name)')
+          );
+        });
+
+        test('tells an extension’s function against a person’s of the same name', () => {
+          const before = withField(field, 'similarity(name, name)', {
+            text: 'similarity(name, name)',
+            uses: ['extension pg_trgm function similarity(text, text)']
+          });
+          const after = withField(field, 'similarity(name, name)', {
+            text: 'similarity(name, name)',
+            uses: ['function public.similarity(text, text)']
+          });
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('similarity(name, name)', 'similarity(name, name)')
+          );
+        });
+
+        test('tells another portable text', () => {
+          const before = withField(field, 'extensions.uuid_generate_v1()', {
+            text: 'uuid_generate_v1()',
+            uses: uuid.uses
+          });
+          const after = withField(field, 'public.uuid_generate_v4()', uuid);
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('extensions.uuid_generate_v1()', 'public.uuid_generate_v4()')
+          );
+        });
+
+        test('tells one expression against none', () => {
+          const before = withField(field, 'public.uuid_generate_v4()', uuid);
+          const after = withField(field, null, { text: null, uses: [] });
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('public.uuid_generate_v4()', null)
+          );
+        });
+
+        test('tells equal texts where one side uses one more object', () => {
+          const before = withField(field, 'public.norm(name)', {
+            text: 'norm(name)',
+            uses: ['function public.norm(text)']
+          });
+          const after = withField(field, 'public.norm(name)', {
+            text: 'norm(name)',
+            uses: ['function public.norm(text)', 'type public.mood']
+          });
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('public.norm(name)', 'public.norm(name)')
+          );
+        });
+
+        test('tells a relation moved to another schema', () => {
+          const before = withField(field, "(nextval('app.ids'::regclass))::text", {
+            text: "(nextval('ids'::regclass))::text",
+            uses: ['relation app']
+          });
+          const after = withField(field, "(nextval('public.ids'::regclass))::text", {
+            text: "(nextval('ids'::regclass))::text",
+            uses: ['relation public']
+          });
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed(
+              "(nextval('app.ids'::regclass))::text",
+              "(nextval('public.ids'::regclass))::text"
+            )
+          );
+        });
+
+        test('compares the text as printed where one side has no portable form', () => {
+          const before = withField(field, 'extensions.uuid_generate_v4()', uuid);
+          const after = withField(field, 'public.uuid_generate_v4()', null);
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('extensions.uuid_generate_v4()', 'public.uuid_generate_v4()')
+          );
+        });
+
+        test('tells a type of a person’s moved to another schema', () => {
+          const before = withField(field, "'a'::public.mood", {
+            text: "'a'::mood",
+            uses: ['type public.mood']
+          });
+          const after = withField(field, "'a'::app.mood", {
+            text: "'a'::mood",
+            uses: ['type app.mood']
+          });
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed("'a'::public.mood", "'a'::app.mood")
+          );
+        });
+
+        test('compares the text as printed where a snapshot has no portable forms', () => {
+          const before = withField(field, 'extensions.uuid_generate_v4()', null);
+          const after = withField(field, 'public.uuid_generate_v4()', null);
+
+          expect(diffSnapshots(before, after, apart)).toEqual(
+            changed('extensions.uuid_generate_v4()', 'public.uuid_generate_v4()')
+          );
+        });
+      });
+
+      test('gives no change for two nextval defaults on other sequences, with their forms', () => {
+        const before = withField('default', "nextval('old_users_id_seq'::regclass)", {
+          text: "nextval('old_users_id_seq'::regclass)",
+          uses: []
+        });
+        const after = withField('default', "nextval('users_id_seq'::regclass)", {
+          text: "nextval('users_id_seq'::regclass)",
+          uses: []
+        });
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+    });
+
+    test('reads no portable form within one database', () => {
+      // The stored and printed forms are the same; the portable forms differ in every field
+      const withForms = (form: Partial<PortableColumn>) =>
+        snapshot(
+          table(1, 'users', [column(1, 'c', { default: '1' })], {
+            portable: { columns: [portable('c', form)] }
+          })
+        );
+      const before = withForms({ default: 'a', uses: ['relation app'], generated: 'g' });
+      const after = withForms({
+        default: 'b',
+        uses: ['relation public'],
+        extensionType: { extension: 'citext', type: 'citext' }
+      });
+
+      expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
     });
 
     test('compares each stored field by its text, whatever the oids and stored forms', () => {

@@ -1724,19 +1724,30 @@ describePostgres(
     });
 
     describe('bfloo gate, an extension the platform keeps in a schema of its own', () => {
-      // A deploy whose base turns `citext` on and uses its types, on a target where the platform
-      // installed `citext` in `extensions` first and put that schema on the database's
-      // search_path, as Supabase does: the migration's CREATE EXTENSION does nothing there, and
-      // installs it in `public` in the replay
+      // A deploy whose base turns `citext` and `uuid-ossp` on and uses their types and functions,
+      // and a function of its own, on a target where the platform installed the extensions in
+      // `extensions` first and put that schema on the database's search_path, as Supabase does:
+      // the migration's CREATE EXTENSION does nothing there, and installs them in `public` in the
+      // replay
       async function citextDeploy() {
         return await deploy(
           {
             'migrations/001.sql': `CREATE EXTENSION IF NOT EXISTS citext;
-            CREATE TABLE users (id integer PRIMARY KEY, email citext NOT NULL, tags citext[]);`
+            CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+            CREATE FUNCTION norm(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)';
+            CREATE TABLE users (
+              id integer PRIMARY KEY,
+              name text,
+              email citext NOT NULL,
+              tags citext[],
+              uid uuid DEFAULT uuid_generate_v4(),
+              slug text GENERATED ALWAYS AS (norm(name)) STORED
+            );`
           },
           { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
           CONFIG,
           `CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
+          CREATE EXTENSION "uuid-ossp" SCHEMA extensions;
           DO $$ BEGIN EXECUTE format(
             'ALTER DATABASE %I SET search_path = "$user", public, extensions', current_database()
           ); END $$;`
@@ -1770,6 +1781,25 @@ describePostgres(
             column: { name: 'email' },
             fields: { type: { before: 'public.citext', after: 'text' } },
             not_null: true
+          }
+        ]);
+      });
+
+      test('still blocks a function of the team’s own that the target moved to that schema', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER FUNCTION public.norm(text) SET SCHEMA extensions');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'users' },
+            column: { name: 'slug' },
+            fields: { generated: { before: 'public.norm(name)', after: 'extensions.norm(name)' } },
+            generation: { kind: 'stored', expression: 'extensions.norm(name)', not_null: false }
           }
         ]);
       });

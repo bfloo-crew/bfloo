@@ -50,7 +50,6 @@ const USERS: SnapshotTable = {
       attnum: 1,
       name: 'id',
       type: 'integer',
-      extensionType: null,
       notNull: false,
       notNullValidated: true,
       default: null,
@@ -68,7 +67,8 @@ const USERS: SnapshotTable = {
   constraints: [],
   indexes: [],
   clonedConstraints: [],
-  clonedIndexes: []
+  clonedIndexes: [],
+  portable: { columns: [] }
 };
 
 // A table a snapshot leaves out, told apart from another by its name

@@ -2,7 +2,7 @@
 // renamed, or kept with other fields
 
 import { byBytes } from '../snapshot/order.ts';
-import type { SnapshotColumn } from '../snapshot/types.ts';
+import type { PortableColumn, SnapshotColumn } from '../snapshot/types.ts';
 import type { Change, ColumnChanged, ColumnFieldChanges, TableName } from './types.ts';
 
 // A change with the place it sorts at: its column's attnum, then its column's name
@@ -16,33 +16,79 @@ interface Placed {
 // the sequence (quotes inside it doubled) cast to regclass (as of 2026-11-12)
 const NEXTVAL_DEFAULT = /^nextval\('(?:[^']|'')*'::regclass\)$/;
 
-// Whether two defaults, printed by two databases, are the same default. A default that is only a
-// nextval of a sequence prints the sequence's name, which differs between databases when a table
-// was renamed (PostgreSQL keeps the sequence's name: `old_orders_id_seq` stays under `orders`),
-// so any two such defaults are the same; anything else is the same when printed alike
-function sameDefaultAcrossDatabases(before: string | null, after: string | null): boolean {
-  if (before === after) return true;
-  return (
-    before !== null && after !== null && NEXTVAL_DEFAULT.test(before) && NEXTVAL_DEFAULT.test(after)
-  );
+// The portable forms of one column on each side of a comparison across two databases, matched by
+// the column's name; undefined where a snapshot has none for it (a fixture's)
+interface PortableSides {
+  before: PortableColumn | undefined;
+  after: PortableColumn | undefined;
+}
+
+// Whether two expressions of one column (its default, or its generation expression), printed by
+// two databases, are the same. An extension may sit in another schema in each database, so the
+// printed text alone differs (`extensions.uuid_generate_v4()` against `public.uuid_generate_v4()`)
+// where nothing changed, and the portable text, printed with the schemas of extensions on the path,
+// stands for it; but a person's own function or type moved to another schema prints alike in the
+// portable text too, so the objects each expression uses (`uses`) must also be the same
+function sameExpressionAcrossDatabases(
+  field: 'default' | 'generated',
+  before: SnapshotColumn,
+  after: SnapshotColumn,
+  portable: PortableSides
+): boolean {
+  // 1. No expression on one side or both: the same only when none is on either
+  const printedBefore = before[field];
+  const printedAfter = after[field];
+  if (printedBefore === null || printedAfter === null) return printedBefore === printedAfter;
+
+  // 2. A default that is only a nextval of a sequence prints the sequence's name, which differs
+  // between databases when a table was renamed (PostgreSQL keeps the sequence's name:
+  // `old_orders_id_seq` stays under `orders`), so any two such defaults are the same
+  if (
+    field === 'default' &&
+    NEXTVAL_DEFAULT.test(printedBefore) &&
+    NEXTVAL_DEFAULT.test(printedAfter)
+  ) {
+    return true;
+  }
+
+  // 3. No portable form to compare on a side: the same only when printed alike
+  if (portable.before === undefined || portable.after === undefined) {
+    return printedBefore === printedAfter;
+  }
+
+  // 4. Both use the same objects, and the text is the same, as printed or in the portable form
+  const usesBefore = portable.before.uses;
+  const usesAfter = portable.after.uses;
+  if (usesBefore.length !== usesAfter.length) return false;
+  if (usesBefore.some((used, index) => used !== usesAfter[index])) return false;
+  return printedBefore === printedAfter || portable.before[field] === portable.after[field];
 }
 
 // Whether two columns' types, printed by two databases, are the same type. A type an extension
 // made prints the schema the extension sits in, which may differ between the two
 // (`extensions.citext` and `public.citext`), so two such types are the same when one extension
 // made both and they print alike without it. A type a person made keeps its schema, and is never
-// the same as an extension's, even printed alike
-function sameTypeAcrossDatabases(before: SnapshotColumn, after: SnapshotColumn): boolean {
-  // 1. Two types no extension made: the same when printed alike
-  if (before.extensionType === null && after.extensionType === null) {
+// the same as an extension's, even printed alike. With no portable form on a side (one or both: a
+// snapshot built by hand), a type is the same when printed alike
+function sameTypeAcrossDatabases(
+  before: SnapshotColumn,
+  after: SnapshotColumn,
+  portable: PortableSides
+): boolean {
+  // 1. No portable form on a side: the same when printed alike
+  if (portable.before === undefined || portable.after === undefined) {
     return before.type === after.type;
   }
-  // 2. An extension's type against a person's: never the same
-  if (before.extensionType === null || after.extensionType === null) return false;
-  // 3. Two extensions' types: the same extension, and printed alike without the schema
+  // 2. Two types no extension made: the same when printed alike
+  const extensionBefore = portable.before.extensionType;
+  const extensionAfter = portable.after.extensionType;
+  if (extensionBefore === null && extensionAfter === null) return before.type === after.type;
+  // 3. An extension's type against a person's: never the same
+  if (extensionBefore === null || extensionAfter === null) return false;
+  // 4. Two extensions' types: the same extension, and printed alike without the schema
   return (
-    before.extensionType.extension === after.extensionType.extension &&
-    before.extensionType.type === after.extensionType.type
+    extensionBefore.extension === extensionAfter.extension &&
+    extensionBefore.type === extensionAfter.type
   );
 }
 
@@ -53,14 +99,17 @@ function sameTypeAcrossDatabases(before: SnapshotColumn, after: SnapshotColumn):
 // what it stores and the printed text, as the printed text alone changes when another object is
 // renamed and the stored form alone when a type is cast again; across two, by the printed text,
 // except that a type an extension made is compared by the extension and the type without its
-// schema (`sameTypeAcrossDatabases`). The change carries the printed text either way, which is
-// what a person is shown. A column moved from an enum type to the same type made again
-// (`madeAgain`) has not changed its type, nor has one moved from its array type to the later's
+// schema (`sameTypeAcrossDatabases`), and a default and a generation expression by the printed
+// text or its portable form, with the objects it uses (`sameExpressionAcrossDatabases`). The change
+// carries the printed text either way, which is what a person is shown, never the portable forms.
+// A column moved from an enum type to the same type made again (`madeAgain`) has not changed its
+// type, nor has one moved from its array type to the later's
 function fieldsChanged(
   before: SnapshotColumn,
   after: SnapshotColumn,
   sameDatabase: boolean,
-  madeAgain: Map<number, number>
+  madeAgain: Map<number, number>,
+  portable: PortableSides
 ): ColumnFieldChanges {
   const fields: ColumnFieldChanges = {};
 
@@ -69,7 +118,7 @@ function fieldsChanged(
     before.typeOid !== after.typeOid && madeAgain.get(before.typeOid) !== after.typeOid;
   const typeDiffers = sameDatabase
     ? typeMoved || before.typeModifier !== after.typeModifier
-    : !sameTypeAcrossDatabases(before, after);
+    : !sameTypeAcrossDatabases(before, after, portable);
   if (typeDiffers) fields.type = { before: before.type, after: after.type };
   if (before.notNull !== after.notNull) {
     fields.notNull = { before: before.notNull, after: after.notNull };
@@ -85,14 +134,14 @@ function fieldsChanged(
   // re-parses a default and may store it anew, e.g. with other collation ids, printing the same)
   const defaultDiffers = sameDatabase
     ? before.defaultStored !== after.defaultStored && before.default !== after.default
-    : !sameDefaultAcrossDatabases(before.default, after.default);
+    : !sameExpressionAcrossDatabases('default', before, after, portable);
   if (defaultDiffers) fields.default = { before: before.default, after: after.default };
   if (before.identity !== after.identity) {
     fields.identity = { before: before.identity, after: after.identity };
   }
   const generatedDiffers = sameDatabase
     ? before.generatedStored !== after.generatedStored && before.generated !== after.generated
-    : before.generated !== after.generated;
+    : !sameExpressionAcrossDatabases('generated', before, after, portable);
   if (generatedDiffers) fields.generated = { before: before.generated, after: after.generated };
   // Whether a generated column is stored or virtual, a plain value in both databases
   if (before.generatedKind !== after.generatedKind) {
@@ -118,11 +167,17 @@ function fieldsChanged(
  * default, generation expression and collation compared as PostgreSQL stores them (a default and
  * an expression also have to print differently); otherwise matched by name, none is renamed, and
  * those four are compared as printed, except that two defaults which each only call `nextval` on
- * a sequence count as one, whatever the sequences are named, and two types one extension made
- * count as one when they print alike without their schemas (`SnapshotColumn.extensionType`).
+ * a sequence count as one, whatever the sequences are named, and, by the columns' portable forms,
+ * that two types one extension made count as one when they print alike without their schemas, and
+ * a default or an expression counts as one when it prints alike without the schemas of extensions
+ * and uses the same objects (`PortableColumn`). A change carries the printed text, never the
+ * portable forms.
  * @param madeAgain - The enum types made again under their name (`pairMadeAgain`), by the earlier
  * type's oid, and its array type's, to the later's; a column moved along one of these pairs has
  * not changed its type. Empty across two databases.
+ * @param portable - The portable forms of the table's columns in each snapshot
+ * (`SnapshotTable.portable`), matched to the columns by name; read only across two databases. A
+ * column with no entry on a side (a snapshot built by hand) is compared as printed.
  * @returns The changes; none for identical columns.
  */
 export function diffColumns(
@@ -130,11 +185,15 @@ export function diffColumns(
   before: SnapshotColumn[],
   after: SnapshotColumn[],
   sameDatabase: boolean,
-  madeAgain: Map<number, number>
+  madeAgain: Map<number, number>,
+  portable: { before: PortableColumn[]; after: PortableColumn[] }
 ): Change[] {
-  // 1. The earlier columns by the key that identifies a column across the two snapshots
+  // 1. The earlier columns by the key that identifies a column across the two snapshots, and each
+  // side's portable forms by the column's name
   const keyOf = (column: SnapshotColumn) => (sameDatabase ? column.attnum : column.name);
   const earlier = new Map(before.map((column) => [keyOf(column), column]));
+  const portableBefore = new Map(portable.before.map((form) => [form.name, form]));
+  const portableAfter = new Map(portable.after.map((form) => [form.name, form]));
 
   // 2. Each later column: added, or matched with its earlier self and renamed or changed
   const placed: Placed[] = [];
@@ -161,7 +220,10 @@ export function diffColumns(
       placed.push({ ...at, change });
     }
     // Same column, other fields: one change listing them
-    const fields = fieldsChanged(old, column, sameDatabase, madeAgain);
+    const fields = fieldsChanged(old, column, sameDatabase, madeAgain, {
+      before: portableBefore.get(old.name),
+      after: portableAfter.get(column.name)
+    });
     if (Object.keys(fields).length > 0) {
       const changed: ColumnChanged = {
         type: 'column-changed',

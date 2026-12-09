@@ -192,7 +192,10 @@ function keptChanges(
   // 6. Its columns, then its constraints, then its indexes
   return [
     ...changes,
-    ...diffColumns(to, before.columns, after.columns, same, madeAgain),
+    ...diffColumns(to, before.columns, after.columns, same, madeAgain, {
+      before: before.portable.columns,
+      after: after.portable.columns
+    }),
     ...constraints,
     ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted)
   ];

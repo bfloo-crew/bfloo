@@ -827,17 +827,24 @@ this list: a change that adds, moves or removes a file updates it.
   for both), whether a column's NOT NULL is validated (`notNullValidated`, from the NOT NULL row
   PostgreSQL 18 keeps in `pg_constraint`, which is never a constraint of the snapshot) and whether
   a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18);
-  and, since 2026-12-09, the extension that made a column's type, with the type without its schema
-  (`extensionType`), which the comparison across two databases uses),
-  `catalog.ts` (the eight set-based queries over the catalogs, and the rows they answer with: six
+  and, since 2026-12-09, each table's `portable` forms, which only the comparison across two
+  databases reads, never shown and never in the JSON record: for each column the extension that
+  made its type, with the type without its schema (`extensionType`), its default and generation
+  expression printed without the schema of an extension, and the objects those depend on
+  (`uses`)),
+  `catalog.ts` (the nine set-based queries over the catalogs, and the rows they answer with: six
   read the schemas they are given, as one parameter of exact names, the seventh reads the schemas
   the database has, and the eighth, `REFERENCES`, reads the references from the objects of the
   given schemas onto objects in schemas not given: PostgreSQL's dependency records of kinds `n`
   and `a`, a foreign key's two records as one reference with its target columns from `confkey`, a
   column's type followed through arrays and compared schemas' domains, and the parents of a
-  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28; `COLUMNS` also names
-  the extension that made a column's type, from its dependency record of kind `e`, or that of the
-  type an array or a multirange is made over, of kind `i`, as of 2026-12-09),
+  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28; the ninth query,
+  `PORTABLE_COLUMNS`, answers the same columns under a `search_path` that `PORTABLE_PATH` sets
+  from the schemas given and the schemas of the database's extensions: each column's extension
+  type, from the type's dependency record of kind `e`, or that of the type an array or a
+  multirange is made over, of kind `i`, its default and generation expression, and the objects
+  they depend on, a function named by its argument types alone and a whole relation (a sequence,
+  the table a `regclass` literal names) by its schema alone, as of 2026-12-09),
   `references.ts` (the references query's rows made into the snapshot's `references`, for the kept
   tables, sorted in byte order), `added-references.ts` (which of a head's references its base
   lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
@@ -852,8 +859,9 @@ this list: a change that adds, moves or removes a file updates it.
   manual with the covers, and the records name; a kind under neither list is not checked either,
   as of 2026-12-04; bfloo's
   namespace, the migration tools' bookkeeping tables, the schemas no one lists (`OWN_SCHEMAS`: the
-  names and the prefix), the kinds of a reference with their words (`REFERENCE_KINDS`) and the
-  session settings the read pins, `PRINT_SETTINGS`),
+  names and the prefix), the kinds of a reference with their words (`REFERENCE_KINDS`), the
+  session settings the read pins, `PRINT_SETTINGS`, and the `search_path` it pins,
+  `PINNED_SEARCH_PATH`, which the portable forms' read puts back, as of 2026-12-09),
   `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
   the items of `SNAPSHOT_CHECKED` or `SNAPSHOT_NOT_CHECKED` it belongs to, or, for a catalog that
   belongs to none, why; and the letters of `relkind`, `typtype` and `prokind` the same way, as of
@@ -861,14 +869,18 @@ this list: a change that adds, moves or removes a file updates it.
   of `pg_catalog` that is in no item fails the spec, naming it, so a new catalog of a later major
   is placed when it appears),
   `left-out.ts` (which table is left out and why),
+  `portable.ts` (the columns' portable forms read under the portable path and put back to the
+  pinned one, their `uses` sorted in byte order and the extension type of each made from its row,
+  as of 2026-12-09),
   `read.ts` (the snapshot of the schemas it is given, read in a session already open, read-only
   and at one moment, which it checks with the server first and refuses otherwise, with
   `search_path` and the settings of `PRINT_SETTINGS` pinned so the role's, the database's and the
   server's do not change the text; from settings on a connection opened and ended there; and the
   schemas the database has, `readSchemasIn`, which the snapshot also records in `schemas`: every
   one PostgreSQL does not own and bfloo does not, empty ones included, as of 2026-11-28; and the
-  references, in `references`. `readSnapshot` and `readSnapshotIn` have no every-schema path: the
-  list is their argument; a name PostgreSQL owns in it reads nothing), `order.ts` (`byBytes`, the
+  references, in `references`, and, since 2026-12-09, each table's `portable` forms.
+  `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
+  name PostgreSQL owns in it reads nothing), `order.ts` (`byBytes`, the
   byte order names are sorted in, which the diff, the review and the references use),
   What a change committed during the read can still do is in `readSnapshotIn`'s doc. Every read of
   a run takes the config's list and bfloo's own namespace beside it (`replay` and the gate's
@@ -931,8 +943,10 @@ this list: a change that adds, moves or removes a file updates it.
   and, for a change, the fields that differ),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
-  its stored form in one database and by its printed text across two, a type an extension made by
-  the extension and the type without its schema (as of 2026-12-09); a generation kind and a
+  its stored form in one database and by its printed text across two, except, by the table's
+  `portable` forms and as of 2026-12-09, that a type an extension made is told by the extension and
+  the type without its schema, and a default or an expression by its text without the schemas of
+  extensions together with the objects it uses; a generation kind and a
   NOT NULL are plain values, and the NOT NULL's validity is compared only while the column stays
   NOT NULL, a NOT NULL added NOT VALID being the change's own fact, `notNullNotValid`, as of
   2026-11-25; a change whose later column is generated also carries `generation`, its kind,

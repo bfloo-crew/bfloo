@@ -32,7 +32,6 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     attnum,
     name,
     type,
-    extensionType: null,
     notNull: false,
     notNullValidated: true,
     default: null,
@@ -2585,6 +2584,84 @@ describePostgres(
             fields: { type: { before: 'extensions.mood', after: 'public.mood' } },
             notNull: false
           });
+        });
+      });
+
+      describe('a default and a generated expression, across two databases', () => {
+        // The SQL of a platform's database: `citext` and `uuid-ossp` in the schema given, a
+        // person's own `norm` in the schema `normSchema`, and a table whose columns call them
+        function platformIn(extensionSchema: string, normSchema = 'public'): string {
+          const schemas = [...new Set([extensionSchema, normSchema])]
+            .filter((schema) => schema !== 'public')
+            .map((schema) => `CREATE SCHEMA ${schema};`)
+            .join(' ');
+          return `${schemas}
+          CREATE EXTENSION citext SCHEMA ${extensionSchema};
+          CREATE EXTENSION "uuid-ossp" SCHEMA ${extensionSchema};
+          CREATE EXTENSION unaccent SCHEMA ${extensionSchema};
+          CREATE FUNCTION ${normSchema}.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+            AS 'SELECT lower($1)';
+          CREATE TABLE users (
+            name text,
+            uid uuid DEFAULT ${extensionSchema}.uuid_generate_v4(),
+            email ${extensionSchema}.citext DEFAULT ''::${extensionSchema}.citext,
+            plain text DEFAULT ${extensionSchema}.unaccent(
+              '${extensionSchema}.unaccent'::regdictionary, 'x'),
+            slug text GENERATED ALWAYS AS (${normSchema}.norm(name)) STORED
+          )`;
+        }
+
+        test('tells no change when the extensions sit in another schema', async () => {
+          expect(await across(platformIn('extensions'), platformIn('public'))).toEqual([]);
+        });
+
+        test('tells no change for a schema of another function the tables do not use', async () => {
+          // `aaa` is neither read nor an extension's schema, so its `norm` is no part of either
+          const other = `${platformIn('public')};
+          CREATE SCHEMA aaa;
+          CREATE FUNCTION aaa.norm(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1'`;
+
+          expect(await across(platformIn('extensions'), other)).toEqual([]);
+        });
+
+        test('tells a sequence a default names moved to another schema', async () => {
+          const table = (schema: string) => `CREATE SCHEMA app; CREATE SEQUENCE ${schema}.ids;
+          CREATE TABLE app.t (id text DEFAULT (nextval('${schema}.ids'::regclass))::text)`;
+
+          const changes = await across(table('app'), table('public'));
+
+          expect(changes).toEqual([
+            {
+              type: 'column-changed',
+              table: { namespace: 'app', name: 't' },
+              column: { name: 'id' },
+              fields: {
+                default: {
+                  before: "(nextval('app.ids'::regclass))::text",
+                  after: "(nextval('public.ids'::regclass))::text"
+                }
+              }
+            }
+          ]);
+        });
+
+        test('tells a function of a person’s moved to the schema of the extensions', async () => {
+          const changes = await across(
+            platformIn('extensions', 'extensions'),
+            platformIn('extensions')
+          );
+
+          expect(changes).toEqual([
+            {
+              type: 'column-changed',
+              table: { namespace: 'public', name: 'users' },
+              column: { name: 'slug' },
+              fields: {
+                generated: { before: 'extensions.norm(name)', after: 'public.norm(name)' }
+              },
+              generation: { kind: 'stored', expression: 'public.norm(name)', notNull: false }
+            }
+          ]);
         });
       });
     });

@@ -13,7 +13,7 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import type { ExtensionType, IdentityKind, Snapshot, SnapshotTable } from '../snapshot/types.ts';
+import type { IdentityKind, Snapshot, SnapshotTable } from '../snapshot/types.ts';
 import { readSnapshotOfEverySchema } from './snapshot.fixtures.ts';
 
 /**
@@ -367,14 +367,12 @@ export interface WholeColumnFields {
   collation?: string | null;
   /** The type's modifier; -1 when left out. */
   typeModifier?: number;
-  /** The extension that made the type, and the type without its schema; `null` when left out. */
-  extensionType?: ExtensionType | null;
 }
 
 /**
  * Builds a column as the snapshot holds it, with every field. What `column` leaves out is a
- * plain column's: no default, identity, generation or collation, no length modifier, a type no
- * extension made, and a NOT NULL that is validated; a generated column it builds is a stored one.
+ * plain column's: no default, identity, generation or collation, no length modifier, and a NOT
+ * NULL that is validated; a generated column it builds is a stored one.
  *
  * @param column - The fields that differ from a plain column's.
  * @returns The whole column, to compare with `toEqual`.
@@ -382,7 +380,6 @@ export interface WholeColumnFields {
 export function wholeColumn(column: WholeColumnFields) {
   return {
     ...column,
-    extensionType: column.extensionType ?? null,
     notNullValidated: true,
     default: column.default ?? null,
     identity: column.identity ?? null,

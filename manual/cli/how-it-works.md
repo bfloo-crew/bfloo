@@ -258,14 +258,16 @@ Across two databases the ids mean nothing, so objects are matched by name, and a
 the target shows as one table missing and one table that exists only on the target. Drift always
 blocks the deploy: `--accept-danger` does not let it through.
 
-A column's type that an extension made is matched by the extension and the type's name, not by the
-schema the extension sits in. A platform may install an extension in a schema of its own
+A column's type, default and generation expression are compared without the schema of the
+extension that made what they use. A platform may install an extension in a schema of its own
 (Supabase's `extensions`), where your migration's `CREATE EXTENSION IF NOT EXISTS citext` then
 does nothing on the target but installs it in `public` in the replay: `extensions.citext` on the
-target and `public.citext` in the replay are one type, as the extension `citext` made both. A type
-you made keeps its schema, and is never the same as an extension's type of the same name. The
-defaults, checks and indexes that use an extension's functions, operators or types are compared as
-PostgreSQL prints them, schema included.
+target and `public.citext` in the replay are one type, as the extension `citext` made both, and
+`extensions.uuid_generate_v4()` and `public.uuid_generate_v4()` are one default. A function or a
+type you made keeps its schema, and is never the same as an extension's of the same name: a
+function of yours moved to another schema is drift. Checks and indexes are compared as PostgreSQL
+prints them, schema included. One case shows as drift where nothing changed: a function or a type
+of yours kept in a schema that holds extensions on one database and none on the other.
 
 Findings and drift are separate. The findings judge what the head's migrations do to the deployed
 commit's structure. Drift compares the target with the deployed commit's structure, not with the

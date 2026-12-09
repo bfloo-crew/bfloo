@@ -315,8 +315,9 @@ drift, check that `--deployed` is the commit running on it: see
 [Knowing which commit is deployed](#knowing-which-commit-is-deployed).
 
 An extension the target keeps in another schema than the replay does (Supabase's `extensions`,
-say) is no drift in the type of a column: a column's type that an extension made is matched by the
-extension and its name ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
+say) is no drift in a column's type, default or generation expression: they are compared without
+the schema of the extension that made what they use, while a function or a type of your own keeps
+its schema ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
 
 ### References not checked
 
