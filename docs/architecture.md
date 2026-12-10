@@ -834,7 +834,14 @@ this list: a change that adds, moves or removes a file updates it.
   made its type, with the type without its schema (`extensionType`), its default and generation
   expression printed without the schema of an extension, and the objects those depend on
   (`uses`), and for each constraint and, since 2026-12-10, each index its definition printed the
-  same way and the objects it depends on (`PortableConstraint`, `PortableIndex`)),
+  same way and the objects it depends on (`PortableConstraint`, `PortableIndex`); and, since
+  2026-12-10, each table's `trees` (`StoredTrees`: the parsed tree of every stored expression, or
+  why it could not be read, and the ids of the operators, operator classes and collations of its
+  constraints, indexes and partition key, which the comparison across two databases reads and the
+  JSON record never shows), the server's `byteOrder` and the `identities` of every id the trees,
+  the rows and the constants hold (`Identities`: a name for each id by catalog, an extension's
+  member by the extension and a built-in by `pg_catalog`, and the facts a constant's bytes are
+  read by, `TypeFacts`)),
   `catalog.ts` (the eleven set-based queries over the catalogs, and the rows they answer with: six
   read the schemas they are given, as one parameter of exact names, the seventh reads the schemas
   the database has, and the eighth, `REFERENCES`, reads the references from the objects of the
@@ -863,14 +870,46 @@ this list: a change that adds, moves or removes a file updates it.
   by the same rule, from the index's own dependency records, its operator classes (an
   extension's default one too), a collation that is not the column's, and the functions,
   operators and types of its expressions and its condition, with its columns and its table, which
-  an expression index depends on as a whole, left out, as of 2026-12-10),
+  an expression index depends on as a whole, left out, as of 2026-12-10; the stored expressions
+  themselves, the `adbin`, `conbin`, `indexprs`, `indpred` and `relpartbound` the other queries
+  select as raw text, and the key of `pg_partitioned_table`, with the ids `indclass`,
+  `indcollation`, `indoption`, `conpfeqop`, `conppeqop`, `conffeqop` and `conexclop` hold, as of
+  2026-12-10; and two more, `BYTE_ORDER`, the stored rule of the system view `pg_roles`, and
+  `IDENTITIES`, which names every id asked for, by catalog, as of 2026-12-10),
+  `byte-order.ts` (`readByteOrder`: the server's byte order, told from the header of the one
+  `text` constant that rule holds, `BYTE_ORDER_PROBE`, `unknown` when it is neither, which no
+  constant is then read under) with `byte-order.unit.spec.ts`,
+  `trees.ts` (`readExpression`: a stored expression's text parsed once and walked once with
+  `lib/node-tree`, into the tree for a comparison across two databases and the string
+  `bfloo review` compares within one, which keeps every id, attribute number and byte; a text that
+  cannot be read is compared as it is with its `:location` fields removed; `partitionTreesOf`)
+  with `trees.unit.spec.ts` and `trees.integration.spec.ts` (which pin the form of each kind of
+  node by hand), `trees-by-name.ts` (`treesByName`: a table's trees found by the name of the
+  column, constraint or index that holds them, never by position) with
+  `trees-by-name.unit.spec.ts`,
+  `identities.ts` (`readIdentities`: every id the trees, the rows and the constants hold, named
+  by `IDENTITIES`: the first statement is always sent, a second only for the ids its answer
+  brought to light and a third only for those of the second, `MAX_IDENTITY_READS` (3) at most, so
+  a snapshot makes 18, 19 or 20 statements in all, and an id still unnamed after the last is a
+  problem (`not read: …`); an extension's member by the extension, its kind and its name,
+  anything else by its kind, schema and name, with its argument types for a function and an
+  operator, an array by its element and a multirange by its range; `buildIdentities`, the pure
+  half; `IdentityClient`, the one method of a connection it needs) with
+  `identities.unit.spec.ts`,
+  `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
+  byte order and memory layout (8-byte `Datum`, `MAXALIGN` 8), with the ids in it named, which
+  `identities.ts` calls for every constant to find the ids it holds; a type whose values are ids
+  or attribute numbers is refused, `ID_HOLDING_TYPES`) with `datums.unit.spec.ts` and
+  `datums.fixtures.ts` (test only: the constants that spec writes by hand, in both byte orders),
+  `stored.fixtures.ts` (test only: a table's no trees and a snapshot's byte order and no
+  identities, for the specs that build a snapshot by hand),
   `references.ts` (the references query's rows made into the snapshot's `references`, for the kept
   tables, sorted in byte order), `added-references.ts` (which of a head's references its base
   lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
   objects of the schemas not compared and a reference said as a line, which the references' specs
   share),
-  `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
-  row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
+  `constraints.ts` (a constraint row made into the snapshot's constraint and its trees), `indexes.ts` (an index
+  row made into the snapshot's index and its trees), `enums.ts` (the enum rows, one per label, made into the
   snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists,
   `SNAPSHOT_CHECKED` (5 items) and `SNAPSHOT_NOT_CHECKED` (29 items, one for each group of kinds,
   by theme), each item with the word a person reads, a stable machine name (the word with
@@ -880,7 +919,14 @@ this list: a change that adds, moves or removes a file updates it.
   namespace, the migration tools' bookkeeping tables, the schemas no one lists (`OWN_SCHEMAS`: the
   names and the prefix), the kinds of a reference with their words (`REFERENCE_KINDS`), the
   session settings the read pins, `PRINT_SETTINGS`, and the `search_path` it pins,
-  `PINNED_SEARCH_PATH`, which the portable forms' read puts back, as of 2026-12-09),
+  `PINNED_SEARCH_PATH`, which the portable forms' read puts back, as of 2026-12-09; and, as of
+  2026-12-10, `BYTE_ORDER_PROBE` (the constant a server's byte order is told from),
+  `REGISTERED_TYPES` (the types whose values are one object's id, each with its catalog),
+  `ANONYMOUS_RECORD_TYPE` and `ACL_ITEM_TYPE` (the two types a constant is read by rules of their
+  own), `ID_HOLDING_TYPES` (the types whose values are ids or attribute numbers a database does not
+  share, which a constant is refused for, each with why), `IDENTITY_CATALOGS` (the catalogs an id
+  is named from) and `MAX_IDENTITY_READS` (the most statements that name the ids of one
+  snapshot)),
   `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
   the items of `SNAPSHOT_CHECKED` or `SNAPSHOT_NOT_CHECKED` it belongs to, or, for a catalog that
   belongs to none, why; and the letters of `relkind`, `typtype` and `prokind` the same way, as of
@@ -901,7 +947,11 @@ this list: a change that adds, moves or removes a file updates it.
   references, in `references`, and, since 2026-12-09, each table's `portable` forms, columns,
   constraints and, since 2026-12-10, indexes, whose counts it holds to the table's own.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
-  name PostgreSQL owns in it reads nothing), `order.ts` (`byBytes`, the
+  name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
+  snapshot's `byteOrder` and `identities`: eighteen statements however many tables there are (the
+  sixteen a snapshot made before, the byte order's and the identities' first, which is always
+  sent), and a nineteenth and a twentieth only when an answer brought more ids to light),
+  `order.ts` (`byBytes`, the
   byte order names are sorted in, which the diff, the review and the references use),
   What a change committed during the read can still do is in `readSnapshotIn`'s doc. Every read of
   a run takes the config's list and bfloo's own namespace beside it (`replay` and the gate's
@@ -1233,8 +1283,11 @@ this list: a change that adds, moves or removes a file updates it.
   the PgBouncer image is read from the harness's `pgbouncer.Dockerfile`; as of 2026-11-28),
   `lock-holder.fixtures.ts` (a program that holds the lock until it is killed, for the spec that
   kills a holder), and
-  `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
-  read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
+  `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (`onServer`: a node tree written on 16
+  rewritten to read on another major and turned into the string `bfloo review` compares, for the
+  specs that pin stored forms through the snapshot; the walk's own form is pinned by hand in
+  `snapshot/trees.unit.spec.ts`, not here; and `parsedForms`, the forms in a value read as the
+  structures they are, for a form that holds an id a run decides). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
   `drizzle/`, `rails/`, `django/` and `plain-sql/`, each with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
@@ -1243,7 +1296,7 @@ this list: a change that adds, moves or removes a file updates it.
 - **`lib/node-tree`** (as of 2026-12-10): the stored form of an expression, which PostgreSQL keeps
   as text (`pg_node_tree`: `pg_attrdef.adbin`, `pg_constraint.conbin`, `pg_index.indexprs` and
   `indpred`, `pg_class.relpartbound`, `pg_partitioned_table.partexprs`), and knows nothing of
-  bfloo. In the order the work flows: `constants.ts` (the depths it reads),
+  bfloo; the snapshot reads each stored expression with it (`snapshot/trees.ts`). In the order the work flows: `constants.ts` (the depths it reads),
   `types.ts` (a parsed tree, the kind of each field, the table, what a normalized tree is made
   of, and the keys a caller gives), `parse.ts` (`parseNodeTree`: the text read as `outfuncs.c`
   writes it and `pg_strtok` cuts it, bytes taken modulo 256 so an x86 server's `-1` and an ARM
@@ -1292,7 +1345,7 @@ keeps to the areas, but is free of the modules column.
 | `acceptance`         | config, findings, review, project, manual, version/version.ts, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                           | `@bfloo/words`, `zod`                                                                                                            |
 | `project`            | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                                                    | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
 | `variables`          | config, project                                                                                                                                                   | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
-| `snapshot`           | nothing                                                                                                                                                           | `@bfloo/database`, `@bfloo/words`                                                                                                |
+| `snapshot`           | lib/node-tree                                                                                                                                                     | `@bfloo/database`, `@bfloo/words`                                                                                                |
 | `replay`             | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                                                             | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`                                                                             |
 | `diff`               | snapshot                                                                                                                                                          |                                                                                                                                  |
 | `findings`           | diff                                                                                                                                                              |                                                                                                                                  |

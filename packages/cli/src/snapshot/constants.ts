@@ -5,6 +5,7 @@
 
 import type {
   BookkeepingTable,
+  IdentityCatalog,
   PrintSetting,
   ReferenceKindRow,
   SnapshotScopeItem
@@ -310,3 +311,114 @@ export const BOOKKEEPING_TABLES: readonly BookkeepingTable[] = [
   { tool: 'Alembic', name: 'alembic_version' },
   { tool: 'Sequelize', name: 'SequelizeMeta' }
 ];
+
+/**
+ * What the byte order is read from (as of 2026-12-10): the constant `'********'::text` in the
+ * stored rule of the system view `pg_catalog.pg_roles`, which the server wrote itself, held by
+ * `consttype` `type` (25, `text`). Its datum is a `text` of `length` bytes: a header of 4 bytes
+ * and the eight characters. A 4-byte header holds the datum's size shifted left by two on a
+ * little-endian server (`12 << 2`, bytes `48 0 0 0`) and the size as it is on a big-endian one
+ * (bytes `0 0 0 12`); `readByteOrder` tells them apart by the header's bytes. Measured on
+ * PostgreSQL 15, 16, 17 and 18 (2026-12-10): the rule holds this one text constant of 12 bytes, and
+ * its header is `48 0 0 0` on each, a little-endian server's. No big-endian server was at hand.
+ */
+export const BYTE_ORDER_PROBE = {
+  type: 25,
+  length: 12,
+  little: [48, 0, 0, 0],
+  big: [0, 0, 0, 12]
+} as const;
+
+/**
+ * The catalog each registered-object type's id names: a constant of one of these holds the `oid`
+ * of an object of that catalog in its four bytes (as of 2026-12-10). The ids of the types are
+ * `pg_type.dat`'s own, the same in every database (`trees.integration.spec.ts` reads each from a
+ * server and holds it to the type's name): `regproc` 24, `regprocedure` 2202, `regoper` 2203,
+ * `regoperator` 2204, `regclass` 2205, `regtype` 2206, `regconfig` 3734, `regdictionary` 3769,
+ * `regnamespace` 4089, `regrole` 4096 and `regcollation` 4191. A collector knows them before it
+ * has read a type, so it finds the id inside such a constant in the first read.
+ */
+export const REGISTERED_TYPES: ReadonlyMap<number, IdentityCatalog> = new Map([
+  [24, 'function'],
+  [2202, 'function'],
+  [2203, 'operator'],
+  [2204, 'operator'],
+  [2205, 'relation'],
+  [2206, 'type'],
+  [3734, 'text-search-configuration'],
+  [3769, 'text-search-dictionary'],
+  [4089, 'schema'],
+  [4096, 'role'],
+  [4191, 'collation']
+]);
+
+/**
+ * The type a constant of the anonymous composite type has (`record`, `pg_type.dat`'s 2249): its
+ * attributes are named by no catalog, so what it holds means nothing across databases.
+ */
+export const ANONYMOUS_RECORD_TYPE = 2249;
+
+/**
+ * The access control list entry type (`aclitem`, `pg_type.dat`'s 1033): it holds the `oid` of a
+ * role inside bytes whose layout a reader of constants does not decode, so a constant of it is
+ * refused (as of 2026-12-10).
+ */
+export const ACL_ITEM_TYPE = 1033;
+
+/**
+ * The types whose values are numbers a database hands out, by the type's id (`pg_type.dat`'s own,
+ * held to the server's names by `trees.integration.spec.ts`; as of 2026-12-10): a constant of one
+ * of these, or of an array, a domain or a range of one, is refused, since the same number means
+ * another object, transaction or column in another database and no catalog names it. Each holds
+ * the type's name and what its numbers are.
+ *
+ * Every other type of `pg_catalog` was looked through: the registered objects (`reg…`) are named
+ * by `REGISTERED_TYPES`, `aclitem` and the anonymous `record` are refused on their own, and the
+ * rest hold values that are the same wherever they were written, `tid` (a position the person
+ * typed) and `pg_lsn` (a log position the person typed) among them, which stay read as their
+ * bytes.
+ */
+export const ID_HOLDING_TYPES: ReadonlyMap<number, { name: string; holds: string }> = new Map([
+  [22, { name: 'int2vector', holds: 'column numbers' }],
+  [26, { name: 'oid', holds: 'object ids' }],
+  [28, { name: 'xid', holds: 'transaction ids' }],
+  [29, { name: 'cid', holds: 'command ids' }],
+  [30, { name: 'oidvector', holds: 'object ids' }],
+  [194, { name: 'pg_node_tree', holds: 'the ids of objects inside a tree' }],
+  [2970, { name: 'txid_snapshot', holds: 'transaction ids' }],
+  [3361, { name: 'pg_ndistinct', holds: 'column numbers' }],
+  [3402, { name: 'pg_dependencies', holds: 'column numbers' }],
+  [5017, { name: 'pg_mcv_list', holds: 'column numbers and the ids of types' }],
+  [5038, { name: 'pg_snapshot', holds: 'transaction ids' }],
+  [5069, { name: 'xid8', holds: 'transaction ids' }]
+]);
+
+/**
+ * The catalogs of `IdentityCatalog` in the order `IDENTITIES` takes them as its parameters, `$1`
+ * to `$12` (as of 2026-12-10).
+ */
+export const IDENTITY_CATALOGS: readonly IdentityCatalog[] = [
+  'type',
+  'function',
+  'operator',
+  'operator-class',
+  'operator-family',
+  'collation',
+  'relation',
+  'schema',
+  'role',
+  'enum-label',
+  'text-search-configuration',
+  'text-search-dictionary'
+];
+
+/**
+ * The most statements that read the identities of one snapshot (3, as of 2026-12-10). The first is
+ * always sent, even when the trees hold no id: it names every id the trees and the rows hold,
+ * every type they reach and every enum label of those. A constant that holds an array or a
+ * composite of registered objects holds ids that only its types' facts reveal, and a second
+ * statement names them; a third is for the ids the second's own names reveal, which no constant
+ * seen so far needs. An id still unnamed after the third is left with a problem (`not read: …`),
+ * which a comparison reports, never a guess.
+ */
+export const MAX_IDENTITY_READS = 3;

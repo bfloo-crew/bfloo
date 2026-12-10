@@ -321,6 +321,21 @@ describePostgres(
         expect(changes).toEqual([]);
       });
 
+      // The two spellings of one cast print differently and are stored alike but for a flag of how
+      // the cast was written, which is no part of the expression (as of 2026-12-10)
+      test('gives no change when a default is rewritten from a cast to a call of its function', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (d date DEFAULT now()::date)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE t ALTER COLUMN d SET DEFAULT date(now())'
+        );
+
+        expect(changes).toEqual([]);
+      });
+
       test('tells a new default, with the printed one before and after', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query('CREATE TABLE t (a int DEFAULT 5)');
@@ -1000,6 +1015,37 @@ describePostgres(
           ]);
         });
 
+        test('reports a check rewritten from a cast to a call of its function as made again, never changed', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE TABLE t (a int, CONSTRAINT ck CHECK (a::bigint > 0))');
+
+          const changes = await migrate(
+            sql,
+            connection,
+            `ALTER TABLE t DROP CONSTRAINT ck;
+          ALTER TABLE t ADD CONSTRAINT ck CHECK (int8(a) > 0)`
+          );
+
+          expect(changes.map((change) => change.type)).toEqual(['constraint-made-again']);
+        });
+
+        // The blanks before the expression move the position (`:location`) every node of it
+        // stores on 15 and 16, so the two stored trees differ in that alone there; 17 and 18 store
+        // -1 for it, so on them the two are the same text (as of 2026-12-10)
+        test('reports a check written again further along its statement as made again, whichever position the server stores', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE TABLE t (a int, CONSTRAINT ck CHECK (a > 0 AND a < 10))');
+
+          const changes = await migrate(
+            sql,
+            connection,
+            `ALTER TABLE t DROP CONSTRAINT ck;
+          ALTER TABLE t ADD CONSTRAINT ck CHECK (          a > 0 AND a < 10)`
+          );
+
+          expect(changes.map((change) => change.type)).toEqual(['constraint-made-again']);
+        });
+
         test('reports each constraint dropped and added again unchanged as made again, in name order', async () => {
           const { connection, sql } = await freshDatabase();
           await sql.query(SETUP);
@@ -1623,6 +1669,23 @@ describePostgres(
             sql,
             connection,
             'DROP INDEX t_a; CREATE INDEX t_a ON t (a)'
+          );
+
+          expect(changes).toEqual([]);
+        });
+
+        // As for a check: the blanks move the position 15 and 16 store in the condition's nodes,
+        // and 17 and 18 store -1 there (as of 2026-12-10)
+        test('reports no change when an index is created again with its condition further along its statement', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(
+            'CREATE TABLE t (a int); CREATE INDEX t_p ON t (a) WHERE a > 0 AND a < 9'
+          );
+
+          const changes = await migrate(
+            sql,
+            connection,
+            'DROP INDEX t_p; CREATE INDEX t_p ON t (a) WHERE          a > 0 AND a < 9'
           );
 
           expect(changes).toEqual([]);

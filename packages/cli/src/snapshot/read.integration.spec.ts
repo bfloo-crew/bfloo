@@ -26,6 +26,7 @@ import { onServer } from '../test/node-trees.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
+import { emptyIdentities } from './identities.ts';
 import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
 import type {
   PortableColumn,
@@ -34,11 +35,27 @@ import type {
   SnapshotConstraint,
   SnapshotEnum,
   SnapshotIndex,
-  SnapshotTable
+  SnapshotTable,
+  StoredTrees
 } from './types.ts';
 
 // The schemas the tests that give one list read: the one every fresh database has
 const PUBLIC_ONLY = ['public'];
+
+// What a snapshot of a database that holds no table reads besides its tables: the server's byte
+// order (little, on every machine the specs run on) and no id to name (as of 2026-12-10)
+const NOTHING_NAMED = { byteOrder: 'little', identities: emptyIdentities() } as const;
+
+// The trees of a table whose columns, named here, have no default and no generation expression,
+// with no constraint, no index and no partitioning (as of 2026-12-10)
+function noTrees(columns: string[]): StoredTrees {
+  return {
+    columns: columns.map((name) => ({ name, default: null, generated: null })),
+    constraints: [],
+    indexes: [],
+    partition: { bound: null, key: null }
+  };
+}
 
 // The snapshot of a test's database in every schema it has, read as the CLI reads it (as the login
 // given, when there is one), or the test fails with why not
@@ -278,7 +295,8 @@ describePostgres(
           enums: [],
           leftOut: [],
           schemas: ['public'],
-          references: []
+          references: [],
+          ...NOTHING_NAMED
         });
       });
 
@@ -369,7 +387,8 @@ describePostgres(
             columns: 'abcdefgh'.split('').map((name) => portableColumn(name)),
             constraints: [],
             indexes: []
-          }
+          },
+          trees: noTrees('abcdefgh'.split(''))
         });
       });
 
@@ -443,7 +462,10 @@ describePostgres(
 
         const columns = tableNamed(await snapshotOf(connection), 't').columns;
 
-        expect(columns.map((c) => c.defaultStored)).toEqual([CONST_5, CONST_5]);
+        // Typed as unknown, as `onServer` gives its value
+        expect<unknown>(columns.map((c) => c.defaultStored)).toEqual(
+          onServer(connection, [CONST_5, CONST_5])
+        );
       });
 
       test('leaves every location out of a stored form, the negative ones and the many', async () => {
@@ -462,9 +484,9 @@ describePostgres(
         const again = tableNamed(await snapshotOf(connection), 't').columns;
 
         expect(first.map((c) => c.defaultStored)).toEqual([
-          expect.stringMatching(/^(?!.*:location)\{FUNCEXPR /s),
-          expect.stringMatching(/^(?!.*:location)\{FUNCEXPR /s),
-          expect.stringMatching(/^(?!.*:location)\{OPEXPR /s)
+          expect.stringMatching(/^(?!.*location)\{"tag":"FUNCEXPR",/s),
+          expect.stringMatching(/^(?!.*location)\{"tag":"FUNCEXPR",/s),
+          expect.stringMatching(/^(?!.*location)\{"tag":"OPEXPR",/s)
         ]);
         expect(again.map((c) => c.defaultStored)).toEqual(first.map((c) => c.defaultStored));
       });
@@ -518,7 +540,7 @@ describePostgres(
               typeOid: moodArray,
               defaultStored: expect.stringMatching(
                 new RegExp(
-                  `^(?!.*:location)\\{CONST :consttype ${moodArray} :consttypmod -1 .*\\}$`,
+                  `^(?!.*location)\\{"tag":"CONST","fields":\\{"consttype":${moodArray},.*\\}\\}$`,
                   's'
                 )
               )
@@ -526,7 +548,9 @@ describePostgres(
             column(2, 's', 'integer', {
               notNull: true,
               default: "nextval('app.t_s_seq'::regclass)",
-              defaultStored: expect.stringMatching(/^(?!.*:location)\{FUNCEXPR :funcid 480 .*\}$/s)
+              defaultStored: expect.stringMatching(
+                /^(?!.*location)\{"tag":"FUNCEXPR","fields":\{"funcid":480,.*\}\}$/s
+              )
             }),
             column(3, 'd', 'app.dom', { typeOid: dom })
           ]
@@ -653,7 +677,8 @@ describePostgres(
           enums: [],
           leftOut: [],
           schemas: ['public'],
-          references: []
+          references: [],
+          ...NOTHING_NAMED
         });
       });
 
@@ -1094,10 +1119,10 @@ describePostgres(
             predicate: found?.predicateStored
           }).toEqual({
             columns: [1, 0, 0],
-            expressions: expect.stringMatching(/^\(\{FUNCEXPR .*\{OPEXPR .*\}\)$/),
+            expressions: expect.stringMatching(/^\[\{"tag":"FUNCEXPR".*\{"tag":"OPEXPR".*\}\]$/),
             predicate: null
           });
-          expect(found?.expressionsStored).not.toContain(':location');
+          expect(found?.expressionsStored).not.toContain('location');
         });
 
         test('reads the stored form of a WHERE condition, without its location', async () => {
@@ -1109,10 +1134,10 @@ describePostgres(
 
           expect(found).toEqual(
             index('t_p', 'CREATE INDEX t_p ON public.t USING btree (a) WHERE (b > 3)', [1], {
-              predicateStored: expect.stringMatching(/^\{OPEXPR .*:varattno 2 .*\}$/)
+              predicateStored: expect.stringMatching(/^\{"tag":"OPEXPR".*"varattno":2,.*\}$/)
             })
           );
-          expect(found?.predicateStored).not.toContain(':location');
+          expect(found?.predicateStored).not.toContain('location');
         });
 
         test('reads the INCLUDE columns apart from the key', async () => {
@@ -2751,7 +2776,26 @@ describePostgres(
 
       // No query per table (no N+1). The queries are counted because the harness has no timing
       // helper yet; this does not rule out slow work inside a query.
+      // The statements a read of the public schema asks in a session, with the tables and columns
+      // it found
+      const counted = async (connection: DatabaseConnection) =>
+        inSession(connection, async (session) => {
+          const asked: string[] = [];
+          const original = session.query.bind(session);
+          session.query = (...args: unknown[]) => {
+            asked.push(String(args[0]));
+            return Reflect.apply(original, session, args);
+          };
+          const snapshot = await readSnapshotIn(session, PUBLIC_ONLY);
+          return {
+            queries: asked.length,
+            tables: snapshot.tables.length,
+            columns: snapshot.tables.reduce((n, table) => n + table.columns.length, 0)
+          };
+        });
+
       test('asks the same number of queries however many tables there are', async () => {
+        // Tables that hold no id at all: the names of the ids are asked for all the same
         const small = await freshDatabase();
         await small.sql.query('CREATE TABLE t1 (a int, b int)');
         const large = await freshDatabase();
@@ -2764,30 +2808,40 @@ describePostgres(
           ).join('\n')
         );
 
-        const counted = async (connection: DatabaseConnection) =>
-          inSession(connection, async (session) => {
-            const asked: string[] = [];
-            const original = session.query.bind(session);
-            session.query = (...args: unknown[]) => {
-              asked.push(String(args[0]));
-              return Reflect.apply(original, session, args);
-            };
-            const snapshot = await readSnapshotIn(session, PUBLIC_ONLY);
-            return {
-              queries: asked.length,
-              tables: snapshot.tables.length,
-              columns: snapshot.tables.reduce((n, table) => n + table.columns.length, 0)
-            };
-          });
-
-        // Sixteen statements: the transaction asked, the search_path pinned, the print settings
+        // Eighteen statements: the transaction asked, the search_path pinned, the print settings
         // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
         // types, the schemas the database has, the references onto schemas not given, and the
         // portable path set, the portable forms of the columns, of the constraints and of the
-        // indexes read and the pinned path put back (as of 2026-12-10)
+        // indexes read and the pinned path put back, then the server's byte order and the first
+        // statement that names the ids the snapshot holds, which is sent whether it holds any
+        // (as of 2026-12-10)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 16, tables: 1, columns: 2 },
-          { queries: 16, tables: 60, columns: 600 }
+          { queries: 18, tables: 1, columns: 2 },
+          { queries: 18, tables: 60, columns: 600 }
+        ]);
+      });
+
+      test('asks one more query when a constant holds ids that only the first answer lets be read, however many tables hold one', async () => {
+        // An array of registered objects, as a constant and inside a composite: the ids in them are
+        // found once the types of the arrays are known, which the first statement brings
+        const small = await freshDatabase();
+        await small.sql.query(`CREATE TYPE holder AS (kinds regtype[], n int);
+          CREATE TABLE t1 (r regclass[] DEFAULT '{pg_class}', h holder DEFAULT '("{int4,text}",1)')`);
+        const large = await freshDatabase();
+        await large.sql.query(
+          `CREATE TYPE holder AS (kinds regtype[], n int);
+          ${Array.from(
+            { length: 30 },
+            (_, i) =>
+              `CREATE TABLE t${i} (r regclass[] DEFAULT '{pg_class}', h holder DEFAULT '("{int4,text}",1)');`
+          ).join('\n')}`
+        );
+
+        // Nineteen: the eighteen of a snapshot that holds no such constant, and the second statement
+        // of the names, which names the relation and the types the arrays hold (as of 2026-12-10)
+        expect([await counted(small.connection), await counted(large.connection)]).toEqual([
+          { queries: 19, tables: 1, columns: 2 },
+          { queries: 19, tables: 30, columns: 60 }
         ]);
       });
 

@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { NO_TREES, nothingRead } from '../snapshot/stored.fixtures.ts';
 import type {
   ConstraintReference,
   GeneratedKind,
@@ -81,6 +82,7 @@ function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}):
     clonedConstraints: [],
     clonedIndexes: [],
     portable: { columns: [], constraints: [], indexes: [] },
+    trees: NO_TREES,
     ...rest
   };
 }
@@ -238,7 +240,7 @@ function enumMoves(changes: Change[]) {
 
 // A snapshot of the enum types given, with no table
 function withEnums(...enums: SnapshotEnum[]): Snapshot {
-  return { tables: [], enums, leftOut: [], schemas: [], references: [] };
+  return { tables: [], enums, leftOut: [], schemas: [], references: [], ...nothingRead() };
 }
 
 // The name an enum change of the `public.mood` type carries
@@ -251,7 +253,7 @@ function withConstraints(...constraints: SnapshotConstraint[]): Snapshot {
 
 // A snapshot of tables, as given, with no enum types and nothing left out
 function snapshot(...tables: SnapshotTable[]): Snapshot {
-  return { tables, enums: [], leftOut: [], schemas: [], references: [] };
+  return { tables, enums: [], leftOut: [], schemas: [], references: [], ...nothingRead() };
 }
 
 // The names a change of the `public.users` table carries
@@ -3048,7 +3050,8 @@ describe('diffSnapshots', () => {
           enums,
           leftOut: [],
           schemas: [],
-          references: []
+          references: [],
+          ...nothingRead()
         };
       }
 
@@ -3221,7 +3224,8 @@ describe('diffSnapshots', () => {
           enums: [enumType(2, 'mood', [label(10, 'sad')])],
           leftOut: [],
           schemas: [],
-          references: []
+          references: [],
+          ...nothingRead()
         };
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
@@ -4387,7 +4391,8 @@ describe('diffSnapshots', () => {
           enums,
           leftOut: [],
           schemas: [],
-          references: []
+          references: [],
+          ...nothingRead()
         };
       }
 

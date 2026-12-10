@@ -1,15 +1,24 @@
-// An index row of the catalog made into the snapshot's index: its numbers turned into numbers
+// An index row of the catalog made into the snapshot's index and its trees: its numbers turned
+// into numbers
 
 import type { IndexRow } from './catalog.ts';
-import type { SnapshotIndex } from './types.ts';
+import type { StoredExpression } from './trees.ts';
+import type { IndexTrees, SnapshotIndex } from './types.ts';
 
 /**
  * An index row as the snapshot holds it, its numbers converted explicitly as pg may type them.
  *
  * @param row - A row of the indexes query (`INDEXES`).
+ * @param expressions - The key's expressions as `readExpression` read them; `null` for an index
+ * over columns only.
+ * @param predicate - The `WHERE` condition as `readExpression` read it; `null` for none.
  * @returns The index.
  */
-export function indexOf(row: IndexRow): SnapshotIndex {
+export function indexOf(
+  row: IndexRow,
+  expressions: StoredExpression | null,
+  predicate: StoredExpression | null
+): SnapshotIndex {
   return {
     oid: Number(row.oid),
     name: row.name,
@@ -18,10 +27,36 @@ export function indexOf(row: IndexRow): SnapshotIndex {
     unique: row.is_unique,
     columns: row.columns.map(Number),
     includes: row.includes.map(Number),
-    expressionsStored: row.expressions_stored,
-    predicateStored: row.predicate_stored,
+    expressionsStored: expressions?.review ?? null,
+    predicateStored: predicate?.review ?? null,
     nullsNotDistinct: row.nulls_not_distinct,
     valid: row.valid,
     options: row.options
+  };
+}
+
+/**
+ * An index row's trees and ids as the snapshot holds them for a comparison across two databases
+ * (as of 2026-12-10): the expressions' and the condition's trees and the operator class,
+ * collation and options of each key column, converted explicitly as pg may type them.
+ *
+ * @param row - A row of the indexes query (`INDEXES`).
+ * @param expressions - The key's expressions as `readExpression` read them; `null` for an index
+ * over columns only.
+ * @param predicate - The `WHERE` condition as `readExpression` read it; `null` for none.
+ * @returns The index's trees.
+ */
+export function indexTreesOf(
+  row: IndexRow,
+  expressions: StoredExpression | null,
+  predicate: StoredExpression | null
+): IndexTrees {
+  return {
+    name: row.name,
+    expressions: expressions?.tree ?? null,
+    predicate: predicate?.tree ?? null,
+    operatorClasses: row.operator_classes.map(Number),
+    collations: row.key_collations.map(Number),
+    keyOptions: row.key_options.map(Number)
   };
 }

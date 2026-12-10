@@ -18,6 +18,7 @@ import { entryFor } from '../acceptance/match.fixtures.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Existing, Replayed, ReplayedCommit } from '../replay/types.ts';
+import { NO_TREES, nothingRead } from '../snapshot/stored.fixtures.ts';
 import type { Snapshot, SnapshotEnum, SnapshotLeftOut, SnapshotTable } from '../snapshot/types.ts';
 import { fakeDocker } from '../test/docker.fixtures.ts';
 import { alwaysHeld } from '../test/lock.fixtures.ts';
@@ -68,7 +69,8 @@ const USERS: SnapshotTable = {
   indexes: [],
   clonedConstraints: [],
   clonedIndexes: [],
-  portable: { columns: [], constraints: [], indexes: [] }
+  portable: { columns: [], constraints: [], indexes: [] },
+  trees: NO_TREES
 };
 
 // A table a snapshot leaves out, told apart from another by its name
@@ -95,20 +97,22 @@ const DROPPED: ReplayedOn = {
     enums: [],
     leftOut: [leftOutNamed('_before')],
     schemas: [],
-    references: []
+    references: [],
+    ...nothingRead()
   }),
   after: ranWith({
     tables: [],
     enums: [],
     leftOut: [leftOutNamed('_after')],
     schemas: [],
-    references: []
+    references: [],
+    ...nothingRead()
   })
 };
 
 // A snapshot that holds the given tables and left-out tables, and no enum type
 function snapshotOf(tables: SnapshotTable[], leftOut: SnapshotLeftOut[]): Snapshot {
-  return { tables, enums: [], leftOut, schemas: [], references: [] };
+  return { tables, enums: [], leftOut, schemas: [], references: [], ...nothingRead() };
 }
 
 // What a snapshot of a spec holds besides its references: each list left out is empty
@@ -126,7 +130,8 @@ function snapshotWith(contents: Contents): Snapshot {
     enums: contents.enums ?? [],
     leftOut: contents.leftOut ?? [],
     schemas: contents.schemas ?? [],
-    references: []
+    references: [],
+    ...nothingRead()
   };
 }
 
@@ -194,7 +199,8 @@ describe('judge', () => {
         enums: [],
         leftOut: [],
         schemas: [],
-        references: []
+        references: [],
+        ...nothingRead()
       })
     };
 

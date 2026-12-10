@@ -15,6 +15,7 @@ import type {
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
+import { nothingRead } from '../snapshot/stored.fixtures.ts';
 import type {
   Snapshot,
   SnapshotColumn,
@@ -564,7 +565,7 @@ export const STARTED_RUN: RecordRun = {
 
 /** Makes a snapshot of no table, enum type or schema (as of 2026-11-30). */
 export function emptySnapshot(): Snapshot {
-  return { tables: [], enums: [], leftOut: [], schemas: [], references: [] };
+  return { tables: [], enums: [], leftOut: [], schemas: [], references: [], ...nothingRead() };
 }
 
 /**

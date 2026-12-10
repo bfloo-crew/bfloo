@@ -2,6 +2,7 @@
 // (`change-sql.unit.spec.ts`, `sql-script.unit.spec.ts`, `record.unit.spec.ts`), as the snapshots
 // hold them, with the fields a test does not care about at their plain values (as of 2026-11-30)
 
+import { NO_TREES, nothingRead } from '../snapshot/stored.fixtures.ts';
 import type { Snapshot, SnapshotColumn, SnapshotEnum, SnapshotTable } from '../snapshot/types.ts';
 import { column } from './review.fixtures.ts';
 import type { SqlContext } from './types.ts';
@@ -38,6 +39,7 @@ export function tableOf(
     clonedConstraints: [],
     clonedIndexes: [],
     portable: { columns: [], constraints: [], indexes: [] },
+    trees: NO_TREES,
     ...parts
   };
 }
@@ -61,7 +63,7 @@ export function enumOf(
 
 /** Makes a snapshot of the tables and enum types given. */
 export function snapshotOf(tables: SnapshotTable[] = [], enums: SnapshotEnum[] = []): Snapshot {
-  return { tables, enums, leftOut: [], schemas: [], references: [] };
+  return { tables, enums, leftOut: [], schemas: [], references: [], ...nothingRead() };
 }
 
 /** Makes the context of a change that ends in the later snapshot, on PostgreSQL 18 unless said. */

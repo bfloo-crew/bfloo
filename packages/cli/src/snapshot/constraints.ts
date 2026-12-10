@@ -1,10 +1,12 @@
-// A constraint row of the catalog made into the snapshot's constraint: PostgreSQL's one-letter
-// codes turned into words, its numbers into numbers
+// A constraint row of the catalog made into the snapshot's constraint and its trees: PostgreSQL's
+// one-letter codes turned into words, its numbers into numbers
 
 import type { ConstraintRow } from './catalog.ts';
+import type { StoredExpression } from './trees.ts';
 import type {
   ConstraintKind,
   ConstraintReference,
+  ConstraintTrees,
   MatchType,
   ReferentialAction,
   SnapshotConstraint
@@ -66,10 +68,15 @@ function referenceOf(row: ConstraintRow): ConstraintReference | null {
  * A constraint row as the snapshot holds it, its numbers converted explicitly as pg may type them.
  *
  * @param row - A row of the constraints query (`CONSTRAINTS`).
+ * @param check - The check's expression as `readExpression` read it; `null` for a constraint
+ * that is no check.
  * @returns The constraint.
  * @throws {Error} When the row holds a code PostgreSQL does not write.
  */
-export function constraintOf(row: ConstraintRow): SnapshotConstraint {
+export function constraintOf(
+  row: ConstraintRow,
+  check: StoredExpression | null
+): SnapshotConstraint {
   return {
     oid: Number(row.oid),
     name: row.name,
@@ -81,9 +88,33 @@ export function constraintOf(row: ConstraintRow): SnapshotConstraint {
     validated: row.validated,
     enforced: row.enforced,
     references: referenceOf(row),
-    checkStored: row.check_stored,
+    checkStored: check?.review ?? null,
     noInherit: row.no_inherit,
     // Converted only when there is one: pg may type the oid as a string
     backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid)
+  };
+}
+
+/**
+ * A constraint row's trees and ids as the snapshot holds them for a comparison across two
+ * databases (as of 2026-12-10): the check's tree and the lists of operators, converted
+ * explicitly as pg may type them.
+ *
+ * @param row - A row of the constraints query (`CONSTRAINTS`).
+ * @param check - The check's expression as `readExpression` read it; `null` for a constraint
+ * that is no check.
+ * @returns The constraint's trees.
+ */
+export function constraintTreesOf(
+  row: ConstraintRow,
+  check: StoredExpression | null
+): ConstraintTrees {
+  return {
+    name: row.name,
+    check: check?.tree ?? null,
+    primaryForeignEquality: (row.primary_foreign_equality ?? []).map(Number),
+    primaryEquality: (row.primary_equality ?? []).map(Number),
+    foreignEquality: (row.foreign_equality ?? []).map(Number),
+    exclusion: (row.exclusion ?? []).map(Number)
   };
 }

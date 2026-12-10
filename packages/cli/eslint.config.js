@@ -109,7 +109,9 @@ export default [
         'output',
         'lib/utils'
       ],
-      snapshot: [],
+      // `lib/node-tree` for the stored expressions it reads once, each kept as a parsed tree and as
+      // the string `bfloo review` compares (as of 2026-12-10)
+      snapshot: ['lib/node-tree'],
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
       findings: ['diff'],

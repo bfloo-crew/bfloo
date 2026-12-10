@@ -68,6 +68,18 @@ export interface VersionRange {
 }
 
 /**
+ * Reads the major version from a `server_version_num`, for a caller that holds the number and no
+ * {@link ServerFacts}: `17` for 170004, and `16` for 160012, the minor never running into it.
+ *
+ * @param versionNumber - The server's `server_version_num` as a number.
+ * @returns The major version, such as `17`.
+ */
+export function majorOfVersionNumber(versionNumber: number): number {
+  // PostgreSQL 10 and later number a version as major * 10000 + minor
+  return Math.floor(versionNumber / 10_000);
+}
+
+/**
  * Reads the major version a server runs from its `server_version_num`: `17` for 17.4, and `16` for
  * 16.12 (`160012`), the minor never running into it.
  *
@@ -75,8 +87,7 @@ export interface VersionRange {
  * @returns The major version, such as `17`.
  */
 export function majorOf(server: ServerFacts): number {
-  // PostgreSQL 10 and later number a version as major * 10000 + minor
-  return Math.floor(server.versionNumber / 10_000);
+  return majorOfVersionNumber(server.versionNumber);
 }
 
 /**

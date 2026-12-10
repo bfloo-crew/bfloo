@@ -2,6 +2,7 @@
 // to get a drift change, and `change-parts.unit.spec.ts` diffs in one database to get a change
 
 import { column } from '../review/review.fixtures.ts';
+import { NO_TREES, nothingRead } from '../snapshot/stored.fixtures.ts';
 import type {
   Snapshot,
   SnapshotColumn,
@@ -40,9 +41,17 @@ export function withTable(parts: TableParts): Snapshot {
     indexes: parts.indexes ?? [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { columns: [], constraints: [], indexes: [] }
+    portable: { columns: [], constraints: [], indexes: [] },
+    trees: NO_TREES
   };
-  return { tables: [table], enums: [], leftOut: [], schemas: [], references: [] };
+  return {
+    tables: [table],
+    enums: [],
+    leftOut: [],
+    schemas: [],
+    references: [],
+    ...nothingRead()
+  };
 }
 
 /**

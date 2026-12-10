@@ -6,9 +6,10 @@ import type { Client } from 'pg';
 
 import { explain, type Failure } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
-import { readOnly } from '@bfloo/database/connection/session';
+import { majorOfVersionNumber, readOnly } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 
+import { readByteOrder } from './byte-order.ts';
 import {
   type CloneRow,
   CLONES,
@@ -28,13 +29,22 @@ import {
   TABLES
 } from './catalog.ts';
 import { OWN_SCHEMAS, PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
-import { constraintOf } from './constraints.ts';
+import { constraintOf, constraintTreesOf } from './constraints.ts';
 import { enumsOf } from './enums.ts';
-import { indexOf } from './indexes.ts';
+import { readIdentities } from './identities.ts';
+import { indexOf, indexTreesOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
 import { readPortableForms } from './portable.ts';
 import { referencesOf } from './references.ts';
+import {
+  partitionTreesOf,
+  readExpression,
+  type StoredExpression,
+  type TreeReader,
+  treeReaderOf
+} from './trees.ts';
 import type {
+  ColumnTrees,
   GeneratedKind,
   IdentityKind,
   Snapshot,
@@ -44,7 +54,8 @@ import type {
   SnapshotIndex,
   SnapshotLeftOut,
   SnapshotParent,
-  SnapshotTable
+  SnapshotTable,
+  StoredTrees
 } from './types.ts';
 
 // The identity kind a column's row names; the query writes only these two words or null
@@ -57,8 +68,13 @@ function generatedKindOf(word: string | null): GeneratedKind | null {
   return word === 'stored' || word === 'virtual' ? word : null;
 }
 
-// A column row as the snapshot holds it, its number converted explicitly as pg may type it
-function columnOf(row: ColumnRow): SnapshotColumn {
+// A column row as the snapshot holds it, its number converted explicitly as pg may type it, with
+// its default's and its generation expression's stored trees as they were read
+function columnOf(
+  row: ColumnRow,
+  defaultTree: StoredExpression | null,
+  generatedTree: StoredExpression | null
+): SnapshotColumn {
   return {
     attnum: Number(row.attnum),
     name: row.name,
@@ -73,8 +89,84 @@ function columnOf(row: ColumnRow): SnapshotColumn {
     typeOid: Number(row.type_oid),
     typeModifier: Number(row.type_modifier),
     collationOid: Number(row.collation_oid),
-    defaultStored: row.default_stored,
-    generatedStored: row.generated_stored
+    defaultStored: defaultTree?.review ?? null,
+    generatedStored: generatedTree?.review ?? null
+  };
+}
+
+// A column's trees for a comparison across two databases, tied to the column by its name
+function columnTreesOf(
+  row: ColumnRow,
+  defaultTree: StoredExpression | null,
+  generatedTree: StoredExpression | null
+): ColumnTrees {
+  return {
+    name: row.name,
+    default: defaultTree?.tree ?? null,
+    generated: generatedTree?.tree ?? null
+  };
+}
+
+// The rows of a query grouped by their table's oid, each group in the order the query gave
+function groupByTable<Row extends { table_oid: number }>(rows: readonly Row[]): Map<number, Row[]> {
+  const groups = new Map<number, Row[]>();
+  for (const row of rows) {
+    const oid = Number(row.table_oid);
+    const group = groups.get(oid) ?? [];
+    group.push(row);
+    groups.set(oid, group);
+  }
+  return groups;
+}
+
+// What a table keeps of its columns, constraints and indexes, from their rows: the entities, and
+// the stored trees of each read once, so the form `review` compares and the tree for a
+// comparison across two databases come from one parse
+function contentsOf(
+  columnRows: readonly ColumnRow[],
+  constraintRows: readonly ConstraintRow[],
+  indexRows: readonly IndexRow[],
+  reader: TreeReader
+): {
+  columns: SnapshotColumn[];
+  constraints: SnapshotConstraint[];
+  indexes: SnapshotIndex[];
+  trees: Omit<StoredTrees, 'partition'>;
+} {
+  // 1. The columns, each with the trees of its default and its generation expression
+  const columns = columnRows.map((row) => {
+    const defaultTree = readExpression(row.default_tree, reader);
+    const generatedTree = readExpression(row.generated_tree, reader);
+    return {
+      column: columnOf(row, defaultTree, generatedTree),
+      trees: columnTreesOf(row, defaultTree, generatedTree)
+    };
+  });
+
+  // 2. The constraints, each with its check's tree and its lists of operators
+  const constraints = constraintRows.map((row) => {
+    const check = readExpression(row.check_tree, reader);
+    return { constraint: constraintOf(row, check), trees: constraintTreesOf(row, check) };
+  });
+
+  // 3. The indexes, each with the trees of its expressions and its condition
+  const indexes = indexRows.map((row) => {
+    const expressions = readExpression(row.expressions_tree, reader);
+    const predicate = readExpression(row.predicate_tree, reader);
+    return {
+      index: indexOf(row, expressions, predicate),
+      trees: indexTreesOf(row, expressions, predicate)
+    };
+  });
+  return {
+    columns: columns.map(({ column }) => column),
+    constraints: constraints.map(({ constraint }) => constraint),
+    indexes: indexes.map(({ index }) => index),
+    trees: {
+      columns: columns.map(({ trees }) => trees),
+      constraints: constraints.map(({ trees }) => trees),
+      indexes: indexes.map(({ trees }) => trees)
+    }
   };
 }
 
@@ -150,8 +242,20 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * `references` (as of 2026-11-28), and, for each column, constraint and index, the forms a
  * comparison across two databases reads (`portable`, `PORTABLE_COLUMNS`, `PORTABLE_CONSTRAINTS`
  * and `PORTABLE_INDEXES`, read under a path that names the schemas of the database's extensions,
- * then the pinned one again, as of 2026-12-10). Eleven queries however many tables there are, the
- * columns, constraints, indexes and clones put with their tables here by `oid`. It writes
+ * then the pinned one again, as of 2026-12-10). It reads each stored expression's tree (a default,
+ * a generation expression, a check, an index's expressions and condition, a partition's bound and
+ * a partitioned table's key) once, as the form `bfloo review` compares and as a parsed tree for a
+ * comparison across two databases (`trees`, `readExpression`); the server's byte order, from a
+ * constant the server stored itself (`byteOrder`, `readByteOrder`); and the names of the ids the
+ * trees, the rows and the constants hold (`identities`, `readIdentities`). Eighteen queries
+ * however many tables there are, the columns, constraints, indexes and clones put with their
+ * tables here by `oid`: the sixteen of a snapshot before (as of 2026-12-10), the byte order's one
+ * and the identities' first, which is always sent (with no id held it asks about none). A second
+ * identities statement is made only when the first answer brought more ids to light, which a
+ * constant that holds an array or a composite of registered objects does, and a third only when
+ * the second's did, so the count is nineteen for a second and twenty at most
+ * (`MAX_IDENTITY_READS`); an id the last answer still leaves unnamed is a problem in `identities`,
+ * never a guess. It writes
  * nothing, and it requires a read-only transaction that sees one moment ({@link readOnly}:
  * repeatable read): it asks the server first, in one query, and reads nothing from a session that
  * could change data or would read each query at a different moment. It pins
@@ -194,10 +298,13 @@ export async function readSnapshotIn(
   // BEGIN READ ONLY, and one moment is 'repeatable read' or 'serializable', where a plain
   // transaction is 'read committed' and each query would see the database as it is then. The
   // guard runs before the search_path is pinned, so its function is named with its schema: a
-  // session's own path can't put another current_setting in its place
-  const mode = await client.query<{ read_only: string; isolation: string }>(
+  // session's own path can't put another current_setting in its place. The same statement reads
+  // the server's version, whose major picks the table of nodes the stored trees are read with
+  // (as of 2026-12-10)
+  const mode = await client.query<{ read_only: string; isolation: string; version: string }>(
     `SELECT pg_catalog.current_setting('transaction_read_only') AS read_only,
-            pg_catalog.current_setting('transaction_isolation') AS isolation`
+            pg_catalog.current_setting('transaction_isolation') AS isolation,
+            pg_catalog.current_setting('server_version_num') AS version`
   );
   const asked = mode.rows[0];
   if (asked?.read_only !== 'on') {
@@ -249,29 +356,16 @@ export async function readSnapshotIn(
   // names the extensions' schemas and put back to the pinned one
   const portable = await readPortableForms(client, given);
 
-  // 9. The columns, the constraints, the indexes and the clones grouped by their table's oid,
+  // 9. The server's byte order, which the bytes of a constant depend on, and the table of nodes
+  // of its major, which the stored trees are read with
+  const byteOrder = await readByteOrder(client);
+  const reader = treeReaderOf(majorOfVersionNumber(Number(asked.version)));
+
+  // 10. The columns, the constraints, the indexes and the clones grouped by their table's oid,
   // already in attnum order and in name order
-  const byTable = new Map<number, SnapshotColumn[]>();
-  for (const row of columns.rows) {
-    const oid = Number(row.table_oid);
-    const group = byTable.get(oid) ?? [];
-    group.push(columnOf(row));
-    byTable.set(oid, group);
-  }
-  const constraintsByTable = new Map<number, SnapshotConstraint[]>();
-  for (const row of constraints.rows) {
-    const oid = Number(row.table_oid);
-    const group = constraintsByTable.get(oid) ?? [];
-    group.push(constraintOf(row));
-    constraintsByTable.set(oid, group);
-  }
-  const indexesByTable = new Map<number, SnapshotIndex[]>();
-  for (const row of indexes.rows) {
-    const oid = Number(row.table_oid);
-    const group = indexesByTable.get(oid) ?? [];
-    group.push(indexOf(row));
-    indexesByTable.set(oid, group);
-  }
+  const columnsByTable = groupByTable(columns.rows);
+  const constraintsByTable = groupByTable(constraints.rows);
+  const indexesByTable = groupByTable(indexes.rows);
   const clonedConstraintsByTable = new Map<number, SnapshotClone[]>();
   const clonedIndexesByTable = new Map<number, SnapshotClone[]>();
   for (const row of clones.rows) {
@@ -282,8 +376,9 @@ export async function readSnapshotIn(
     byKind.set(oid, group);
   }
 
-  // 10. Each table kept with its columns, constraints, indexes and clones, and each one left out
-  // with why, in the order the query gave (namespace, then name, in byte order)
+  // 11. Each table kept with its columns, constraints, indexes and clones, and the stored trees of
+  // each read once, and each table left out with why, in the order the query gave (namespace,
+  // then name, in byte order). A table left out has no tree read
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
   for (const row of tables.rows) {
@@ -293,9 +388,12 @@ export async function readSnapshotIn(
       continue;
     }
     const oid = Number(row.oid);
-    const columnsOfTable = byTable.get(oid) ?? [];
-    const constraintsOfTable = constraintsByTable.get(oid) ?? [];
-    const indexesOfTable = indexesByTable.get(oid) ?? [];
+    const contents = contentsOf(
+      columnsByTable.get(oid) ?? [],
+      constraintsByTable.get(oid) ?? [],
+      indexesByTable.get(oid) ?? [],
+      reader
+    );
     const table = { oid, name: row.name };
     kept.push({
       oid,
@@ -304,30 +402,43 @@ export async function readSnapshotIn(
       kind: row.relkind === 'p' ? 'partitioned' : 'table',
       partitionOf: parentOf(row),
       partitionKey: row.partition_key,
-      columns: columnsOfTable,
-      constraints: constraintsOfTable,
-      indexes: indexesOfTable,
+      columns: contents.columns,
+      constraints: contents.constraints,
+      indexes: contents.indexes,
       clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
       clonedIndexes: clonedIndexesByTable.get(oid) ?? [],
       portable: {
-        columns: portableFormsOf(portable.columns, table, 'columns', columnsOfTable.length),
+        columns: portableFormsOf(portable.columns, table, 'columns', contents.columns.length),
         constraints: portableFormsOf(
           portable.constraints,
           table,
           'constraints',
-          constraintsOfTable.length
+          contents.constraints.length
         ),
-        indexes: portableFormsOf(portable.indexes, table, 'indexes', indexesOfTable.length)
-      }
+        indexes: portableFormsOf(portable.indexes, table, 'indexes', contents.indexes.length)
+      },
+      trees: { ...contents.trees, partition: partitionTreesOf(row, reader) }
     });
   }
 
-  // 11. The references of the kept tables, named by their tables
+  // 12. The names of the ids the trees, the rows and the constants hold: one statement that is
+  // always sent, and a second and a third only for what the answer before brought to light
+  const identities = await readIdentities(client, kept, reader.fields, byteOrder);
+
+  // 13. The references of the kept tables, named by their tables
   const references = referencesOf(
     referencing.rows,
     new Map(kept.map((table) => [table.oid, table]))
   );
-  return { tables: kept, enums: enumsOf(enums.rows), leftOut, schemas: schemasHad, references };
+  return {
+    tables: kept,
+    enums: enumsOf(enums.rows),
+    leftOut,
+    schemas: schemasHad,
+    references,
+    byteOrder,
+    identities
+  };
 }
 
 /**

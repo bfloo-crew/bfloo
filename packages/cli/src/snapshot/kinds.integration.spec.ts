@@ -169,7 +169,8 @@ describePostgres(
         const [, virtual] = (await tableOf(connection, 't')).columns;
 
         expect([virtual?.default, virtual?.defaultStored]).toEqual([null, null]);
-        expect(virtual?.generatedStored).toContain(':opno');
+        // The stored form is the review form: the tree as JSON (as of 2026-12-10)
+        expect(virtual?.generatedStored).toContain('"opno"');
       });
 
       test('reads a virtual column declared NOT NULL as NOT NULL and validated', async () => {
