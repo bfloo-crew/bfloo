@@ -32,6 +32,9 @@ function unreadable(rest: Partial<Unreadable>): Unreadable {
   };
 }
 
+// The partitioned table a key that cannot be read belongs to
+const EVENTS = { namespace: 'public', name: 'events' };
+
 // What the error says, as plain text
 function said(problem: AcrossProblem) {
   const made = compareProblem(problem, SNAPSHOTS, 'production');
@@ -64,6 +67,12 @@ describe('compareProblem', () => {
     test('says the bound of a partition, with no column', () => {
       expect(said(unreadable({ part: 'bound', name: null })).what).toContain(
         'stores the bound of the partition public.users on production'
+      );
+    });
+
+    test('says the partition key of a table, the table last', () => {
+      expect(said(unreadable({ part: 'partition key', name: null, table: EVENTS })).what).toBe(
+        "Bfloo cannot read how PostgreSQL 17.12 stores the partition key of public.events on production (the node 'AGGREF' is not known)"
       );
     });
 

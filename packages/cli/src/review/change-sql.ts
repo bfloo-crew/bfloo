@@ -34,6 +34,7 @@ import {
   partitionAttachedSteps,
   partitionBoundChangedSteps,
   partitionDetachedSteps,
+  partitionKeyChangedSteps,
   tableAddedSteps,
   tableKindChangedSteps,
   tableMovedSteps,
@@ -47,7 +48,7 @@ import type { SqlContext, SqlStep } from './types.ts';
  * writer made them. A change the writer cannot express exactly gets one comment line, never a
  * wrong statement.
  *
- * @param change - The change, any of the 29 kinds.
+ * @param change - The change, any of the 30 kinds.
  * @param context - The two snapshots the change comes from, and the PostgreSQL major.
  * @returns The steps.
  */
@@ -79,6 +80,8 @@ export function changeSteps(change: Change, context: SqlContext): SqlStep[] {
       return tableMovedSteps(change, context);
     case 'table-kind-changed':
       return tableKindChangedSteps(change);
+    case 'partition-key-changed':
+      return partitionKeyChangedSteps(change);
     case 'partition-attached':
       return partitionAttachedSteps(change, context);
     case 'partition-bound-changed':
@@ -131,7 +134,7 @@ export function inRunningOrder<T extends SqlStep>(steps: readonly T[]): T[] {
  * statements name tables, columns, constraints and indexes as they are named once the changes
  * before it, the renames, have run, so a change's SQL is run after the others' (`sqlScript`).
  *
- * @param change - The change, any of the 29 kinds.
+ * @param change - The change, any of the 30 kinds.
  * @param context - The two snapshots the change comes from, and the PostgreSQL major.
  * @returns The statements joined by a newline.
  */

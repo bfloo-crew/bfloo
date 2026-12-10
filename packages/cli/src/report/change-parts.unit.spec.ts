@@ -47,6 +47,12 @@ const PARTS: Record<Change['type'], ChangeParts> = {
     sign: '~',
     text: 'changes from a plain table to a partitioned table'
   },
+  'partition-key-changed': {
+    group: table('events'),
+    object: null,
+    sign: '~',
+    text: 'partition key changes from RANGE (created_at) to LIST (region)'
+  },
   'partition-attached': {
     group: table('events_2026'),
     object: null,

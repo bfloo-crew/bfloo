@@ -1,6 +1,7 @@
 // The one rule that tells whether two indexes keep the same keys in two databases: the index of a
 // table, and the index behind a primary key, a unique or an exclusion constraint, which PostgreSQL
-// stores alike (as of 2026-12-10)
+// stores alike; and a partitioned table's key, which it stores as an index's keys are (as of
+// 2026-12-10)
 
 import type { IndexKeys } from '../snapshot/types.ts';
 import { sameNumbers } from './numbers.ts';
@@ -15,7 +16,11 @@ import {
 import { sameStrings } from './strings.ts';
 import type { UnreadablePart } from './types.ts';
 
-/** What one index is compared by across two databases (as of 2026-12-10). */
+/**
+ * What one index is compared by across two databases (as of 2026-12-10), and what a partitioned
+ * table's key is compared as: its strategy for the method, its columns, and no `INCLUDE` column,
+ * option or condition (`samePartitionKeyAcross`).
+ */
 export interface KeyedIndex {
   /** The access method's name (`btree`, `gist`, or one an extension adds). */
   method: string;
@@ -51,9 +56,14 @@ function sameOptionLists(a: string[][], b: string[][]): boolean {
  * answer. A side with no entry, or one that cannot be read, is a problem, never a guess; the
  * earlier side's is said first.
  *
- * @param part - What the index is, for the problem's words: `index`, or `constraint` for the index
- * behind one.
- * @param name - The name of what holds the index: the index's or the constraint's.
+ * A partitioned table's key is told by the same rule (`samePartitionKeyAcross`): its strategy as
+ * the method, its columns and expressions, operator classes and collations as an index's, and
+ * nothing of the other parts, which it holds none of.
+ *
+ * @param part - What the index is, for the problem's words: `index`, `constraint` for the index
+ * behind one, or `partition key` for a partitioned table's key.
+ * @param name - The name of what holds the index: the index's or the constraint's; `null` for a
+ * partition key, which the table holds.
  * @param sides - The index in each snapshot; `undefined` where a snapshot holds no entry for it.
  * @param sides.before - The index in the earlier snapshot.
  * @param sides.after - The index in the later snapshot.
@@ -61,8 +71,8 @@ function sameOptionLists(a: string[][], b: string[][]): boolean {
  * @returns Whether they are the same; or the problem of the side that could not be read.
  */
 export function sameKeysAcross(
-  part: Extract<UnreadablePart, 'index' | 'constraint'>,
-  name: string,
+  part: Extract<UnreadablePart, 'index' | 'constraint' | 'partition key'>,
+  name: string | null,
   sides: { before: KeyedIndex | undefined; after: KeyedIndex | undefined },
   tables: AcrossTables
 ): Told {

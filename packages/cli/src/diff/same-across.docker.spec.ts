@@ -1,12 +1,12 @@
-// A column's default, a check, a foreign key and an index compared across two fresh PostgreSQL
-// clusters of one major (as of 2026-12-10): the clusters hold no object in common, so the first
-// object a person makes has one oid in both. Only `a_seq` on one and only `b_seq` on the other
-// have the same oid, and a default that calls each is drift (the spec holds the oids equal first),
-// as is a check, a foreign key or an index that refers to one and to the other; a serial column on
-// both sides, made after objects that give its sequence another oid on one, an enum default whose
-// type has another oid on one, and a check, a foreign key or an index that refers to one object
-// that has another oid on one, are none (the spec holds the oids apart first). Each test removes
-// the containers it started.
+// A column's default, a check, a foreign key, an index and a partition key compared across two
+// fresh PostgreSQL clusters of one major (as of 2026-12-10): the clusters hold no object in
+// common, so the first object a person makes has one oid in both. Only `a_seq` on one and only
+// `b_seq` on the other have the same oid, and a default that calls each is drift (the spec holds
+// the oids equal first), as is a check, a foreign key, an index or a partition key that refers to
+// one and to the other; a serial column on both sides, made after objects that give its sequence
+// another oid on one, an enum default whose type has another oid on one, and a check, a foreign
+// key, an index or a partition key that refers to one object that has another oid on one, are
+// none (the spec holds the oids apart first). Each test removes the containers it started.
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -270,6 +270,118 @@ describePostgres('a default across two fresh clusters', () => {
         const { changes } = await between(on(64), on(32));
 
         expect(changes).toMatchObject([{ type: 'index-changed', fields: ['definition'] }]);
+      },
+      START
+    );
+  });
+
+  // The key of a partitioned table is compared by what its operator classes, its collations and its
+  // expressions refer to, never by an oid: the first object a person makes has one oid in both
+  // clusters, so a key over `a_ops` on one and `b_ops` on the other holds the same class id twice
+  describe('a partition key', () => {
+    test(
+      'over an operator class of another name is drift though both have the oid of the other',
+      async () => {
+        const on = (name: string) => ({
+          sql: `CREATE OPERATOR CLASS ${name} FOR TYPE int4 USING btree AS
+              OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,
+              FUNCTION 1 btint4cmp(int4, int4);
+            CREATE TABLE t (x int) PARTITION BY RANGE (x ${name})`,
+          oid: `SELECT oid::int FROM pg_opclass WHERE opcname = '${name}'`
+        });
+
+        const { oids, changes } = await between(on('a_ops'), on('b_ops'));
+
+        expect(oids[0]).toBe(oids[1]);
+        expect(changes).toMatchObject([
+          {
+            type: 'partition-key-changed',
+            partitionKey: { before: 'RANGE (x public.a_ops)', after: 'RANGE (x public.b_ops)' }
+          }
+        ]);
+      },
+      START
+    );
+
+    test(
+      'over a collation of another name is drift though both have the oid of the other',
+      async () => {
+        const on = (name: string) => ({
+          sql: `CREATE COLLATION ${name} FROM "C";
+            CREATE TABLE t (n text) PARTITION BY RANGE (n COLLATE ${name})`,
+          oid: `SELECT oid::int FROM pg_collation WHERE collname = '${name}'`
+        });
+
+        const { oids, changes } = await between(on('a_coll'), on('b_coll'));
+
+        expect(oids[0]).toBe(oids[1]);
+        expect(changes).toMatchObject([
+          {
+            type: 'partition-key-changed',
+            partitionKey: {
+              before: 'RANGE (n COLLATE public.a_coll)',
+              after: 'RANGE (n COLLATE public.b_coll)'
+            }
+          }
+        ]);
+      },
+      START
+    );
+
+    test(
+      'over one collation, which has another oid in each, is none',
+      async () => {
+        const made = `CREATE COLLATION a_coll FROM "C";
+          CREATE TABLE t (n text) PARTITION BY RANGE (n COLLATE a_coll)`;
+        const oid = "SELECT oid::int FROM pg_collation WHERE collname = 'a_coll'";
+
+        const { oids, changes } = await between(
+          { sql: made, oid },
+          { sql: `CREATE SEQUENCE shift_a; CREATE SEQUENCE shift_b; ${made}`, oid }
+        );
+
+        expect(oids[0]).not.toBe(oids[1]);
+        expect(changes).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'over a function of another name is drift though both have the oid of the other',
+      async () => {
+        const on = (name: string) => ({
+          sql: `CREATE FUNCTION ${name}(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT $1 + 1';
+            CREATE TABLE t (x int) PARTITION BY RANGE (${name}(x))`,
+          oid: `SELECT '${name}(int)'::regprocedure::oid::int`
+        });
+
+        const { oids, changes } = await between(on('a_fn'), on('b_fn'));
+
+        expect(oids[0]).toBe(oids[1]);
+        expect(changes).toMatchObject([
+          {
+            type: 'partition-key-changed',
+            partitionKey: { before: 'RANGE (public.a_fn(x))', after: 'RANGE (public.b_fn(x))' }
+          }
+        ]);
+      },
+      START
+    );
+
+    test(
+      'over one function, which has another oid in each, is none',
+      async () => {
+        const made = `CREATE FUNCTION a_fn(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT $1 + 1';
+          CREATE TABLE t (x int) PARTITION BY RANGE (a_fn(x))`;
+        const oid = "SELECT 'a_fn(int)'::regprocedure::oid::int";
+
+        const { oids, changes } = await between(
+          { sql: made, oid },
+          { sql: `CREATE SEQUENCE shift_a; CREATE SEQUENCE shift_b; ${made}`, oid }
+        );
+
+        expect(oids[0]).not.toBe(oids[1]);
+        expect(changes).toEqual([]);
       },
       START
     );

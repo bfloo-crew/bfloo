@@ -307,10 +307,14 @@ function findingsOfChange(
       return indexFindingsOf(change, unfilled);
     case 'table-added':
     case 'table-kind-changed':
+    case 'partition-key-changed':
     case 'enum-added':
     case 'enum-removed':
     case 'enum-label-added':
-      // No risk to a deploy of their own (as of 2026-11-13)
+      // No risk to a deploy of their own (as of 2026-11-13). The two kinds of a table's change a
+      // comparison across two databases alone gives (`table-kind-changed`, `partition-key-changed`)
+      // are the gate's drift, which blocks, and a review never meets them: it compares one database
+      // by ids, where a partitioned table's key cannot change in place
       return [];
     default: {
       // A change type added without a decision here is a type error, so that none passes a review

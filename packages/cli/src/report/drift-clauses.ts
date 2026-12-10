@@ -8,7 +8,8 @@ import type {
   IndexChanged,
   PartitionAttached,
   PartitionBoundChanged,
-  PartitionDetached
+  PartitionDetached,
+  PartitionKeyChanged
 } from '../diff/types.ts';
 import { constraintState, STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
@@ -174,6 +175,22 @@ export function indexClauses(change: IndexChanged, target: string, marks: Marks)
     );
   }
   return parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+}
+
+/**
+ * Tells how a partitioned table on the target is split by another key than the base's, as the
+ * other clauses do, without the `differs:` its row begins with.
+ *
+ * @param change - The change, from the base's key (`before`) to the target's (`after`), each as
+ * PostgreSQL prints it.
+ * @param target - What the target is called: the environment's name, such as `production`.
+ * @param marks - How the keys are shown: in a code span, or as text.
+ * @returns The clause, such as `split by LIST (region) on production, RANGE (created_at)
+ * expected`.
+ */
+export function keyClause(change: PartitionKeyChanged, target: string, marks: Marks): string {
+  const { before, after } = change.partitionKey;
+  return `split by ${marks.definition(after)} on ${target}, ${marks.definition(before)} expected`;
 }
 
 /**

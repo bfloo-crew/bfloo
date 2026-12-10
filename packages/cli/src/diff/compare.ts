@@ -8,7 +8,8 @@ import { diffColumns } from './columns.ts';
 import { diffConstraints } from './constraints.ts';
 import { diffEnums, pairMadeAgain } from './enums.ts';
 import { diffIndexes } from './indexes.ts';
-import { type AcrossTables, sameStoredAcross } from './same-across.ts';
+import { samePartitionKeyAcross } from './partition-key-across.ts';
+import { type AcrossTables, sameStoredAcross, type Told } from './same-across.ts';
 import type { Across, AcrossProblem, Change, TableName } from './types.ts';
 
 // One table's changes with the place they sort at: its schema, its name, and whether it was
@@ -23,6 +24,12 @@ interface Group {
 // A table's schema and name
 function nameOf(table: SnapshotTable): TableName {
   return { namespace: table.namespace, name: table.name };
+}
+
+// A table's schema and name as one key, for the maps that tell a table across two databases by its
+// name; a schema name holds no NUL, so the joined key is unambiguous
+function nameKey(table: TableName): string {
+  return `${table.namespace}\u0000${table.name}`;
 }
 
 // A parent's schema and name, the way a change names a table
@@ -47,20 +54,42 @@ function sameParent(before: SnapshotParent, after: SnapshotParent, same: boolean
 // each database's own names (`sameStoredAcross`), so a value of an enum, whose id differs between
 // two databases, is told by its type and its label. A partition always has a bound, so a side
 // whose snapshot holds none for it (`null`) is a problem, never the printed bounds standing in
-function sameBoundAcross(across: AcrossTables): { same: boolean } | { problem: AcrossProblem } {
+function sameBoundAcross(across: AcrossTables): Told {
   const bound = (table: SnapshotTable) => table.trees.partition.bound ?? undefined;
   const trees = { before: bound(across.before.table), after: bound(across.after.table) };
   return sameStoredAcross('bound', null, trees, across);
 }
 
+// Whether a partition's bound is the same across two databases, given what each kept table's
+// partition key said (`keys`, by the table's name). A parent whose key cannot be read is that
+// problem, whichever of the two tables the comparison reaches first. A parent whose key differs is
+// a change of its own that blocks and tells what its partitions' bounds follow from, so no bound
+// under it is told: its partitions are the same here, and a bound no side can read does not stop a
+// run the key's drift already blocks. Any other parent (or none the snapshots hold): the trees, as
+// `sameBoundAcross` reads them
+function boundsAcross(
+  now: SnapshotParent,
+  across: AcrossTables,
+  keys: ReadonlyMap<string, Told>
+): Told {
+  const key = keys.get(nameKey(parentName(now)));
+  if (key !== undefined) {
+    if ('problem' in key) return key;
+    if (!key.same) return { same: true };
+  }
+  return sameBoundAcross(across);
+}
+
 // A table's change of parent: detached from the one it had, then attached to the one it has;
 // both, in that order, for a move between two parents. For the same parent, its bounds when they
-// differ (as printed within one database, as their trees are named across two): one change, never
-// also a detach and an attach; none when they are the same
+// differ (as printed within one database, as their trees are named across two, and none across two
+// under a parent whose key differs, which that change tells): one change, never also a detach and
+// an attach; none when they are the same
 function partitionChanges(
   before: SnapshotTable,
   after: SnapshotTable,
-  across: AcrossTables | null
+  across: AcrossTables | null,
+  keys: ReadonlyMap<string, Told>
 ): Across {
   const old = before.partitionOf;
   const now = after.partitionOf;
@@ -68,7 +97,8 @@ function partitionChanges(
   // A partition of the same parent on both sides: its bounds, if they changed (a table that is no
   // partition on either side falls through to no changes below)
   if (old !== null && now !== null && sameParent(old, now, across === null)) {
-    const bound = across === null ? { same: old.bound === now.bound } : sameBoundAcross(across);
+    const bound =
+      across === null ? { same: old.bound === now.bound } : boundsAcross(now, across, keys);
     if ('problem' in bound) return bound;
     if (bound.same) return { changes: [] };
     return {
@@ -151,13 +181,52 @@ function retypedColumns(
   return retyped;
 }
 
-// The changes of a table kept in both snapshots: its name, its kind, its parent, then its columns,
-// constraints and indexes; across two databases (`snapshots`: the two snapshots) the problem of a
-// bound, a column, a constraint or an index a side could not read
+// The keys of no table, for a comparison within one database, which never compares them
+const NO_KEYS: ReadonlyMap<string, Told> = new Map();
+
+// A partitioned table's key as `pg_get_partkeydef` printed it. A partitioned table always has one,
+// so a snapshot that holds none is a bug
+function printedKey(table: SnapshotTable): string {
+  if (table.partitionKey === null) {
+    throw new Error(`The partitioned table ${table.namespace}.${table.name} holds no printed key.`);
+  }
+  return table.partitionKey;
+}
+
+// Whether each table partitioned in both snapshots is split by the same key, told once by the
+// table's name (`nameKey`) and read only where both sides are partitioned: a table plain on one
+// side is a change of its kind alone and its key is not read. The answers are read where a table
+// is compared and where its partitions' bounds are: a key that cannot be read is that problem
+// whichever of them comes first, and a key that differs is told once, by the table, while its
+// partitions' bounds are left untold (`boundsAcross`)
+function keysAcross(before: Snapshot, after: Snapshot): Map<string, Told> {
+  // 1. The earlier tables by name
+  const earlier = new Map(before.tables.map((table) => [nameKey(table), table]));
+
+  // 2. Each later table partitioned on both sides: its key told once
+  const keys = new Map<string, Told>();
+  for (const table of after.tables) {
+    const old = earlier.get(nameKey(table));
+    if (old === undefined || old.kind !== 'partitioned' || table.kind !== 'partitioned') continue;
+    keys.set(
+      nameKey(table),
+      samePartitionKeyAcross({
+        before: { snapshot: before, table: old },
+        after: { snapshot: after, table }
+      })
+    );
+  }
+  return keys;
+}
+
+// The changes of a table kept in both snapshots: its name, its kind, its partition key, its parent,
+// then its columns, constraints and indexes; across two databases (`snapshots`: the two snapshots
+// with the partition keys told by `keysAcross`) the problem of a key, a bound, a column, a
+// constraint or an index a side could not read
 function keptChanges(
   before: SnapshotTable,
   after: SnapshotTable,
-  snapshots: { before: Snapshot; after: Snapshot } | null,
+  snapshots: { before: Snapshot; after: Snapshot; keys: ReadonlyMap<string, Told> } | null,
   madeAgain: Map<number, number>,
   retyped: Map<number, Set<number>>
 ): Across {
@@ -188,12 +257,28 @@ function keptChanges(
     });
   }
 
-  // 3. Its parent: detached from one, attached to another
-  const parent = partitionChanges(before, after, across);
+  // 3. Its partition key, across two databases only (a table plain on either side has none told,
+  // so its kind is the change). Within one database the key is never compared: PostgreSQL cannot
+  // change a partitioned table's key in place, so a migration that changes it drops the table and
+  // makes it again, which is a table removed and one added by oid
+  const key = snapshots?.keys.get(nameKey(to));
+  if (key !== undefined) {
+    if ('problem' in key) return key;
+    if (!key.same) {
+      changes.push({
+        type: 'partition-key-changed',
+        table: to,
+        partitionKey: { before: printedKey(before), after: printedKey(after) }
+      });
+    }
+  }
+
+  // 4. Its parent: detached from one, attached to another
+  const parent = partitionChanges(before, after, across, snapshots?.keys ?? NO_KEYS);
   if ('problem' in parent) return parent;
   changes.push(...parent.changes);
 
-  // 4. The constraints and indexes without the clones of either snapshot, which the change of
+  // 5. The constraints and indexes without the clones of either snapshot, which the change of
   // parent tells
   const clonedConstraints = [...before.clonedConstraints, ...after.clonedConstraints];
   const clonedIndexes = [...before.clonedIndexes, ...after.clonedIndexes];
@@ -202,7 +287,7 @@ function keptChanges(
   const indexesBefore = withoutClones(before.indexes, clonedIndexes, same);
   const indexesAfter = withoutClones(after.indexes, clonedIndexes, same);
 
-  // 5. Its columns, then its constraints, then its indexes, the problem of a part a side could not
+  // 6. Its columns, then its constraints, then its indexes, the problem of a part a side could not
   // read being the first in that order. The constraints come before the indexes as the indexes
   // they adopt are needed to compare the indexes: the oid of the index backing each constraint of
   // the later snapshot (null for a kind no index backs), told as added, renamed or made again, as
@@ -256,7 +341,7 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
   // read
   const apart = across ? serversApart(before, after) : undefined;
   if (apart !== undefined) return { problem: apart };
-  const snapshots = across ? { before, after } : null;
+  const snapshots = across ? { before, after, keys: keysAcross(before, after) } : null;
 
   // 2. The enum types made again under their name, which the enum types and the columns share
   const madeAgain = pairMadeAgain(before.enums, after.enums, same);
@@ -264,10 +349,8 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
   // 3. The retyped columns of kept tables, which the constraints made again by them need
   const retyped = retypedColumns(before, after, same);
 
-  // 4. The earlier tables by the key that identifies a table across the two snapshots; a schema
-  // name holds no NUL, so the joined key is unambiguous
-  const keyOf = (table: SnapshotTable) =>
-    same ? String(table.oid) : `${table.namespace}\u0000${table.name}`;
+  // 4. The earlier tables by the key that identifies a table across the two snapshots
+  const keyOf = (table: SnapshotTable) => (same ? String(table.oid) : nameKey(table));
   const earlier = new Map(before.tables.map((table) => [keyOf(table), table]));
 
   // 5. Each later table: added, or matched with its earlier self
@@ -319,14 +402,14 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
 /**
  * The changes between two snapshots: the enum types' first (`diffEnums`, by schema and name), then
  * the tables', ordered by the table's schema and name (its later name for a kept table, its
- * earlier for a removed one), a table's own change first (its move or rename, its kind, then its
- * place among partitions: the partition it is detached from and the one it is attached to, in
- * that order, or, for a partition of the same parent, its bounds changed), then its columns by
- * attnum, then its constraints by name, then its indexes by name. A table added or removed lists
- * no column, constraint or index changes: they come with it. The copies PostgreSQL keeps on a
- * partition of its parent's constraints and indexes (`clonedConstraints`, `clonedIndexes`) are
- * never added or removed: a copy that becomes the table's own, or the other way, is told by the
- * detach or attach alone.
+ * earlier for a removed one), a table's own change first (its move or rename, its kind, its
+ * partition key across two databases, then its place among partitions: the partition it is
+ * detached from and the one it is attached to, in that order, or, for a partition of the same
+ * parent, its bounds changed), then its columns by attnum, then its constraints by name, then its
+ * indexes by name. A table added or removed lists no column, constraint or index changes: they come
+ * with it. The copies PostgreSQL keeps on a partition of its parent's constraints and indexes
+ * (`clonedConstraints`, `clonedIndexes`) are never added or removed: a copy that becomes the
+ * table's own, or the other way, is told by the detach or attach alone.
  *
  * **Within one database** (`sameDatabase: true`) tables are matched by oid and columns by attnum,
  * so a table or column renamed is told from one dropped and added again, which is a removal and an
@@ -350,6 +433,13 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
  * operator class options, expressions, condition, uniqueness, `NULLS NOT DISTINCT`, `INCLUDE`
  * columns and storage options. A change carries the printed definitions, as it does within one
  * database (`ConstraintChanged`, `IndexChanged`).
+ *
+ * A partitioned table's key is compared across two databases only (`samePartitionKeyAcross`), as it
+ * is the same table in both and partitioned in both: its strategy, columns by name, operator
+ * classes and collations by identity and expressions by their stored trees, and a key that differs
+ * is one `partition-key-changed` with both keys as printed. Within one database it is never
+ * compared, as PostgreSQL cannot change it in place. When it differs, no change of its
+ * partitions' bounds is told, as the key says it; a partition attached or detached still is.
  *
  * @param before - The earlier snapshot.
  * @param after - The later snapshot.

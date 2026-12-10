@@ -383,6 +383,11 @@ export const CHANGES: Record<Change['type'], Change> = {
     table: at('events'),
     tableKind: { before: 'table', after: 'partitioned' }
   },
+  'partition-key-changed': {
+    type: 'partition-key-changed',
+    table: at('events'),
+    partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+  },
   'partition-attached': {
     type: 'partition-attached',
     table: at('events_2026'),

@@ -1672,6 +1672,49 @@ describePostgres(
           blockedBy(repo, ['type mood', '└─ ✗ happy   label missing on production'])
         );
       });
+
+      // A deploy whose base makes `events` split by RANGE (created_at), and a target that holds it
+      // split by LIST (region): a partitioned table's key cannot be changed in place, so the
+      // target's table was made again
+      async function splitByAnotherKey() {
+        const deployed = await baseWith(
+          'CREATE TABLE events (created_at date, region text) PARTITION BY RANGE (created_at);'
+        );
+        await deployed.target.sql.query('DROP TABLE events');
+        await deployed.target.sql.query(
+          'CREATE TABLE events (created_at date, region text) PARTITION BY LIST (region)'
+        );
+        return deployed;
+      }
+
+      test('blocks a target whose partitioned table is split by another key, telling both', async () => {
+        const { repo, shell } = await splitByAnotherKey();
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, [
+            '✗ events   differs: split by LIST (region) on production, RANGE (created_at) expected'
+          ])
+        );
+      });
+
+      test('writes the key a target is split by, and the one expected, in the record’s drift', async () => {
+        const { repo, shell } = await splitByAnotherKey();
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toEqual([
+          {
+            type: 'partition-key-changed',
+            table: { namespace: 'public', name: 'events' },
+            partition_key: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+          }
+        ]);
+      });
     });
 
     describe('bfloo gate, the PostgreSQL it replayed on', () => {

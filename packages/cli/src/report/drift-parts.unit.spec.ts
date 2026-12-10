@@ -23,6 +23,12 @@ const ROWS: [Change['type'], string, string | null, string][] = [
     'differs: a partitioned table on production, a plain table expected'
   ],
   [
+    'partition-key-changed',
+    'events',
+    null,
+    'differs: split by LIST (region) on production, RANGE (created_at) expected'
+  ],
+  [
     'partition-attached',
     'events_2026',
     null,

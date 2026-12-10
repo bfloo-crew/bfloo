@@ -42,7 +42,8 @@ type Problem = { problem: string };
  * @param side - The snapshot that holds the part.
  * @param part - What was being read.
  * @param table - The table that holds it; for a bound, the partition.
- * @param name - The name of what holds the part: a column's; `null` for a partition's bound.
+ * @param name - The name of what holds the part: a column's, a constraint's or an index's; `null`
+ * for a partition's bound and a partition key.
  * @param cause - Why it cannot be read, as the walk or the read of the names said it.
  * @returns The problem, as a comparison across two databases ends with it.
  */
@@ -152,7 +153,8 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
  * problem, the earlier side's said first.
  *
  * @param part - What is compared, for the problem's words.
- * @param name - The name of what holds the ids (a constraint's or an index's).
+ * @param name - The name of what holds the ids (a constraint's or an index's); `null` for a
+ * partition key, which the table holds.
  * @param catalog - The catalog the ids are from.
  * @param ids - The ids in each snapshot, in the order the catalog keeps them.
  * @param ids.before - The ids in the earlier snapshot.
@@ -162,7 +164,7 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
  */
 export function sameIdentitiesAcross(
   part: UnreadablePart,
-  name: string,
+  name: string | null,
   catalog: IdentityCatalog,
   ids: { before: readonly number[]; after: readonly number[] },
   tables: AcrossTables
@@ -216,7 +218,8 @@ function nameOfNumber(table: SnapshotTable, attnum: number): string | undefined 
  * a number that names no column (a column dropped) is a problem, the earlier side's said first.
  *
  * @param part - What is compared, for the problem's words.
- * @param name - The name of what holds the columns (a constraint's or an index's).
+ * @param name - The name of what holds the columns (a constraint's or an index's); `null` for a
+ * partition key, which the table holds.
  * @param attnums - The column numbers in each snapshot.
  * @param attnums.before - The numbers in the earlier snapshot.
  * @param attnums.after - The numbers in the later snapshot.
@@ -226,7 +229,7 @@ function nameOfNumber(table: SnapshotTable, attnum: number): string | undefined 
  */
 export function sameColumnNamesAcross(
   part: UnreadablePart,
-  name: string,
+  name: string | null,
   attnums: { before: readonly number[]; after: readonly number[] },
   tables: AcrossTables,
   asSet: boolean
@@ -338,7 +341,8 @@ export function sameAcross(
  * - Two trees are told by `sameAcross`; a side that cannot be read is a problem, never a guess.
  *
  * @param part - What is compared.
- * @param name - The name of what holds the part (a column's); `null` for a partition's bound.
+ * @param name - The name of what holds the part (a column's); `null` for a partition's bound and
+ * a partition key.
  * @param trees - The part's tree in each snapshot: `undefined` for no entry, `null` for none.
  * @param trees.before - The tree in the earlier snapshot.
  * @param trees.after - The tree in the later snapshot.

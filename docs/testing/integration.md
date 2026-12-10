@@ -95,8 +95,9 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   must equal the head's, by `diffSnapshots` of two databases with nothing found. The cases are
   grouped (enum types, tables and partitions, columns, constraints and indexes, and the two the
   gate reads from two databases), many kinds to a group, so the suite makes a handful of
-  databases, and between them they hold all 29 kinds. A kind PostgreSQL cannot change in place
-  (a table between plain and partitioned) is checked as the comment line it gets.
+  databases, and between them they hold all 30 kinds. A kind PostgreSQL cannot change in place
+  (a table between plain and partitioned, a partitioned table's key) is checked as the comment line
+  it gets.
 
 - **The throwaway database bfloo starts with Docker** (`lib/docker.ts` and `pipeline/throwaway.ts`,
   as of 2026-11-12): the specs run in `describePostgres`, so they need Docker as every PostgreSQL

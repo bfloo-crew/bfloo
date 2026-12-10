@@ -25,7 +25,8 @@ import type {
   SnapshotEnum,
   SnapshotEnumLabel,
   SnapshotIndex,
-  SnapshotTable
+  SnapshotTable,
+  StoredPartitionKey
 } from '../snapshot/types.ts';
 import { changesAcross } from './across.fixtures.ts';
 import { diffColumns } from './columns.ts';
@@ -530,6 +531,41 @@ function part(partitionOf: ReturnType<typeof parent> | null, rest = {}): Snapsho
   return table(5, 'part', [column(1, 'id')], { partitionOf, trees, ...rest });
 }
 
+// The table `public.events` the tests of a partition key split by a key
+const EVENTS = { namespace: 'public', name: 'events' };
+
+// The columns the tests of a partition key give `public.events`: `created_at` and `region`
+const EVENTS_COLUMNS = [column(1, 'created_at'), column(2, 'region')];
+
+// A key over the columns given (0 for an expression), of the strategy given, whose operator classes
+// and collations name nothing (the id 0), so only what a test sets is told apart
+function keyOf(strategy: StoredPartitionKey['strategy'], columns: number[]): StoredPartitionKey {
+  return {
+    strategy,
+    columns,
+    operatorClasses: columns.map(() => 0),
+    collations: columns.map(() => 0),
+    expressions: null
+  };
+}
+
+// A snapshot of `public.events` of the oid given, partitioned as printed by the key given, over the
+// columns given (`created_at` and `region` unless a test gives others)
+function eventsBy(
+  printed: string,
+  key: StoredPartitionKey,
+  columns: SnapshotColumn[] = EVENTS_COLUMNS,
+  oid = 1
+): Snapshot {
+  return snapshot(
+    table(oid, 'events', columns, {
+      kind: 'partitioned',
+      partitionKey: printed,
+      trees: { ...treesOfColumns(columns), partition: { bound: null, key } }
+    })
+  );
+}
+
 describe('diffSnapshots on partitions', () => {
   // The names a change of the tables public.p, public.q and public.part carries
   const P = { namespace: 'public', name: 'p' };
@@ -591,6 +627,13 @@ describe('diffSnapshots on partitions', () => {
 
   describe('in one database', () => {
     const same = { sameDatabase: true };
+
+    test('does not compare the key of a table kept: PostgreSQL cannot change it in place', () => {
+      const before = eventsBy('RANGE (created_at)', keyOf('range', [1]));
+      const after = eventsBy('LIST (region)', keyOf('list', [2]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([]);
+    });
 
     test('tells a table that gained a parent as attached', () => {
       const changes = diffSnapshots(snapshot(part(null)), snapshot(part(parent(1, 'p'))), same);
@@ -3340,6 +3383,136 @@ describe('diffSnapshots', () => {
           tableKind: { before: 'table', after: 'partitioned' }
         }
       ]);
+    });
+
+    describe('the key of a partitioned table', () => {
+      test('tells a table split by another key as one change, naming both keys as they are printed', () => {
+        const before = eventsBy('RANGE (created_at)', keyOf('range', [1]));
+        const after = eventsBy('LIST (region)', keyOf('list', [2]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'partition-key-changed',
+            table: EVENTS,
+            partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+          }
+        ]);
+      });
+
+      test('tells a table split by the same column in another way as one change', () => {
+        const before = eventsBy('RANGE (region)', keyOf('range', [2]));
+        const after = eventsBy('LIST (region)', keyOf('list', [2]));
+
+        expect(diffSnapshots(before, after, apart).map((change) => change.type)).toEqual([
+          'partition-key-changed'
+        ]);
+      });
+
+      test('tells nothing for the same key over the same column under another number', () => {
+        const before = eventsBy('RANGE (region)', keyOf('range', [2]));
+        const after = eventsBy('RANGE (region)', keyOf('range', [3]), [
+          column(1, 'created_at'),
+          column(3, 'region')
+        ]);
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('puts the change of the key before the changes of the table’s columns', () => {
+        const before = eventsBy('RANGE (created_at)', keyOf('range', [1]));
+        const after = eventsBy('RANGE (region)', keyOf('range', [2]), [
+          ...EVENTS_COLUMNS,
+          column(3, 'extra')
+        ]);
+
+        expect(diffSnapshots(before, after, apart).map((change) => change.type)).toEqual([
+          'partition-key-changed',
+          'column-added'
+        ]);
+      });
+
+      test('tells a table plain on one side and partitioned on the other as its kind alone', () => {
+        const plain = snapshot(table(1, 'events', EVENTS_COLUMNS));
+        const split = eventsBy('RANGE (created_at)', keyOf('range', [1]));
+
+        expect(diffSnapshots(plain, split, apart).map((change) => change.type)).toEqual([
+          'table-kind-changed'
+        ]);
+        expect(diffSnapshots(split, plain, apart).map((change) => change.type)).toEqual([
+          'table-kind-changed'
+        ]);
+      });
+
+      describe('its partitions', () => {
+        // The table `public.part`, the one partition of `events` these tests make
+        const PART = { namespace: 'public', name: 'part' };
+
+        // `events` as `eventsBy` makes it, with `part` beside it, a partition of `events` (or a
+        // plain table for `null`) whose stored bound is the tree of the text given
+        const withPart = (
+          printed: string,
+          key: StoredPartitionKey,
+          partitionOf: ReturnType<typeof parent> | null,
+          boundTree = BOUND
+        ): Snapshot => {
+          const partition = part(partitionOf);
+          return snapshot(
+            ...eventsBy(printed, key).tables,
+            partitionOf === null
+              ? partition
+              : {
+                  ...partition,
+                  trees: {
+                    ...partition.trees,
+                    partition: { bound: treeOfText(boundTree), key: null }
+                  }
+                }
+          );
+        };
+
+        test('tells a partition attached to a table whose key differs', () => {
+          const before = withPart('RANGE (created_at)', keyOf('range', [1]), null);
+          const after = withPart('LIST (region)', keyOf('list', [2]), parent(1, 'events'));
+
+          expect(diffSnapshots(before, after, apart)).toEqual([
+            {
+              type: 'partition-key-changed',
+              table: EVENTS,
+              partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+            },
+            { type: 'partition-attached', table: PART, parent: EVENTS, bound: BOUND }
+          ]);
+        });
+
+        test('tells a partition detached from a table whose key differs', () => {
+          const before = withPart('RANGE (created_at)', keyOf('range', [1]), parent(1, 'events'));
+          const after = withPart('LIST (region)', keyOf('list', [2]), null);
+
+          expect(diffSnapshots(before, after, apart)).toEqual([
+            {
+              type: 'partition-key-changed',
+              table: EVENTS,
+              partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+            },
+            { type: 'partition-detached', table: PART, parent: EVENTS }
+          ]);
+        });
+
+        test('tells a partition of a table whose key is the same by its bound’s tree, so bounds printed alike can differ', () => {
+          const key = keyOf('range', [1]);
+          const before = withPart('RANGE (created_at)', key, parent(1, 'events'), 'a tree');
+          const after = withPart('RANGE (created_at)', key, parent(1, 'events'), 'another tree');
+
+          expect(diffSnapshots(before, after, apart)).toEqual([
+            {
+              type: 'partition-bound-changed',
+              table: PART,
+              parent: EVENTS,
+              bound: { before: BOUND, after: BOUND }
+            }
+          ]);
+        });
+      });
     });
 
     test('matches columns by name, whatever their attnums', () => {

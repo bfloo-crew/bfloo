@@ -529,6 +529,12 @@ describe('renderGate: the drift', () => {
     ]);
   });
 
+  test('tells a partitioned table the target splits by another key', () => {
+    expect(driftLines([CHANGES['partition-key-changed']])).toEqual([
+      '  ✗ events   differs: split by LIST (region) on production, RANGE (created_at) expected'
+    ]);
+  });
+
   test('tells a partition that covers other bounds on the target', () => {
     expect(driftLines([CHANGES['partition-bound-changed']])).toEqual([
       '  ✗ events_2026   differs: a partition of events with bounds FOR VALUES FROM (1) TO (20) on production, FOR VALUES FROM (1) TO (10) expected'

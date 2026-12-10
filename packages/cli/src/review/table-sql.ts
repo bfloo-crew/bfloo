@@ -6,6 +6,7 @@ import type {
   PartitionAttached,
   PartitionBoundChanged,
   PartitionDetached,
+  PartitionKeyChanged,
   TableAdded,
   TableKindChanged,
   TableMoved,
@@ -217,6 +218,22 @@ export function tableKindChangedSteps(change: TableKindChanged): SqlStep[] {
   return cannotWrite(
     SQL_PHASES.createTable,
     `PostgreSQL cannot make the table ${change.table.name} ${change.tableKind.after === 'partitioned' ? 'partitioned' : 'plain'} in place`
+  );
+}
+
+/**
+ * Says that a partitioned table's key cannot be changed in place: PostgreSQL has no `ALTER` for
+ * it, and making the table again would lose what it holds. A review never has this change (within
+ * one database a changed key is a table removed and one added); only a comparison of two databases
+ * gives it, and the gate writes no SQL for its drift.
+ *
+ * @param change - The change.
+ * @returns The comment line.
+ */
+export function partitionKeyChangedSteps(change: PartitionKeyChanged): SqlStep[] {
+  return cannotWrite(
+    SQL_PHASES.createTable,
+    `PostgreSQL cannot change the key of the table ${change.table.name} to ${change.partitionKey.after} in place`
   );
 }
 

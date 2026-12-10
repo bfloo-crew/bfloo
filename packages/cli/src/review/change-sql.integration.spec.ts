@@ -519,6 +519,27 @@ describePostgres(
         `${CANNOT_WRITE}PostgreSQL cannot make the table candles partitioned in place`
       ]);
     });
+
+    test('cannot change the key of a partitioned table in place and says so in a comment', async () => {
+      const first = await freshDatabase();
+      await first.sql.query(
+        'CREATE TABLE candles (id integer, ts timestamptz NOT NULL) PARTITION BY RANGE (ts)'
+      );
+      const second = await freshDatabase();
+      await second.sql.query(
+        'CREATE TABLE candles (id integer, ts timestamptz NOT NULL) PARTITION BY LIST (id)'
+      );
+      const before = await snapshotOf(first.connection);
+      const after = await snapshotOf(second.connection);
+
+      const changes = changesAcross(before, after);
+      const script = sqlScript(changes, { before, after, major: first.connection.major });
+
+      expect(changes.map((change) => change.type)).toEqual(['partition-key-changed']);
+      expect(script).toEqual([
+        `${CANNOT_WRITE}PostgreSQL cannot change the key of the table candles to LIST (id) in place`
+      ]);
+    });
   },
   { versions: 'every' }
 );

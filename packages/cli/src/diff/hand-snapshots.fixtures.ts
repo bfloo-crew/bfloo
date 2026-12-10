@@ -1,6 +1,8 @@
-// Test only: one-table snapshots built by hand, with the names of their ids, the facts of their
-// types and a stored tree for each part, for the specs of `sameAcross` and of the refusals of a
-// comparison across two databases (same-across.unit.spec.ts, compare-refusal.unit.spec.ts)
+// Test only: one-table snapshots built by hand (with the parent of a partition, when a spec asks
+// for one), with the names of their ids, the facts of their types and a stored tree for each part,
+// for the specs of `sameAcross`, of the partition key and of the refusals of a comparison across
+// two databases (same-across.unit.spec.ts, partition-key-across.unit.spec.ts,
+// compare-refusal.unit.spec.ts)
 
 import { parseNodeTree } from '../lib/node-tree/parse.ts';
 import {
@@ -18,6 +20,7 @@ import type {
   SnapshotConstraint,
   SnapshotIndex,
   SnapshotTable,
+  StoredPartitionKey,
   StoredTree,
   StoredTrees,
   TypeFacts
@@ -83,6 +86,12 @@ export function variable(attnum: number): string {
     `:varlevelsup 0 :varnosyn 1 :varattnosyn ${attnum} :location -1}`
   );
 }
+
+/**
+ * The stored text of the expressions of a partition key that reads the column `a` (the number 1),
+ * as `partexprs` holds a list of one expression.
+ */
+export const READS_A: StoredTree = parsed(`(${variable(1)})`);
 
 /**
  * A constant of the type given (`integer` unless said) and the value given, with the location
@@ -152,22 +161,70 @@ export interface Parts {
   problems?: [number, string][];
   /** The parent the table is a partition of, if any. */
   partitionOf?: SnapshotTable['partitionOf'];
+  /** The key the table is partitioned by, which makes it a partitioned table; none unless given. */
+  partitionKey?: PartitionKeyParts;
+  /**
+   * The key of the parent the table is a partition of, which adds that parent to the snapshot as a
+   * partitioned table named `p` (the oid and name a spec's `partitionOf` gives it); none unless
+   * given.
+   */
+  parentKey?: PartitionKeyParts;
   /** The byte order the server writes in; `little` unless given. */
   byteOrder?: Snapshot['byteOrder'];
   /** The server's major; 16 unless given. */
   major?: number;
 }
 
-/** A snapshot of the table `public.t`, the type `text` named and everything else as `parts` says. */
+/** A partition key as a hand-made table holds it: as it is printed and as it is stored. */
+export interface PartitionKeyParts {
+  /** The key as `pg_get_partkeydef` prints it (`RANGE (a)`). */
+  printed: string;
+  /** The key as stored: strategy, columns, operator classes, collations, expressions. */
+  stored: StoredPartitionKey;
+}
+
+/**
+ * The key of a hand-made partitioned table over the columns given (as of 2026-12-10): a key with
+ * the operator class 10 and no collation for each column, and no expressions, unless `stored` sets
+ * other fields.
+ *
+ * @param printed - The key as it is printed.
+ * @param columns - The attribute number of each key column, 0 for an expression.
+ * @param stored - The fields of the stored key to set instead of the plain ones.
+ * @returns The key, ready for `Parts.partitionKey`.
+ */
+export function keyOver(
+  printed: string,
+  columns: number[],
+  stored: Partial<StoredPartitionKey> = {}
+): PartitionKeyParts {
+  return {
+    printed,
+    stored: {
+      strategy: 'range',
+      columns,
+      operatorClasses: columns.map(() => 10),
+      collations: columns.map(() => 0),
+      expressions: null,
+      ...stored
+    }
+  };
+}
+
+/**
+ * A snapshot of the table `public.t`, the type `text` named and everything else as `parts` says;
+ * with `parts.parentKey`, the partitioned table `public.p` of the oid 9 comes first, over the same
+ * columns.
+ */
 export function snapshotOf(parts: Parts = {}): Snapshot {
   const columns = parts.columns ?? [column(1, 'a'), column(2, 'b')];
   const table: SnapshotTable = {
     oid: 1,
     namespace: 'public',
     name: 't',
-    kind: 'table',
+    kind: parts.partitionKey === undefined ? 'table' : 'partitioned',
     partitionOf: parts.partitionOf ?? null,
-    partitionKey: null,
+    partitionKey: parts.partitionKey?.printed ?? null,
     columns,
     constraints: parts.constraints ?? [],
     indexes: parts.indexes ?? [],
@@ -177,9 +234,30 @@ export function snapshotOf(parts: Parts = {}): Snapshot {
       ...treesOfColumns(columns),
       constraints: treesOfConstraints(parts.constraints ?? []),
       indexes: treesOfIndexes(parts.indexes ?? []),
+      ...(parts.partitionKey === undefined
+        ? {}
+        : { partition: { bound: null, key: parts.partitionKey.stored } }),
       ...parts.trees
     }
   };
+  const parent: SnapshotTable[] =
+    parts.parentKey === undefined
+      ? []
+      : [
+          {
+            ...table,
+            oid: 9,
+            name: 'p',
+            kind: 'partitioned',
+            partitionOf: null,
+            partitionKey: parts.parentKey.printed,
+            trees: {
+              ...treesOfColumns(columns),
+              partition: { bound: null, key: parts.parentKey.stored }
+            }
+          }
+        ];
+  const tables = [...parent, table];
   const types = new Map<number, IdentityResult>([
     [25, { identity: named('type', 'text') }],
     ...(parts.types ?? []).map(([oid, name]): [number, IdentityResult] => [
@@ -192,13 +270,13 @@ export function snapshotOf(parts: Parts = {}): Snapshot {
     (parts.collations ?? []).map(([oid, name]) => [oid, { identity: named('collation', name) }])
   );
   // The base names the table a foreign key points at; the objects the parts name are added to it
-  const base = nothingRead([table]);
+  const base = nothingRead(tables);
   const names = { ...base.identities.names, type: types, collation: collations };
   for (const [catalog, oid, name] of parts.objects ?? []) {
     names[catalog] = new Map([...names[catalog], [oid, { identity: namedObject(catalog, name) }]]);
   }
   return {
-    tables: [table],
+    tables,
     enums: [],
     leftOut: [],
     schemas: [],

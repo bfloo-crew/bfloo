@@ -554,6 +554,7 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 | `table-renamed`           | A table kept under another name in the same schema                                     |
 | `table-moved`             | A table kept in another schema, maybe renamed too                                      |
 | `table-kind-changed`      | A table plain on one side and partitioned on the other                                 |
+| `partition-key-changed`   | A partitioned table split by another key; in a gate's `drift` only                     |
 | `partition-attached`      | A table that became a partition of another                                             |
 | `partition-bound-changed` | A partition kept, with another bound                                                   |
 | `partition-detached`      | A partition that is a table of its own now                                             |
@@ -583,6 +584,16 @@ A `table-added` or `table-removed` that is a partition has a `parent`, the parti
 belongs to, as `{ "namespace": "public", "name": "ticks" }`: by its name in the head for a table
 added and in the base for a table removed. A table that is no partition has no `parent` field. The
 comment names such a change a partition (``Partition **`ticks_2026_11`** of `ticks` added.``).
+
+A `partition-key-changed` has the `table` and `partition_key`, an object of `before` and `after`:
+the key as PostgreSQL prints it, `before` as the deployed commit's migrations make it and `after`
+as the target has it, such as `{ "before": "RANGE (created_at)", "after": "LIST (region)" }`. The
+printed keys are shown and are not what the gate compared (it compares what each part of the key
+refers to). A table whose key is told has no `partition-bound-changed` for its partitions, as the
+key says it; a partition attached to it or detached from it still has its change. Only a gate's
+`drift` has a `partition-key-changed`: a review compares one database, where a migration that
+changes a partitioned table's key drops the table and makes it again, as a `table-removed` and a
+`table-added`.
 
 > **Note:** The kinds are named in the record, but the full shape of each change is not a promise
 > yet. A change's fields (the column object above, a constraint's `before` and `after`, the ids

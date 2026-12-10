@@ -3192,6 +3192,156 @@ describePostgres(
         });
       });
 
+      describe('the key of a partitioned table, across two databases', () => {
+        const EVENTS = { namespace: 'public', name: 'events' };
+
+        // The SQL of the table `events` of the columns given, split by the key given
+        const split = (columns: string, key: string) =>
+          `CREATE TABLE events (${columns}) PARTITION BY ${key}`;
+
+        // The change of the key of `events`, with the keys as PostgreSQL prints them
+        const keyChanged = (before: string, after: string): Change => ({
+          type: 'partition-key-changed',
+          table: EVENTS,
+          partitionKey: { before, after }
+        });
+
+        test('tells a table split by another key as one change, with both keys as printed', async () => {
+          const columns = 'created_at date, region text';
+
+          const changes = await across(
+            split(columns, 'RANGE (created_at)'),
+            split(columns, 'LIST (region)')
+          );
+
+          expect(changes).toEqual([keyChanged('RANGE (created_at)', 'LIST (region)')]);
+        });
+
+        test('tells no change of the bounds of its partitions, so the family is one change', async () => {
+          const columns = 'created_at date, region text';
+
+          const changes = await across(
+            `${split(columns, 'RANGE (created_at)')};
+            CREATE TABLE events_2026 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+            CREATE TABLE events_2027 PARTITION OF events FOR VALUES FROM ('2027-01-01') TO ('2028-01-01');
+            CREATE TABLE events_2028 PARTITION OF events FOR VALUES FROM ('2028-01-01') TO ('2029-01-01')`,
+            `${split(columns, 'LIST (region)')};
+            CREATE TABLE events_2026 PARTITION OF events FOR VALUES IN ('eu');
+            CREATE TABLE events_2027 PARTITION OF events FOR VALUES IN ('us');
+            CREATE TABLE events_2028 PARTITION OF events FOR VALUES IN ('asia')`
+          );
+
+          expect(changes).toEqual([keyChanged('RANGE (created_at)', 'LIST (region)')]);
+        });
+
+        test('tells a table split by another column as one change', async () => {
+          const columns = 'a int, b int';
+
+          const changes = await across(split(columns, 'RANGE (a)'), split(columns, 'RANGE (b)'));
+
+          expect(changes).toEqual([keyChanged('RANGE (a)', 'RANGE (b)')]);
+        });
+
+        test('tells a key column of another type as another key, though both print alike', async () => {
+          const changes = await across(
+            split('id int', 'RANGE (id)'),
+            split('id bigint', 'RANGE (id)')
+          );
+
+          // The operator class of the key follows the column's type, so the keys differ
+          expect(changes.map((change) => change.type)).toEqual([
+            'partition-key-changed',
+            'column-changed'
+          ]);
+          expect(changes[0]).toEqual(keyChanged('RANGE (id)', 'RANGE (id)'));
+        });
+
+        test('tells nothing for the same key', async () => {
+          const sql = split('id int, region text', 'HASH (id)');
+
+          expect(await across(sql, sql)).toEqual([]);
+        });
+
+        test('tells nothing for the same key over a column under another number', async () => {
+          // A column dropped before `region` in one database gives it the number 3, not 2
+          const dropped = `${split('junk int, id int, region text', 'LIST (region)')};
+            ALTER TABLE events DROP COLUMN junk`;
+
+          expect(await across(split('id int, region text', 'LIST (region)'), dropped)).toEqual([]);
+        });
+
+        test('tells nothing for a key over the same expression', async () => {
+          const sql = split('name text', 'RANGE (lower(name))');
+
+          expect(await across(sql, sql)).toEqual([]);
+        });
+
+        test('tells another expression as another key', async () => {
+          const changes = await across(
+            split('name text', 'RANGE (lower(name))'),
+            split('name text', 'RANGE (upper(name))')
+          );
+
+          expect(changes).toEqual([keyChanged('RANGE (lower(name))', 'RANGE (upper(name))')]);
+        });
+
+        test('tells nothing for a key over a citext column when the extension sits in another schema', async () => {
+          const made = 'CREATE TABLE events (tag citext) PARTITION BY LIST (tag)';
+
+          expect(await acrossPlatforms(made)).toEqual([]);
+        });
+
+        test('tells nothing for a hash key over a citext column when the extension sits in another schema', async () => {
+          const made = 'CREATE TABLE events (tag citext) PARTITION BY HASH (tag)';
+
+          expect(await acrossPlatforms(made)).toEqual([]);
+        });
+
+        test('tells another operator class as another key', async () => {
+          const columns = 'name text';
+
+          const changes = await across(
+            split(columns, 'RANGE (name)'),
+            split(columns, 'RANGE (name text_pattern_ops)')
+          );
+
+          expect(changes).toEqual([keyChanged('RANGE (name)', 'RANGE (name text_pattern_ops)')]);
+        });
+
+        test('tells a collation as another key', async () => {
+          const columns = 'name text';
+
+          const changes = await across(
+            split(columns, 'RANGE (name)'),
+            split(columns, 'RANGE (name COLLATE "C")')
+          );
+
+          expect(changes).toEqual([keyChanged('RANGE (name)', 'RANGE (name COLLATE "C")')]);
+        });
+
+        test('tells a collation of a person’s moved to another schema as another key', async () => {
+          const made = (schema: string) => `CREATE SCHEMA app;
+            CREATE COLLATION ${schema}.c2 FROM "C";
+            ${split('name text', `RANGE (name COLLATE ${schema}.c2)`)}`;
+
+          const changes = await across(made('app'), made('public'));
+
+          expect(changes.map((change) => change.type)).toEqual(['partition-key-changed']);
+        });
+
+        test('tells a table plain on one side as its kind alone, never also a change of its key', async () => {
+          const plain = 'CREATE TABLE events (a int, b int)';
+          const partitioned = split('a int, b int', 'RANGE (a)');
+
+          expect((await across(plain, partitioned)).map((change) => change.type)).toEqual([
+            'table-kind-changed'
+          ]);
+          expect((await across(partitioned, plain)).map((change) => change.type)).toEqual([
+            'table-kind-changed'
+          ]);
+        });
+      });
+
       describe('the constraints, across two databases', () => {
         // The SQL of a platform's database: `citext`, `pg_trgm` and `btree_gist` in the schema
         // given, a person's own `norm` in the schema `normSchema` and collation `c2` in the schema

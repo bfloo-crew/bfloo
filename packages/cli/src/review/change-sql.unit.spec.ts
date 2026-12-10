@@ -1,4 +1,4 @@
-// `changeSql`: the exact text of the SQL of each of the 29 kinds of change, written from the change
+// `changeSql`: the exact text of the SQL of each of the 30 kinds of change, written from the change
 // and the two snapshots, and a comment line, never a wrong statement, for what cannot be written
 
 import { describe, expect, test } from 'bun:test';
@@ -450,6 +450,18 @@ describe('changeSql, tables', () => {
 
     expect(sqlOf(change)).toBe(
       `${CANNOT_WRITE}PostgreSQL cannot make the table candles partitioned in place`
+    );
+  });
+
+  test('says it cannot change the key of a partitioned table', () => {
+    const change: Change = {
+      type: 'partition-key-changed',
+      table: at('candles', 'market'),
+      partitionKey: { before: 'RANGE (ts)', after: 'LIST (id)' }
+    };
+
+    expect(sqlOf(change)).toBe(
+      `${CANNOT_WRITE}PostgreSQL cannot change the key of the table candles to LIST (id) in place`
     );
   });
 

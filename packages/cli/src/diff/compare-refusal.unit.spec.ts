@@ -1,10 +1,12 @@
 // What a comparison across two databases refuses, on hand-built snapshots: every part a side cannot
 // read (a tree that did not parse, an id no name was read for, a column number of a dropped
 // column, a constant the CLI refuses, a snapshot that holds no entry for it) of a column, a
-// partition, a check, a constraint or an index, and two servers that cannot be compared (two byte
-// orders, one unknown, two majors) end in a problem, never a guess; and what it reads only where
-// it compares (a column, a constraint or an index on one side only, the default of a column whose
-// type differs, the check of a constraint of another kind) (as of 2026-12-10)
+// partition, a check, a constraint, an index or a partition key, and two servers that cannot be
+// compared (two byte orders, one unknown, two majors) end in a problem, never a guess; and what it
+// reads only where it compares (a column, a constraint or an index on one side only, the default
+// of a column whose type differs, the check of a constraint of another kind, the expressions of a
+// partition key whose strategy or columns differ, the bounds of the partitions of a table whose
+// key differs) (as of 2026-12-10)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -12,8 +14,10 @@ import { PLAIN_BACKING, treesOfConstraints, treesOfIndexes } from '../snapshot/s
 import type {
   ConstraintTrees,
   IndexTrees,
+  Snapshot,
   SnapshotConstraint,
   SnapshotIndex,
+  SnapshotTable,
   StoredTree
 } from '../snapshot/types.ts';
 import { diffSnapshots } from './compare.ts';
@@ -21,8 +25,10 @@ import {
   column,
   constant,
   INTEGER_FACTS,
+  keyOver,
   parsed,
   type Parts,
+  READS_A,
   snapshotOf,
   variable
 } from './hand-snapshots.fixtures.ts';
@@ -65,8 +71,13 @@ function withDefault(tree: StoredTree | null, parts: Parts = {}, printed = 'x') 
   });
 }
 
-// The names and the facts a constant of the type `integer` is read with
-const INTEGER: Parts = { types: [[23, 'integer']], facts: [[23, INTEGER_FACTS]] };
+// The names and the facts a constant of the type `integer` is read with, and the name of the
+// operator class 10, which the keys a spec makes (`keyOver`) hold for each column
+const INTEGER: Parts = {
+  types: [[23, 'integer']],
+  facts: [[23, INTEGER_FACTS]],
+  objects: [['operator-class', 10, 'int4_ops']]
+};
 
 // The sentence a walk of a constant of an id no name was read for ends with
 const UNNAMED_41 =
@@ -536,6 +547,252 @@ describe('diffSnapshots across two databases, what it does not read', () => {
       const { before, after } = retyped({ problem: 'a node the table lacks' }, '0', '0');
 
       expect(changesOf(before, after).map((change) => change.type)).toEqual(['column-changed']);
+    });
+  });
+});
+
+// A key over `a` and an expression, whose expressions are the tree given
+function keyWith(
+  printed: string,
+  expressions: StoredTree,
+  rest: Parameters<typeof keyOver>[2] = {}
+) {
+  return keyOver(printed, [1, 0], { expressions, ...rest });
+}
+
+// The expressions of a key that cannot be read
+const NOT_READ: StoredTree = { problem: 'a node the table lacks' };
+
+// The table `public.t` as `public.t` is named in a problem of its key
+const PARTITIONED = { namespace: 'public', name: 't' };
+
+describe('diffSnapshots across two databases, a partition key a side cannot read', () => {
+  test('refuses a key expression whose tree did not parse, naming the side and the table', () => {
+    const before = snapshotOf({
+      ...INTEGER,
+      partitionKey: keyWith('RANGE (a, (a))', READS_A)
+    });
+    const after = snapshotOf({
+      ...INTEGER,
+      partitionKey: keyWith('RANGE (a, (a))', { problem: 'the text did not parse' })
+    });
+
+    expect(problemOf(before, after)).toEqual({
+      kind: 'unreadable',
+      side: 'after',
+      part: 'partition key',
+      name: null,
+      table: PARTITIONED,
+      cause: 'the text did not parse'
+    });
+  });
+
+  test('refuses a key expression that holds an id no name was read for', () => {
+    // A key whose expression is a constant of the type of the id given
+    const key = (typeOid: number) =>
+      keyWith('RANGE (a, (a))', parsed(`(${constant(1, -1, typeOid)})`));
+    const before = snapshotOf({ ...INTEGER, partitionKey: key(23) });
+    const after = snapshotOf({ ...INTEGER, partitionKey: key(41) });
+
+    expect(problemOf(before, after)).toMatchObject({
+      side: 'after',
+      part: 'partition key',
+      cause: UNNAMED_41
+    });
+  });
+
+  test('refuses a key whose operator class no name was read for', () => {
+    const key = keyOver('RANGE (a)', [1], { operatorClasses: [99] });
+
+    expect(problemOf(snapshotOf({ partitionKey: key }), snapshotOf({ partitionKey: key }))).toEqual(
+      {
+        kind: 'unreadable',
+        side: 'before',
+        part: 'partition key',
+        name: null,
+        table: PARTITIONED,
+        cause: 'the operator-class (id 99) was not named when the snapshot was read'
+      }
+    );
+  });
+
+  test('refuses a partitioned table whose snapshot holds no key for it', () => {
+    const none = snapshotOf({
+      partitionKey: keyOver('RANGE (a)', [1]),
+      trees: { partition: { bound: null, key: null } }
+    });
+    // The same table with its key stored
+    const held = snapshotOf({ partitionKey: keyOver('RANGE (a)', [1]) });
+
+    expect(problemOf(held, none)).toMatchObject({
+      side: 'after',
+      part: 'partition key',
+      cause: 'the snapshot holds no entry for it'
+    });
+  });
+});
+
+describe('diffSnapshots across two databases, what it does not read of a partition key', () => {
+  // The change of the key of `public.t`, with the keys as they are printed
+  const keyChanged = (before: string, after: string): Change => ({
+    type: 'partition-key-changed',
+    table: PARTITIONED,
+    partitionKey: { before, after }
+  });
+
+  test('does not read the expressions of a key whose strategy differs: its drift is no refusal', () => {
+    const before = snapshotOf({
+      partitionKey: keyWith('RANGE (a, (a))', NOT_READ)
+    });
+    const after = snapshotOf({
+      partitionKey: keyWith('LIST (a, (a))', NOT_READ, { strategy: 'list' })
+    });
+
+    expect(changesOf(before, after)).toEqual([keyChanged('RANGE (a, (a))', 'LIST (a, (a))')]);
+  });
+
+  test('does not read the expressions of a key whose columns differ by name', () => {
+    const before = snapshotOf({ partitionKey: keyWith('RANGE (a, (a))', NOT_READ) });
+    const after = snapshotOf({
+      partitionKey: keyOver('RANGE (b, (a))', [2, 0], { expressions: NOT_READ })
+    });
+
+    expect(changesOf(before, after)).toEqual([keyChanged('RANGE (a, (a))', 'RANGE (b, (a))')]);
+  });
+
+  test('does not read the key of a table plain on one side, whatever it holds', () => {
+    const plain = snapshotOf();
+    const split = snapshotOf({ partitionKey: keyWith('RANGE (a, (a))', NOT_READ) });
+
+    expect(changesOf(plain, split).map((change) => change.type)).toEqual(['table-kind-changed']);
+    expect(changesOf(split, plain).map((change) => change.type)).toEqual(['table-kind-changed']);
+  });
+
+  test('tells keys printed alike over operator classes of other names as one change, both printed', () => {
+    const key = keyOver('RANGE (a)', [1], { operatorClasses: [10] });
+    const before = snapshotOf({ ...INTEGER, partitionKey: key });
+    const after = snapshotOf({
+      ...INTEGER,
+      objects: [['operator-class', 10, 'int8_ops']],
+      partitionKey: key
+    });
+
+    expect(changesOf(before, after)).toEqual([keyChanged('RANGE (a)', 'RANGE (a)')]);
+  });
+
+  test('tells the same key whose expressions are read as no change', () => {
+    // A snapshot of the table split by a key whose expression reads `a`
+    const held = () => snapshotOf({ ...INTEGER, partitionKey: keyWith('RANGE (a, (a))', READS_A) });
+
+    expect(changesOf(held(), held())).toEqual([]);
+  });
+
+  describe('the bounds of its partitions', () => {
+    // The parent the partition `t` is a partition of: the table `p` that `parentKey` adds
+    const under = (bound: string) => ({ oid: 9, namespace: 'public', name: 'p', bound });
+    // The partition `t` of `p` with the bound given as printed and as a tree (a problem for none)
+    const partition = (bound: string, tree: StoredTree, parentKey: Parts['parentKey']): Parts => ({
+      ...INTEGER,
+      partitionOf: under(bound),
+      parentKey,
+      trees: { partition: { bound: tree, key: null } }
+    });
+    // The snapshot given with its tables in the other order, so the partition is compared before
+    // its parent
+    const partitionFirst = (snapshot: Snapshot): Snapshot => ({
+      ...snapshot,
+      tables: snapshot.tables.toReversed()
+    });
+    // A key of the table `p` of the strategy given, over `a`
+    const split = (strategy: 'range' | 'list') =>
+      keyOver(`${strategy.toUpperCase()} (a)`, [1], { strategy });
+
+    test('are not told when the key differs, so a bound that cannot be read is no refusal', () => {
+      const before = snapshotOf(partition('FOR VALUES IN (1)', NOT_READ, split('range')));
+      const after = snapshotOf(partition('FOR VALUES IN (1)', NOT_READ, split('list')));
+
+      expect(changesOf(before, after).map((change) => change.type)).toEqual([
+        'partition-key-changed'
+      ]);
+    });
+
+    // The snapshot given with two more partitions of `p`, `u` and `v`, bound by the two numbers
+    // after the first's (`first` + 1 and + 2), their trees as the printed text says
+    const threePartitions = (snapshot: Snapshot, first: number): Snapshot => {
+      const one = snapshot.tables.find((table) => table.name === 't');
+      const parentOf = one?.partitionOf ?? null;
+      if (one === undefined || parentOf === null) throw new Error('no partition of p');
+      const sibling = (oid: number, name: string, value: number): SnapshotTable => ({
+        ...one,
+        oid,
+        name,
+        partitionOf: { ...parentOf, bound: `FOR VALUES IN (${value})` },
+        trees: { ...one.trees, partition: { bound: parsed(constant(value)), key: null } }
+      });
+      return {
+        ...snapshot,
+        tables: [...snapshot.tables, sibling(2, 'u', first + 1), sibling(3, 'v', first + 2)]
+      };
+    };
+
+    test('are not told when the key differs, so none of three partitions has a change of its own', () => {
+      const before = threePartitions(
+        snapshotOf(partition('FOR VALUES IN (1)', parsed(constant(1)), split('range'))),
+        1
+      );
+      const after = threePartitions(
+        snapshotOf(partition('FOR VALUES IN (4)', parsed(constant(4)), split('list'))),
+        4
+      );
+
+      expect(changesOf(before, after)).toEqual([
+        {
+          type: 'partition-key-changed',
+          table: { namespace: 'public', name: 'p' },
+          partitionKey: { before: 'RANGE (a)', after: 'LIST (a)' }
+        }
+      ]);
+    });
+
+    test('are read when the key is the same, so a bound that cannot be read is a refusal', () => {
+      const before = snapshotOf(partition('FOR VALUES IN (1)', NOT_READ, split('range')));
+      const after = snapshotOf(partition('FOR VALUES IN (1)', NOT_READ, split('range')));
+
+      expect(problemOf(before, after)).toMatchObject({ side: 'before', part: 'bound' });
+    });
+
+    test('say the key’s problem when the key cannot be read, whichever table is compared first', () => {
+      const unreadable = keyWith('RANGE (a, (a))', NOT_READ);
+      const before = snapshotOf(partition('FOR VALUES IN (1)', NOT_READ, unreadable));
+      const after = snapshotOf(partition('FOR VALUES IN (1)', NOT_READ, unreadable));
+
+      expect(problemOf(before, after)).toMatchObject({ part: 'partition key' });
+      expect(problemOf(partitionFirst(before), partitionFirst(after))).toMatchObject({
+        part: 'partition key',
+        table: { namespace: 'public', name: 'p' }
+      });
+    });
+
+    test('say the key’s problem, and not the partition’s own, when the partition comes first', () => {
+      const unreadableKey = keyWith('RANGE (a, (a))', NOT_READ);
+      // A partition whose bound can be read but whose column holds a default that cannot, so its
+      // own comparison would end in a problem of its own if the key's did not stop it first
+      const held = () => {
+        const parts = partition('FOR VALUES IN (1)', parsed(constant(1)), unreadableKey);
+        return snapshotOf({
+          ...parts,
+          columns: [column(1, 'a', { default: 'x', defaultStored: 'x' })],
+          trees: {
+            ...parts.trees,
+            columns: [{ name: 'a', default: NOT_READ, generated: null }]
+          }
+        });
+      };
+
+      expect(problemOf(partitionFirst(held()), partitionFirst(held()))).toMatchObject({
+        part: 'partition key',
+        table: { namespace: 'public', name: 'p' }
+      });
     });
   });
 });

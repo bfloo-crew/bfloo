@@ -328,10 +328,11 @@ this list: a change that adds, moves or removes a file updates it.
   to tell the earlier entries, from the deployed commit (as of 2026-11-23), the replay from the
   commit given in `--deployed` itself, the target read, the drift compared by name (a definition
   the comparison cannot read, or two servers it cannot compare, ends the run with exit code 4 and
-  `compare-problem.ts`'s error, `compareProblem`, as of 2026-12-10, with
-  `compare-problem.unit.spec.ts`), the findings of the deployed commit to the head (the replay
-  and the judgment as the review's, `pipeline`'s
-  `judge.ts`, which take their start commit without knowing which command named it), the record,
+  `compare-problem.ts`'s error, `compareProblem`, as of 2026-12-10, which names the part (a
+  column's default or type, a partition's bound, a check, a constraint, an index, or a table's
+  partition key) and the table, with `compare-problem.unit.spec.ts`), the findings of the deployed
+  commit to the head (the replay and the judgment as the review's, `pipeline`'s `judge.ts`, which
+  take their start commit without knowing which command named it), the record,
   whose `deployed` takes the place of the review record's `base`; a `version` the config
   gives the target's database that differs from the major the target runs is said in one note
   line under the report's footer, `gateMajorNoteLine` of `report`, as of 2026-11-25).
@@ -527,11 +528,13 @@ this list: a change that adds, moves or removes a file updates it.
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
   of changes of a review with no finding and the comment's lists of changes, a constraint made
   again told as such, and as dropped and added again, with its earlier name, only under two
-  names), `drift-clauses.ts`
+  names; a partitioned table's key changed, which only a comparison of two databases gives, is
+  told too, as of 2026-12-10), `drift-clauses.ts`
   (the clauses the gate's drift is told in, from what the deployed commit makes to the target
   across two databases: what only the target has, what it lacks and where it differs from what is
   expected, one state per side for a constraint's enforcement and a column's NOT NULL and
-  generation, as of 2026-11-25),
+  generation, as of 2026-11-25, and the key a partitioned table is split by on the target and as
+  expected, as of 2026-12-10),
   `drift-parts.ts` (every type of change as drift in short parts for the terminal's tree, naming
   the environment, with no Markdown; the types that never appear across two databases are told as
   changes), `report-words.ts` (a left-out table told in short words for the footer: its
@@ -997,7 +1000,8 @@ this list: a change that adds, moves or removes a file updates it.
   `lib/command.ts` stops the running children as the process ends.
 - **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
   moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
-  removed, renamed, moved or of another kind, a partition attached, detached or with other
+  removed, renamed, moved or of another kind or split by another partition key (across two
+  databases only, as of 2026-12-10), a partition attached, detached or with other
   bounds, a column added,
   removed, renamed or changed, a constraint added, removed, renamed, made again or changed, an
   index added, removed, renamed or changed; a constraint made again, or a constraint or an index
@@ -1015,15 +1019,18 @@ this list: a change that adds, moves or removes a file updates it.
   by identity, and `sameColumnNamesAcross` two lists of column numbers by the names of the
   columns) with `same-across.unit.spec.ts` (hand-made snapshots: what the rule tells the same and
   the way a tree is refused), `compare-refusal.unit.spec.ts` (hand-made snapshots: every part a
-  comparison across two databases cannot read, of a column, a partition, a check, a constraint or
-  an index, what it never reads (the default of a column whose type differs, the check of a
-  constraint of another kind, a constraint or an index one side lacks), and two servers of two
-  byte orders, one unknown, or two majors), `hand-snapshots.fixtures.ts` (test only: the
-  one-table snapshots those two specs build) and `same-across.docker.spec.ts`
+  comparison across two databases cannot read, of a column, a partition, a check, a constraint, an
+  index or a partition key, what it never reads (the default of a column whose type differs, the
+  check of a constraint of another kind, a constraint or an index one side lacks, the expressions
+  of a partition key whose strategy or columns differ, the bounds of the partitions of a table
+  whose key differs), and two servers of two byte orders, one unknown, or two majors),
+  `hand-snapshots.fixtures.ts` (test only: the one-table snapshots those specs build, with the
+  parent of a partition and the key of a partitioned table when a spec asks) and
+  `same-across.docker.spec.ts`
   (two fresh clusters of one major, whose first objects have one oid in both, which the spec
-  holds equal first: a default, a check, a foreign key or an index that refers to another object
-  is drift; and whose oids it holds apart: a serial column, an enum default and a check, a
-  foreign key or an index that refers to one object are none),
+  holds equal first: a default, a check, a foreign key, an index or a partition key that refers
+  to another object is drift; and whose oids it holds apart: a serial column, an enum default and
+  a check, a foreign key, an index or a partition key that refers to one object are none),
   `across.fixtures.ts` (test only: `changesAcross`, the changes across two databases for a spec
   that expects the comparison to be made),
   `columns.ts` (one table's columns compared, matched by attnum or by name, a type, default,
@@ -1070,7 +1077,12 @@ this list: a change that adds, moves or removes a file updates it.
   its place), the access method, operator classes and collations by identity (an operator class
   with its access method), storage options, key options, operator class options as values,
   `NULLS NOT DISTINCT`, `INCLUDE` columns by name, and the expressions and the condition by
-  `sameStoredAcross`),
+  `sameStoredAcross`), `partition-key-across.ts` (as of 2026-12-10, `samePartitionKeyAcross`:
+  whether a partitioned table is split by the same key in two databases, told by the same rule as
+  an index's keys, the strategy standing for the method: the strategy, the number of parts, each
+  part's column by name, operator classes and collations by identity, then the expressions by
+  their trees, as far as the first difference, so a key whose strategy or columns differ is drift
+  whatever its expressions hold) with `partition-key-across.unit.spec.ts` (hand-made snapshots),
   `indexes.ts` (one table's indexes compared the same way; one dropped and created again under its
   name is no change when it is the same one, else one change of it; across two databases an index
   is the same by what each database says it is (`index-across.ts`, as of 2026-12-10), the printed
@@ -1084,7 +1096,11 @@ this list: a change that adds, moves or removes a file updates it.
   set), `strings.ts` (two lists of strings, as an index's storage options, told the same),
   `compare.ts` (two snapshots compared: tables matched by oid or by schema and name, the changes
   in a fixed order: the enum types' first, as a type is made before a column uses it, then each
-  table's own, including the partition it leaves and the one it joins, or its bounds, its columns,
+  table's own, including its kind, its partition key (across two databases, told once for every
+  table partitioned in both by `samePartitionKeyAcross`, so a key that cannot be read is that
+  problem whether the table or one of its partitions is reached first; a key that differs makes
+  the bounds of its partitions not told, as the key says it, though a partition attached or
+  detached still is), the partition it leaves and the one it joins, or its bounds, its columns,
   its constraints and its indexes; the clones of either snapshot are left out of the constraints
   and indexes compared; the byte order names are sorted in is the snapshot's,
   `snapshot/order.ts`; `diffSnapshots` is overloaded by its option: within one database it gives

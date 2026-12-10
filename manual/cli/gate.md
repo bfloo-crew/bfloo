@@ -315,8 +315,9 @@ drift, check that `--deployed` is the commit running on it: see
 [Knowing which commit is deployed](#knowing-which-commit-is-deployed).
 
 An extension the target keeps in another schema than the replay does (Supabase's `extensions`,
-say) is no drift. A column's type, default and generation expression, and a table's constraints
-and indexes, are compared by what they refer to, not by how they print, and what an extension made
+say) is no drift. A column's type, default and generation expression, a partition's bound, the key
+a partitioned table is split by, and a table's constraints and indexes, are compared by what they
+refer to, not by how they print, and what an extension made
 is the extension's, whatever schema it sits in, so a default that calls another sequence is drift
 and one that calls the extension's function in another schema is none, as is a check or an index
 that uses it. A function, a type, a collation, an operator or an operator class of your own keeps
@@ -917,14 +918,16 @@ The gate could not be made (`4`) when:
   and a project whose tool made only its own table in a schema compared are not this; see
   [A migrate command that made no tables](migrate-command.md#a-migrate-command-that-made-no-tables);
 - the gate cannot read a definition it has to compare: a column's type, default or generation
-  expression, a partition's bound, a check, a constraint or an index that holds something Bfloo
-  does not read in the replay or on the target (only one that both databases hold and that it has
-  to compare: a constraint or an index on one side only is drift, never read); or two servers it
+  expression, a partition's bound, a partitioned table's key, a check, a constraint or an index
+  that holds something Bfloo does not read in the replay or on the target (only one that both
+  databases hold and that it has to compare: a constraint or an index on one side only is drift,
+  never read, and so is a key whose strategy or columns already differ); or two servers it
   cannot compare: a big-endian server against a little-endian one (ARM and x86 are both
   little-endian and compare), a server whose byte order it cannot tell, or two majors. The error
   says which definition, on which side and why
   (`Bfloo cannot read how PostgreSQL 17.12 stores the default of the column id of public.users on production`,
-  or `the check users_score_check of public.users`, `the index users_email_idx of public.users`),
+  or `the check users_score_check of public.users`, `the index users_email_idx of public.users`,
+  `the partition key of public.events`),
   or which servers, and asks you to report it (`compare_failed` with `--json`). The gate never
   calls such a definition drift or no drift;
 - the file asked for with `--record` cannot be written. The gate is still printed.
@@ -1383,6 +1386,15 @@ there, `generation virtual on production, stored expected` for a generated colum
 value the other way. A constraint's state is not repeated as a difference of its definition: a
 foreign key turned `NOT ENFORCED` by hand reads `foreign key differs: NOT ENFORCED on production,
 enforced expected`, and only another rule (another column, another check) adds its definition.
+
+A partitioned table split by another key than the one your migrations make is one difference, with
+the key each side holds as PostgreSQL prints it: `✗ events   differs: split by LIST (region) on
+production, RANGE (created_at) expected`. The keys are shown, not compared: two keys that print
+alike but refer to other things (another operator class, collation or function) are told apart, and
+two that print differently but refer to the same things are not. Once a table's key differs, no
+change of the bounds of its partitions is told, as the key already says it; a partition attached
+to the table or detached from it still is. A table partitioned on one side and plain on the other
+is the difference of its kind, not of its key.
 
 ### The gate could not be made
 

@@ -58,9 +58,9 @@ function backingOf(constraint: SnapshotConstraint, trees: ConstraintTrees): Keye
  *
  * Whether it is over a period (`conperiod`, PostgreSQL 18) is compared too. The flags
  * (`deferrable`, `deferred`, `validated`, `enforced`) are not compared here: a change lists each as
- * a field of its own. What is not compared is not read: a check's tree on a
- * constraint of another kind never is, so an unreadable one is no problem beside that drift. A part
- * a side cannot read is a problem, the earlier side's said first, never a guess.
+ * a field of its own. What is not compared is not read: a check's tree on a constraint of another
+ * kind never is, so an unreadable one is no problem beside that drift. A part a side cannot read is
+ * a problem, the earlier side's said first, never a guess.
  *
  * @param before - The constraint in the earlier snapshot.
  * @param after - The constraint in the later snapshot.

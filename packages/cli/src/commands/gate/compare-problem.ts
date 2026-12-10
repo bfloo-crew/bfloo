@@ -23,12 +23,13 @@ const PARTS: Record<
   bound: { words: 'the bound', holder: 'partition' },
   check: { words: 'the check', holder: 'named' },
   constraint: { words: 'the constraint', holder: 'named' },
-  index: { words: 'the index', holder: 'named' }
+  index: { words: 'the index', holder: 'named' },
+  'partition key': { words: 'the partition key', holder: 'table' }
 };
 
 // What a part is, in the words of the error: `the default of the column x of public.t`, `the bound
-// of the partition public.p`, `the check items_score_check of public.items` or `the index
-// items_name_idx of public.items` (as of 2026-12-10)
+// of the partition public.p`, `the check items_score_check of public.items`, `the index
+// items_name_idx of public.items` or `the partition key of public.events` (as of 2026-12-10)
 function thingOf(problem: Unreadable): Words {
   const table = asName(`${problem.table.namespace}.${problem.table.name}`);
   const { words, holder } = PARTS[problem.part];
@@ -57,9 +58,9 @@ function serverWords(order: ByteOrder): string {
  * of 2026-12-10): exit code 4, said as the other runs that could not be made are.
  *
  * - **A definition it cannot read** names the PostgreSQL version that stored it, what it is (the
- *   default of a column, the bound of a partition, a check, a constraint or an index, with the
- *   table), whose it is (the target's, by the environment's name, or the replay's) and why, in the
- *   words of the walk that stopped.
+ *   default of a column, the bound of a partition, a check, a constraint, an index or the partition
+ *   key, with the table), whose it is (the target's, by the environment's name, or the replay's)
+ *   and why, in the words of the walk that stopped.
  * - **Two servers that write numbers differently**, or one it cannot tell, says the kind of
  *   server each is (`a big-endian server`).
  * - **Two servers of two PostgreSQL majors** says both.

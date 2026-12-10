@@ -103,6 +103,28 @@ export interface TableKindChanged {
 }
 
 /**
+ * A partitioned table split by another key in the later snapshot (as of 2026-12-10): another
+ * strategy, other columns or expressions, another operator class or collation. It comes only from a
+ * comparison by schema and name of two databases, where the key is told by what it refers to:
+ * PostgreSQL cannot change a partitioned table's key in place, so within one database a migration
+ * that changes it drops the table and makes it again, a removal and an addition. A table that is
+ * plain on one side is a `table-kind-changed`, never also this. Under a table with this change no
+ * partition's bounds are told as changed (`PartitionBoundChanged`), as the key says it; a partition
+ * attached or detached is.
+ */
+export interface PartitionKeyChanged {
+  /** The change's kind. */
+  type: 'partition-key-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /**
+   * The key as `pg_get_partkeydef` prints it in each snapshot (`RANGE (created_at)`), which is
+   * shown and is not what the comparison read.
+   */
+  partitionKey: Before<string>;
+}
+
+/**
  * A table that became a partition of a partitioned table (`ATTACH PARTITION`) in the later
  * snapshot. The copies of the parent's keys and indexes PostgreSQL then keeps on it are not told
  * as constraints or indexes added.
@@ -639,6 +661,7 @@ export type Change =
   | TableRenamed
   | TableMoved
   | TableKindChanged
+  | PartitionKeyChanged
   | PartitionAttached
   | PartitionBoundChanged
   | PartitionDetached
@@ -669,8 +692,7 @@ export type Change =
  * | `check`                | A check constraint's expression                          |
  * | `constraint`           | What a key or an exclusion constraint refers to          |
  * | `index`                | What an index refers to                                  |
- *
- * A later commit adds the partition key, with its own words.
+ * | `partition key`        | What a partitioned table's key refers to                 |
  */
 export type UnreadablePart =
   | 'default'
@@ -680,7 +702,8 @@ export type UnreadablePart =
   | 'bound'
   | 'check'
   | 'constraint'
-  | 'index';
+  | 'index'
+  | 'partition key';
 
 /**
  * A part of one database that a comparison across two databases cannot read, so it cannot say
@@ -696,7 +719,7 @@ export interface Unreadable {
   part: UnreadablePart;
   /**
    * The name of what holds the part: a column's, a constraint's or an index's name; `null` for a
-   * partition's bound.
+   * partition's bound and for a table's partition key, which the table holds.
    */
   name: string | null;
   /** The table that holds it; for a bound, the partition. */
