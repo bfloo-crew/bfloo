@@ -182,7 +182,8 @@ function keptChanges(
     constraintsBefore,
     constraintsAfter,
     same,
-    retyped
+    retyped,
+    { before: before.portable.constraints, after: after.portable.constraints }
   );
   const adopted = new Set<number>();
   for (const constraint of constraintsAfter) {
@@ -192,9 +193,15 @@ function keptChanges(
   // 6. Its columns, then its constraints, then its indexes
   return [
     ...changes,
-    ...diffColumns(to, before.columns, after.columns, same, madeAgain),
+    ...diffColumns(to, before.columns, after.columns, same, madeAgain, {
+      before: before.portable.columns,
+      after: after.portable.columns
+    }),
     ...constraints,
-    ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted)
+    ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted, {
+      before: before.portable.indexes,
+      after: after.portable.indexes
+    })
   ];
 }
 

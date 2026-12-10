@@ -39,7 +39,8 @@ export function withTable(parts: TableParts): Snapshot {
     constraints: parts.constraints ?? [],
     indexes: parts.indexes ?? [],
     clonedConstraints: [],
-    clonedIndexes: []
+    clonedIndexes: [],
+    portable: { columns: [], constraints: [], indexes: [] }
   };
   return { tables: [table], enums: [], leftOut: [], schemas: [], references: [] };
 }

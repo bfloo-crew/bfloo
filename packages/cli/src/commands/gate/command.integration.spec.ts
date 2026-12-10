@@ -134,16 +134,19 @@ function urlOf(connection: DatabaseConnection, login?: { user: string; password:
 
 // A deploy to production: a repository whose `main~1` holds the base files (the deployed commit)
 // and `main` the head files laid over them, the throwaway database, and the target, which holds
-// what the base's migrations make because the migrator ran them on it
-async function deploy(base: Files, head: Files, config = CONFIG) {
+// what the base's migrations make because the migrator ran them on it, after the SQL a platform
+// ran on it first (`platform`), when one is given
+async function deploy(base: Files, head: Files, config = CONFIG, platform = '') {
   // 1. The repository, the config committed with the base
   const repo = createRepo();
   commitFiles(repo, { 'bfloo/config.yaml': config, ...base });
   commitFiles(repo, head);
 
-  // 2. The two databases, and the base's migrations run on the target as the team's tool would
+  // 2. The two databases, what the platform made on the target, and the base's migrations run on
+  // the target as the team's tool would
   const throwaway = await freshDatabase();
   const target = await freshDatabase();
+  if (platform !== '') await target.sql.query(platform);
   const folder = tempFolder();
   writeFiles(folder, base);
   const ran = await runProcess([process.execPath, MIGRATOR], {
@@ -1717,6 +1720,190 @@ describePostgres(
 
         expect(outcome.exitCode).toBe(2);
         expect(outcome.stderr).toStartWith('✗ bfloo gate has no option --engine-version\n');
+      });
+    });
+
+    describe('bfloo gate, an extension the platform keeps in a schema of its own', () => {
+      // A deploy whose base turns `citext`, `uuid-ossp`, `pg_trgm` and `btree_gist` on and uses
+      // their types, functions and operators in a table's columns, constraints (checks, a
+      // foreign key between citext columns and an exclusion constraint) and indexes (a trigram
+      // one, a partial one over a citext operator, one on a column of a domain over citext), and
+      // three functions of its own, `norm` in a generated column, `fold` in a check and
+      // `initials` in an index, on a target where the platform
+      // installed the extensions in `extensions` first and put that schema on the database's
+      // search_path, as Supabase does: the migration's CREATE EXTENSION does nothing there, and
+      // installs them in `public` in the replay
+      async function citextDeploy() {
+        return await deploy(
+          {
+            'migrations/001.sql': `CREATE EXTENSION IF NOT EXISTS citext;
+            CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+            CREATE EXTENSION IF NOT EXISTS pg_trgm;
+            CREATE EXTENSION IF NOT EXISTS btree_gist;
+            CREATE FUNCTION norm(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)';
+            CREATE FUNCTION fold(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT upper($1)';
+            CREATE FUNCTION initials(text) RETURNS text LANGUAGE sql IMMUTABLE
+              AS 'SELECT left($1, 1)';
+            CREATE DOMAIN email_address AS citext;
+            CREATE TABLE teams (handle citext PRIMARY KEY);
+            CREATE TABLE users (
+              id integer PRIMARY KEY,
+              name text,
+              email citext NOT NULL,
+              tags citext[],
+              uid uuid DEFAULT uuid_generate_v4(),
+              slug text GENERATED ALWAYS AS (norm(name)) STORED,
+              code citext,
+              team citext REFERENCES teams (handle),
+              grp text,
+              during tsrange,
+              contact email_address,
+              CONSTRAINT users_code_filled CHECK (code <> ''::citext),
+              CONSTRAINT users_name_alike CHECK (similarity(name, 'x') >= 0),
+              CONSTRAINT users_name_folded CHECK (fold(name) <> ''),
+              CONSTRAINT users_no_overlap EXCLUDE USING gist (grp WITH =, during WITH &&)
+            );
+            CREATE INDEX users_name_trgm ON users USING gin (name gin_trgm_ops);
+            CREATE INDEX users_code_set ON users (id) WHERE code <> ''::citext;
+            CREATE INDEX users_name_initials ON users (initials(name));
+            CREATE INDEX users_contact ON users (contact);`
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+          CONFIG,
+          `CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
+          CREATE EXTENSION "uuid-ossp" SCHEMA extensions;
+          CREATE EXTENSION pg_trgm SCHEMA extensions;
+          CREATE EXTENSION btree_gist SCHEMA extensions;
+          DO $$ BEGIN EXECUTE format(
+            'ALTER DATABASE %I SET search_path = "$user", public, extensions', current_database()
+          ); END $$;`
+        );
+      }
+
+      test('passes when the type of a column sits in another schema on the target', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        const where = await target.sql.query(`SELECT n.nspname FROM pg_extension e
+          JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'citext'`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(where.rows).toEqual([{ nspname: 'extensions' }]);
+        expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+        expect(outcome.stdout).toContain('✓ no drift');
+      });
+
+      test('still blocks a column whose type the target changed', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER TABLE users ALTER COLUMN email TYPE text');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'users' },
+            column: { name: 'email' },
+            fields: { type: { before: 'public.citext', after: 'text' } },
+            not_null: true
+          }
+        ]);
+      });
+
+      test('still blocks a function of the team’s own that the target moved to that schema', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER FUNCTION public.norm(text) SET SCHEMA extensions');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'users' },
+            column: { name: 'slug' },
+            fields: { generated: { before: 'public.norm(name)', after: 'extensions.norm(name)' } },
+            generation: { kind: 'stored', expression: 'extensions.norm(name)', not_null: false }
+          }
+        ]);
+      });
+
+      test('still blocks a check over a function of the team’s own that the target moved', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER FUNCTION public.fold(text) SET SCHEMA extensions');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+        // The oids and the stored form of the check hold ids of the target, so they are told by
+        // their kind alone
+        const checkWith = (definition: string) => ({
+          oid: expect.any(Number),
+          name: 'users_name_folded',
+          kind: 'check',
+          definition,
+          columns: [2],
+          deferrable: false,
+          deferred: false,
+          validated: true,
+          enforced: true,
+          references: null,
+          check_stored: expect.stringContaining('FUNCEXPR'),
+          no_inherit: false,
+          backing_index_oid: null
+        });
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'constraint-changed',
+            table: { namespace: 'public', name: 'users' },
+            before: checkWith("CHECK ((public.fold(name) <> ''::text))"),
+            after: checkWith("CHECK ((extensions.fold(name) <> ''::text))"),
+            fields: ['definition']
+          }
+        ]);
+      });
+
+      test('still blocks an index over a function of the team’s own that the target moved', async () => {
+        const { repo, shell, target } = await citextDeploy();
+        await target.sql.query('ALTER FUNCTION public.initials(text) SET SCHEMA extensions');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
+
+        // The oids and the stored form of the expression hold ids of the target, so they are told
+        // by their kind alone
+        const indexWith = (definition: string) => ({
+          oid: expect.any(Number),
+          name: 'users_name_initials',
+          definition,
+          method: 'btree',
+          unique: false,
+          columns: [0],
+          includes: [],
+          expressions_stored: expect.stringContaining('FUNCEXPR'),
+          predicate_stored: null,
+          nulls_not_distinct: false,
+          valid: true,
+          options: null
+        });
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.drift).toEqual([
+          {
+            type: 'index-changed',
+            table: { namespace: 'public', name: 'users' },
+            before: indexWith(
+              'CREATE INDEX users_name_initials ON public.users USING btree (public.initials(name))'
+            ),
+            after: indexWith(
+              'CREATE INDEX users_name_initials ON public.users USING btree (extensions.initials(name))'
+            ),
+            fields: ['definition']
+          }
+        ]);
       });
     });
   },

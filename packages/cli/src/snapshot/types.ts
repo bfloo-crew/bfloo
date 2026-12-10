@@ -16,6 +16,21 @@ export type IdentityKind = 'always' | 'by default';
 export type GeneratedKind = 'stored' | 'virtual';
 
 /**
+ * A type an extension made, as a table's portable forms name it: what a comparison across two
+ * databases uses, as the extension may sit in another schema in each.
+ */
+export interface ExtensionType {
+  /** The extension's name (`citext`, `vector`). */
+  extension: string;
+  /**
+   * The type as `format_type` prints it, without the schema the extension sits in: `citext` for
+   * `extensions.citext`, `citext[]` for `public.citext[]`, `vector(3)` for `extensions.vector(3)`.
+   * A type in `pg_catalog` is printed without one already.
+   */
+  type: string;
+}
+
+/**
  * One column of a table, as PostgreSQL holds it. The printed fields (`type`, `default`,
  * `generated`, `collation`) are what a person is shown; the stored ones (`typeOid` and the fields
  * after it) are what a comparison within one database uses, as the printed text follows the
@@ -292,6 +307,111 @@ export interface SnapshotClone {
   name: string;
 }
 
+/**
+ * One column's forms for a comparison across two databases, read with the schemas of extensions on
+ * the `search_path` (`PORTABLE_COLUMNS`): never shown to a person and never in the JSON record
+ * (as of 2026-12-09).
+ */
+export interface PortableColumn {
+  /** The column's name, which ties this entry to its `SnapshotColumn`. */
+  name: string;
+  /**
+   * The extension that made the column's type, and the type without its schema, for a type an
+   * extension made, or an array or a multirange of one (`citext[]`); `null` for any other, a domain
+   * over an extension's type included, as a person made the domain.
+   */
+  extensionType: ExtensionType | null;
+  /**
+   * The default expression printed under the portable path, so an extension's objects and the
+   * objects of the schemas compared come without their schema; `null` exactly where
+   * `SnapshotColumn.default` is.
+   */
+  default: string | null;
+  /**
+   * The generation expression printed under the portable path; `null` exactly where
+   * `SnapshotColumn.generated` is.
+   */
+  generated: string | null;
+  /**
+   * The objects the default or the generation expression depends on, each named by what it is and
+   * where it is, in byte order and without duplicates: `extension "uuid-ossp" function
+   * uuid_generate_v4()` for an extension's object (its schema left out), `function
+   * public.norm(text)` for any other, schema included. The printed text alone would pass a
+   * person's own function moved to another schema; this tells it apart. A whole relation (a
+   * sequence a `nextval` names, the table a `regclass` literal names) is named by its schema alone,
+   * `relation public`, its name left out so the entry stays the same when a sequence keeps its old
+   * name after a rename, or by the extension and its name if one owns it. The table's own columns
+   * are left out.
+   */
+  uses: string[];
+}
+
+/**
+ * One constraint's forms for a comparison across two databases, read with the schemas of
+ * extensions on the `search_path` (`PORTABLE_CONSTRAINTS`): never shown to a person and never in
+ * the JSON record (as of 2026-12-10).
+ */
+export interface PortableConstraint {
+  /** The constraint's name, which ties this entry to its `SnapshotConstraint`. */
+  name: string;
+  /**
+   * `pg_get_constraintdef` printed under the portable path, so an extension's objects and the
+   * objects of the schemas compared come without their schema.
+   */
+  definition: string;
+  /**
+   * The objects the constraint depends on, each named as `PortableColumn.uses` names them, in byte
+   * order and without duplicates: a check's functions, operators and types; a foreign key's
+   * equality operator and the index of the key it references (a whole relation, named by its
+   * schema alone, `relation public`, or by the extension and the table when the index belongs to a
+   * table an extension owns, `extension postgis relation spatial_ref_sys`); for a primary key, a
+   * unique or an exclusion constraint, the operator classes and a person's collation of the index
+   * that backs it (its link to a partitioned parent's index is no use of an object); and a
+   * constraint's operators from `conexclop`: an exclusion's, and, on PostgreSQL 18, those of a
+   * key `WITHOUT OVERLAPS`. The printed text alone would pass a person's own object moved to
+   * another schema; this tells it apart. The constraint's own table and its columns are left out.
+   */
+  uses: string[];
+}
+
+/**
+ * One index's forms for a comparison across two databases, read with the schemas of extensions on
+ * the `search_path` (`PORTABLE_INDEXES`): never shown to a person and never in the JSON record
+ * (as of 2026-12-10).
+ */
+export interface PortableIndex {
+  /** The index's name, which ties this entry to its `SnapshotIndex`. */
+  name: string;
+  /**
+   * `pg_get_indexdef` printed under the portable path, so an extension's objects and the objects
+   * of the schemas compared come without their schema.
+   */
+  definition: string;
+  /**
+   * The objects the index depends on, each named as `PortableColumn.uses` names them, in byte
+   * order and without duplicates: the operator classes of its keys (an extension's default one
+   * too), a collation that is not the column's default, and the functions, operators and types of
+   * its expressions and its `WHERE` condition. The printed text alone would pass a person's own
+   * object moved to another schema; this tells it apart. The index's columns and its table are
+   * left out.
+   */
+  uses: string[];
+}
+
+/**
+ * What a comparison across two databases reads beside the printed forms, as an extension may sit
+ * in another schema in each (as of 2026-12-10): the columns' (`PortableColumn`), the constraints'
+ * (`PortableConstraint`) and the indexes' (`PortableIndex`).
+ */
+export interface PortableForms {
+  /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */
+  columns: PortableColumn[];
+  /** One entry for each constraint of the table, in the order `constraints` holds them. */
+  constraints: PortableConstraint[];
+  /** One entry for each index of the table, in the order `indexes` holds them. */
+  indexes: PortableIndex[];
+}
+
 /** One table of a snapshot. */
 export interface SnapshotTable {
   /**
@@ -348,6 +468,11 @@ export interface SnapshotTable {
    * is in `indexes`. A backing index is told by its constraint, also when that is a clone.
    */
   clonedIndexes: SnapshotClone[];
+  /**
+   * The forms a comparison across two databases reads beside the printed ones; never shown to a
+   * person and never in the JSON record (as of 2026-12-09).
+   */
+  portable: PortableForms;
 }
 
 /** One label of an enum type, with the id that tells a rename of the label from a new one. */

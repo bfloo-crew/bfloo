@@ -37,6 +37,7 @@ export function tableOf(
     indexes: [],
     clonedConstraints: [],
     clonedIndexes: [],
+    portable: { columns: [], constraints: [], indexes: [] },
     ...parts
   };
 }

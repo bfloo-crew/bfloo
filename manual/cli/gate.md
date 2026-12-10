@@ -314,6 +314,12 @@ put the target right, or deploy what it holds. If the target is right and the ga
 drift, check that `--deployed` is the commit running on it: see
 [Knowing which commit is deployed](#knowing-which-commit-is-deployed).
 
+An extension the target keeps in another schema than the replay does (Supabase's `extensions`,
+say) is no drift in a column's type, default or generation expression, nor in a table's
+constraints or indexes: they are compared without the schema of the extension that made what they
+use, while a function, a type, a collation, an operator or an operator class of your own keeps its
+schema ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
+
 ### References not checked
 
 What the tables of the schemas compared refer to in a schema that is not compared (a foreign key to

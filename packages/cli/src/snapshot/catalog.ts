@@ -1,5 +1,5 @@
-// The eight queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
-// they answer with as pg types them
+// The queries a snapshot is read with, set-based over PostgreSQL's catalogs, the statement that
+// sets the path its portable forms are read under, and the rows they answer with as pg types them
 
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
 // and partitioned tables in the schemas given. The list is the query's first parameter (`$1`, an
@@ -153,6 +153,54 @@ function stored(column: string): string {
 // A column's default or generation expression, stored
 const STORED = stored('d.adbin');
 
+// A column's type as `format_type` prints it
+const PRINTED_TYPE = 'format_type(a.atttypid, a.atttypmod)';
+
+// The schema `format_type` puts before a type outside `pg_catalog`, with its dot: an array's and a
+// multirange's schema is their element's and their range's, as PostgreSQL makes them there
+const TYPE_PREFIX = "quote_ident(tn.nspname) || '.'";
+
+// The name of the extension that made the type whose oid an SQL expression gives (a scalar
+// subquery, null for a type no extension made), found from PostgreSQL's dependency records: the
+// type's own (`deptype` `e`), else the type it is made over (`i`), else the type that one is made
+// over. Each step is fixed and keyed on the oid of the type before it, so `pg_depend` is read by
+// its index and no step can loop; two steps cover an array of a multirange, the longest chain
+// PostgreSQL makes (as of 2026-12-09). The lookup of a column's type in `PORTABLE_COLUMNS` and, by
+// `extensionOf`, of a type a default or an expression uses
+function extensionOfType(typeOid: string): string {
+  return `COALESCE(
+  (SELECT e.extname FROM pg_depend xd
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xd.classid = 'pg_type'::regclass AND xd.objid = ${typeOid}
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    LIMIT 1),
+  (SELECT e.extname FROM pg_depend xi
+    JOIN pg_depend xd ON xd.classid = 'pg_type'::regclass AND xd.objid = xi.refobjid
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xi.classid = 'pg_type'::regclass AND xi.objid = ${typeOid}
+      AND xi.refclassid = 'pg_type'::regclass AND xi.deptype = 'i'
+    LIMIT 1),
+  (SELECT e.extname FROM pg_depend xi
+    JOIN pg_depend xj ON xj.classid = 'pg_type'::regclass AND xj.objid = xi.refobjid
+      AND xj.refclassid = 'pg_type'::regclass AND xj.deptype = 'i'
+    JOIN pg_depend xd ON xd.classid = 'pg_type'::regclass AND xd.objid = xj.refobjid
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xi.classid = 'pg_type'::regclass AND xi.objid = ${typeOid}
+      AND xi.refclassid = 'pg_type'::regclass AND xi.deptype = 'i'
+    LIMIT 1))`;
+}
+
+// A column's printed type without its schema, for a type an extension made (`x.extname` set by the
+// lookup above, `tn` the type's namespace): the type as printed whether or not its schema is on
+// the `search_path` the query runs under; null for any other. Read by `PORTABLE_COLUMNS` alone
+const TYPE_WITHOUT_SCHEMA = `CASE WHEN x.extname IS NOT NULL THEN
+    CASE WHEN starts_with(${PRINTED_TYPE}, ${TYPE_PREFIX})
+      THEN substr(${PRINTED_TYPE}, length(${TYPE_PREFIX}) + 1)
+      ELSE ${PRINTED_TYPE} END
+  END`;
+
 /**
  * Every live column of every covered table, by table and column number. A column's default and
  * its generation expression both sit in `pg_attrdef`, told apart by `attgenerated`, each printed
@@ -191,6 +239,207 @@ JOIN pg_type t ON t.oid = a.atttypid
 LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 LEFT JOIN pg_collation k ON k.oid = a.attcollation
 LEFT JOIN pg_namespace kn ON kn.oid = k.collnamespace
+WHERE ${COVERED}
+  AND a.attnum > 0
+  AND NOT a.attisdropped
+ORDER BY a.attrelid, a.attnum`;
+
+// The name of the extension an object of a class is a member of (`pg_depend`, `deptype` `e`), for
+// the oid an SQL expression gives; a type follows the lookup of `extensionOfType`. A scalar
+// subquery keyed on the object's class and oid, so `pg_depend` is read by its index; null for an
+// object no extension made
+function extensionOf(classRegclass: string, objectOid: string): string {
+  if (classRegclass === 'pg_type') return extensionOfType(objectOid);
+  return `(SELECT e.extname FROM pg_depend xd
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xd.classid = '${classRegclass}'::regclass AND xd.objid = ${objectOid}
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    LIMIT 1)`;
+}
+
+// What `uses` names for each class a default, a generation expression, a constraint or an index
+// may depend on, as one row each of `kind`, `ext` (the extension the object is a member of, or
+// null), `schema` and `bare` (the name without its schema), under the portable path. Every branch
+// is held by the class of the dependency row (`dp.refclassid`) and keyed on the object's oid, so
+// `pg_depend` and the catalog of the class are read by their indexes, and the branches of the
+// other classes read nothing. A whole relation (`refobjsubid` 0: a sequence, the table or view a
+// `regclass` literal names) is named by its schema alone, `relation public`: the relation's name is
+// left out, so the entry stays the same when a sequence keeps its old name after its table is
+// renamed, while a relation moved to another schema changes it; a relation an extension owns is
+// named by the extension and the relation's name. An index is named through its table
+// (`pg_index.indrelid`, as of 2026-12-10), for the extension lookup and for the name: an index of a
+// table an extension owns is no member of the extension itself, so by its own oid a foreign key to
+// such a table would read `relation extensions` in one database and `relation public` in another;
+// named through its table it reads `extension postgis relation spatial_ref_sys` in both, while any
+// other index keeps its schema, which is its table's. `pg_identify_object` names a class bfloo has
+// no branch for, schema in its identity, except for an object an extension is a member of (found by
+// its dependency record of any class, `deptype` `e`), which is named by the extension, the kind and
+// the name, schema left out
+const PORTABLE_USED = `SELECT 'function' AS kind, ${extensionOf('pg_proc', 'p.oid')} AS ext,
+    pn.nspname AS schema,
+    quote_ident(p.proname) || '(' || oidvectortypes(p.proargtypes) || ')' AS bare
+  FROM pg_proc p JOIN pg_namespace pn ON pn.oid = p.pronamespace
+  WHERE dp.refclassid = 'pg_proc'::regclass AND p.oid = dp.refobjid
+  UNION ALL
+  SELECT 'operator', ${extensionOf('pg_operator', 'o.oid')}, pn.nspname,
+    o.oprname || '('
+      || CASE WHEN o.oprleft = 0 THEN 'NONE' ELSE format_type(o.oprleft, NULL) END || ', '
+      || CASE WHEN o.oprright = 0 THEN 'NONE' ELSE format_type(o.oprright, NULL) END || ')'
+  FROM pg_operator o JOIN pg_namespace pn ON pn.oid = o.oprnamespace
+  WHERE dp.refclassid = 'pg_operator'::regclass AND o.oid = dp.refobjid
+  UNION ALL
+  SELECT 'type', ${extensionOf('pg_type', 'y.oid')}, pn.nspname, quote_ident(y.typname)
+  FROM pg_type y JOIN pg_namespace pn ON pn.oid = y.typnamespace
+  WHERE dp.refclassid = 'pg_type'::regclass AND y.oid = dp.refobjid
+  UNION ALL
+  SELECT 'operator class', ${extensionOf('pg_opclass', 'oc.oid')}, pn.nspname,
+    quote_ident(oc.opcname) || ' USING ' || am.amname
+  FROM pg_opclass oc JOIN pg_namespace pn ON pn.oid = oc.opcnamespace
+  JOIN pg_am am ON am.oid = oc.opcmethod
+  WHERE dp.refclassid = 'pg_opclass'::regclass AND oc.oid = dp.refobjid
+  UNION ALL
+  SELECT 'operator family', ${extensionOf('pg_opfamily', 'fam.oid')}, pn.nspname,
+    quote_ident(fam.opfname) || ' USING ' || am.amname
+  FROM pg_opfamily fam JOIN pg_namespace pn ON pn.oid = fam.opfnamespace
+  JOIN pg_am am ON am.oid = fam.opfmethod
+  WHERE dp.refclassid = 'pg_opfamily'::regclass AND fam.oid = dp.refobjid
+  UNION ALL
+  SELECT 'collation', ${extensionOf('pg_collation', 'k.oid')}, pn.nspname, quote_ident(k.collname)
+  FROM pg_collation k JOIN pg_namespace pn ON pn.oid = k.collnamespace
+  WHERE dp.refclassid = 'pg_collation'::regclass AND k.oid = dp.refobjid
+  UNION ALL
+  SELECT 'relation', rx.extname, NULL,
+    CASE WHEN rx.extname IS NOT NULL THEN quote_ident(t.relname) ELSE quote_ident(pn.nspname) END
+  FROM pg_class r
+  LEFT JOIN pg_index ix ON ix.indexrelid = r.oid
+  JOIN pg_class t ON t.oid = COALESCE(ix.indrelid, r.oid)
+  JOIN pg_namespace pn ON pn.oid = t.relnamespace
+  LEFT JOIN LATERAL (SELECT ${extensionOf('pg_class', 't.oid')} AS extname) rx ON true
+  WHERE dp.refclassid = 'pg_class'::regclass AND dp.refobjsubid = 0 AND r.oid = dp.refobjid
+  UNION ALL
+  SELECT io.type, fx.extname, NULL,
+    CASE WHEN fx.extname IS NOT NULL THEN io.name ELSE io.identity END
+  FROM pg_identify_object(dp.refclassid, dp.refobjid, dp.refobjsubid) io
+  LEFT JOIN LATERAL (SELECT e.extname FROM pg_depend xd
+    JOIN pg_extension e ON e.oid = xd.refobjid
+    WHERE xd.classid = dp.refclassid AND xd.objid = dp.refobjid
+      AND xd.refclassid = 'pg_extension'::regclass AND xd.deptype = 'e'
+    LIMIT 1) fx ON io.name IS NOT NULL
+  WHERE dp.refclassid NOT IN ('pg_proc'::regclass, 'pg_operator'::regclass, 'pg_type'::regclass,
+    'pg_opclass'::regclass, 'pg_opfamily'::regclass, 'pg_collation'::regclass,
+    'pg_class'::regclass)`;
+
+// The `uses` of one object, a `SELECT` of one column `uses`: the text array that names each
+// object the dependency rows depend on (`PORTABLE_USED`), by the extension that made it, else by
+// its schema. `dependencies` is a query of `refclassid`, `refobjid` and `refobjsubid` that the
+// caller keys on the oid of the object it names, so `pg_depend` is read by its index, and it may
+// use the columns of the caller's own tables. Every dependency is filtered and named here alone,
+// so a column's `uses`, a constraint's and an index's are written alike: the namespaces are left
+// out, and so are the table's own columns (a `pg_class` row with a column number), which the
+// comparison reads as the columns themselves
+function usesOf(dependencies: string): string {
+  return `SELECT array_agg(
+    CASE WHEN w.ext IS NOT NULL
+      THEN 'extension ' || quote_ident(w.ext) || ' ' || w.kind || ' ' || w.bare
+      WHEN w.schema IS NOT NULL THEN w.kind || ' ' || quote_ident(w.schema) || '.' || w.bare
+      ELSE w.kind || ' ' || w.bare END) AS uses
+  FROM (${dependencies}) AS dp(refclassid, refobjid, refobjsubid)
+  CROSS JOIN LATERAL (${PORTABLE_USED}) AS w(kind, ext, schema, bare)
+  WHERE dp.refclassid <> 'pg_namespace'::regclass
+    AND NOT (dp.refclassid = 'pg_class'::regclass AND dp.refobjsubid > 0)`;
+}
+
+/**
+ * The statement that sets the portable path for the transaction: `pg_catalog`, then each schema
+ * given in the order given, then each schema that holds an extension and is neither `pg_catalog`
+ * nor given, in byte order of name, then `pg_temp` last (as of 2026-12-09). It takes one
+ * parameter, `$1`, the schemas given, an array of text (the schemas read, so bfloo's own namespace
+ * is on the path only where the caller gave it). Each database builds its own path from its own
+ * catalog, so the extension's schema is on it whichever schema that is; and a name is quoted as
+ * PostgreSQL reads it (`quote_ident`). {@link PORTABLE_COLUMNS}, {@link PORTABLE_CONSTRAINTS} and
+ * {@link PORTABLE_INDEXES} are read under it, so an object of an extension and an object of a
+ * schema compared print without their schema, which is what makes two databases that keep an
+ * extension in different schemas print alike. It is written with `pg_catalog` names alone, as it
+ * runs under the pinned path of the read.
+ */
+export const PORTABLE_PATH = `SELECT set_config('search_path',
+  'pg_catalog'
+  || COALESCE((
+    SELECT ', ' || string_agg(quote_ident(g.name), ', ' ORDER BY g.position)
+    FROM unnest($1::text[]) WITH ORDINALITY AS g(name, position)
+  ), '')
+  || COALESCE((
+    SELECT ', ' || string_agg(quote_ident(n.nspname), ', ' ORDER BY n.nspname COLLATE "C")
+    FROM pg_namespace n
+    WHERE n.oid IN (SELECT extnamespace FROM pg_extension)
+      AND n.nspname <> 'pg_catalog' AND n.nspname <> ALL($1::text[])
+  ), '')
+  || ', pg_temp', true)`;
+
+/** One column as {@link PORTABLE_COLUMNS} answers. */
+export interface PortableColumnRow {
+  /** The `oid` of the column's table, a number to pg. */
+  table_oid: number;
+  /** The column's name. */
+  name: string;
+  /**
+   * The name of the extension that made the column's type, or the type an array or a multirange
+   * is made over; null for a type no extension made.
+   */
+  type_extension: string | null;
+  /**
+   * The printed type without its schema (`citext[]` for `extensions.citext[]`), for a type an
+   * extension made; null for any other.
+   */
+  type_without_schema: string | null;
+  /** The default printed under the portable path; null for none and for a generated column. */
+  default: string | null;
+  /** The generation expression printed under the portable path; null for any other column. */
+  generated: string | null;
+  /** The objects the default or the generation expression depends on, named; empty for none. */
+  uses: string[];
+}
+
+/**
+ * Every live column of every covered table, in the order of {@link COLUMNS}, with its forms for a
+ * comparison across two databases (as of 2026-12-09): the extension that made its type, found from
+ * the type's dependency records (`deptype` `e`, or `i` for the type an array or a multirange is
+ * made over: PostgreSQL 15 and 16 record those as no member of the extension, 17 and 18 do, and
+ * an array of a multirange takes two steps), and the type without its schema, the default and the
+ * generation expression printed, and what they depend on. A domain over an extension's type is a
+ * type of its own, made by a person, and carries no extension. The caller sets the portable path
+ * first ({@link PORTABLE_PATH}), so the printed forms leave out the schema of an extension and of
+ * the schemas compared, as the extension may sit in another schema in each database.
+ *
+ * The text alone would pass a person's own function or type moved to another schema, which is
+ * drift: `uses` tells them apart. It lists the objects the column's `pg_attrdef` row depends on
+ * (`pg_depend`, read by `classid` and `objid`), except the table's own columns (`pg_class` rows
+ * with a column number) and namespaces. An object of an extension is named by the extension, the
+ * kind and the name, `extension "uuid-ossp" function uuid_generate_v4()`; any other by its kind
+ * and its schema, `function public.norm(text)`. A function is named by its argument types alone,
+ * so a renamed parameter is no change. A whole relation, a sequence a `nextval` default names or
+ * the table a `regclass` literal names, is named by its schema alone, `relation public`: its name
+ * is left out, so the entry stays the same when a sequence keeps its old name after its table is
+ * renamed, while a relation moved to another schema changes it; one an extension owns is named by
+ * the extension and its name. An object PostgreSQL pins when it makes the cluster has no
+ * dependency record and is never listed; a listed object of `pg_catalog` (a text search
+ * configuration such as `english`) names the same in both databases. The names are printed under
+ * the portable path, and each lookup is keyed on an oid, so no scan of `pg_depend` is made.
+ */
+export const PORTABLE_COLUMNS = `SELECT a.attrelid AS table_oid, a.attname AS name,
+  x.extname AS type_extension, ${TYPE_WITHOUT_SCHEMA} AS type_without_schema,
+  CASE WHEN a.attgenerated = '' THEN pg_get_expr(d.adbin, d.adrelid) END AS default,
+  CASE WHEN a.attgenerated IN ('s', 'v') THEN pg_get_expr(d.adbin, d.adrelid) END AS generated,
+  COALESCE(u.uses, ARRAY[]::text[]) AS uses
+FROM pg_attribute a
+JOIN pg_class c ON c.oid = a.attrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_type t ON t.oid = a.atttypid
+JOIN pg_namespace tn ON tn.oid = t.typnamespace
+LEFT JOIN LATERAL (SELECT ${extensionOfType('t.oid')} AS extname) x ON true
+LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+LEFT JOIN LATERAL (${usesOf(`SELECT dd.refclassid, dd.refobjid, dd.refobjsubid FROM pg_depend dd
+    WHERE dd.classid = 'pg_attrdef'::regclass AND dd.objid = d.oid`)}) u ON true
 WHERE ${COVERED}
   AND a.attnum > 0
   AND NOT a.attisdropped
@@ -258,6 +507,14 @@ export interface ConstraintRow {
 // where every constraint is enforced. One query text so serves every supported major
 const ENFORCED = `COALESCE((to_jsonb(k) ->> 'conenforced')::boolean, true)`;
 
+// The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
+// `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
+// (`conparentid`). `CONSTRAINTS` and `PORTABLE_CONSTRAINTS` both take it whole, so they cannot
+// select different constraints
+const READ_CONSTRAINTS = `WHERE ${COVERED}
+  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
+  AND k.conparentid = 0`;
+
 /**
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
  * NOT NULL is not kept in `pg_constraint` by PostgreSQL 15 to 17; 18 keeps it there, and the query
@@ -288,9 +545,67 @@ JOIN pg_class c ON c.oid = k.conrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
 LEFT JOIN pg_class fc ON fc.oid = k.confrelid
 LEFT JOIN pg_namespace fn ON fn.oid = fc.relnamespace
-WHERE ${COVERED}
-  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-  AND k.conparentid = 0
+${READ_CONSTRAINTS}
+ORDER BY k.conrelid, k.conname COLLATE "C"`;
+
+/** One constraint as {@link PORTABLE_CONSTRAINTS} answers. */
+export interface PortableConstraintRow {
+  /** The `oid` of the constraint's table, a number to pg. */
+  table_oid: number;
+  /** The constraint's name. */
+  name: string;
+  /** `pg_get_constraintdef` printed under the portable path. */
+  definition: string;
+  /** The objects the constraint depends on, named; empty for none. */
+  uses: string[];
+}
+
+/**
+ * Every constraint {@link CONSTRAINTS} reads, the same rows in the same order (both are selected
+ * by one fragment), with its forms for a comparison across two databases (as of 2026-12-10): its
+ * definition printed under the portable path, which the caller sets first ({@link PORTABLE_PATH}),
+ * so an extension's objects and the objects of the schemas compared come without their schema, and
+ * what it depends on. As for {@link PORTABLE_COLUMNS}, the text alone would pass a person's own
+ * function, type, operator class or collation moved to another schema; `uses` tells them apart,
+ * named by the same rules. The dependencies are read from three places, each keyed on an oid, and
+ * the constraint's own table (its `pg_class` row as a whole, which a check on no column depends
+ * on) is left out of all three, as the table's own columns are:
+ *
+ * 1. The constraint's own records (`pg_depend`, `classid` `pg_constraint`): a check's functions,
+ * operators and types, and a foreign key's equality operator and the index of the key it
+ * references, which as a whole relation is named by its schema alone, `relation public`, or, for
+ * an index of a table an extension owns, by the extension and the table.
+ * 2. For a primary key, a unique and an exclusion constraint, the records of the index that backs
+ * it (`conindid`, `classid` `pg_class`): the operator classes and the collation of a person's,
+ * which PostgreSQL records on the index alone. Its record back to the constraint is left out,
+ * as it is no use of an object, and so are its records of kinds `P` and `S`, which link the
+ * index of a partition to its parent's index: a partition link is no use of an object either. A
+ * foreign key's `conindid` is the referenced table's index, which the key does not own, so none
+ * of its records is read.
+ * 3. Each operator of `conexclop`, which PostgreSQL records nowhere else: the `pg_depend` rows of
+ * an exclusion hold its operator classes, not its operators. An exclusion constraint has them,
+ * and so, from PostgreSQL 18, has a primary key or a unique constraint `WITHOUT OVERLAPS`; the
+ * column is null for any other constraint, which `unnest` turns into no row.
+ */
+export const PORTABLE_CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.conname AS name,
+  pg_get_constraintdef(k.oid) AS definition, COALESCE(u.uses, ARRAY[]::text[]) AS uses
+FROM pg_constraint k
+JOIN pg_class c ON c.oid = k.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN LATERAL (${usesOf(`SELECT dr.refclassid, dr.refobjid, dr.refobjsubid FROM (
+    SELECT dc.refclassid, dc.refobjid, dc.refobjsubid FROM pg_depend dc
+      WHERE dc.classid = 'pg_constraint'::regclass AND dc.objid = k.oid
+    UNION ALL
+    SELECT di.refclassid, di.refobjid, di.refobjsubid FROM pg_depend di
+      WHERE k.contype IN ('p', 'u', 'x')
+        AND di.classid = 'pg_class'::regclass AND di.objid = k.conindid
+        AND di.deptype NOT IN ('P', 'S')
+        AND NOT (di.refclassid = 'pg_constraint'::regclass AND di.refobjid = k.oid)
+    UNION ALL
+    SELECT 'pg_operator'::regclass::oid, xo.op, 0 FROM unnest(k.conexclop) AS xo(op)
+  ) AS dr(refclassid, refobjid, refobjsubid)
+  WHERE NOT (dr.refclassid = 'pg_class'::regclass AND dr.refobjid = k.conrelid)`)}) u ON true
+${READ_CONSTRAINTS}
 ORDER BY k.conrelid, k.conname COLLATE "C"`;
 
 /** One index as {@link INDEXES} answers. */
@@ -327,6 +642,24 @@ export interface IndexRow {
 // the `INCLUDE` columns
 const INDEX_ATTNUMS = `string_to_array(i.indkey::text, ' ')::int2[]`;
 
+// The indexes a snapshot reads, as the `FROM` and `WHERE` of a query over `pg_index i`, its class
+// `ic`, its access method `am` and its table `c` in `n`: those of the covered tables that no
+// primary key, unique or exclusion constraint backs (`pg_constraint.conindid`; a foreign key's is
+// the referenced table's unique index, which stays) and that are no partition's copy of its
+// parent's (`relispartition`). `INDEXES` and `PORTABLE_INDEXES` both take it whole, so they cannot
+// select different indexes
+const READ_INDEXES = `FROM pg_index i
+JOIN pg_class ic ON ic.oid = i.indexrelid
+JOIN pg_am am ON am.oid = ic.relam
+JOIN pg_class c ON c.oid = i.indrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE ${COVERED}
+  AND NOT ic.relispartition
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_constraint k
+    WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
+  )`;
+
 /**
  * Every index of every covered table that no constraint backs, by table and then name in byte
  * order, each printed by `pg_get_indexdef` and also by what is stored: its method, uniqueness,
@@ -346,17 +679,42 @@ export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS na
   ${stored('i.indexprs')} AS expressions_stored, ${stored('i.indpred')} AS predicate_stored,
   i.indnullsnotdistinct AS nulls_not_distinct, i.indisvalid AS valid,
   (SELECT array_agg(o ORDER BY o COLLATE "C") FROM unnest(ic.reloptions) AS o) AS options
-FROM pg_index i
-JOIN pg_class ic ON ic.oid = i.indexrelid
-JOIN pg_am am ON am.oid = ic.relam
-JOIN pg_class c ON c.oid = i.indrelid
-JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE ${COVERED}
-  AND NOT ic.relispartition
-  AND NOT EXISTS (
-    SELECT 1 FROM pg_constraint k
-    WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
-  )
+${READ_INDEXES}
+ORDER BY i.indrelid, ic.relname COLLATE "C"`;
+
+/** One index as {@link PORTABLE_INDEXES} answers. */
+export interface PortableIndexRow {
+  /** The `oid` of the index's table, a number to pg. */
+  table_oid: number;
+  /** The index's name. */
+  name: string;
+  /** `pg_get_indexdef` printed under the portable path. */
+  definition: string;
+  /** The objects the index depends on, named; empty for none. */
+  uses: string[];
+}
+
+/**
+ * Every index {@link INDEXES} reads, the same rows in the same order (both are selected by one
+ * fragment), with its forms for a comparison across two databases (as of 2026-12-10): its
+ * definition printed under the portable path, which the caller sets first ({@link PORTABLE_PATH}),
+ * so an extension's objects and the objects of the schemas compared come without their schema, and
+ * what it depends on. As for {@link PORTABLE_COLUMNS}, the text alone would pass a person's own
+ * function, operator class or collation moved to another schema; `uses` tells them apart, named
+ * by the same rules. They are the index's own dependency records (`pg_depend`, `classid`
+ * `pg_class`, keyed on the index's oid): the operator classes of its keys, an extension's default
+ * one too (`citext_ops`); a collation that is not the column's default; the functions, operators
+ * and types of its expressions and of its `WHERE` condition. The index's columns (a record with a
+ * column number) are left out, as the table's own columns are, and so is its table as a whole,
+ * which an index over an expression depends on and which says nothing of what the index uses.
+ */
+export const PORTABLE_INDEXES = `SELECT i.indrelid AS table_oid, ic.relname AS name,
+  pg_get_indexdef(i.indexrelid) AS definition,
+  COALESCE((${usesOf(`SELECT dd.refclassid, dd.refobjid, dd.refobjsubid FROM pg_depend dd
+    WHERE dd.classid = 'pg_class'::regclass AND dd.objid = i.indexrelid
+      AND NOT (dd.refclassid = 'pg_class'::regclass AND dd.refobjid = i.indrelid)`)}),
+    ARRAY[]::text[]) AS uses
+${READ_INDEXES}
 ORDER BY i.indrelid, ic.relname COLLATE "C"`;
 
 /** One clone as {@link CLONES} answers. */

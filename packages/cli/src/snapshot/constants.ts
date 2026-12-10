@@ -173,6 +173,16 @@ export const SNAPSHOT_NOT_CHECKED: readonly SnapshotScopeItem[] = [
 ];
 
 /**
+ * The `search_path` a snapshot is read under, as the value of `SET LOCAL search_path`: `pg_catalog`
+ * then `pg_temp`, last. `format_type` and `pg_get_expr` qualify a name by the session's path, so
+ * the role's or the server's would change what is read; and PostgreSQL searches the session's
+ * temporary schema first unless the path names it, so a temporary table called `pg_class` would
+ * stand in for the catalog. `readSnapshotIn` sets it, and `readPortableForms` puts it back after
+ * reading the portable forms under another path.
+ */
+export const PINNED_SEARCH_PATH = 'pg_catalog, pg_temp';
+
+/**
  * The session settings the snapshot read pins, so a definition prints the same whoever reads it
  * and wherever it is stored (as of 2026-11-13, measured on PostgreSQL 16 against `pg_get_expr`,
  * `format_type`, `pg_get_constraintdef` and `pg_get_indexdef`). A role or a database may set any of

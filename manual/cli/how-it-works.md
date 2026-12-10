@@ -258,6 +258,21 @@ Across two databases the ids mean nothing, so objects are matched by name, and a
 the target shows as one table missing and one table that exists only on the target. Drift always
 blocks the deploy: `--accept-danger` does not let it through.
 
+A column's type, default and generation expression, a table's constraints (checks, primary keys,
+unique and exclusion constraints, foreign keys) and its indexes are compared without the schema of
+the extension that made what they use. A platform may install an extension in a schema of its own
+(Supabase's `extensions`), where your migration's `CREATE EXTENSION IF NOT EXISTS citext` then
+does nothing on the target but installs it in `public` in the replay: `extensions.citext` on the
+target and `public.citext` in the replay are one type, as the extension `citext` made both,
+`extensions.uuid_generate_v4()` and `public.uuid_generate_v4()` are one default, a check on a
+citext column is one check whichever schema its operator is printed with, and a trigram index is
+one index whichever schema its operator class, an expression or its condition is printed with. A
+function, a type, a collation, an operator or an operator class you made keeps its schema, and is
+never the same as an extension's of the same name: one of yours moved to another schema is drift,
+in a column, in a constraint or in an index that uses it. One case shows as drift where nothing
+changed: a function, a type, a collation, an operator or an operator class of yours kept in a
+schema that holds extensions on one database and none on the other.
+
 Findings and drift are separate. The findings judge what the head's migrations do to the deployed
 commit's structure. Drift compares the target with the deployed commit's structure, not with the
 head. Because both lean on `--deployed`, it must be the commit the target is at: a wrong one reads

@@ -27,11 +27,12 @@ import {
   type TableRow,
   TABLES
 } from './catalog.ts';
-import { OWN_SCHEMAS, PRINT_SETTINGS } from './constants.ts';
+import { OWN_SCHEMAS, PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
 import { constraintOf } from './constraints.ts';
 import { enumsOf } from './enums.ts';
 import { indexOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
+import { readPortableForms } from './portable.ts';
 import { referencesOf } from './references.ts';
 import type {
   GeneratedKind,
@@ -97,6 +98,27 @@ function parentOf(row: TableRow): SnapshotParent | null {
   };
 }
 
+// The portable forms a table has of one kind of object (`kind`, in the plural), which are one for
+// each object the table has (`count`): another number is a bug, as both are read for the same
+// objects
+function portableFormsOf<Form>(
+  forms: Map<number, Form[]>,
+  table: { oid: number; name: string },
+  kind: string,
+  count: number
+): Form[] {
+  // 1. The table's forms, none when it has no such object
+  const found = forms.get(table.oid) ?? [];
+
+  // 2. As many as the objects
+  if (found.length !== count) {
+    throw new Error(
+      `The table '${table.name}' has ${count} ${kind} and ${found.length} portable forms.`
+    );
+  }
+  return found;
+}
+
 // A clone row as the snapshot holds it, its numbers converted explicitly as pg may type them
 function cloneOf(row: CloneRow): SnapshotClone {
   return { oid: Number(row.oid), name: row.name };
@@ -125,15 +147,19 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * leaves out (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). It also records
  * the schemas the database has (`readSchemasIn`) in `schemas`, whichever it was given, and the
  * references from the kept tables' objects onto objects in schemas not given (`REFERENCES`) in
- * `references` (as of 2026-11-28). Eight queries however many tables there are, the columns,
- * constraints, indexes and clones put with their tables here by `oid`. It writes nothing, and it
- * requires a read-only transaction that sees one moment ({@link readOnly}: repeatable read): it
- * asks the server first, in one query, and reads nothing from a session that could change data or
- * would read each query at a different moment. It pins `search_path` to `pg_catalog, pg_temp` for
- * the transaction, so a type or a default outside `pg_catalog` is written with its schema whatever
- * the session had, and no temporary table of the session stands in for a catalog; and each setting
- * of `PRINT_SETTINGS` (time zone, date style and the rest), so a definition is printed the same
- * whatever the role, the database or the server sets.
+ * `references` (as of 2026-11-28), and, for each column, constraint and index, the forms a
+ * comparison across two databases reads (`portable`, `PORTABLE_COLUMNS`, `PORTABLE_CONSTRAINTS`
+ * and `PORTABLE_INDEXES`, read under a path that names the schemas of the database's extensions,
+ * then the pinned one again, as of 2026-12-10). Eleven queries however many tables there are, the
+ * columns, constraints, indexes and clones put with their tables here by `oid`. It writes
+ * nothing, and it requires a read-only transaction that sees one moment ({@link readOnly}:
+ * repeatable read): it asks the server first, in one query, and reads nothing from a session that
+ * could change data or would read each query at a different moment. It pins
+ * `search_path` to `pg_catalog, pg_temp` for the transaction, so a type or a default outside
+ * `pg_catalog` is written with its schema whatever the session had, and no temporary table of the
+ * session stands in for a catalog; and each setting of `PRINT_SETTINGS` (time zone, date style and
+ * the rest), so a definition is printed the same whatever the role, the database or the server
+ * sets.
  *
  * What stays open: "one moment" holds for the catalog rows, not for the printed text. PostgreSQL's
  * own printing functions (`pg_get_expr`, `format_type`, `pg_get_constraintdef`,
@@ -156,7 +182,8 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * that wants them all names them (`readSchemasIn`).
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
  * @throws {Error} When the transaction can change data or reads each query at its own moment, or
- * there is none: a caller's bug.
+ * there is none, or when a table's portable forms do not match its columns, its constraints or its
+ * indexes, or a portable row has its extension or its type name alone: a bug.
  * @throws {unknown} What `pg` throws when a query fails.
  */
 export async function readSnapshotIn(
@@ -184,7 +211,7 @@ export async function readSnapshotIn(
   // qualify a name by the session's search_path, so the role's or the server's would change what
   // is read; and PostgreSQL searches the session's temporary schema first unless the path names
   // it, so a temporary table called pg_class would stand in for the catalog
-  await client.query('SET LOCAL search_path = pg_catalog, pg_temp');
+  await client.query(`SET LOCAL search_path = ${PINNED_SEARCH_PATH}`);
 
   // 3. Each setting that changes how a value, a name or a definition is printed pinned for the
   // transaction (PRINT_SETTINGS), as a role or a database may set any of them
@@ -218,7 +245,11 @@ export async function readSnapshotIn(
     OWN_SCHEMAS.prefix
   ]);
 
-  // 8. The columns, the constraints, the indexes and the clones grouped by their table's oid,
+  // 8. The portable forms of the columns, the constraints and the indexes, read under a path that
+  // names the extensions' schemas and put back to the pinned one
+  const portable = await readPortableForms(client, given);
+
+  // 9. The columns, the constraints, the indexes and the clones grouped by their table's oid,
   // already in attnum order and in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
@@ -251,7 +282,7 @@ export async function readSnapshotIn(
     byKind.set(oid, group);
   }
 
-  // 9. Each table kept with its columns, constraints, indexes and clones, and each one left out
+  // 10. Each table kept with its columns, constraints, indexes and clones, and each one left out
   // with why, in the order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
@@ -262,6 +293,10 @@ export async function readSnapshotIn(
       continue;
     }
     const oid = Number(row.oid);
+    const columnsOfTable = byTable.get(oid) ?? [];
+    const constraintsOfTable = constraintsByTable.get(oid) ?? [];
+    const indexesOfTable = indexesByTable.get(oid) ?? [];
+    const table = { oid, name: row.name };
     kept.push({
       oid,
       namespace: row.namespace,
@@ -269,15 +304,25 @@ export async function readSnapshotIn(
       kind: row.relkind === 'p' ? 'partitioned' : 'table',
       partitionOf: parentOf(row),
       partitionKey: row.partition_key,
-      columns: byTable.get(oid) ?? [],
-      constraints: constraintsByTable.get(oid) ?? [],
-      indexes: indexesByTable.get(oid) ?? [],
+      columns: columnsOfTable,
+      constraints: constraintsOfTable,
+      indexes: indexesOfTable,
       clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
-      clonedIndexes: clonedIndexesByTable.get(oid) ?? []
+      clonedIndexes: clonedIndexesByTable.get(oid) ?? [],
+      portable: {
+        columns: portableFormsOf(portable.columns, table, 'columns', columnsOfTable.length),
+        constraints: portableFormsOf(
+          portable.constraints,
+          table,
+          'constraints',
+          constraintsOfTable.length
+        ),
+        indexes: portableFormsOf(portable.indexes, table, 'indexes', indexesOfTable.length)
+      }
     });
   }
 
-  // 10. The references of the kept tables, named by their tables
+  // 11. The references of the kept tables, named by their tables
   const references = referencesOf(
     referencing.rows,
     new Map(kept.map((table) => [table.oid, table]))

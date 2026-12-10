@@ -1728,7 +1728,8 @@ describe('findingsOf', () => {
             ],
             indexes: [],
             clonedConstraints: [],
-            clonedIndexes: []
+            clonedIndexes: [],
+            portable: { columns: [], constraints: [], indexes: [] }
           }
         ],
         enums: [],
