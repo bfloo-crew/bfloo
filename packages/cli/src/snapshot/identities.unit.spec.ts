@@ -26,7 +26,8 @@ import type {
   IdentityCatalog,
   SnapshotConstraint,
   SnapshotTable,
-  StoredTrees
+  StoredTrees,
+  TypeKind
 } from './types.ts';
 
 // A row of the answer with the fields a test doesn't care about at their plain values: a built-in
@@ -51,6 +52,7 @@ function row(
     type_alignment: null,
     type_element: null,
     type_base: null,
+    type_base_modifier: null,
     type_subtype: null,
     type_range: null,
     type_attributes: null,
@@ -70,13 +72,13 @@ function typeRow(oid: number, name: string, rest: Partial<IdentityRow> = {}): Id
 }
 
 // The identity of a built-in type, as `buildIdentities` names it
-function builtIn(name: string): Identity {
+function builtIn(name: string, typeKind: TypeKind = 'base'): Identity {
   return {
     kind: 'type',
     owner: { schema: 'pg_catalog' },
     name,
-    arguments: null,
-    accessMethod: null
+    typeKind,
+    base: null
   };
 }
 
@@ -84,6 +86,12 @@ function builtIn(name: string): Identity {
 // for an id no row has and nothing asked about
 function nameOf(rows: IdentityRow[], catalog: IdentityCatalog, id: number, asked = emptyIdSets()) {
   return buildIdentities(rows, asked).names[catalog].get(id);
+}
+
+// The identity `buildIdentities` made of an id, or what it made of it when that is no identity
+function identityOf(rows: IdentityRow[], catalog: IdentityCatalog, id: number) {
+  const named = nameOf(rows, catalog, id);
+  return named !== undefined && 'identity' in named ? named.identity : named;
 }
 
 // The row of `text`, which the rows of functions and operators name
@@ -98,6 +106,69 @@ describe('buildIdentities', () => {
       expect(nameOf([TEXT], 'type', 25)).toEqual({ identity: builtIn('text') });
     });
 
+    test('says what kind of type it is, so an enum type and a domain of one name are two', () => {
+      const asEnum = typeRow(9001, 'status', { type_kind: 'e', namespace: 'public' });
+      const asDomain = typeRow(9002, 'status', {
+        type_kind: 'd',
+        namespace: 'public',
+        type_base: 23,
+        type_base_modifier: -1
+      });
+
+      const kinds = [asEnum, asDomain].map((one) => identityOf([one, INT4], 'type', one.oid));
+
+      expect(kinds).toMatchObject([{ typeKind: 'enum' }, { typeKind: 'domain' }]);
+      expect(kinds[0]).not.toEqual(kinds[1]);
+    });
+
+    test('of a domain says the type it restricts and the modifier it gives it', () => {
+      const text5 = typeRow(9003, 'code', {
+        type_kind: 'd',
+        namespace: 'public',
+        type_base: 1043,
+        type_base_modifier: 9
+      });
+      const varchar = typeRow(1043, 'varchar');
+
+      expect(nameOf([text5, varchar], 'type', 9003)).toEqual({
+        identity: {
+          kind: 'type',
+          owner: { schema: 'public' },
+          name: 'code',
+          typeKind: 'domain',
+          base: { type: builtIn('varchar'), modifier: 9 }
+        }
+      });
+    });
+
+    test('of a domain over another is told by both bases, and over int4 against int8 by the base', () => {
+      const over = (oid: number, base: IdentityRow) => [
+        typeRow(oid, 'd', {
+          type_kind: 'd',
+          namespace: 'public',
+          type_base: base.oid,
+          type_base_modifier: -1
+        }),
+        base
+      ];
+      const int8 = typeRow(20, 'int8', { type_length: 8, type_by_value: true });
+
+      expect(nameOf(over(9004, INT4), 'type', 9004)).not.toEqual(
+        nameOf(over(9004, int8), 'type', 9004)
+      );
+    });
+
+    test('of a domain whose base has no row is a problem, never a guess', () => {
+      const domain = typeRow(9005, 'd', {
+        type_kind: 'd',
+        namespace: 'public',
+        type_base: 777,
+        type_base_modifier: -1
+      });
+
+      expect(nameOf([domain], 'type', 9005)).toEqual({ problem: 'no type has the id 777' });
+    });
+
     test('is named by its extension and not its schema when an extension made it', () => {
       const citext = typeRow(16_468, 'citext', { extension: 'citext', namespace: 'extensions' });
 
@@ -106,8 +177,8 @@ describe('buildIdentities', () => {
           kind: 'type',
           owner: { extension: 'citext' },
           name: 'citext',
-          arguments: null,
-          accessMethod: null
+          typeKind: 'base',
+          base: null
         }
       });
     });
@@ -141,8 +212,8 @@ describe('buildIdentities', () => {
               kind: 'type',
               owner: { extension: 'citext' },
               name: 'citext',
-              arguments: null,
-              accessMethod: null
+              typeKind: 'base',
+              base: null
             }
           }
         }))
@@ -154,7 +225,7 @@ describe('buildIdentities', () => {
       const multirange = typeRow(4451, 'int4multirange', { type_kind: 'm', type_range: 3904 });
 
       expect(nameOf([range, multirange], 'type', 4451)).toEqual({
-        identity: { kind: 'multirange', of: builtIn('int4range') }
+        identity: { kind: 'multirange', of: builtIn('int4range', 'range') }
       });
     });
 
@@ -190,10 +261,12 @@ describe('buildIdentities', () => {
       });
     });
 
-    test('is named by its own row when its facts cannot be built but it is made of no other type', () => {
+    test('is a problem when its facts cannot be built, as its kind is then not known', () => {
       const odd = typeRow(23, 'int4', { type_alignment: 'x' });
 
-      expect(nameOf([odd], 'type', 23)).toEqual({ identity: builtIn('int4') });
+      expect(nameOf([odd], 'type', 23)).toEqual({
+        problem: 'the row of the type 23 is not one PostgreSQL writes'
+      });
     });
 
     test('is a problem when its row has no schema and no extension', () => {
@@ -393,8 +466,8 @@ describe('buildIdentities', () => {
             kind: 'type',
             owner: { schema: 'public' },
             name: 'mood',
-            arguments: null,
-            accessMethod: null
+            typeKind: 'enum',
+            base: null
           },
           label: 'sad'
         }

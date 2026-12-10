@@ -31,6 +31,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
+import { changesAcross } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.ascents
@@ -990,6 +991,9 @@ const MIGRATION_BY_NAME = [
     fields: ['definition']
   },
   { type: 'table-added', table: SHOE_FITTINGS, tableKind: 'table' },
+  // The default `0` is a constant of the column's type, so its tree changes with the type: a
+  // column whose type differs has its default told by its printed text, so it lists none
+  // (as of 2026-12-10)
   {
     type: 'column-changed',
     table: VISITS,
@@ -1470,10 +1474,9 @@ describePostgres(
         const one = await databaseWith('drizzle', 'base.sql', 'migration.sql');
         const other = await databaseWith('drizzle', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(one.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         expect(changes).toEqual([]);
@@ -1497,10 +1500,9 @@ describePostgres(
         const base = await databaseWith('drizzle', 'base.sql');
         const migrated = await databaseWith('drizzle', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection),
-          { sameDatabase: false }
+          await snapshotOf(migrated.connection)
         );
 
         expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
@@ -1518,10 +1520,9 @@ describePostgres(
         const other = await freshDatabase();
         await other.sql.query(reordered);
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(base.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         // The replacement found the labels, or the two databases would be alike

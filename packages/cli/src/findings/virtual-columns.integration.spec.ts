@@ -13,6 +13,7 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
+import { changesAcross } from '../diff/across.fixtures.ts';
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Snapshot } from '../snapshot/types.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
@@ -183,7 +184,7 @@ describePostgres(
         total int GENERATED ALWAYS AS (a) VIRTUAL)`);
       const after = await snapshotOf(withInteger.connection);
 
-      const found = findingsOf(diffSnapshots(before, after, { sameDatabase: false })).find(
+      const found = findingsOf(changesAcross(before, after)).find(
         (one) => one.code === 'type-changed'
       );
 

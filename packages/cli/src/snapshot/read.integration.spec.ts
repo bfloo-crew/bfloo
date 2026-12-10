@@ -21,7 +21,7 @@ import {
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { diffSnapshots } from '../diff/compare.ts';
+import { changesAcross } from '../diff/across.fixtures.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
@@ -29,7 +29,6 @@ import { PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
 import { emptyIdentities } from './identities.ts';
 import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
 import type {
-  PortableColumn,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -43,8 +42,13 @@ import type {
 const PUBLIC_ONLY = ['public'];
 
 // What a snapshot of a database that holds no table reads besides its tables: the server's byte
-// order (little, on every machine the specs run on) and no id to name (as of 2026-12-10)
-const NOTHING_NAMED = { byteOrder: 'little', identities: emptyIdentities() } as const;
+// order (little, on every machine the specs run on), its major and version, and no id to name
+// (as of 2026-12-10)
+const NOTHING_NAMED = {
+  byteOrder: 'little',
+  identities: emptyIdentities(),
+  server: { major: expect.any(Number), version: expect.any(String) }
+} as const;
 
 // The trees of a table whose columns, named here, have no default and no generation expression,
 // with no constraint, no index and no partitioning (as of 2026-12-10)
@@ -112,12 +116,6 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     ...(BUILTIN_TYPES.get(type) ?? { typeOid: expect.any(Number), collationOid: 0 }),
     ...rest
   } satisfies SnapshotColumn;
-}
-
-// A column's portable forms with the fields a test doesn't care about at their plain values: no
-// extension type, no default, no generated expression and no object used
-function portableColumn(name: string, rest: Partial<PortableColumn> = {}): PortableColumn {
-  return { name, extensionType: null, default: null, generated: null, uses: [], ...rest };
 }
 
 // A table's constraint forms by the constraint's name, each as `[definition, ...uses]`, which is
@@ -383,11 +381,7 @@ describePostgres(
           indexes: [],
           clonedConstraints: [],
           clonedIndexes: [],
-          portable: {
-            columns: 'abcdefgh'.split('').map((name) => portableColumn(name)),
-            constraints: [],
-            indexes: []
-          },
+          portable: { constraints: [], indexes: [] },
           trees: noTrees('abcdefgh'.split(''))
         });
       });
@@ -452,6 +446,27 @@ describePostgres(
             column(6, 'f', 'text', { collation: '"C"', collationOid: 950 })
           ])
         );
+      });
+
+      test('names the type and the collation of every column in the identities', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A person's enum and a person's collation, which no other part of the snapshot names
+        await sql.query(`CREATE TYPE mood AS ENUM ('ok');
+          CREATE COLLATION shouting FROM "C";
+          CREATE TABLE t (m mood, s text COLLATE shouting)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        const { identities } = snapshot;
+        const [m, s] = tableNamed(snapshot, 't').columns;
+
+        expect([
+          identities.names.type.get(m?.typeOid ?? 0),
+          identities.names.collation.get(s?.collationOid ?? 0)
+        ]).toMatchObject([
+          { identity: { kind: 'type', owner: { schema: 'public' }, name: 'mood' } },
+          { identity: { kind: 'collation', owner: { schema: 'public' }, name: 'shouting' } }
+        ]);
       });
 
       test('reads the stored form of a default without its locations', async () => {
@@ -1848,224 +1863,6 @@ describePostgres(
         });
       });
 
-      describe('the types an extension made', () => {
-        // The name, the printed type and the extension's type (from the portable forms) of each
-        // column of the table `t`
-        async function typesOf(connection: DatabaseConnection) {
-          const table = tableNamed(await snapshotOf(connection), 't');
-          return table.columns.map((column, index) => [
-            column.name,
-            column.type,
-            table.portable.columns[index]?.extensionType
-          ]);
-        }
-
-        // An array type is asked through its element, as PostgreSQL 15 and 16 record no extension
-        // for it; a schema whose name needs quotes is cut as PostgreSQL quotes it
-        test('names the extension and the type without its schema, an array’s included', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA extensions; CREATE SCHEMA "Ext Schema";
-          CREATE EXTENSION citext SCHEMA extensions; CREATE EXTENSION hstore SCHEMA "Ext Schema";
-          CREATE EXTENSION isn SCHEMA pg_catalog;
-          CREATE TABLE t (a extensions.citext, b extensions.citext[], c "Ext Schema".hstore,
-            d "Ext Schema".hstore[], e isbn, f isbn[])`);
-
-          expect(await typesOf(connection)).toEqual([
-            ['a', 'extensions.citext', { extension: 'citext', type: 'citext' }],
-            ['b', 'extensions.citext[]', { extension: 'citext', type: 'citext[]' }],
-            ['c', '"Ext Schema".hstore', { extension: 'hstore', type: 'hstore' }],
-            ['d', '"Ext Schema".hstore[]', { extension: 'hstore', type: 'hstore[]' }],
-            ['e', 'isbn', { extension: 'isn', type: 'isbn' }],
-            ['f', 'isbn[]', { extension: 'isn', type: 'isbn[]' }]
-          ]);
-        });
-
-        // No contrib extension of the image creates a range type, so one is made to own a type with
-        // ALTER EXTENSION ... ADD TYPE; the multirange PostgreSQL makes beside it is asked through
-        // the range, like an array through its element; an array of the multirange is followed two
-        // steps, to the multirange and then to the range
-        test('names the extension of a range and of its multirange', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE EXTENSION pg_trgm SCHEMA public;
-          CREATE TYPE span AS RANGE (subtype = float8); ALTER EXTENSION pg_trgm ADD TYPE span;
-          CREATE TABLE t (a span, b span_multirange, c span_multirange[])`);
-
-          expect(await typesOf(connection)).toEqual([
-            ['a', 'public.span', { extension: 'pg_trgm', type: 'span' }],
-            ['b', 'public.span_multirange', { extension: 'pg_trgm', type: 'span_multirange' }],
-            ['c', 'public.span_multirange[]', { extension: 'pg_trgm', type: 'span_multirange[]' }]
-          ]);
-        });
-
-        test('names none for a type a person made, in an extension’s schema or over its type', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
-          CREATE TYPE extensions.mood AS ENUM ('a'); CREATE DOMAIN email AS extensions.citext;
-          CREATE TABLE t (a extensions.mood, b extensions.mood[], c email, d text, e text[])`);
-
-          expect(await typesOf(connection)).toEqual([
-            ['a', 'extensions.mood', null],
-            ['b', 'extensions.mood[]', null],
-            ['c', 'public.email', null],
-            ['d', 'text', null],
-            ['e', 'text[]', null]
-          ]);
-        });
-      });
-
-      describe('the portable forms of a column', () => {
-        // The portable forms of the table named so, read of the schemas given
-        async function portableOf(
-          connection: DatabaseConnection,
-          schemas: string[],
-          table: string
-        ): Promise<PortableColumn[]> {
-          const read = await readSnapshot(settingsOf(connection), schemas);
-          if ('problem' in read) throw new Error(problemOf(read));
-          return tableNamed(read.snapshot, table).portable.columns;
-        }
-
-        // The extensions' objects come without their schema, and so do a person's own objects of
-        // the schemas read; what each default and expression depends on is named, an extension's
-        // by the extension and a person's with its schema; a serial column's sequence is named by its
-        // schema alone
-        test('prints without the extension’s schema, and names what each column depends on', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA extensions;
-          CREATE EXTENSION citext SCHEMA extensions;
-          CREATE EXTENSION "uuid-ossp" SCHEMA extensions;
-          CREATE TYPE public.mood AS ENUM ('ok', 'bad');
-          CREATE FUNCTION public.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
-            AS 'SELECT lower($1)';
-          CREATE FUNCTION public.tag(x extensions.citext) RETURNS text LANGUAGE sql IMMUTABLE
-            AS 'SELECT x::text';
-          CREATE TABLE t (
-            id serial,
-            uid uuid DEFAULT extensions.uuid_generate_v4(),
-            code extensions.citext DEFAULT ''::extensions.citext,
-            feel public.mood DEFAULT 'ok',
-            name text,
-            nrm text GENERATED ALWAYS AS (public.norm(name)) STORED,
-            tg text DEFAULT public.tag(''::extensions.citext)
-          )`);
-
-          expect(await portableOf(connection, ['public'], 't')).toEqual([
-            portableColumn('id', {
-              default: "nextval('t_id_seq'::regclass)",
-              uses: ['relation public']
-            }),
-            portableColumn('uid', {
-              default: 'uuid_generate_v4()',
-              uses: ['extension "uuid-ossp" function uuid_generate_v4()']
-            }),
-            portableColumn('code', {
-              extensionType: { extension: 'citext', type: 'citext' },
-              default: "''::citext",
-              uses: ['extension citext type citext']
-            }),
-            portableColumn('feel', { default: "'ok'::mood", uses: ['type public.mood'] }),
-            portableColumn('name'),
-            portableColumn('nrm', {
-              generated: 'norm(name)',
-              uses: ['function public.norm(text)']
-            }),
-            portableColumn('tg', {
-              default: "tag(''::citext)",
-              uses: ['extension citext type citext', 'function public.tag(citext)']
-            })
-          ]);
-        });
-
-        // A whole relation a default names (a sequence, through a cast the plain `nextval` rule
-        // does not cover) is named by its schema alone, whichever schema it is in
-        test('names the schema of a relation a default uses', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA app; CREATE SEQUENCE app.ids;
-          CREATE TABLE t (id text DEFAULT (nextval('app.ids'::regclass))::text)`);
-
-          expect(await portableOf(connection, ['public', 'app'], 't')).toEqual([
-            portableColumn('id', {
-              default: "(nextval('ids'::regclass))::text",
-              uses: ['relation app']
-            })
-          ]);
-        });
-
-        // An extension's object of a class with no branch of its own (a text search dictionary) is
-        // named by the extension, the kind and the name, without its schema
-        test('names an extension’s text search dictionary without its schema', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA extensions; CREATE EXTENSION unaccent SCHEMA extensions;
-          CREATE TABLE t (
-            name text DEFAULT extensions.unaccent('extensions.unaccent'::regdictionary, 'x')
-          )`);
-
-          expect(await portableOf(connection, ['public'], 't')).toEqual([
-            portableColumn('name', {
-              default: "unaccent('unaccent'::regdictionary, 'x'::text)",
-              uses: [
-                'extension unaccent function unaccent(regdictionary, text)',
-                'extension unaccent text search dictionary unaccent'
-              ]
-            })
-          ]);
-        });
-
-        // A schema whose name needs quotes is on the path as PostgreSQL reads it; an extension in
-        // `pg_catalog` needs no schema; the array of an extension's type is named through its
-        // element, on every major
-        test('reads a compared schema that needs quotes, pg_catalog’s extension and an array', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA "Ext Schema"; CREATE SCHEMA extensions;
-          CREATE EXTENSION hstore SCHEMA "Ext Schema"; CREATE EXTENSION isn SCHEMA pg_catalog;
-          CREATE EXTENSION citext SCHEMA extensions;
-          CREATE TABLE t (
-            h "Ext Schema".hstore DEFAULT ''::"Ext Schema".hstore,
-            i isbn DEFAULT '978-0-393-04002-9'::isbn,
-            a extensions.citext[] DEFAULT '{}'::extensions.citext[]
-          )`);
-
-          expect(await portableOf(connection, ['public', 'Ext Schema'], 't')).toEqual([
-            portableColumn('h', {
-              extensionType: { extension: 'hstore', type: 'hstore' },
-              default: "''::hstore",
-              uses: ['extension hstore type hstore']
-            }),
-            portableColumn('i', {
-              extensionType: { extension: 'isn', type: 'isbn' },
-              default: "'0-393-04002-X'::isbn",
-              uses: ['extension isn type isbn']
-            }),
-            portableColumn('a', {
-              extensionType: { extension: 'citext', type: 'citext[]' },
-              default: "'{}'::citext[]",
-              uses: ['extension citext type _citext']
-            })
-          ]);
-        });
-
-        // A schema of another function with the same name, not read and with no extension, is not
-        // on the path: the function read prints bare, and the one in the schema read is named
-        test('puts no schema that is neither read nor an extension’s on the path', async () => {
-          const { connection, sql } = await freshDatabase();
-          await sql.query(`CREATE SCHEMA aaa;
-          CREATE FUNCTION aaa.norm(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1';
-          CREATE FUNCTION public.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
-            AS 'SELECT lower($1)';
-          CREATE TABLE t (
-            name text,
-            a text GENERATED ALWAYS AS (public.norm(name)) STORED,
-            b text GENERATED ALWAYS AS (aaa.norm(name)) STORED
-          )`);
-
-          expect(await portableOf(connection, ['public'], 't')).toEqual([
-            portableColumn('name'),
-            portableColumn('a', { generated: 'norm(name)', uses: ['function public.norm(text)'] }),
-            portableColumn('b', { generated: 'aaa.norm(name)', uses: ['function aaa.norm(text)'] })
-          ]);
-        });
-      });
-
       describe('the portable forms of a constraint', () => {
         // The portable forms of the constraints of the table `items`, by name, each as its
         // definition then what it uses, in a database whose extensions are in `extensions`, which
@@ -2448,7 +2245,7 @@ describePostgres(
           expect({
             defaults: printedIn(byDefault),
             set: printedIn(withSetting),
-            diff: diffSnapshots(byDefault, withSetting, { sameDatabase: false })
+            diff: changesAcross(byDefault, withSetting)
           }).toEqual({ defaults: PRINTED, set: PRINTED, diff: [] });
         }
       );
@@ -2467,7 +2264,7 @@ describePostgres(
         expect({
           defaults: printedIn(byDefault),
           role: printedIn(asRole),
-          diff: diffSnapshots(byDefault, asRole, { sameDatabase: false })
+          diff: changesAcross(byDefault, asRole)
         }).toEqual({ defaults: PRINTED, role: PRINTED, diff: [] });
       });
     });
@@ -2808,16 +2605,15 @@ describePostgres(
           ).join('\n')
         );
 
-        // Eighteen statements: the transaction asked, the search_path pinned, the print settings
+        // Seventeen statements: the transaction asked, the search_path pinned, the print settings
         // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
         // types, the schemas the database has, the references onto schemas not given, and the
-        // portable path set, the portable forms of the columns, of the constraints and of the
-        // indexes read and the pinned path put back, then the server's byte order and the first
-        // statement that names the ids the snapshot holds, which is sent whether it holds any
-        // (as of 2026-12-10)
+        // portable path set, the portable forms of the constraints and of the indexes read and the
+        // pinned path put back, then the server's byte order and the first statement that names
+        // the ids the snapshot holds, which is sent whether it holds any (as of 2026-12-10)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 18, tables: 1, columns: 2 },
-          { queries: 18, tables: 60, columns: 600 }
+          { queries: 17, tables: 1, columns: 2 },
+          { queries: 17, tables: 60, columns: 600 }
         ]);
       });
 
@@ -2837,11 +2633,11 @@ describePostgres(
           ).join('\n')}`
         );
 
-        // Nineteen: the eighteen of a snapshot that holds no such constant, and the second statement
+        // Eighteen: the seventeen of a snapshot that holds no such constant, and the second statement
         // of the names, which names the relation and the types the arrays hold (as of 2026-12-10)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 19, tables: 1, columns: 2 },
-          { queries: 19, tables: 30, columns: 60 }
+          { queries: 18, tables: 1, columns: 2 },
+          { queries: 18, tables: 30, columns: 60 }
         ]);
       });
 

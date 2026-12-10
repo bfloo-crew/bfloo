@@ -105,7 +105,7 @@ says which detail. A detail is not the whole kind, so the name stays here.
 | functions                      | functions, procedures and aggregates                                                                                                        | named only as the target of a reference into a schema not compared                                                    |
 | triggers                       | triggers and event triggers                                                                                                                 | none                                                                                                                  |
 | rules                          | rewrite rules (CREATE RULE)                                                                                                                 | none                                                                                                                  |
-| sequences                      | a sequence's definition, also of the one behind an identity column, and its current value                                                   | a column's identity kind, and a `nextval` default as text                                                             |
+| sequences                      | a sequence's definition, also of the one behind an identity column, and its current value                                                   | a column's identity kind; a `nextval` default is compared by the sequence's schema and name, not as text              |
 | domains                        | a domain's base type, default, NOT NULL and checks                                                                                          | followed only to name what a column's type refers to                                                                  |
 | composite types                | the attributes of a composite type                                                                                                          | none                                                                                                                  |
 | range types                    | range types and multirange types                                                                                                            | none                                                                                                                  |
@@ -258,20 +258,36 @@ Across two databases the ids mean nothing, so objects are matched by name, and a
 the target shows as one table missing and one table that exists only on the target. Drift always
 blocks the deploy: `--accept-danger` does not let it through.
 
-A column's type, default and generation expression, a table's constraints (checks, primary keys,
-unique and exclusion constraints, foreign keys) and its indexes are compared without the schema of
-the extension that made what they use. A platform may install an extension in a schema of its own
-(Supabase's `extensions`), where your migration's `CREATE EXTENSION IF NOT EXISTS citext` then
-does nothing on the target but installs it in `public` in the replay: `extensions.citext` on the
-target and `public.citext` in the replay are one type, as the extension `citext` made both,
-`extensions.uuid_generate_v4()` and `public.uuid_generate_v4()` are one default, a check on a
-citext column is one check whichever schema its operator is printed with, and a trigram index is
-one index whichever schema its operator class, an expression or its condition is printed with. A
-function, a type, a collation, an operator or an operator class you made keeps its schema, and is
-never the same as an extension's of the same name: one of yours moved to another schema is drift,
-in a column, in a constraint or in an index that uses it. One case shows as drift where nothing
-changed: a function, a type, a collation, an operator or an operator class of yours kept in a
-schema that holds extensions on one database and none on the other.
+A column's type, default and generation expression, and a partition's bound, are compared by what
+they refer to, not by how PostgreSQL prints them: Bfloo reads each from the definition PostgreSQL
+stores, and a type, a function, a collation, a sequence, an operator, a column or an enum label in
+it counts as what it is (its schema and name, or the extension that made it), never as the number
+each database gave it. Two columns are the same when their definitions refer to the same things,
+and differ when a name stands for another thing: a default that calls the sequence `a_seq` is not
+one that calls `b_seq`, and `nextval('public.s')` is not `nextval('app.s')`. A serial column made
+the same way on both is the same, whatever the numbers of its sequences. A table's constraints
+(checks, primary keys, unique and exclusion constraints, foreign keys) and its indexes are compared
+by their printed definitions, without the schema of the extension that made what they use. A
+platform may install an extension in a schema of its own (Supabase's `extensions`), where your
+migration's `CREATE EXTENSION IF NOT EXISTS citext` then does nothing on the target but installs it
+in `public` in the replay: `extensions.citext` on the target and `public.citext` in the replay are
+one type, as the extension `citext` made both, `extensions.uuid_generate_v4()` and
+`public.uuid_generate_v4()` are one default, a check on a citext column is one check whichever
+schema its operator is printed with, and a trigram index is one index whichever schema its
+operator class, an expression or its condition is printed with. A function, a type, a collation,
+an operator or an operator class you made keeps its schema, and is never the same as an
+extension's of the same name: one of yours moved to another schema is drift, in a column, in a
+constraint or in an index that uses it. One case shows as drift where nothing changed, in a
+constraint or an index: a function, a type, a collation, an operator or an operator class of yours
+kept in a schema that holds extensions on one database and none on the other.
+
+Bfloo never guesses about a definition it cannot read. If a column's type, default or generation
+expression, or a partition's bound, holds something Bfloo cannot read in either database (a kind
+of expression it does not know, a constant of a type it cannot decode), or the two servers store
+numbers in a different order (a big-endian server and a little-endian one; ARM and x86 are both
+little-endian), or Bfloo cannot tell the order a server stores them in, the gate stops with exit
+code `4` and says which definition, in which database and why, with a next step to report it. It
+is never shown as drift, and never as no drift.
 
 Findings and drift are separate. The findings judge what the head's migrations do to the deployed
 commit's structure. Drift compares the target with the deployed commit's structure, not with the

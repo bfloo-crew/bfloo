@@ -315,10 +315,13 @@ drift, check that `--deployed` is the commit running on it: see
 [Knowing which commit is deployed](#knowing-which-commit-is-deployed).
 
 An extension the target keeps in another schema than the replay does (Supabase's `extensions`,
-say) is no drift in a column's type, default or generation expression, nor in a table's
-constraints or indexes: they are compared without the schema of the extension that made what they
-use, while a function, a type, a collation, an operator or an operator class of your own keeps its
-schema ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
+say) is no drift. A column's type, default and generation expression are compared by what they
+refer to, not by how they print, and what an extension made is the extension's, whatever schema it
+sits in, so a default that calls another sequence is drift and one that calls the extension's
+function in another schema is none. A table's constraints and indexes are compared without the
+schema of the extension that made what they use, while a function, a type, a collation, an
+operator or an operator class of your own keeps its schema
+([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
 
 ### References not checked
 
@@ -914,6 +917,14 @@ The gate could not be made (`4`) when:
   against a command that did nothing. A first migration (of tables, of enum types or of a schema)
   and a project whose tool made only its own table in a schema compared are not this; see
   [A migrate command that made no tables](migrate-command.md#a-migrate-command-that-made-no-tables);
+- the gate cannot read a definition it has to compare: a column's type, default or generation
+  expression, or a partition's bound, that holds something Bfloo does not read in the replay or on
+  the target; or two servers it cannot compare, one on a big-endian server (PostgreSQL on ARM and
+  on x86 are both little-endian and compare) or whose byte order it cannot tell, or two majors.
+  The error says which definition, on which side and why
+  (`Bfloo cannot read how PostgreSQL 17.12 stores the default of the column id of public.users on production`),
+  or which servers, and asks you to report it (`compare_failed` with `--json`). The gate never
+  calls such a definition drift or no drift;
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
 A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it

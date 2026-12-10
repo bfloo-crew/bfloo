@@ -1,9 +1,11 @@
 // The shape of a diff: the changes between two snapshots' enum types, tables, columns, constraints
 // and indexes, told apart by PostgreSQL's ids where both were read from one database. Plain data
 // only (strings, numbers, booleans, null, arrays and objects), as the changes go into a review
-// record
+// record; and the problem a comparison across two databases ends with when it cannot read what it
+// compares, which no record holds
 
 import type {
+  ByteOrder,
   GeneratedKind,
   IdentityKind,
   SnapshotColumn,
@@ -646,3 +648,92 @@ export type Change =
   | IndexRemoved
   | IndexRenamed
   | IndexChanged;
+
+/**
+ * What a comparison across two databases could not read (as of 2026-12-10).
+ *
+ * | Option                 | The thing read                                           |
+ * | ---------------------- | -------------------------------------------------------- |
+ * | `default`              | A column's default                                       |
+ * | `generated expression` | A generated column's expression                          |
+ * | `type`                 | A column's type                                          |
+ * | `collation`            | A column's collation                                     |
+ * | `bound`                | A partition's bound                                      |
+ *
+ * Later commits add the other things a comparison reads (a check, a constraint, an index, a
+ * partition key), each with its own words.
+ */
+export type UnreadablePart = 'default' | 'generated expression' | 'type' | 'collation' | 'bound';
+
+/**
+ * A part of one database that a comparison across two databases cannot read, so it cannot say
+ * whether it is the same there as in the other (as of 2026-12-10): a stored tree the CLI has no
+ * table for, an id that names nothing, a constant it refuses. It never guesses, so the run stops.
+ */
+export interface Unreadable {
+  /** Always `unreadable`. */
+  kind: 'unreadable';
+  /** The snapshot that holds it: the earlier one or the later one. */
+  side: 'before' | 'after';
+  /** What was being read. */
+  part: UnreadablePart;
+  /** The name of what holds the part: a column's name; `null` for a partition's bound. */
+  name: string | null;
+  /** The table that holds it; for a bound, the partition. */
+  table: TableName;
+  /** Why it cannot be read, in the words of the walk that met it. */
+  cause: string;
+}
+
+/**
+ * Two databases whose servers do not write numbers alike, or of which one is not known: the bytes
+ * of a constant mean something else in each, so no constant is compared (as of 2026-12-10).
+ */
+export interface ByteOrdersApart {
+  /** Always `byte-order`. */
+  kind: 'byte-order';
+  /** The earlier snapshot's server's byte order. */
+  before: ByteOrder;
+  /** The later snapshot's server's byte order. */
+  after: ByteOrder;
+}
+
+/**
+ * Two databases whose servers are not of one PostgreSQL major: a stored tree is written and read
+ * by the table of its major, so two majors are not compared (as of 2026-12-10).
+ */
+export interface MajorsApart {
+  /** Always `major`. */
+  kind: 'major';
+  /** The earlier snapshot's server's major. */
+  before: number;
+  /** The later snapshot's server's major. */
+  after: number;
+}
+
+/**
+ * Why a comparison across two databases could not be made (as of 2026-12-10). Discriminated by
+ * `kind`.
+ *
+ * | `kind`       | Member           | Why                                                           |
+ * | ------------ | ---------------- | ------------------------------------------------------------- |
+ * | `unreadable` | {@link Unreadable}    | A part one side holds cannot be read                     |
+ * | `byte-order` | {@link ByteOrdersApart} | The servers write numbers differently, or one is not known |
+ * | `major`      | {@link MajorsApart}   | The servers are of two PostgreSQL majors                 |
+ */
+export type AcrossProblem = Unreadable | ByteOrdersApart | MajorsApart;
+
+/**
+ * What the comparison of two snapshots read from two databases gives (as of 2026-12-10): the
+ * changes, or the problem that stopped it. Within one database a comparison cannot meet a problem
+ * and gives the changes alone.
+ */
+export type Across =
+  | {
+      /** The changes, in the order `diffSnapshots` says. */
+      changes: Change[];
+    }
+  | {
+      /** Why the comparison could not be made. */
+      problem: AcrossProblem;
+    };

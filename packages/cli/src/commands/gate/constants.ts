@@ -1,8 +1,15 @@
 // The settings of `bfloo gate`: how many differences the text lists (the findings' cut is shared
-// with `bfloo review`, in `report/constants.ts`), and what its commands start from
+// with `bfloo review`, in `report/constants.ts`), where a definition the gate cannot read is
+// reported, and what its commands start from
 
 /** The most drift changes the text lists; the rest are counted, and all are in the record. */
 export const SHOWN_DRIFT = 20;
+
+/**
+ * Where a person reports a definition the gate cannot read (as of 2026-12-10): the repository's
+ * issues, which the error's next step names.
+ */
+export const ISSUES_URL = 'https://github.com/bfloo-crew/bfloo/issues';
 
 /** The entry of {@link GATE_ENVIRONMENT} that stands for every variable whose name starts `LC_`. */
 export const LOCALE_ENTRY = 'LC_*';

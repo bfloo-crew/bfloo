@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { changesAcross } from '../diff/across.fixtures.ts';
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Change, ConstraintField } from '../diff/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
@@ -419,7 +420,10 @@ function told(change: Change): string {
 // The words of every change between two snapshots, in the order the diff gives them; the two are
 // one database's before and after a migration unless `sameDatabase` says they are two databases
 function toldBetween(before: Snapshot, after: Snapshot, sameDatabase = true): string[] {
-  return diffSnapshots(before, after, { sameDatabase }).map(told);
+  const changes = sameDatabase
+    ? diffSnapshots(before, after, { sameDatabase: true })
+    : changesAcross(before, after);
+  return changes.map(told);
 }
 
 // A unique constraint `c` of `pet` changed, whose printed definition is the same before and

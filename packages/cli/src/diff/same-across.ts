@@ -1,0 +1,260 @@
+// The one rule that tells whether two stored expressions mean the same in two databases: each tree
+// walked with its own database's names for every id, column, constant and attribute number it
+// holds, then the two compared as plain values (as of 2026-12-10)
+
+import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
+import { normalizeTree, sameNormalized } from '../lib/node-tree/normalize.ts';
+import type { Catalog, KeyResult, Normalized, NormalizeKeys } from '../lib/node-tree/types.ts';
+import { decodeDatum } from '../snapshot/datums.ts';
+import { sourceOf } from '../snapshot/identities.ts';
+import type { IdentityCatalog, Snapshot, SnapshotTable, StoredTree } from '../snapshot/types.ts';
+import type { AcrossProblem, UnreadablePart } from './types.ts';
+
+/** One table of one snapshot, which a stored tree belongs to (as of 2026-12-10). */
+export interface AcrossTable {
+  /** The snapshot the table is in: its identities, byte order and server. */
+  snapshot: Snapshot;
+  /** The table: its columns name the attribute numbers its trees hold. */
+  table: SnapshotTable;
+}
+
+/** The two tables a comparison across two databases matched by name (as of 2026-12-10). */
+export interface AcrossTables {
+  /** The table in the earlier snapshot. */
+  before: AcrossTable;
+  /** The table in the later snapshot. */
+  after: AcrossTable;
+}
+
+/** One stored tree of one table of one snapshot, as `sameAcross` is given it (as of 2026-12-10). */
+export interface AcrossTree extends AcrossTable {
+  /** The stored tree, or why it cannot be read. */
+  tree: StoredTree;
+}
+
+// A tree's walk that went wrong, with the words of the problem
+type Problem = { problem: string };
+
+/**
+ * Makes the problem of a part of a table that one side could not read (as of 2026-12-10).
+ *
+ * @param side - The snapshot that holds the part.
+ * @param part - What was being read.
+ * @param table - The table that holds it; for a bound, the partition.
+ * @param name - The name of what holds the part: a column's; `null` for a partition's bound.
+ * @param cause - Why it cannot be read, as the walk or the read of the names said it.
+ * @returns The problem, as a comparison across two databases ends with it.
+ */
+export function unreadable(
+  side: 'before' | 'after',
+  part: UnreadablePart,
+  table: SnapshotTable,
+  name: string | null,
+  cause: string
+): { problem: AcrossProblem } {
+  return {
+    problem: {
+      kind: 'unreadable',
+      side,
+      part,
+      name,
+      table: { namespace: table.namespace, name: table.name },
+      cause
+    }
+  };
+}
+
+/**
+ * Says what an id stands for outside its database: the identity the snapshot read for it, as plain
+ * data two databases can compare. The id 0 stands for nothing (no collation, no type) and is the
+ * same everywhere. An id the snapshot has no identity for, or one it could not name, is a
+ * problem, never the id itself: the same number names another object in another database.
+ *
+ * @param snapshot - The snapshot the id is in.
+ * @param catalog - The catalog the id is from.
+ * @param id - The id as the database stores it.
+ * @returns The identity as a normalized value, or why there is none.
+ */
+export function identityAcross(
+  snapshot: Snapshot,
+  catalog: IdentityCatalog,
+  id: number
+): KeyResult {
+  // 1. 0 names no object, in any catalog
+  if (id === 0) {
+    return { normalized: null };
+  }
+
+  // 2. What the snapshot read for the id: an identity, or the reason it has none
+  const named = snapshot.identities.names[catalog].get(id);
+  if (named === undefined) {
+    return { problem: `the ${catalog} (id ${id}) was not named when the snapshot was read` };
+  }
+  return 'problem' in named ? { problem: named.problem } : { normalized: named.identity };
+}
+
+// The name of a column of the table the tree belongs to, by its attribute number. A whole row
+// (0) is the table itself, which both databases name alike, and a system column (below 0) has the
+// same number and meaning in every database; any other number that names no column is a column
+// dropped, whose number the other database cannot share
+function columnAcross(table: SnapshotTable, attnum: number): KeyResult {
+  if (attnum === 0) {
+    return { normalized: { wholeRow: true } };
+  }
+  if (attnum < 0) {
+    return { normalized: { systemColumn: attnum } };
+  }
+  const column = table.columns.find((candidate) => candidate.attnum === attnum);
+  if (column === undefined) {
+    return {
+      problem: `the column number ${attnum} of ${table.namespace}.${table.name} names no column (one that was dropped)`
+    };
+  }
+  return { normalized: { column: column.name } };
+}
+
+// The name of an attribute of a composite type, by its number: the type must be one whose
+// attributes the snapshot read (the anonymous `record` has none), and the attribute one that was
+// not dropped
+function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyResult {
+  const attributes = snapshot.identities.types.get(type)?.attributes;
+  if (attributes === undefined || attributes === null) {
+    return { problem: `the type (id ${type}) has no attributes to name` };
+  }
+  const attribute = attributes.find((candidate) => candidate.number === number);
+  if (attribute === undefined || attribute.dropped) {
+    return {
+      problem: `the type (id ${type}) has no attribute number ${number}, or it was dropped`
+    };
+  }
+  return { normalized: attribute.name };
+}
+
+// What a walk of the table's trees in this snapshot asks the snapshot: each id its identity, each
+// column its name, each constant its value with the ids in it named, each attribute its name
+function keysOf({ snapshot, table }: AcrossTable): NormalizeKeys {
+  const source = sourceOf(snapshot.byteOrder, snapshot.identities);
+  return {
+    id: (catalog: Catalog, oid) => identityAcross(snapshot, catalog, oid),
+    column: (attnum) => columnAcross(table, attnum),
+    datum: (datum) => decodeDatum(datum, source),
+    fieldNumber: (type, number) => attributeAcross(snapshot, type, number)
+  };
+}
+
+/**
+ * Walks one stored tree with the names of its own database (as of 2026-12-10), so what it holds
+ * is what the database says it is, never an id or a column number. The walk is by the table of
+ * nodes of the snapshot's server, and a problem of any key stops it.
+ *
+ * @param side - The tree with the table and the snapshot it belongs to.
+ * @returns The normalized tree, or why it cannot be read: the tree's own problem, a server with no
+ * table of nodes, or the first thing the walk could not name.
+ */
+export function normalizeAcross(side: AcrossTree): { normalized: Normalized } | Problem {
+  // 1. A tree the snapshot could not read at all
+  if ('problem' in side.tree) {
+    return { problem: side.tree.problem };
+  }
+
+  // 2. The table of nodes of the major the tree was stored by
+  const fields = nodeFieldsOf(side.snapshot.server.major);
+  if (fields === undefined) {
+    return { problem: `there is no table of nodes for PostgreSQL ${side.snapshot.server.major}` };
+  }
+
+  // 3. The walk, with this database's names
+  return normalizeTree(side.tree.tree, fields, keysOf(side));
+}
+
+/**
+ * Whether two stored trees mean the same in two databases: each walked with its own database's
+ * names (`normalizeAcross`), the two compared as plain values. A tree that cannot be read on
+ * either side is a problem, never a guess in either direction; the earlier snapshot's is said
+ * first.
+ *
+ * @param before - The tree in the earlier snapshot, with its table and its snapshot.
+ * @param after - The tree in the later snapshot, with its table and its snapshot.
+ * @returns `same` when they are one; or the side that could not be read, and why.
+ */
+export function sameAcross(
+  before: AcrossTree,
+  after: AcrossTree
+): { same: boolean } | { problem: string; side: 'before' | 'after' } {
+  // 1. Each side walked with its own names
+  const was = normalizeAcross(before);
+  if ('problem' in was) {
+    return { problem: was.problem, side: 'before' };
+  }
+  const is = normalizeAcross(after);
+  if ('problem' in is) {
+    return { problem: is.problem, side: 'after' };
+  }
+
+  // 2. The two values compared
+  return { same: sameNormalized(was.normalized, is.normalized) };
+}
+
+/**
+ * Whether a part of one table held as a stored tree is the same in two databases (as of
+ * 2026-12-10): the one place that settles a tree a snapshot holds none of, a part one side has
+ * and the other lacks, and the problem of a tree a side cannot read, named with the part, the
+ * table and the side it is in. A comparison of a column's default, a partition's bound and what
+ * later parts hold calls this and nothing else.
+ *
+ * - A side whose snapshot holds no entry for the part (`undefined`) is a problem: the snapshot
+ *   holds one for every part that exists, even when it holds no tree in it.
+ * - A part that is none on a side (`null`, a column with no default) is the same as none on the
+ *   other and differs from any tree; nothing is read of the tree on the other side.
+ * - Two trees are told by `sameAcross`; a side that cannot be read is a problem, never a guess.
+ *
+ * @param part - What is compared.
+ * @param name - The name of what holds the part (a column's); `null` for a partition's bound.
+ * @param trees - The part's tree in each snapshot: `undefined` for no entry, `null` for none.
+ * @param trees.before - The tree in the earlier snapshot.
+ * @param trees.after - The tree in the later snapshot.
+ * @param tables - The table in each snapshot with its snapshot.
+ * @returns Whether it is the same; or the problem of the side that could not be read.
+ */
+export function sameStoredAcross(
+  part: UnreadablePart,
+  name: string | null,
+  trees: { before: StoredTree | null | undefined; after: StoredTree | null | undefined },
+  tables: AcrossTables
+): { same: boolean } | { problem: AcrossProblem } {
+  // 1. A snapshot that holds no entry for the part, the earlier one said first
+  if (trees.before === undefined) {
+    return unreadable(
+      'before',
+      part,
+      tables.before.table,
+      name,
+      'the snapshot holds no entry for it'
+    );
+  }
+  if (trees.after === undefined) {
+    return unreadable(
+      'after',
+      part,
+      tables.after.table,
+      name,
+      'the snapshot holds no entry for it'
+    );
+  }
+
+  // 2. A part that is none on a side: the same only when it is none on both
+  if (trees.before === null || trees.after === null) {
+    return { same: trees.before === trees.after };
+  }
+
+  // 3. The two trees, a side's problem named with the part
+  const compared = sameAcross(
+    { ...tables.before, tree: trees.before },
+    { ...tables.after, tree: trees.after }
+  );
+  if ('problem' in compared) {
+    const where = compared.side === 'before' ? tables.before : tables.after;
+    return unreadable(compared.side, part, where.table, name, compared.problem);
+  }
+  return compared;
+}

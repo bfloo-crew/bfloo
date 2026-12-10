@@ -113,7 +113,9 @@ export default [
       // the string `bfloo review` compares (as of 2026-12-10)
       snapshot: ['lib/node-tree'],
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
-      diff: ['snapshot'],
+      // `lib/node-tree` for the walk that tells two stored trees the same across two databases
+      // (`same-across.ts`, as of 2026-12-10)
+      diff: ['snapshot', 'lib/node-tree'],
       findings: ['diff'],
       // What a review record and a gate record are built from and read as JSON, and the sentence
       // and link each finding carries in it (as of 2026-11-23): it imports nothing that draws

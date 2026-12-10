@@ -1,6 +1,6 @@
 // The diff of two snapshots: which enum types, tables, columns, constraints and indexes were
 // added, removed, renamed, moved or changed, told by PostgreSQL's ids where both snapshots came
-// from one database
+// from one database, and by what each database names what they hold where they came from two
 
 import { byBytes } from '../snapshot/order.ts';
 import type { Snapshot, SnapshotClone, SnapshotParent, SnapshotTable } from '../snapshot/types.ts';
@@ -8,7 +8,8 @@ import { diffColumns } from './columns.ts';
 import { diffConstraints } from './constraints.ts';
 import { diffEnums, pairMadeAgain } from './enums.ts';
 import { diffIndexes } from './indexes.ts';
-import type { Change, TableName } from './types.ts';
+import { type AcrossTables, sameStoredAcross } from './same-across.ts';
+import type { Across, AcrossProblem, Change, TableName } from './types.ts';
 
 // One table's changes with the place they sort at: its schema, its name, and whether it was
 // removed (0) or kept or added (1), as a removed table's name can be a kept table's new one
@@ -42,25 +43,44 @@ function sameParent(before: SnapshotParent, after: SnapshotParent, same: boolean
   return before.namespace === after.namespace && before.name === after.name;
 }
 
+// Whether a partition's bound is the same in the two databases: the two stored trees walked with
+// each database's own names (`sameStoredAcross`), so a value of an enum, whose id differs between
+// two databases, is told by its type and its label. A partition always has a bound, so a side
+// whose snapshot holds none for it (`null`) is a problem, never the printed bounds standing in
+function sameBoundAcross(across: AcrossTables): { same: boolean } | { problem: AcrossProblem } {
+  const bound = (table: SnapshotTable) => table.trees.partition.bound ?? undefined;
+  const trees = { before: bound(across.before.table), after: bound(across.after.table) };
+  return sameStoredAcross('bound', null, trees, across);
+}
+
 // A table's change of parent: detached from the one it had, then attached to the one it has;
 // both, in that order, for a move between two parents. For the same parent, its bounds when they
-// differ (as printed): one change, never also a detach and an attach; none when they are the same
-function partitionChanges(before: SnapshotTable, after: SnapshotTable, same: boolean): Change[] {
+// differ (as printed within one database, as their trees are named across two): one change, never
+// also a detach and an attach; none when they are the same
+function partitionChanges(
+  before: SnapshotTable,
+  after: SnapshotTable,
+  across: AcrossTables | null
+): Across {
   const old = before.partitionOf;
   const now = after.partitionOf;
   const table = nameOf(after);
   // A partition of the same parent on both sides: its bounds, if they changed (a table that is no
   // partition on either side falls through to no changes below)
-  if (old !== null && now !== null && sameParent(old, now, same)) {
-    if (old.bound === now.bound) return [];
-    return [
-      {
-        type: 'partition-bound-changed',
-        table,
-        parent: parentName(now),
-        bound: { before: old.bound, after: now.bound }
-      }
-    ];
+  if (old !== null && now !== null && sameParent(old, now, across === null)) {
+    const bound = across === null ? { same: old.bound === now.bound } : sameBoundAcross(across);
+    if ('problem' in bound) return bound;
+    if (bound.same) return { changes: [] };
+    return {
+      changes: [
+        {
+          type: 'partition-bound-changed',
+          table,
+          parent: parentName(now),
+          bound: { before: old.bound, after: now.bound }
+        }
+      ]
+    };
   }
 
   // The parent it left is told by its earlier name, the one it joined by its later, with the
@@ -75,7 +95,7 @@ function partitionChanges(before: SnapshotTable, after: SnapshotTable, same: boo
       bound: now.bound
     });
   }
-  return changes;
+  return { changes };
 }
 
 // The entries of a table's constraints or indexes in one snapshot that are no clone in either: a
@@ -132,14 +152,23 @@ function retypedColumns(
 }
 
 // The changes of a table kept in both snapshots: its name, its kind, its parent, then its columns,
-// constraints and indexes
+// constraints and indexes; across two databases (`snapshots`: the two snapshots) the problem of a
+// column or a bound a side could not read
 function keptChanges(
   before: SnapshotTable,
   after: SnapshotTable,
-  same: boolean,
+  snapshots: { before: Snapshot; after: Snapshot } | null,
   madeAgain: Map<number, number>,
   retyped: Map<number, Set<number>>
-): Change[] {
+): Across {
+  const same = snapshots === null;
+  const across: AcrossTables | null =
+    snapshots === null
+      ? null
+      : {
+          before: { snapshot: snapshots.before, table: before },
+          after: { snapshot: snapshots.after, table: after }
+        };
   const changes: Change[] = [];
   const to = nameOf(after);
 
@@ -160,7 +189,9 @@ function keptChanges(
   }
 
   // 3. Its parent: detached from one, attached to another
-  changes.push(...partitionChanges(before, after, same));
+  const parent = partitionChanges(before, after, across);
+  if ('problem' in parent) return parent;
+  changes.push(...parent.changes);
 
   // 4. The constraints and indexes without the clones of either snapshot, which the change of
   // parent tells
@@ -191,63 +222,61 @@ function keptChanges(
   }
 
   // 6. Its columns, then its constraints, then its indexes
-  return [
-    ...changes,
-    ...diffColumns(to, before.columns, after.columns, same, madeAgain, {
-      before: before.portable.columns,
-      after: after.portable.columns
-    }),
-    ...constraints,
-    ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted, {
-      before: before.portable.indexes,
-      after: after.portable.indexes
-    })
-  ];
+  const columns = diffColumns(to, before.columns, after.columns, madeAgain, across);
+  if ('problem' in columns) return columns;
+  return {
+    changes: [
+      ...changes,
+      ...columns.changes,
+      ...constraints,
+      ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted, {
+        before: before.portable.indexes,
+        after: after.portable.indexes
+      })
+    ]
+  };
 }
 
-/**
- * The changes between two snapshots: the enum types' first (`diffEnums`, by schema and name), then
- * the tables', ordered by the table's schema and name (its later name for a kept table, its
- * earlier for a removed one), a table's own change first (its move or rename, its kind, then its
- * place among partitions: the partition it is detached from and the one it is attached to, in
- * that order, or, for a partition of the same parent, its bounds changed), then its columns by
- * attnum, then its constraints by name, then its indexes by name. A table added or removed lists
- * no column, constraint or index changes: they come with it. The copies PostgreSQL keeps on a
- * partition of its parent's constraints and indexes (`clonedConstraints`, `clonedIndexes`) are
- * never added or removed: a copy that becomes the table's own, or the other way, is told by the
- * detach or attach alone.
- *
- * @param before - The earlier snapshot.
- * @param after - The later snapshot.
- * @param options - How the two relate.
- * @param options.sameDatabase - Whether both were read from one database, as in a replay: tables
- * are then matched by oid and columns by attnum, so a table or column renamed is told from one
- * dropped and added again, which is a removal and an addition. An enum type dropped and made again
- * under its name (`pairMadeAgain`), as Prisma does to remove a label, is then one kept type, and a
- * column moved to it has not changed its type. Otherwise tables are matched by schema and name,
- * columns by name, and nothing is renamed or moved.
- * @returns The changes; none for identical snapshots.
- */
-export function diffSnapshots(
-  before: Snapshot,
-  after: Snapshot,
-  options: { sameDatabase: boolean }
-): Change[] {
-  const same = options.sameDatabase;
+// Why two snapshots read from two databases cannot be compared at all (as of 2026-12-10): their
+// servers are of two majors, which read a stored tree by two tables; or they write numbers in
+// memory differently, or one of them is not known, so the bytes of a constant mean something else
+// in each. Undefined for two servers of one major that write numbers alike. A byte order that is
+// unknown on either side is refused on purpose: a constant read in an order nobody told is a guess
+function serversApart(before: Snapshot, after: Snapshot): AcrossProblem | undefined {
+  if (before.server.major !== after.server.major) {
+    return { kind: 'major', before: before.server.major, after: after.server.major };
+  }
+  const known = before.byteOrder !== 'unknown' && after.byteOrder !== 'unknown';
+  if (known && before.byteOrder === after.byteOrder) return undefined;
+  return { kind: 'byte-order', before: before.byteOrder, after: after.byteOrder };
+}
 
-  // 1. The enum types made again under their name, which the enum types and the columns share
+// The changes between two snapshots, in the order `diffSnapshots` says: within one database
+// (`across` false) by PostgreSQL's ids, across two (`across` true) by names, with a column's and a
+// bound's stored trees walked with each database's own names. Across two, the problem of a
+// part either side could not read, or of two servers that cannot be compared
+function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): Across {
+  const same = !across;
+
+  // 1. Two servers that cannot be compared (two majors, two byte orders) end it before any part is
+  // read
+  const apart = across ? serversApart(before, after) : undefined;
+  if (apart !== undefined) return { problem: apart };
+  const snapshots = across ? { before, after } : null;
+
+  // 2. The enum types made again under their name, which the enum types and the columns share
   const madeAgain = pairMadeAgain(before.enums, after.enums, same);
 
-  // 2. The retyped columns of kept tables, which the constraints made again by them need
+  // 3. The retyped columns of kept tables, which the constraints made again by them need
   const retyped = retypedColumns(before, after, same);
 
-  // 3. The earlier tables by the key that identifies a table across the two snapshots; a schema
+  // 4. The earlier tables by the key that identifies a table across the two snapshots; a schema
   // name holds no NUL, so the joined key is unambiguous
   const keyOf = (table: SnapshotTable) =>
     same ? String(table.oid) : `${table.namespace}\u0000${table.name}`;
   const earlier = new Map(before.tables.map((table) => [keyOf(table), table]));
 
-  // 4. Each later table: added, or matched with its earlier self
+  // 5. Each later table: added, or matched with its earlier self
   const groups: Group[] = [];
   const kept = new Set<string>();
   for (const table of after.tables) {
@@ -266,10 +295,12 @@ export function diffSnapshots(
     }
     // Matched by key: it is kept, and its own changes and its columns are compared
     kept.add(keyOf(table));
-    groups.push({ ...at, changes: keptChanges(old, table, same, madeAgain, retyped) });
+    const own = keptChanges(old, table, snapshots, madeAgain, retyped);
+    if ('problem' in own) return own;
+    groups.push({ ...at, changes: own.changes });
   }
 
-  // 5. Each earlier table no later one matched is removed
+  // 6. Each earlier table no later one matched is removed
   for (const table of before.tables) {
     if (kept.has(keyOf(table))) continue;
     const removed: Change = {
@@ -281,12 +312,82 @@ export function diffSnapshots(
     groups.push({ namespace: table.namespace, name: table.name, phase: 0, changes: [removed] });
   }
 
-  // 6. In schema, then name order, removed before kept on a tie
+  // 7. In schema, then name order, removed before kept on a tie
   groups.sort(
     (a, b) => byBytes(a.namespace, b.namespace) || byBytes(a.name, b.name) || a.phase - b.phase
   );
   const tableChanges = groups.flatMap((group) => group.changes);
 
-  // 7. The enum types' changes first, as a type is made before a column uses it
-  return [...diffEnums(before.enums, after.enums, same, madeAgain), ...tableChanges];
+  // 8. The enum types' changes first, as a type is made before a column uses it
+  return { changes: [...diffEnums(before.enums, after.enums, same, madeAgain), ...tableChanges] };
+}
+
+/**
+ * The changes between two snapshots: the enum types' first (`diffEnums`, by schema and name), then
+ * the tables', ordered by the table's schema and name (its later name for a kept table, its
+ * earlier for a removed one), a table's own change first (its move or rename, its kind, then its
+ * place among partitions: the partition it is detached from and the one it is attached to, in
+ * that order, or, for a partition of the same parent, its bounds changed), then its columns by
+ * attnum, then its constraints by name, then its indexes by name. A table added or removed lists
+ * no column, constraint or index changes: they come with it. The copies PostgreSQL keeps on a
+ * partition of its parent's constraints and indexes (`clonedConstraints`, `clonedIndexes`) are
+ * never added or removed: a copy that becomes the table's own, or the other way, is told by the
+ * detach or attach alone.
+ *
+ * **Within one database** (`sameDatabase: true`) tables are matched by oid and columns by attnum,
+ * so a table or column renamed is told from one dropped and added again, which is a removal and an
+ * addition. An enum type dropped and made again under its name (`pairMadeAgain`), as Prisma does
+ * to remove a label, is then one kept type, and a column moved to it has not changed its type. The
+ * result is the changes.
+ *
+ * **Across two databases** (`sameDatabase: false`) tables are matched by schema and name, columns
+ * by name, and nothing is renamed or moved. A column's type and collation are compared by the
+ * identity of each, its default and generation expression, and a partition's bound, by their
+ * stored trees walked with each database's own names (`sameAcross`), so another id for one object
+ * is no difference and one name for two objects is. The result is the changes, or, when a part
+ * that is compared cannot be read, the problem, which the caller must stop on: it is never told
+ * as the same or as different. The same holds when the two servers write numbers differently or
+ * one is not known (`Snapshot.byteOrder`). The constraints and the indexes are still compared by
+ * their printed text and their portable forms.
+ *
+ * @param before - The earlier snapshot.
+ * @param after - The later snapshot.
+ * @param options - How the two relate.
+ * @param options.sameDatabase - Whether both were read from one database, as in a replay.
+ * @returns Within one database, the changes (none for identical snapshots); across two, the
+ * changes or the problem.
+ */
+export function diffSnapshots(
+  before: Snapshot,
+  after: Snapshot,
+  options: { sameDatabase: true }
+): Change[];
+/**
+ * The same comparison across two databases (the second form of {@link diffSnapshots}), which can
+ * end in a problem.
+ *
+ * @param before - The earlier database's snapshot.
+ * @param after - The later database's snapshot.
+ * @param options - How the two relate: two databases.
+ * @param options.sameDatabase - `false`.
+ * @returns The changes, or the problem that stopped the comparison.
+ */
+export function diffSnapshots(
+  before: Snapshot,
+  after: Snapshot,
+  options: { sameDatabase: false }
+): Across;
+export function diffSnapshots(
+  before: Snapshot,
+  after: Snapshot,
+  options: { sameDatabase: boolean }
+): Change[] | Across {
+  const compared = compareSnapshots(before, after, !options.sameDatabase);
+  if (!options.sameDatabase) return compared;
+  // Within one database nothing can be unreadable: the trees are not walked, so a problem here is a
+  // bug
+  if ('problem' in compared) {
+    throw new Error('A comparison within one database met a problem only one across two can.');
+  }
+  return compared.changes;
 }

@@ -1,0 +1,170 @@
+// Test only: one-table snapshots built by hand, with the names of their ids, the facts of their
+// types and a stored tree for each part, for the specs of `sameAcross` and of the refusals of a
+// comparison across two databases (same-across.unit.spec.ts, compare-refusal.unit.spec.ts)
+
+import { parseNodeTree } from '../lib/node-tree/parse.ts';
+import { nothingRead, treesOfColumns } from '../snapshot/stored.fixtures.ts';
+import type {
+  Identity,
+  IdentityResult,
+  Snapshot,
+  SnapshotColumn,
+  SnapshotTable,
+  StoredTree,
+  StoredTrees,
+  TypeFacts
+} from '../snapshot/types.ts';
+
+/**
+ * What names a type or a collation outside its database: the schema `public` and a name, a base
+ * type for a type.
+ */
+export function named(kind: 'type' | 'collation', name: string): Identity {
+  const owner = { schema: 'public' };
+  return kind === 'type'
+    ? { kind, owner, name, typeKind: 'base', base: null }
+    : { kind, owner, name, arguments: null, accessMethod: null };
+}
+
+/** The facts of the type `integer`, which a constant of it is read with. */
+export const INTEGER_FACTS: TypeFacts = {
+  kind: 'base',
+  length: 4,
+  byValue: true,
+  alignment: 4,
+  element: null,
+  baseType: null,
+  subtype: null,
+  rangeType: null,
+  attributes: null
+};
+
+/** A stored tree of the text given; throws, as a bug of the spec, when the text does not parse. */
+export function parsed(text: string): StoredTree {
+  const read = parseNodeTree(text);
+  if ('problem' in read) throw new Error(read.problem);
+  return read;
+}
+
+/** A variable of the column number given, of the type `integer`, as PostgreSQL 16 writes it. */
+export function variable(attnum: number): string {
+  return (
+    `{VAR :varno 1 :varattno ${attnum} :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) ` +
+    `:varlevelsup 0 :varnosyn 1 :varattnosyn ${attnum} :location -1}`
+  );
+}
+
+/**
+ * A constant of the type given (`integer` unless said) and the value given, with the location
+ * given, as PostgreSQL 16 writes it on a little-endian server.
+ */
+export function constant(value: number, location = -1, type = 23): string {
+  return (
+    `{CONST :consttype ${type} :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ` +
+    `:constisnull false :location ${location} :constvalue 4 [ ${value} 0 0 0 0 0 0 0 ]}`
+  );
+}
+
+/**
+ * A column of the type `text` (the oid 25) and the collation 0, which holds no default and no
+ * generation expression unless `rest` says.
+ */
+export function column(
+  attnum: number,
+  name: string,
+  rest: Partial<SnapshotColumn> = {}
+): SnapshotColumn {
+  return {
+    attnum,
+    name,
+    type: 'text',
+    notNull: false,
+    notNullValidated: true,
+    default: null,
+    identity: null,
+    generated: null,
+    generatedKind: null,
+    collation: null,
+    typeOid: 25,
+    typeModifier: -1,
+    collationOid: 0,
+    defaultStored: null,
+    generatedStored: null,
+    ...rest
+  };
+}
+
+/** What a snapshot of one table is made of. */
+export interface Parts {
+  /** The table's columns; `a` and `b`, of the type `text`, unless given. */
+  columns?: SnapshotColumn[];
+  /** Its trees, laid over those of its columns. */
+  trees?: Partial<StoredTrees>;
+  /** The id and name of each type the snapshot names, besides `text`. */
+  types?: [number, string][];
+  /** The id and name of each collation it names. */
+  collations?: [number, string][];
+  /** The id and facts of each type a constant of it can be read with. */
+  facts?: [number, TypeFacts][];
+  /** The id of each type that could not be named, and why. */
+  problems?: [number, string][];
+  /** The parent the table is a partition of, if any. */
+  partitionOf?: SnapshotTable['partitionOf'];
+  /** The byte order the server writes in; `little` unless given. */
+  byteOrder?: Snapshot['byteOrder'];
+  /** The server's major; 16 unless given. */
+  major?: number;
+}
+
+/** A snapshot of the table `public.t`, the type `text` named and everything else as `parts` says. */
+export function snapshotOf(parts: Parts = {}): Snapshot {
+  const columns = parts.columns ?? [column(1, 'a'), column(2, 'b')];
+  const table: SnapshotTable = {
+    oid: 1,
+    namespace: 'public',
+    name: 't',
+    kind: 'table',
+    partitionOf: parts.partitionOf ?? null,
+    partitionKey: null,
+    columns,
+    constraints: [],
+    indexes: [],
+    clonedConstraints: [],
+    clonedIndexes: [],
+    portable: { constraints: [], indexes: [] },
+    trees: { ...treesOfColumns(columns), ...parts.trees }
+  };
+  const types = new Map<number, IdentityResult>([
+    [25, { identity: named('type', 'text') }],
+    ...(parts.types ?? []).map(([oid, name]): [number, IdentityResult] => [
+      oid,
+      { identity: named('type', name) }
+    ]),
+    ...(parts.problems ?? []).map(([oid, problem]): [number, IdentityResult] => [oid, { problem }])
+  ]);
+  const collations = new Map<number, IdentityResult>(
+    (parts.collations ?? []).map(([oid, name]) => [oid, { identity: named('collation', name) }])
+  );
+  const base = nothingRead();
+  return {
+    tables: [table],
+    enums: [],
+    leftOut: [],
+    schemas: [],
+    references: [],
+    ...base,
+    byteOrder: parts.byteOrder ?? 'little',
+    server: { major: parts.major ?? 16, version: '16.4' },
+    identities: {
+      names: { ...base.identities.names, type: types, collation: collations },
+      types: new Map(parts.facts ?? [])
+    }
+  };
+}
+
+/** The one table of a snapshot a spec made; throws, as a bug of the spec, when it has none. */
+export function tableOf(snapshot: Snapshot): SnapshotTable {
+  const [found] = snapshot.tables;
+  if (found === undefined) throw new Error('the snapshot holds no table');
+  return found;
+}

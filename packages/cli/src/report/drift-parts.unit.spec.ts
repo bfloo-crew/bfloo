@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { diffSnapshots } from '../diff/compare.ts';
+import { changesAcross } from '../diff/across.fixtures.ts';
 import type { Change, ColumnFieldChanges, ConstraintField } from '../diff/types.ts';
 import { at, CHANGES, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
 import { changeParts } from './change-parts.ts';
@@ -243,9 +243,7 @@ describe('driftParts', () => {
       validated: false,
       definition: 'FOREIGN KEY (team_id) REFERENCES public.teams(id) NOT ENFORCED'
     };
-    const drift = diffSnapshots(withConstraints(key), withConstraints(keyOff), {
-      sameDatabase: false
-    });
+    const drift = changesAcross(withConstraints(key), withConstraints(keyOff));
 
     expect(drift.map((change) => driftParts(change, 'production').text)).toEqual([
       'foreign key differs: NOT ENFORCED on production, enforced expected'
@@ -425,10 +423,9 @@ describe('driftParts', () => {
       definition: `${base.definition} NOT ENFORCED`
     };
     const notValid = { ...base, validated: false, definition: `${base.definition} NOT VALID` };
-    const apart = { sameDatabase: false };
     // The drift texts of the changes between two databases that hold `before` and `after`
     const toldBetween = (before: typeof base, after: typeof base) =>
-      diffSnapshots(withConstraints(before), withConstraints(after), apart).map(
+      changesAcross(withConstraints(before), withConstraints(after)).map(
         (change) => driftParts(change, 'production').text
       );
 

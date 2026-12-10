@@ -927,6 +927,90 @@ describePostgres("the run's server", () => {
       );
     });
 
+    // A default of the type `aclitem`, whose constant Bfloo refuses to read: the two databases
+    // hold it alike, and the gate stops rather than guess that they are (as of 2026-12-10)
+    describe('a definition the comparison cannot read', () => {
+      const UNREADABLE = {
+        'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN acl aclitem DEFAULT 'postgres=r/postgres'::aclitem;`
+      };
+
+      test('ends with 4 and says the definition, the side and what to do, writing no record', async () => {
+        const { repo, shell } = await deploy(UNREADABLE, {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+        });
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users in the replay \(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\)\n\n {2}Next: report it at https:\/\/github\.com\/bfloo-crew\/bfloo\/issues, with this message\.\n$/
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+
+      test('says it as a compare_failed problem with --json', async () => {
+        const { repo, shell } = await deploy(UNREADABLE, {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+        });
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(JSON.parse(outcome.stdout).problems).toMatchObject([{ kind: 'compare_failed' }]);
+      });
+
+      test('says production when the target holds the definition and the replay does not', async () => {
+        // The platform made `users` on the target with an `aclitem` constant for its default, and
+        // the migration, which creates the table only if it is missing, made it in the replay with
+        // a default of nulls, which Bfloo reads
+        const table = (create: string, acl: string) =>
+          `${create} users (id integer PRIMARY KEY, email text NOT NULL, acl aclitem DEFAULT ${acl});`;
+        const { repo, shell } = await deploy(
+          {
+            'migrations/001.sql': table(
+              'CREATE TABLE IF NOT EXISTS',
+              'coalesce(NULL::aclitem, NULL::aclitem)'
+            )
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+          CONFIG,
+          table('CREATE TABLE', "'postgres=r/postgres'::aclitem")
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users on production \(/
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+
+      test('refuses a replay whose byte order cannot be told, saying so', async () => {
+        // The replay's server cannot say how it writes a number: the stored rule the order is read
+        // from (the view `pg_roles`'s) is made again, in the throwaway's own database, with a
+        // shorter constant than the one it holds (no real server can be made to write otherwise)
+        const { repo, shell, throwaway } = await addingATable();
+        await throwaway.sql.query(
+          `SET allow_system_table_mods = on;
+          DO $$ BEGIN
+            EXECUTE 'CREATE OR REPLACE VIEW pg_catalog.pg_roles AS ' ||
+              replace(pg_catalog.pg_get_viewdef('pg_catalog.pg_roles'::pg_catalog.regclass), '''********''::text', '''***''::text');
+          END $$`
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: Bfloo cannot compare the constants of production with the replay's \(production is on a little-endian server, the replay on a server whose byte order Bfloo could not tell\)\n/
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+    });
+
     test('says a target that cannot be reached, without its address, ending with 4', async () => {
       const { repo, shell, throwaway } = await addingATable();
       const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
@@ -1432,9 +1516,10 @@ describePostgres(
         expect(printed.counts.warning).toBeGreaterThan(0);
       });
 
-      test('gives no drift for a sequence default named after the table before it was renamed', async () => {
+      test('tells a sequence default named after the table before it was renamed as drift', async () => {
         // The base creates `orders` directly (orders_id_seq); the target made it as `old_orders` and
-        // renamed it, which leaves its default on old_orders_id_seq
+        // renamed it, which leaves its default on old_orders_id_seq: another sequence by name, so
+        // the default is not the same (as of 2026-12-10)
         const { repo, shell, target } = await deploy(
           { 'migrations/001.sql': 'CREATE TABLE orders (id bigserial);' },
           { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
@@ -1446,8 +1531,20 @@ describePostgres(
         const outcome = await gate(argsOf('--json'), repo, shell);
         const printed = JSON.parse(outcome.stdout);
 
-        expect(printed.drift).toEqual([]);
-        expect(outcome.exitCode).toBe(0);
+        expect(printed.drift).toMatchObject([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'orders' },
+            column: { name: 'id' },
+            fields: {
+              default: {
+                before: "nextval('public.orders_id_seq'::regclass)",
+                after: "nextval('public.old_orders_id_seq'::regclass)"
+              }
+            }
+          }
+        ]);
+        expect(outcome.exitCode).toBe(1);
       });
 
       test('lists the tables the target leaves out in the record, and gives no drift for them', async () => {

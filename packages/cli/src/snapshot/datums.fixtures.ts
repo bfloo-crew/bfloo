@@ -176,19 +176,20 @@ function builtIn(name: string): Identity {
     kind: 'type',
     owner: { schema: 'pg_catalog' },
     name,
-    arguments: null,
-    accessMethod: null
+    typeKind: 'base',
+    base: null
   };
 }
 
-// The identity of a type of the schema `public`, by its name
+// The identity of a type of the schema `public`, by its name; its kind is not what the specs that
+// read these constants look at, so every type here is a base type
 function ofPublic(name: string): Identity {
   return {
     kind: 'type',
     owner: { schema: 'public' },
     name,
-    arguments: null,
-    accessMethod: null
+    typeKind: 'base',
+    base: null
   };
 }
 

@@ -10,6 +10,7 @@ import { type DatumSource, decodeDatum } from './datums.ts';
 import type {
   ByteOrder,
   CompositeAttribute,
+  DomainBase,
   Identities,
   Identity,
   IdentityCatalog,
@@ -190,11 +191,18 @@ function treesOf(table: SnapshotTable): StoredTree[] {
   return stored.filter((tree) => tree !== null);
 }
 
-// Every id the rows of a table hold outside its trees, each with its catalog: the operators of its
-// constraints, the table a foreign key points at, and the operator classes and collations of the
-// keys of its indexes and of its partition key
+// Every id the rows of a table hold outside its trees, each with its catalog: the type and the
+// collation of its columns (the collation 0 of a type with none names nothing and is left out
+// with the rest), the operators of its constraints, the table a foreign key points at, and the
+// operator classes and collations of the keys of its indexes and of its partition key
 function rowIds(table: SnapshotTable): { catalog: IdentityCatalog; id: number }[] {
   const ids: { catalog: IdentityCatalog; id: number }[] = [];
+  for (const column of table.columns) {
+    ids.push(
+      { catalog: 'type', id: column.typeOid },
+      { catalog: 'collation', id: column.collationOid }
+    );
+  }
   for (const constraint of table.trees.constraints) {
     const operators = [
       ...constraint.primaryForeignEquality,
@@ -418,8 +426,43 @@ function typeIdentity(naming: Naming, id: number, depth: number): IdentityResult
     return 'problem' in of ? of : { identity: { kind: 'multirange', of: of.identity } };
   }
 
-  // 5. Any other type by its owner and its name
-  return named('type', row, null);
+  // 5. Any other type by its owner, its name and its kind: an enum type and a domain of one name
+  // are two types
+  const owner = ownerOf(row);
+  if (owner === undefined) {
+    return { problem: `the type ${id} has no schema` };
+  }
+  if (facts === undefined) {
+    return { problem: `the row of the type ${id} is not one PostgreSQL writes` };
+  }
+
+  // 6. A domain by the type it restricts too, with the modifier it gives it: a domain over
+  // integer and one over bigint are two types
+  const base = facts.kind === 'domain' ? domainBase(naming, id, row, facts, depth) : { base: null };
+  if ('problem' in base) {
+    return base;
+  }
+  return {
+    identity: { kind: 'type', owner, name: row.name, typeKind: facts.kind, base: base.base }
+  };
+}
+
+// The type a domain restricts and the modifier it gives it, or why the base has no identity
+function domainBase(
+  naming: Naming,
+  id: number,
+  row: IdentityRow,
+  facts: TypeFacts,
+  depth: number
+): { base: DomainBase } | { problem: string } {
+  if (facts.baseType === null || row.type_base_modifier === null) {
+    return { problem: `the row of the domain ${id} is not one PostgreSQL writes` };
+  }
+  const type = typeIdentity(naming, facts.baseType, depth + 1);
+  if ('problem' in type) {
+    return type;
+  }
+  return { base: { type: type.identity, modifier: Number(row.type_base_modifier) } };
 }
 
 // The identities of a list of type ids in order, the id 0 standing for no type, or the first
@@ -573,9 +616,9 @@ export interface IdentityClient {
 
 /**
  * Reads the identities of every id a snapshot's tables hold (as of 2026-12-10), in at most
- * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 17 other statements, so
- * 18 in all, 19 when a constant holds ids only its types' facts reveal (an array or a composite
- * of registered objects) and 20 at most.
+ * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 16 other statements, so
+ * 17 in all, 18 when a constant holds ids only its types' facts reveal (an array or a composite
+ * of registered objects) and 19 at most.
  *
  * 1. The first statement is always sent, even when the tables hold no id (its lists are empty): it
  *    names the ids `missingIds` finds and every type they reach.

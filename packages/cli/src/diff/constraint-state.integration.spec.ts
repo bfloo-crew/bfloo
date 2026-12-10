@@ -12,7 +12,7 @@ import { plain } from '@bfloo/words';
 
 import type { Snapshot } from '../snapshot/types.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
-import { diffSnapshots } from './compare.ts';
+import { changesAcross } from './across.fixtures.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
@@ -54,7 +54,7 @@ async function compareKeys(
   // 2. The two snapshots, compared as two databases
   const before = await snapshotOf(one.connection);
   const after = await snapshotOf(other.connection);
-  const changes = diffSnapshots(before, after, { sameDatabase: false });
+  const changes = changesAcross(before, after);
 
   // 3. The key's definitions, and the fields of each constraint change
   return {

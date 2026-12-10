@@ -29,6 +29,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
+import { changesAcross } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.Coupon, as a change names it
@@ -1037,10 +1038,9 @@ describePostgres(
         const one = await databaseWith('prisma', 'base.sql', 'migration.sql');
         const other = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(one.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         expect(changes).toEqual([]);
@@ -1067,10 +1067,9 @@ describePostgres(
         const base = await databaseWith('prisma', 'base.sql');
         const migrated = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection),
-          { sameDatabase: false }
+          await snapshotOf(migrated.connection)
         );
 
         expect<unknown>(parsedForms(changes)).toEqual(
@@ -1087,10 +1086,9 @@ describePostgres(
         const other = await freshDatabase();
         await other.sql.query(without);
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(base.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         // The replacement found the label, or the two databases would be alike

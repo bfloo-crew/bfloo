@@ -43,7 +43,8 @@ import type {
   IdentityResult,
   Snapshot,
   SnapshotTable,
-  StoredTree
+  StoredTree,
+  TypeKind
 } from './types.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
@@ -276,6 +277,9 @@ function typeOf(constant: KeyResult): unknown {
 // A function or an operator as one word: its name and the names of its argument types, `NONE` for
 // the side a prefix operator lacks; a type is its name alone, any other identity its kind
 function signatureOf(identity: Identity): string {
+  if (identity.kind === 'type') {
+    return identity.name;
+  }
   if (!('name' in identity) || !('arguments' in identity)) {
     return identity.kind;
   }
@@ -376,13 +380,13 @@ function checkReviewOf(table: SnapshotTable, constraint: string): string {
 }
 
 // A type of the schema `pg_catalog`, as an identity names it
-function builtIn(name: string): Identity {
+function builtIn(name: string, typeKind: TypeKind = 'base'): Identity {
   return {
     kind: 'type',
     owner: { schema: 'pg_catalog' },
     name,
-    arguments: null,
-    accessMethod: null
+    typeKind,
+    base: null
   };
 }
 
@@ -394,7 +398,10 @@ function ofExtension(
   name: string,
   accessMethod: string | null = null
 ): Identity {
-  return { kind, owner: { extension }, name, arguments: null, accessMethod };
+  const owner = { extension };
+  return kind === 'type'
+    ? { kind, owner, name, typeKind: 'base', base: null }
+    : { kind, owner, name, arguments: null, accessMethod };
 }
 
 // The catalog the id inside a constant of each registered type names, by the type's name: what
@@ -934,8 +941,8 @@ describePostgres(
           kind: 'type',
           owner: { schema: 'public' },
           name: 'mood',
-          arguments: null,
-          accessMethod: null
+          typeKind: 'enum',
+          base: null
         };
 
         const constant = constantOf(snapshot, 't', 'm', connection.major);
@@ -1032,7 +1039,7 @@ describePostgres(
         const eight = constantOf(snapshot, 't', 'eight', connection.major);
 
         expect([typeOf(four), valueOf(four), typeOf(eight)]).toEqual([
-          { kind: 'multirange', of: builtIn('int4range') },
+          { kind: 'multirange', of: builtIn('int4range', 'range') },
           {
             ranges: [
               {
@@ -1047,7 +1054,7 @@ describePostgres(
               }
             ]
           },
-          { kind: 'multirange', of: builtIn('int8range') }
+          { kind: 'multirange', of: builtIn('int8range', 'range') }
         ]);
         expect(valueOf(eight)).toEqual({
           ranges: [

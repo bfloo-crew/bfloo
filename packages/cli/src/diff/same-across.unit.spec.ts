@@ -1,0 +1,271 @@
+// `identityAcross`, `sameAcross`, `normalizeAcross` and `sameStoredAcross` on hand-built snapshots:
+// what makes two stored trees one, what an id, a column number or a part held on one side only
+// stands for, and every way a tree cannot be read ending in a problem, never a guess either way
+// (as of 2026-12-10); what a whole comparison refuses is in compare-refusal.unit.spec.ts
+
+import { describe, expect, test } from 'bun:test';
+
+import type { StoredTree, TypeFacts } from '../snapshot/types.ts';
+import {
+  column,
+  constant,
+  INTEGER_FACTS,
+  named,
+  parsed,
+  type Parts,
+  snapshotOf,
+  tableOf,
+  variable
+} from './hand-snapshots.fixtures.ts';
+import { identityAcross, normalizeAcross, sameAcross, sameStoredAcross } from './same-across.ts';
+
+// The two trees given, each in a snapshot of its own, compared by `sameAcross`
+function compared(
+  before: { tree: StoredTree } & Parts,
+  after: { tree: StoredTree } & Parts
+): ReturnType<typeof sameAcross> {
+  const one = snapshotOf(before);
+  const other = snapshotOf(after);
+  return sameAcross(
+    { snapshot: one, table: tableOf(one), tree: before.tree },
+    { snapshot: other, table: tableOf(other), tree: after.tree }
+  );
+}
+
+// The two trees of a part given, each as the snapshot of a table of its own holds it (`undefined`
+// for no entry, `null` for none), compared by `sameStoredAcross`; the table is `public.t` on both
+function storedAcross(before: StoredTree | null | undefined, after: StoredTree | null | undefined) {
+  const one = snapshotOf({ types: [[23, 'integer']], facts: [[23, INTEGER_FACTS]] });
+  const other = snapshotOf({ types: [[23, 'integer']], facts: [[23, INTEGER_FACTS]] });
+  return sameStoredAcross(
+    'default',
+    'a',
+    { before, after },
+    {
+      before: { snapshot: one, table: tableOf(one) },
+      after: { snapshot: other, table: tableOf(other) }
+    }
+  );
+}
+
+// The sentence a walk of a constant of an id no name was read for ends with, for the type 41
+const UNNAMED_41 =
+  "the field 'consttype' of the node 'CONST' cannot be read: the type (id 41) was not named when the snapshot was read";
+
+describe('identityAcross', () => {
+  test('gives the id 0 as no object in any catalog', () => {
+    expect(identityAcross(snapshotOf(), 'collation', 0)).toEqual({ normalized: null });
+  });
+
+  test('gives the identity a snapshot read for an id, never the id', () => {
+    expect(identityAcross(snapshotOf(), 'type', 25)).toEqual({
+      normalized: named('type', 'text')
+    });
+  });
+
+  test('gives a problem for an id no name was read for, never the id itself', () => {
+    expect(identityAcross(snapshotOf(), 'type', 777)).toEqual({
+      problem: 'the type (id 777) was not named when the snapshot was read'
+    });
+  });
+
+  test('gives the problem a name was not read with', () => {
+    const snapshot = snapshotOf({ problems: [[778, 'not read: it came to light late']] });
+
+    expect(identityAcross(snapshot, 'type', 778)).toEqual({
+      problem: 'not read: it came to light late'
+    });
+  });
+});
+
+describe('sameAcross', () => {
+  test('tells two trees of the same names the same, whatever the ids and the locations', () => {
+    // The same constant of the type `integer` in two databases that number it 23 and 41, with
+    // another location in the text: what a location says is where the text was, not what it means
+    const before = compared(
+      { tree: parsed(constant(1, -1, 23)), types: [[23, 'integer']], facts: [[23, INTEGER_FACTS]] },
+      { tree: parsed(constant(1, 12, 41)), types: [[41, 'integer']], facts: [[41, INTEGER_FACTS]] }
+    );
+
+    expect(before).toEqual({ same: true });
+  });
+
+  test('tells another value another tree', () => {
+    const facts: [number, TypeFacts][] = [[23, INTEGER_FACTS]];
+    const types: [number, string][] = [[23, 'integer']];
+
+    expect(
+      compared(
+        { tree: parsed(constant(1)), types, facts },
+        { tree: parsed(constant(2)), types, facts }
+      )
+    ).toEqual({ same: false });
+  });
+
+  test('tells a type of another name another tree, though the ids are alike', () => {
+    const facts: [number, TypeFacts][] = [[23, INTEGER_FACTS]];
+
+    expect(
+      compared(
+        { tree: parsed(constant(1)), types: [[23, 'integer']], facts },
+        { tree: parsed(constant(1)), types: [[23, 'mood']], facts }
+      )
+    ).toEqual({ same: false });
+  });
+
+  test('names a column by its name, whatever its number', () => {
+    // The column `b` is number 2 in one table and number 1 in the other
+    const first = { tree: parsed(variable(2)), columns: [column(1, 'a'), column(2, 'b')] };
+    const second = { tree: parsed(variable(1)), columns: [column(1, 'b'), column(2, 'a')] };
+
+    expect(
+      compared({ ...first, types: [[23, 'integer']] }, { ...second, types: [[23, 'integer']] })
+    ).toEqual({ same: true });
+  });
+
+  test('tells two columns of other names another tree, though they hold the same number', () => {
+    const types: [number, string][] = [[23, 'integer']];
+    const first = { tree: parsed(variable(1)), columns: [column(1, 'a')], types };
+    const second = { tree: parsed(variable(1)), columns: [column(1, 'b')], types };
+
+    expect(compared(first, second)).toEqual({ same: false });
+  });
+
+  test('says the earlier side first when both cannot be read', () => {
+    const found = compared(
+      { tree: { problem: 'the node is not known' } },
+      { tree: { problem: 'another node is not known' } }
+    );
+
+    expect(found).toEqual({ problem: 'the node is not known', side: 'before' });
+  });
+
+  test('gives the later side’s problem when the earlier one can be read', () => {
+    const found = compared(
+      { tree: parsed(constant(1)), types: [[23, 'integer']], facts: [[23, INTEGER_FACTS]] },
+      { tree: parsed(constant(1, -1, 41)) }
+    );
+
+    expect(found).toEqual({ problem: UNNAMED_41, side: 'after' });
+  });
+});
+
+describe('normalizeAcross', () => {
+  test('refuses a tree the snapshot could not read, with the snapshot’s words', () => {
+    const snapshot = snapshotOf();
+
+    expect(
+      normalizeAcross({
+        snapshot,
+        table: tableOf(snapshot),
+        tree: { problem: "the node 'AGGREF' is not known" }
+      })
+    ).toEqual({ problem: "the node 'AGGREF' is not known" });
+  });
+
+  test('refuses an id no name was read for', () => {
+    const snapshot = snapshotOf();
+
+    expect(
+      normalizeAcross({ snapshot, table: tableOf(snapshot), tree: parsed(constant(1, -1, 23)) })
+    ).toEqual({
+      problem:
+        "the field 'consttype' of the node 'CONST' cannot be read: the type (id 23) was not named when the snapshot was read"
+    });
+  });
+
+  test('refuses a column number that names no column, a column dropped', () => {
+    const snapshot = snapshotOf({ types: [[23, 'integer']] });
+
+    expect(
+      normalizeAcross({ snapshot, table: tableOf(snapshot), tree: parsed(variable(3)) })
+    ).toEqual({
+      problem:
+        "the field 'varattno' of the node 'VAR' cannot be read: the column number 3 of public.t names no column (one that was dropped)"
+    });
+  });
+
+  test('reads the whole row and a system column, which every database numbers alike', () => {
+    const snapshot = snapshotOf({ types: [[23, 'integer']] });
+    const walk = (attnum: number) =>
+      normalizeAcross({ snapshot, table: tableOf(snapshot), tree: parsed(variable(attnum)) });
+
+    expect([walk(0), walk(-1)].map((found) => 'problem' in found)).toEqual([false, false]);
+  });
+
+  test('refuses a constant of a type whose facts were not read', () => {
+    const snapshot = snapshotOf({ types: [[23, 'integer']] });
+
+    expect(
+      normalizeAcross({ snapshot, table: tableOf(snapshot), tree: parsed(constant(1)) })
+    ).toHaveProperty('problem');
+  });
+
+  test('refuses a server whose major has no table of nodes', () => {
+    const snapshot = snapshotOf({ major: 12 });
+
+    expect(
+      normalizeAcross({ snapshot, table: tableOf(snapshot), tree: parsed(variable(1)) })
+    ).toEqual({ problem: 'there is no table of nodes for PostgreSQL 12' });
+  });
+});
+
+describe('sameStoredAcross', () => {
+  test('tells two trees of one meaning the same', () => {
+    expect(storedAcross(parsed(constant(1)), parsed(constant(1, 9)))).toEqual({ same: true });
+  });
+
+  test('tells two trees of two meanings apart', () => {
+    expect(storedAcross(parsed(constant(1)), parsed(constant(2)))).toEqual({ same: false });
+  });
+
+  test('tells a part that is none on both sides the same, with nothing read', () => {
+    expect(storedAcross(null, null)).toEqual({ same: true });
+  });
+
+  test.each([
+    ['the earlier', null, parsed(constant(1))],
+    ['the later', parsed(constant(1)), null]
+  ] as const)(
+    'tells a part that is none on %s side only different, with nothing read',
+    (_s, before, after) => {
+      expect(storedAcross(before, after)).toEqual({ same: false });
+    }
+  );
+
+  test('does not read the tree of a part that is none on the other side', () => {
+    expect(storedAcross({ problem: 'a node the table lacks' }, null)).toEqual({ same: false });
+  });
+
+  test('is a problem of the earlier side when its snapshot holds no entry for the part', () => {
+    expect(storedAcross(undefined, parsed(constant(1)))).toMatchObject({
+      problem: {
+        kind: 'unreadable',
+        side: 'before',
+        part: 'default',
+        name: 'a',
+        table: { namespace: 'public', name: 't' },
+        cause: 'the snapshot holds no entry for it'
+      }
+    });
+  });
+
+  test('is a problem of the later side when only its snapshot holds no entry for the part', () => {
+    expect(storedAcross(parsed(constant(1)), undefined)).toMatchObject({
+      problem: { side: 'after', cause: 'the snapshot holds no entry for it' }
+    });
+  });
+
+  test('names the side, the part, the holder and the cause of a tree that cannot be read', () => {
+    expect(storedAcross(parsed(constant(1)), { problem: 'the text did not parse' })).toEqual({
+      problem: {
+        kind: 'unreadable',
+        side: 'after',
+        part: 'default',
+        name: 'a',
+        table: { namespace: 'public', name: 't' },
+        cause: 'the text did not parse'
+      }
+    });
+  });
+});

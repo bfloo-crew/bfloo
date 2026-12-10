@@ -239,26 +239,26 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * leaves out (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). It also records
  * the schemas the database has (`readSchemasIn`) in `schemas`, whichever it was given, and the
  * references from the kept tables' objects onto objects in schemas not given (`REFERENCES`) in
- * `references` (as of 2026-11-28), and, for each column, constraint and index, the forms a
- * comparison across two databases reads (`portable`, `PORTABLE_COLUMNS`, `PORTABLE_CONSTRAINTS`
- * and `PORTABLE_INDEXES`, read under a path that names the schemas of the database's extensions,
+ * `references` (as of 2026-11-28), and, for each constraint and index, the forms a
+ * comparison across two databases reads (`portable`, `PORTABLE_CONSTRAINTS` and
+ * `PORTABLE_INDEXES`, read under a path that names the schemas of the database's extensions,
  * then the pinned one again, as of 2026-12-10). It reads each stored expression's tree (a default,
  * a generation expression, a check, an index's expressions and condition, a partition's bound and
  * a partitioned table's key) once, as the form `bfloo review` compares and as a parsed tree for a
  * comparison across two databases (`trees`, `readExpression`); the server's byte order, from a
  * constant the server stored itself (`byteOrder`, `readByteOrder`); and the names of the ids the
- * trees, the rows and the constants hold (`identities`, `readIdentities`). Eighteen queries
- * however many tables there are, the columns, constraints, indexes and clones put with their
- * tables here by `oid`: the sixteen of a snapshot before (as of 2026-12-10), the byte order's one
- * and the identities' first, which is always sent (with no id held it asks about none). A second
- * identities statement is made only when the first answer brought more ids to light, which a
- * constant that holds an array or a composite of registered objects does, and a third only when
- * the second's did, so the count is nineteen for a second and twenty at most
+ * trees, the rows and the constants hold (`identities`, `readIdentities`); and the server's major
+ * and version (`server`), asked with the first query. Seventeen queries however many tables there
+ * are, the columns, constraints, indexes and clones put with their tables here by `oid`: the
+ * fifteen of a snapshot before (as of 2026-12-10, a column's portable forms no longer read), the
+ * byte order's one and the identities' first, which is always sent (with no id held it asks about
+ * none). A second identities statement is made only when the first answer brought more ids to
+ * light, which a constant that holds an array or a composite of registered objects does, and a
+ * third only when the second's did, so the count is eighteen for a second and nineteen at most
  * (`MAX_IDENTITY_READS`); an id the last answer still leaves unnamed is a problem in `identities`,
- * never a guess. It writes
- * nothing, and it requires a read-only transaction that sees one moment ({@link readOnly}:
- * repeatable read): it asks the server first, in one query, and reads nothing from a session that
- * could change data or would read each query at a different moment. It pins
+ * never a guess. It writes nothing, and it requires a read-only transaction that sees one moment
+ * ({@link readOnly}: repeatable read): it asks the server first, in one query, and reads nothing
+ * from a session that could change data or would read each query at a different moment. It pins
  * `search_path` to `pg_catalog, pg_temp` for the transaction, so a type or a default outside
  * `pg_catalog` is written with its schema whatever the session had, and no temporary table of the
  * session stands in for a catalog; and each setting of `PRINT_SETTINGS` (time zone, date style and
@@ -286,8 +286,8 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * that wants them all names them (`readSchemasIn`).
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
  * @throws {Error} When the transaction can change data or reads each query at its own moment, or
- * there is none, or when a table's portable forms do not match its columns, its constraints or its
- * indexes, or a portable row has its extension or its type name alone: a bug.
+ * there is none, or when a table's portable forms do not match its constraints or its indexes: a
+ * bug.
  * @throws {unknown} What `pg` throws when a query fails.
  */
 export async function readSnapshotIn(
@@ -301,10 +301,16 @@ export async function readSnapshotIn(
   // session's own path can't put another current_setting in its place. The same statement reads
   // the server's version, whose major picks the table of nodes the stored trees are read with
   // (as of 2026-12-10)
-  const mode = await client.query<{ read_only: string; isolation: string; version: string }>(
+  const mode = await client.query<{
+    read_only: string;
+    isolation: string;
+    version: string;
+    version_text: string;
+  }>(
     `SELECT pg_catalog.current_setting('transaction_read_only') AS read_only,
             pg_catalog.current_setting('transaction_isolation') AS isolation,
-            pg_catalog.current_setting('server_version_num') AS version`
+            pg_catalog.current_setting('server_version_num') AS version,
+            pg_catalog.current_setting('server_version') AS version_text`
   );
   const asked = mode.rows[0];
   if (asked?.read_only !== 'on') {
@@ -352,14 +358,15 @@ export async function readSnapshotIn(
     OWN_SCHEMAS.prefix
   ]);
 
-  // 8. The portable forms of the columns, the constraints and the indexes, read under a path that
-  // names the extensions' schemas and put back to the pinned one
+  // 8. The portable forms of the constraints and the indexes, read under a path that names the
+  // extensions' schemas and put back to the pinned one
   const portable = await readPortableForms(client, given);
 
   // 9. The server's byte order, which the bytes of a constant depend on, and the table of nodes
   // of its major, which the stored trees are read with
   const byteOrder = await readByteOrder(client);
   const reader = treeReaderOf(majorOfVersionNumber(Number(asked.version)));
+  const server = { major: reader.major, version: asked.version_text.split(' ', 1).join('') };
 
   // 10. The columns, the constraints, the indexes and the clones grouped by their table's oid,
   // already in attnum order and in name order
@@ -408,7 +415,6 @@ export async function readSnapshotIn(
       clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
       clonedIndexes: clonedIndexesByTable.get(oid) ?? [],
       portable: {
-        columns: portableFormsOf(portable.columns, table, 'columns', contents.columns.length),
         constraints: portableFormsOf(
           portable.constraints,
           table,
@@ -437,7 +443,8 @@ export async function readSnapshotIn(
     schemas: schemasHad,
     references,
     byteOrder,
-    identities
+    identities,
+    server
   };
 }
 

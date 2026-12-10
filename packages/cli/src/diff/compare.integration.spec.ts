@@ -13,6 +13,7 @@ import type { ConstraintKind, Snapshot, SnapshotColumn } from '../snapshot/types
 import { onServer } from '../test/node-trees.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { wholeConstraint, wholeForeignKey, wholeIndex } from '../test/stacks.fixtures.ts';
+import { changesAcross } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 import type { Change } from './types.ts';
 
@@ -162,15 +163,13 @@ async function migrate(sql: Client, connection: DatabaseConnection, migration: s
 }
 
 // The diff by name of the snapshots of two databases, the first made with the SQL given, the
-// second with the other
+// second with the other; a comparison that gives a problem fails the test with it
 async function across(first: string, second: string) {
   const one = await freshDatabase();
   const two = await freshDatabase();
   await one.sql.query(first);
   await two.sql.query(second);
-  return diffSnapshots(await snapshotOf(one.connection), await snapshotOf(two.connection), {
-    sameDatabase: false
-  });
+  return changesAcross(await snapshotOf(one.connection), await snapshotOf(two.connection));
 }
 
 describePostgres(
@@ -2725,6 +2724,449 @@ describePostgres(
               generation: { kind: 'stored', expression: 'public.norm(name)', notNull: false }
             }
           ]);
+        });
+      });
+
+      // A column's type, default and generation expression, and a partition's bound, are the
+      // same in two databases when they name the same objects, whatever the ids, the column
+      // numbers and the schemas of the extensions are, and are not when a name stands for another
+      // object (as of 2026-12-10)
+      describe('what a column and a partition bound name, across two databases', () => {
+        // The SQL that makes a platform's database: the schema `app`, and the extensions the
+        // cases use in the schema given, as Supabase keeps them (in `extensions`, on the search
+        // path) or as a bare CREATE EXTENSION does (in `public`)
+        function platform(extensions: string): string {
+          const made =
+            extensions === 'public'
+              ? ''
+              : `CREATE SCHEMA ${extensions}; SET search_path = "$user", public, ${extensions};`;
+          return `CREATE SCHEMA app; ${made}
+          CREATE EXTENSION citext SCHEMA ${extensions};
+          CREATE EXTENSION "uuid-ossp" SCHEMA ${extensions};
+          CREATE EXTENSION pg_trgm SCHEMA ${extensions};`;
+        }
+
+        // The changes between a replay that keeps the extensions in `public` and a target that
+        // keeps them in `extensions`, each made with the SQL given after its platform; the same
+        // SQL where one is given
+        function acrossPlatforms(replay: string, target = replay) {
+          return across(`${platform('public')} ${replay}`, `${platform('extensions')} ${target}`);
+        }
+
+        const users = { namespace: 'public', name: 'users' };
+
+        // The column changes of a list of changes, each as its column's name and the fields
+        function columnChanges(changes: Change[]) {
+          return changes.flatMap((change) =>
+            change.type === 'column-changed'
+              ? [[change.column.name, Object.keys(change.fields)]]
+              : []
+          );
+        }
+
+        describe('are the same when they only sit in another schema', () => {
+          // Each case: what it checks, and the SQL made on both sides
+          const cases: [string, string][] = [
+            ['a citext column (P01)', 'CREATE TABLE users (id int, code citext)'],
+            ['a citext array column (P02)', 'CREATE TABLE users (id int, codes citext[])'],
+            [
+              'a domain over citext (P03)',
+              `CREATE DOMAIN public.email_d AS citext CHECK (VALUE <> '');
+              CREATE TABLE users (id int, email public.email_d)`
+            ],
+            [
+              'a default that calls an extension’s function (P04)',
+              'CREATE TABLE users (id uuid DEFAULT uuid_generate_v4())'
+            ],
+            [
+              'a generated column that calls an extension’s function (P05)',
+              `CREATE TABLE users (name text,
+                s real GENERATED ALWAYS AS (similarity(name, 'x')) STORED)`
+            ],
+            [
+              'a serial column, whose default names its sequence (P14)',
+              'CREATE TABLE users (id serial)'
+            ],
+            [
+              'a default that is a constant of a person’s enum (P15)',
+              `CREATE TYPE public.status AS ENUM ('active', 'gone');
+              CREATE TABLE users (s public.status DEFAULT 'active')`
+            ],
+            [
+              'a default that is a constant of a composite and of a range type (P18)',
+              `CREATE TYPE public.pair AS (a int, b text);
+              CREATE TYPE public.span AS RANGE (subtype = int4);
+              CREATE TABLE users (p public.pair DEFAULT '(1,x)'::public.pair,
+                s public.span DEFAULT '[1,5)'::public.span)`
+            ],
+            [
+              'a default and a cast that name an extension’s type (X11)',
+              "CREATE TABLE users (code citext DEFAULT ''::citext, name text DEFAULT 'x'::citext)"
+            ],
+            [
+              'a person’s function of an extension function’s name in another schema (X14)',
+              `CREATE FUNCTION app.uuid_generate_v4() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
+              CREATE TABLE users (id uuid DEFAULT uuid_generate_v4())`
+            ],
+            [
+              'a partitioned table of citext bounds (X30)',
+              `CREATE TABLE users (code citext, d int) PARTITION BY LIST (code);
+              CREATE TABLE users_a PARTITION OF users FOR VALUES IN ('a')`
+            ]
+          ];
+
+          test.each(cases)('%s', async (_name, sql) => {
+            expect(await acrossPlatforms(sql)).toEqual([]);
+          });
+
+          test('whatever column numbers a column dropped on one side leaves the others (P16)', async () => {
+            const base = `a int, code citext, id uuid DEFAULT uuid_generate_v4(),
+              g int GENERATED ALWAYS AS (a * 2) STORED`;
+            const changes = await acrossPlatforms(
+              `CREATE TABLE users (${base})`,
+              `CREATE TABLE users (junk int, ${base}); ALTER TABLE users DROP COLUMN junk`
+            );
+
+            expect(changes).toEqual([]);
+          });
+        });
+
+        describe('differ when a name stands for another object', () => {
+          test('a person’s enum in `public` against one in `app` (D02, a type of the same name)', async () => {
+            const changes = await across(
+              `CREATE SCHEMA app; CREATE TYPE public.status AS ENUM ('a');
+              CREATE TABLE users (s public.status)`,
+              `CREATE SCHEMA app; CREATE TYPE app.status AS ENUM ('a');
+              CREATE TABLE users (s app.status)`
+            );
+
+            expect(columnChanges(changes)).toEqual([['s', ['type']]]);
+          });
+
+          test('citext against text (D04)', async () => {
+            const changes = await acrossPlatforms(
+              'CREATE TABLE users (code citext)',
+              'CREATE TABLE users (code text)'
+            );
+
+            expect(changes).toEqual([
+              {
+                type: 'column-changed',
+                table: users,
+                column: { name: 'code' },
+                fields: { type: { before: 'public.citext', after: 'text' } },
+                notNull: false
+              }
+            ]);
+          });
+
+          test('another modifier of the type', async () => {
+            const changes = await across(
+              'CREATE TABLE users (name varchar(20))',
+              'CREATE TABLE users (name varchar(30))'
+            );
+
+            expect(changes).toEqual([
+              {
+                type: 'column-changed',
+                table: users,
+                column: { name: 'name' },
+                fields: {
+                  type: { before: 'character varying(20)', after: 'character varying(30)' }
+                },
+                notNull: false
+              }
+            ]);
+          });
+
+          test('a person’s collation of the column in `public` against one in `app` (X41)', async () => {
+            const made = (schema: string) => `CREATE SCHEMA app;
+              CREATE COLLATION ${schema}.c2 FROM "C";
+              CREATE TABLE users (name text COLLATE ${schema}.c2)`;
+
+            const changes = await across(made('public'), made('app'));
+
+            expect(columnChanges(changes)).toEqual([['name', ['collation']]]);
+          });
+
+          test('a default of one text against another (D05)', async () => {
+            const changes = await across(
+              "CREATE TABLE users (v text DEFAULT 'a')",
+              "CREATE TABLE users (v text DEFAULT 'b')"
+            );
+
+            expect(changes).toEqual([
+              {
+                type: 'column-changed',
+                table: users,
+                column: { name: 'v' },
+                fields: { default: { before: "'a'::text", after: "'b'::text" } }
+              }
+            ]);
+          });
+
+          test('a generation expression of one factor against another', async () => {
+            const made = (factor: number) =>
+              `CREATE TABLE users (a int, b int GENERATED ALWAYS AS (a * ${factor}) STORED)`;
+
+            const changes = await across(made(2), made(3));
+
+            expect(columnChanges(changes)).toEqual([['b', ['generated']]]);
+          });
+
+          test('a default that calls one sequence against another (D10)', async () => {
+            const made = (sequence: string) => `CREATE SEQUENCE a_seq; CREATE SEQUENCE b_seq;
+              CREATE TABLE users (id bigint DEFAULT nextval('${sequence}'))`;
+
+            const changes = await across(made('a_seq'), made('b_seq'));
+
+            expect(changes).toEqual([
+              {
+                type: 'column-changed',
+                table: users,
+                column: { name: 'id' },
+                fields: {
+                  default: {
+                    before: "nextval('public.a_seq'::regclass)",
+                    after: "nextval('public.b_seq'::regclass)"
+                  }
+                }
+              }
+            ]);
+          });
+
+          test('a default that calls a sequence in `public` against one in `app` (X20)', async () => {
+            const made = (schema: string) => `CREATE SCHEMA app;
+              CREATE SEQUENCE public.s; CREATE SEQUENCE app.s;
+              CREATE TABLE users (id bigint DEFAULT nextval('${schema}.s'))`;
+
+            const changes = await across(made('public'), made('app'));
+
+            expect(columnChanges(changes)).toEqual([['id', ['default']]]);
+          });
+
+          test('a serial column whose sequence a renamed table left by its old name', async () => {
+            const changes = await across(
+              'CREATE TABLE users (id serial)',
+              'CREATE TABLE old_users (id serial); ALTER TABLE old_users RENAME TO users'
+            );
+
+            expect(changes).toEqual([
+              {
+                type: 'column-changed',
+                table: users,
+                column: { name: 'id' },
+                fields: {
+                  default: {
+                    before: "nextval('public.users_id_seq'::regclass)",
+                    after: "nextval('public.old_users_id_seq'::regclass)"
+                  }
+                }
+              }
+            ]);
+          });
+
+          test('a person’s function of an extension function’s name that a default calls (printed alike)', async () => {
+            const changes = await acrossPlatforms(
+              'CREATE TABLE users (id uuid DEFAULT uuid_generate_v4())',
+              `CREATE FUNCTION public.uuid_generate_v4() RETURNS uuid LANGUAGE sql
+                AS 'SELECT NULL::uuid';
+              CREATE TABLE users (id uuid DEFAULT uuid_generate_v4())`
+            );
+
+            expect(changes).toEqual([
+              {
+                type: 'column-changed',
+                table: users,
+                column: { name: 'id' },
+                fields: {
+                  default: {
+                    before: 'public.uuid_generate_v4()',
+                    after: 'public.uuid_generate_v4()'
+                  }
+                }
+              }
+            ]);
+          });
+
+          test('a person’s function that shadows an extension’s in a generation expression (D08)', async () => {
+            const table = `CREATE TABLE users (name text,
+              s real GENERATED ALWAYS AS (similarity(name, 'x')) STORED)`;
+
+            const changes = await acrossPlatforms(
+              table,
+              `CREATE FUNCTION public.similarity(text, text) RETURNS real LANGUAGE sql IMMUTABLE
+                AS 'SELECT 0.5::real';
+              ${table}`
+            );
+
+            expect(columnChanges(changes)).toEqual([['s', ['generated']]]);
+          });
+        });
+
+        describe('a column whose type differs', () => {
+          test('lists its type alone when its default is printed alike, though the constant is of another type', async () => {
+            const made = (type: string) => `CREATE TABLE users (guests ${type} DEFAULT 0)`;
+
+            const changes = await across(made('smallint'), made('integer'));
+
+            expect(columnChanges(changes)).toEqual([['guests', ['type']]]);
+          });
+
+          test('lists its default too when it is printed otherwise', async () => {
+            const made = (type: string, value: number) =>
+              `CREATE TABLE users (guests ${type} DEFAULT ${value})`;
+
+            const changes = await across(made('smallint', 0), made('integer', 1));
+
+            expect(columnChanges(changes)).toEqual([['guests', ['type', 'default']]]);
+          });
+
+          test('is the type’s drift and no refusal when its default holds a constant the CLI cannot read', async () => {
+            // A constant of the type `aclitem`, which Bfloo refuses to read: it is not read, as the
+            // type's drift already blocks
+            const changes = await across(
+              "CREATE TABLE users (acl aclitem DEFAULT 'postgres=r/postgres'::aclitem)",
+              "CREATE TABLE users (acl text DEFAULT 'postgres=r/postgres')"
+            );
+
+            expect(columnChanges(changes)).toEqual([['acl', ['type', 'default', 'collation']]]);
+          });
+        });
+
+        describe('a domain', () => {
+          // A table of one column of the domain given
+          const made = (domain: string) => `${domain}; CREATE TABLE users (v d)`;
+
+          test('is the same in both databases', async () => {
+            const sql = made('CREATE DOMAIN d AS integer');
+
+            expect(await across(sql, sql)).toEqual([]);
+          });
+
+          test('over integer differs from the same name over bigint', async () => {
+            const changes = await across(
+              made('CREATE DOMAIN d AS integer'),
+              made('CREATE DOMAIN d AS bigint')
+            );
+
+            expect(columnChanges(changes)).toEqual([['v', ['type']]]);
+          });
+
+          test('over varchar(5) differs from the same name over varchar(6)', async () => {
+            const changes = await across(
+              made('CREATE DOMAIN d AS varchar(5)'),
+              made('CREATE DOMAIN d AS varchar(6)')
+            );
+
+            expect(columnChanges(changes)).toEqual([['v', ['type']]]);
+          });
+
+          test('differs from an enum type of the same name', async () => {
+            const changes = await across(
+              made('CREATE DOMAIN d AS integer'),
+              made("CREATE TYPE d AS ENUM ('a')")
+            );
+
+            expect(columnChanges(changes)).toEqual([['v', ['type']]]);
+          });
+
+          test('over citext is the same when the extension sits in another schema', async () => {
+            const changes = await acrossPlatforms(made('CREATE DOMAIN d AS citext'));
+
+            expect(changes).toEqual([]);
+          });
+        });
+
+        describe('the bound of a partition', () => {
+          const P = { namespace: 'public', name: 'p' };
+          const P1 = { namespace: 'public', name: 'p1' };
+
+          // The SQL of a parent partitioned as given, with one partition `p1` of the bound given
+          const partitioned = (key: string, columns: string, bound: string) =>
+            `CREATE TABLE p (${columns}) PARTITION BY ${key};
+            CREATE TABLE p1 PARTITION OF p ${bound}`;
+
+          // The change of the bounds of `p1`
+          const boundsChanged = (before: string, after: string): Change => ({
+            type: 'partition-bound-changed',
+            table: P1,
+            parent: P,
+            bound: { before, after }
+          });
+
+          // Each kind of bound: its parent's key and column, and two bounds that differ, written
+          // as PostgreSQL prints them
+          const kinds: [string, string, string, [string, string]][] = [
+            [
+              'a date range',
+              'RANGE (d)',
+              'd date',
+              [
+                "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')",
+                "FOR VALUES FROM ('2026-01-01') TO ('2026-03-01')"
+              ]
+            ],
+            [
+              'a list of text',
+              'LIST (t)',
+              't text',
+              ["FOR VALUES IN ('a', 'b')", "FOR VALUES IN ('a', 'c')"]
+            ],
+            [
+              'a hash',
+              'HASH (id)',
+              'id int',
+              [
+                'FOR VALUES WITH (modulus 4, remainder 0)',
+                'FOR VALUES WITH (modulus 4, remainder 1)'
+              ]
+            ]
+          ];
+
+          describe.each(kinds)('%s', (_name, key, columns, [first, second]) => {
+            test('is the same in both databases', async () => {
+              const sql = partitioned(key, columns, first);
+
+              expect(await across(sql, sql)).toEqual([]);
+            });
+
+            test('differs when the bounds do', async () => {
+              const changes = await across(
+                partitioned(key, columns, first),
+                partitioned(key, columns, second)
+              );
+
+              expect(changes).toEqual([boundsChanged(first, second)]);
+            });
+          });
+
+          // A bound of enum labels holds the label's id, which is another number in each database
+          describe('a list of an enum’s labels', () => {
+            const made = (label: string) =>
+              `CREATE TYPE kind AS ENUM ('a', 'b');
+              ${partitioned('LIST (k)', 'k kind', `FOR VALUES IN ('${label}')`)}`;
+
+            test('is the same in both databases', async () => {
+              expect(await across(made('a'), made('a'))).toEqual([]);
+            });
+
+            test('differs when the label does', async () => {
+              expect(await across(made('a'), made('b'))).toEqual([
+                boundsChanged("FOR VALUES IN ('a')", "FOR VALUES IN ('b')")
+              ]);
+            });
+
+            test('differs when the enum is a person’s in another schema, a label of the same text', async () => {
+              const changes = await across(
+                `CREATE SCHEMA app; ${made('a')}`,
+                `CREATE SCHEMA app; CREATE TYPE app.kind AS ENUM ('a', 'b');
+                ${partitioned('LIST (k)', 'k app.kind', "FOR VALUES IN ('a')")}`
+              );
+
+              expect(changes.map((change) => change.type)).toContain('partition-bound-changed');
+            });
+          });
         });
       });
 
