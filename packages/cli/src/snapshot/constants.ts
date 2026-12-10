@@ -177,8 +177,8 @@ export const SNAPSHOT_NOT_CHECKED: readonly SnapshotScopeItem[] = [
  * then `pg_temp`, last. `format_type` and `pg_get_expr` qualify a name by the session's path, so
  * the role's or the server's would change what is read; and PostgreSQL searches the session's
  * temporary schema first unless the path names it, so a temporary table called `pg_class` would
- * stand in for the catalog. `readSnapshotIn` sets it, and puts it back after the portable forms
- * are read under another path (`readPortableColumns`).
+ * stand in for the catalog. `readSnapshotIn` sets it, and `readPortableForms` puts it back after
+ * reading the portable forms under another path.
  */
 export const PINNED_SEARCH_PATH = 'pg_catalog, pg_temp';
 

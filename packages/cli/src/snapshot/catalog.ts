@@ -507,6 +507,14 @@ export interface ConstraintRow {
 // where every constraint is enforced. One query text so serves every supported major
 const ENFORCED = `COALESCE((to_jsonb(k) ->> 'conenforced')::boolean, true)`;
 
+// The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
+// `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
+// (`conparentid`). `CONSTRAINTS` and `PORTABLE_CONSTRAINTS` both take it whole, so they cannot
+// select different constraints
+const READ_CONSTRAINTS = `WHERE ${COVERED}
+  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
+  AND k.conparentid = 0`;
+
 /**
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
  * NOT NULL is not kept in `pg_constraint` by PostgreSQL 15 to 17; 18 keeps it there, and the query
@@ -537,9 +545,7 @@ JOIN pg_class c ON c.oid = k.conrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
 LEFT JOIN pg_class fc ON fc.oid = k.confrelid
 LEFT JOIN pg_namespace fn ON fn.oid = fc.relnamespace
-WHERE ${COVERED}
-  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-  AND k.conparentid = 0
+${READ_CONSTRAINTS}
 ORDER BY k.conrelid, k.conname COLLATE "C"`;
 
 /** One constraint as {@link PORTABLE_CONSTRAINTS} answers. */
@@ -555,7 +561,8 @@ export interface PortableConstraintRow {
 }
 
 /**
- * Every constraint {@link CONSTRAINTS} reads, the same rows in the same order, with its forms for
+ * Every constraint {@link CONSTRAINTS} reads, the same rows in the same order (both are selected
+ * by one fragment), with its forms for
  * a comparison across two databases (as of 2026-12-10): its definition printed under the portable
  * path, which the caller sets first ({@link PORTABLE_PATH}), so an extension's objects and the
  * objects of the schemas compared come without their schema, and what it depends on. As for
@@ -599,9 +606,7 @@ LEFT JOIN LATERAL (${usesOf(`SELECT dr.refclassid, dr.refobjid, dr.refobjsubid F
     SELECT 'pg_operator'::regclass::oid, xo.op, 0 FROM unnest(k.conexclop) AS xo(op)
   ) AS dr(refclassid, refobjid, refobjsubid)
   WHERE NOT (dr.refclassid = 'pg_class'::regclass AND dr.refobjid = k.conrelid)`)}) u ON true
-WHERE ${COVERED}
-  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-  AND k.conparentid = 0
+${READ_CONSTRAINTS}
 ORDER BY k.conrelid, k.conname COLLATE "C"`;
 
 /** One index as {@link INDEXES} answers. */
