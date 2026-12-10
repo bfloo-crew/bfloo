@@ -18,7 +18,7 @@ import {
   indexOf,
   recordOf
 } from './review.fixtures.ts';
-import type { RecordReference, RecordRun } from './types.ts';
+import type { FindingRows, RecordReference, RecordRun } from './types.ts';
 
 // A reference of a record: a foreign key of `public.profiles` onto `auth.users (id)`, as a gate's
 // record holds it (`added` null)
@@ -27,6 +27,18 @@ const REFERENCE: RecordReference = {
   from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
   kind: 'foreign_key',
   added: null
+};
+
+// What a gate counted for a finding that has NULLs, with every field of `rows` set to a value (the
+// `values` of a count that groups rows is null in this version)
+const COUNTED: FindingRows = {
+  counted: 'null',
+  count: 12,
+  tableRows: 48_310,
+  values: null,
+  nameInTarget: 'public.orders.shipped',
+  query: 'SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;',
+  notCounted: null
 };
 
 // Every key a review record with every kind of change and finding holds, once each, sorted, as
@@ -260,7 +272,8 @@ function documents(): { review: unknown; gate: unknown } {
             entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ],
-        targetLeftOut: leftOut
+        targetLeftOut: leftOut,
+        rows: new Map([[findings.indexOf(FINDINGS['not-null-added']), COUNTED]])
       })
     )
   };
@@ -667,10 +680,76 @@ describe('recordJson', () => {
     const { review, gate } = documents();
 
     expect(keysOf(review)).toEqual(KEYS);
-    // A gate's record has `deployed` where a review's has `base`
+    // A gate's record has `deployed` where a review's has `base`, and the counts of its findings
     expect(keysOf(gate)).toEqual(
-      [...KEYS.filter((key) => key !== 'base'), 'deployed', 'drift', 'environment'].sort()
+      [
+        ...KEYS.filter((key) => key !== 'base'),
+        'count',
+        'counted',
+        'deployed',
+        'drift',
+        'environment',
+        'name_in_target',
+        'not_counted',
+        'query',
+        'rows',
+        'table_rows',
+        'values'
+      ].sort()
     );
+  });
+
+  test('writes what a gate counted of a finding as `rows`, every key in snake_case', () => {
+    const record = gateRecordWith({
+      findings: [FINDINGS['not-null-added'], FINDINGS['table-renamed']],
+      rows: new Map([[0, COUNTED]])
+    });
+
+    const document = recordJson(record);
+
+    expect(document).toHaveProperty('findings.0.rows', {
+      counted: 'null',
+      count: 12,
+      table_rows: 48_310,
+      values: null,
+      name_in_target: 'public.orders.shipped',
+      query: 'SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;',
+      not_counted: null
+    });
+    expect(document).toHaveProperty('findings.1.rows', null);
+  });
+
+  test('writes the reason a count was not made as `not_counted`, with no number', () => {
+    const notCounted: FindingRows = {
+      counted: 'all',
+      count: null,
+      tableRows: null,
+      values: null,
+      nameInTarget: null,
+      query: null,
+      notCounted: 'no_read_right'
+    };
+
+    const record = gateRecordWith({
+      findings: [FINDINGS['not-null-added']],
+      rows: new Map([[0, notCounted]])
+    });
+
+    expect(recordJson(record)).toHaveProperty('findings.0.rows', {
+      counted: 'all',
+      count: null,
+      table_rows: null,
+      values: null,
+      name_in_target: null,
+      query: null,
+      not_counted: 'no_read_right'
+    });
+  });
+
+  test('writes no `rows` on a finding of a review record', () => {
+    const record = recordOf({ findings: [FINDINGS['not-null-added']] });
+
+    expect(recordJson(record)).not.toHaveProperty('findings.0.rows');
   });
 
   test('leaves every value as the record has it: the names of a table, a column, a type', () => {

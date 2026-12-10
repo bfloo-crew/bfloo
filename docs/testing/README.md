@@ -379,7 +379,9 @@ pooler must keep on one server connection (as of 2026-11-28). Three spec files i
 run it through PgBouncer, in the container lane, so they need Docker and, in CI, run:
 `pipeline/pooler-lock.docker.spec.ts` (`takeLock` through the pooler),
 `commands/review/pooler.docker.spec.ts` (`bfloo review` on a pooled address) and
-`test/pooler.docker.spec.ts` (the helper itself).
+`test/pooler.docker.spec.ts` (the helper itself). A fourth runs the gate's count of rows and the
+connection that watches it through the pooler, which must never cancel another client's work on
+the same server connection: `rows/count-pooler.docker.spec.ts` (as of 2026-12-10).
 
 - **What they hold:** through PgBouncer in transaction mode, a second take is told the lock is
   taken, through the pooler or straight; a holder killed (a process of its own, with SIGKILL) or

@@ -2,16 +2,26 @@
 // `bfloo review` and `bfloo gate`: the two sentences, told from the snapshot's two lists
 // (`snapshot/constants.ts`), the sentence that says which PostgreSQL the replay ran on and where
 // its major came from, the warning of a repository with git submodules, the note of a config key a
-// gate did not follow and the words of the schemas a run compared and did not and the headings of
-// the references not checked. The terminal's footer (`report/footer.ts`) takes them from here (as
-// of 2026-11-23); the pull request comment words them in its own parts (`comment-checked.ts`,
-// `comment-run.ts`, as of 2026-11-30)
+// gate did not follow, the note of a gate that read no rows and the words of the schemas a run
+// compared and did not and the headings of the references not checked. The terminal's footer
+// (`report/footer.ts`) takes them from here (as of 2026-11-23); the pull request comment words them
+// in its own parts (`comment-checked.ts`, `comment-run.ts`, as of 2026-11-30)
 
-import { asName, asPath, asTyped, asVariable, joinedWords, say, type Words } from '@bfloo/words';
+import {
+  asCommand,
+  asName,
+  asPath,
+  asTyped,
+  asVariable,
+  joinedWords,
+  say,
+  type Words
+} from '@bfloo/words';
 
 import { CONFIG_FILE } from '../project/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotScopeItem } from '../snapshot/types.ts';
+import { NO_ROWS_FLAG } from './constants.ts';
 
 // A list of the words of a snapshot's kinds of things, as a sentence lists them
 function wordsOf(items: readonly SnapshotScopeItem[]): Words {
@@ -128,6 +138,16 @@ export interface GateMajorNote {
 export function gateMajorNoteWords(note: GateMajorNote): Words {
   const { configured, running, database, environment } = note;
   return say`${asPath(CONFIG_FILE)} says PostgreSQL ${String(configured)} for ${asName(database)}; ${asName(environment)} runs ${String(running)}, which the gate replayed on.`;
+}
+
+/**
+ * What a gate says when `--no-rows` kept it from counting the rows of its target (as of
+ * 2026-12-10): which option did it, as a command.
+ *
+ * @returns The words, with no stop and no mark: `Rows not read: --no-rows`.
+ */
+export function rowsNotReadWords(): Words {
+  return say`Rows not read: ${asCommand(NO_ROWS_FLAG)}`;
 }
 
 /**

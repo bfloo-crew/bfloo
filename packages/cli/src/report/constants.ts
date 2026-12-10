@@ -74,6 +74,12 @@ export const SHOWN_FINDINGS = 20;
 export const ACCEPT_DANGER_FLAG = '--accept-danger';
 
 /**
+ * The option of `bfloo gate` that stops it counting the rows of the target (as of 2026-12-10):
+ * the footer's note of a run that read none names it as a command.
+ */
+export const NO_ROWS_FLAG = '--no-rows';
+
+/**
  * The narrowest a rule is drawn above and below the entries to paste (as of 2026-11-24): a rule is
  * as wide as the widest line of the block, and never narrower than this, so a short entry still
  * has a rule that reads as one.

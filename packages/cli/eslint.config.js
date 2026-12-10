@@ -35,6 +35,7 @@ export default [
         'findings',
         'acceptance',
         'review',
+        'rows',
         'report',
         'pipeline',
         'output',
@@ -121,6 +122,12 @@ export default [
       // row, nor `manual/folder.ts`): a record's links follow the record's own version (as of
       // 2026-12-07); `manual` for `manualPage`, which makes each of them
       review: ['diff', 'findings', 'snapshot', 'manual'],
+      // The rows of the target that a finding names, counted (as of 2026-12-10): the questions the
+      // findings and the diff's changes give, under the target's names, and the SQL that asks them;
+      // `review` for the writing of names (`quoteIdent`, `qualified`) and the record's `rows`;
+      // `snapshot` for the deployed commit's tables, which the walk back to the target's names is
+      // checked against
+      rows: ['findings', 'diff', 'snapshot', 'review'],
       // Where the manual's pages are and the address of each at a version (`manualPage`), imported
       // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
       manual: ['version'],
@@ -198,10 +205,20 @@ export default [
       '@bfloo/terminal': ['main.ts', 'output', 'commands', 'report', 'pipeline', 'replay'],
       // The workspace's own: connecting to a database, the settings of one, and what PostgreSQL
       // defines (TLS modes, schemes, the default port)
-      '@bfloo/database': ['commands', 'config', 'pipeline', 'replay', 'snapshot', 'variables'],
+      '@bfloo/database': [
+        'commands',
+        'config',
+        'pipeline',
+        'replay',
+        'rows',
+        'snapshot',
+        'variables'
+      ],
       // The workspace's own: an error's code, and the system's codes for a file in words
       '@bfloo/error-code': ['lib/git.ts', 'main.ts', 'pipeline', 'program', 'project', 'variables'],
-      // The workspace's own: a sentence whose paths, variables, commands and keys are marked
+      // The workspace's own: a sentence whose paths, variables, commands and keys are marked;
+      // `rows` for the words of a count that could not be made, which the text shows beside the
+      // finding (as of 2026-12-10)
       '@bfloo/words': [
         'acceptance',
         'commands',
@@ -213,6 +230,7 @@ export default [
         'project',
         'replay',
         'report',
+        'rows',
         'snapshot',
         'variables'
       ],

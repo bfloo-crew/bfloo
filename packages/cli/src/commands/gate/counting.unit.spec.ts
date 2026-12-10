@@ -1,0 +1,259 @@
+// `countFindings`, the gate's counting step, against a count the spec controls: nothing asked and
+// nothing connected for `--no-rows` and for findings no count settles, every question `drift` and
+// nothing connected for a target that has drifted, and otherwise the count run with what the run
+// has, shown as one line of the checklist that ends as done, or as failed when it gave no number
+
+import { describe, expect, test } from 'bun:test';
+
+import type { Settings } from '@bfloo/database/connection/settings';
+import { plain } from '@bfloo/words';
+
+import type { Change } from '../../diff/types.ts';
+import { findingsOf } from '../../findings/rules.ts';
+import { at, column } from '../../review/review.fixtures.ts';
+import { columnOf, snapshotOf, tableOf } from '../../review/sql.fixtures.ts';
+import type { FindingRows } from '../../review/types.ts';
+import type { countRows } from '../../rows/count.ts';
+import { notCountedRows } from '../../rows/finding-rows.ts';
+import { recordedProgress } from '../../test/progress.fixtures.ts';
+import { countFindings, type CountingInput } from './counting.ts';
+
+// How the target is reached: nothing connects in these specs, which count with a count of their own
+const SETTINGS: Settings = {
+  host: 'db.example.com',
+  port: 5432,
+  database: 'app',
+  user: 'bfloo_gate',
+  password: 'secret',
+  tls: { mode: 'disable', chosen: false },
+  channelBinding: 'prefer',
+  ignored: [],
+  limits: { connect: 1000, query: 1000 }
+};
+
+// The database the deployed commit's migrations make: `orders` with the column the change names
+const DEPLOYED = snapshotOf([tableOf(1, 'orders', [columnOf('shipped_at')])]);
+
+// Changes that make one finding a count settles: a column kept that gets NOT NULL
+const NOT_NULL: Change[] = [
+  {
+    type: 'column-changed',
+    table: at('orders'),
+    column: { name: 'shipped_at' },
+    fields: { notNull: { before: false, after: true } }
+  }
+];
+
+// Changes that make a finding no count settles: a column dropped
+const DROPPED: Change[] = [{ type: 'column-removed', table: at('orders'), column: column('note') }];
+
+// What a count that gave one number says, and what one that gave none says
+const COUNTED: FindingRows = {
+  counted: 'null',
+  count: 3,
+  tableRows: 10,
+  values: null,
+  nameInTarget: null,
+  query: 'SELECT * FROM public.orders WHERE shipped_at IS NOT DISTINCT FROM NULL LIMIT 100;',
+  notCounted: null
+};
+
+// A count the spec controls, and what it was given
+function counting(answer: Awaited<ReturnType<typeof countRows>>) {
+  const given: Parameters<typeof countRows>[0][] = [];
+  const count: typeof countRows = async (input) => {
+    given.push(input);
+    return answer;
+  };
+  return { count, given };
+}
+
+// What the step is given for changes, with the parts a spec changes
+function inputFor(changes: Change[], parts: Partial<CountingInput> = {}): CountingInput {
+  return {
+    shown: undefined,
+    environment: 'production',
+    settings: SETTINGS,
+    findings: findingsOf(changes),
+    changes,
+    deployed: DEPLOYED,
+    drifted: false,
+    noRows: false,
+    limitSeconds: 60,
+    ...parts
+  };
+}
+
+describe('countFindings', () => {
+  test('counts nothing and connects to nothing with --no-rows', async () => {
+    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+
+    const counted = await countFindings(inputFor(NOT_NULL, { noRows: true, count }));
+
+    expect(counted).toEqual({ rows: new Map(), problems: new Map() });
+    expect(given).toEqual([]);
+  });
+
+  test('counts nothing, shows no line and connects to nothing when no finding is one a count settles', async () => {
+    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const progress = recordedProgress();
+
+    const counted = await countFindings(
+      inputFor(DROPPED, { count, shown: progress.start({ checklist: true }) })
+    );
+
+    expect(counted).toEqual({ rows: new Map(), problems: new Map() });
+    expect(given).toEqual([]);
+    expect(progress.events).toEqual(['start checklist']);
+  });
+
+  test('says drift for every question, and connects to nothing, when the target has drifted', async () => {
+    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const progress = recordedProgress();
+
+    const counted = await countFindings(
+      inputFor(NOT_NULL, { drifted: true, count, shown: progress.start({ checklist: true }) })
+    );
+
+    expect(counted.rows).toEqual(
+      new Map([
+        [
+          0,
+          notCountedRows(
+            {
+              finding: 0,
+              table: at('orders'),
+              column: 'shipped_at',
+              counted: 'null',
+              nameInTarget: null
+            },
+            'drift'
+          )
+        ]
+      ])
+    );
+    expect(counted.problems.size).toBe(0);
+    expect(given).toEqual([]);
+    expect(progress.events).toEqual(['start checklist']);
+  });
+
+  test('counts what the findings ask, on the target’s settings and inside the time limit given', async () => {
+    const answer = { rows: new Map([[0, COUNTED]]), problems: new Map() };
+    const { count, given } = counting(answer);
+
+    const counted = await countFindings(inputFor(NOT_NULL, { count, limitSeconds: 90 }));
+
+    expect(counted).toBe(answer);
+    expect(given).toEqual([
+      {
+        settings: SETTINGS,
+        limitSeconds: 90,
+        questions: [
+          {
+            finding: 0,
+            table: at('orders'),
+            column: 'shipped_at',
+            counted: 'null',
+            nameInTarget: null
+          }
+        ]
+      }
+    ]);
+  });
+
+  test('shows the count as one line of the checklist, done when a number was counted', async () => {
+    const { count } = counting({ rows: new Map([[0, COUNTED]]), problems: new Map() });
+    const progress = recordedProgress();
+
+    await countFindings(inputFor(NOT_NULL, { count, shown: progress.start({ checklist: true }) }));
+
+    expect(progress.events).toEqual([
+      'start checklist',
+      'task Counting rows in production…',
+      'succeed Counted rows in production'
+    ]);
+  });
+
+  test('names the environment on the line, as the config does', async () => {
+    const { count } = counting({ rows: new Map([[0, COUNTED]]), problems: new Map() });
+    const progress = recordedProgress();
+
+    await countFindings(
+      inputFor(NOT_NULL, {
+        count,
+        environment: 'eu-west',
+        shown: progress.start({ checklist: true })
+      })
+    );
+
+    expect(progress.events).toContain('task Counting rows in eu-west…');
+  });
+
+  test('ends the line as done when some counts were made and others were not', async () => {
+    const question = {
+      finding: 0,
+      table: at('orders'),
+      column: 'shipped_at',
+      counted: 'null' as const,
+      nameInTarget: null
+    };
+    const { count } = counting({
+      rows: new Map([
+        [0, COUNTED],
+        [1, notCountedRows(question, 'locked')]
+      ]),
+      problems: new Map()
+    });
+    const progress = recordedProgress();
+
+    await countFindings(inputFor(NOT_NULL, { count, shown: progress.start({ checklist: true }) }));
+
+    expect(progress.events.at(-1)).toBe('succeed Counted rows in production');
+  });
+
+  test('ends the line as failed when the count gave no number at all', async () => {
+    const question = {
+      finding: 0,
+      table: at('orders'),
+      column: 'shipped_at',
+      counted: 'null' as const,
+      nameInTarget: null
+    };
+    const { count } = counting({
+      rows: new Map([[0, notCountedRows(question, 'no_watch')]]),
+      problems: new Map()
+    });
+    const progress = recordedProgress();
+
+    await countFindings(inputFor(NOT_NULL, { count, shown: progress.start({ checklist: true }) }));
+
+    expect(progress.events).toEqual([
+      'start checklist',
+      'task Counting rows in production…',
+      'fail Could not count rows in production'
+    ]);
+  });
+
+  test('gives the words of the counts that failed, for the text', async () => {
+    const answer = {
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map([[3, ['permission denied for table orders']]])
+    };
+    const { count } = counting(answer);
+
+    const counted = await countFindings(inputFor(NOT_NULL, { count }));
+
+    expect([...counted.problems].map(([finding, words]) => [finding, plain(words)])).toEqual([
+      [3, 'permission denied for table orders']
+    ]);
+  });
+
+  test('counts without a checklist, as a run with --json has none', async () => {
+    const { count, given } = counting({ rows: new Map([[0, COUNTED]]), problems: new Map() });
+
+    const counted = await countFindings(inputFor(NOT_NULL, { count, shown: undefined }));
+
+    expect(given).toHaveLength(1);
+    expect(counted.rows.get(0)).toEqual(COUNTED);
+  });
+});

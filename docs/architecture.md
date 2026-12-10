@@ -52,6 +52,10 @@ src/
 │                    (changes, findings, outcome), the gate's record (drift, what was accepted,
 │                    blocked or passed), the sentence and the link each finding carries in it; it
 │                    draws nothing, and imports no `output`, `report` or `@bfloo/terminal`
+├── rows/            the rows of the target a gate's findings name, counted (as of
+│                    2026-12-10): the questions under the target's names, what the role may
+│                    read asked first, one scan per table, the smallest first, in a read that
+│                    gives way
 ├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
@@ -307,7 +311,8 @@ this list: a change that adds, moves or removes a file updates it.
   (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
-  top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
+  top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--no-rows`,
+  `--rows-time-limit`, `--record`),
   `environment.ts` (pure, as of 2026-11-23: `gateEnvironmentOf`
   makes the small environment the team's commands start from and says which names it gave and
   which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
@@ -315,10 +320,17 @@ this list: a change that adds, moves or removes a file updates it.
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, the server checked first (`checkTarget`, which gives its major, the one the replay
   runs on; as of 2026-11-25) and its structure read through
-  `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
-  steps the gate adds to the checklist: the target checked, the target read), `report.ts` (the
+  `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the three
+  steps the gate adds to the checklist: the target checked, the target read, its rows counted),
+  `counting.ts` (the step that counts the rows the findings name, as of 2026-12-10: none with
+  `--no-rows` or when no finding is one a count settles, every question `drift` without connecting
+  when the target has drifted, else `rows`' `countRows` as a line of the checklist),
+  `rows-block.ts` (the block of the text under the findings, `Rows in <environment>`: a line for
+  each finding counted, its mark, its name and what was found, or why nothing was counted; the
+  gate's own, as a review reads no row), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
-  lines, the counts, the drift as a tree, the findings, the next step and the footer; the drift's
+  lines, the counts, the drift as a tree, the findings, the block of rows counted (`rows-block.ts`),
+  the next step and the footer; the drift's
   words are `report`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
@@ -327,7 +339,9 @@ this list: a change that adds, moves or removes a file updates it.
   commit given in `--deployed` itself, the target read, the drift compared by name, the findings
   of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
   `judge.ts`, which take their start commit without knowing which command named it), the record,
-  whose `deployed` takes the place of the review record's `base`; a `version` the config
+  whose `deployed` takes the place of the review record's `base`, each finding with its `rows`
+  from the count of the rows the findings name (`counting.ts`, after the findings are judged, the
+  last line of the checklist; as of 2026-12-10); a `version` the config
   gives the target's database that differs from the major the target runs is said in one note
   line under the report's footer, `gateMajorNoteLine` of `report`, as of 2026-11-25).
   It needs a config for its target, and never writes to it: its team's commands start from a small
@@ -565,7 +579,8 @@ this list: a change that adds, moves or removes a file updates it.
   the lines `after` the footer, `imageNotUsed`, the note of an image a given database left
   unused, carried as data (`ImageNotUsedNote`): the footer draws it last and the comment says it in
   "How it was run" (`comment-run.ts`), and, as of 2026-11-30, `variable`, the variable that gives
-  the replay a database, which that part names),
+  the replay a database, which that part names; as of 2026-12-10, `rowsNotRead`, a gate given
+  `--no-rows`, said in one dim note line after the files written),
   `reference-groups.ts` (the references into schemas not compared grouped by the schema and the
   parts of the target's name, sorted in byte order at every level, a table's own reference before
   its columns', with how a referrer and a kind are told: the one grouping both texts draw from, as
@@ -590,7 +605,8 @@ this list: a change that adds, moves or removes a file updates it.
   as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-11-28, the
   labels of the schemas compared, the words of a typo and the headings of the references not
   checked, the image the config gave after the version (`replayedWords`' third argument) and
-  `imageNotUsedWords`, with its `ImageNotUsedNote`) and
+  `imageNotUsedWords`, with its `ImageNotUsedNote`; as of 2026-12-10, `rowsNotReadWords`, the
+  words of a gate given `--no-rows`) and
   `types.ts` (as of 2026-11-30: `CommentImage`, one image of the comment: its file, size, title and
   alternative text, `CommentImageFile`, a file of the table by its literal name, `CommentVerdict`
   and `CommentGroup`), `COMMENT_IMAGES` in `constants.ts` (the table of every image of the
@@ -1136,8 +1152,10 @@ this list: a change that adds, moves or removes a file updates it.
   terminal's plain text is `report/plain-marks.ts`'s), `gate-record.ts`
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
   danger findings the file accepts and those `--accept-danger` lets through, each saying which, and
-  its own outcome, `blocked` or `passed`; the records only gained fields, so their format version
-  stays 1). The equivalent SQL of each change (as of 2026-11-30), which the Bfloo CLI writes
+  its own outcome, `blocked` or `passed`, and, as of 2026-12-10, each finding's `rows`
+  (`GateFinding`), what the gate counted for it, given by the finding's place among the findings;
+  the records only gained fields, so their format version stays 1). The equivalent SQL of each
+  change (as of 2026-11-30), which the Bfloo CLI writes
   itself as it never sees the migrations' statements, is made by `change-sql.ts` (`changeSql`: the
   statements of one change, each piece with the phase it runs in, `SQL_PHASES` of `constants.ts`;
   `inRunningOrder`), one file for each kind of object, `table-sql.ts` (tables and partitions),
@@ -1196,6 +1214,22 @@ this list: a change that adds, moves or removes a file updates it.
   bash with stand-ins (`action.integration.spec.ts`); `dependabot.integration.spec.ts` holds that
   Dependabot watches the Docker images the test harness pins and leaves their majors to a
   decision (as of 2026-11-28).
+- **`rows`**: the rows of the target that a gate's findings name, counted (as of 2026-12-10), in
+  the order the work flows: `constants.ts` (the rows the query to copy lists, the default time
+  limit of all the counts and its range, how long a count waits for a lock, how often the watcher
+  asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names), `questions.ts`
+  (pure: `questionsOf`, a question for each finding a count settles, a rename or move walked back
+  through the diff's `table-renamed`, `table-moved` and `column-renamed` to the deployed commit's
+  names, which are the target's when there is no drift), `sql.ts` (pure: one scan per table for all
+  its questions, and the query a person copies), `rights.ts` (one query of the catalog before any
+  count: the tables and columns the target has, what the role may read, whether row security
+  applies, each table's estimated size), `not-counted.ts` (pure: a read that gave no rows as the
+  reason a count was not made), `finding-rows.ts` (pure: a question's `FindingRows`, counted or
+  not) and `count.ts` (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`,
+  the rights first, then the scans, the smallest table first, inside one time budget; every
+  failure a value, the server's words for a failed count kept apart from the record). Its specs
+  run the counts on every major (`count.integration.spec.ts`) and through PgBouncer
+  (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
@@ -1227,7 +1261,8 @@ this list: a change that adds, moves or removes a file updates it.
   `pooler.docker.spec.ts` (`startPooler`: a PostgreSQL and a PgBouncer on a Docker network of their
   own, labelled with the run and removed however the test ends, and what a killed run left swept by
   the process's first start, which the lock's specs in
-  `pipeline/pooler-lock.docker.spec.ts` and `commands/review/pooler.docker.spec.ts` run through;
+  `pipeline/pooler-lock.docker.spec.ts`, `commands/review/pooler.docker.spec.ts` and the count's
+  `rows/count-pooler.docker.spec.ts` run through;
   the PgBouncer image is read from the harness's `pgbouncer.Dockerfile`; as of 2026-11-28),
   `lock-holder.fixtures.ts` (a program that holds the lock until it is killed, for the spec that
   kills a holder), and
@@ -1271,10 +1306,11 @@ keeps to the areas, but is free of the modules column.
 | `diff`               | snapshot                                                                                                                                                          |                                                                                                                                  |
 | `findings`           | diff                                                                                                                                                              |                                                                                                                                  |
 | `review`             | diff, findings, snapshot, manual                                                                                                                                  |                                                                                                                                  |
+| `rows`               | findings, diff, snapshot, review                                                                                                                                  | `@bfloo/database`, `@bfloo/words`                                                                                                |
 | `report`             | output, review, findings, diff, snapshot, acceptance, manual, version, project, lib/git.ts                                                                        | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `program`            | project, config, manual, manual/folder.ts, version/version.ts, output, lib/utils                                                                                  | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
 | `pipeline`           | program, manual, version/version.ts, variables, replay, diff, findings, review, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/process.ts, lib/utils | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
-| `commands`           | program, version/version.ts, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils                | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
+| `commands`           | program, version/version.ts, project, variables, config, snapshot, replay, diff, findings, review, rows, report, pipeline, output, lib/git.ts, lib/utils          | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
 | `main.ts`            | program, commands, output                                                                                                                                         | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                                     |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
@@ -1763,6 +1799,14 @@ needs.
   holding the advisory lock of the key, which gives up after `HOLD_CHECK_LIMIT_MILLIS`), a release
   never waiting more than `RELEASE_LIMIT_MILLIS` for a connection that answers nothing; as of
   2026-11-28),
+  `watched.ts` (a read that gives way, as of 2026-12-10: `openWatchedSession` opens two
+  connections, one that reads and one that watches; each read is one statement in a read-only
+  transaction of its own with `lock_timeout`, `statement_timeout` and, where the server takes it,
+  `client_connection_check_interval` set for it alone, so a program that dies leaves no statement
+  running; the watcher asks about every interval whether any session waits on the read, through
+  `pg_stat_activity` for a role that sees other roles' waits and through `pg_locks` for any other,
+  and cancels the read by its server process and its transaction's start in one statement, so
+  behind a transaction pooler nothing else is cancelled; `close` cancels a read in flight first),
   `explain.ts` (a failure as a `Failure`: a short phrase, what to do and the code that told it
   apart, with every name marked and never quoted; and `failureSentence`, which makes one a
   sentence for a `--json` message, as of 2026-11-21), `secret.ts` (`hideSecrets`: the one rule a
@@ -1771,7 +1815,9 @@ needs.
   `constants.ts` (the name, the local hosts, the neutral words for messages when the settings give
   none, the code PostgreSQL refuses a password with, the length from which a secret is hidden
   anywhere, the settings that end an idle transaction, how long a held lock's check and its release
-  wait for a connection that answers nothing, the largest time limit PostgreSQL takes).
+  wait for a connection that answers nothing, the largest time limit PostgreSQL takes, and a
+  watched read's margins: the client's wait beyond the server's limit, a watcher's check, a close,
+  and the interval of the server's check of a client that has gone).
 - **`lib/postgres.ts`**: what PostgreSQL and libpq define: the TLS modes, channel binding, the
   schemes of an address and the default port.
 - **`test`**, test only: `postgres.fixtures.ts` (a test database's settings, a port nothing
@@ -1885,6 +1931,7 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `commands/gate/throwaway.docker.spec.ts`, `lib/docker.docker.spec.ts`,
   `pipeline/pooler-lock.docker.spec.ts` (the lock through PgBouncer),
   `commands/review/pooler.docker.spec.ts` (a review on a pooled address),
+  `rows/count-pooler.docker.spec.ts` (a count and its watcher through PgBouncer, as of 2026-12-10),
   `test/pooler.docker.spec.ts` (the pooler helper's own) and
   `commands/review/supabase.docker.spec.ts` (Supabase's own image, run only with
   `BFLOO_TEST_SUPABASE=1`: docs/testing/README.md, "Supabase's image").

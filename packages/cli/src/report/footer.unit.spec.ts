@@ -1,8 +1,9 @@
 // `reportFooter`: the warning of git submodules, once and first, when the repository has them, the
 // line of the PostgreSQL the replay ran on, the references not checked, a line for each table left
 // out (the first ones and how many more), the two lines of what was checked and what was not, then
-// the files written and the command's last lines, in groups a blank line apart with no title over
-// any, all dim but the references' trees, a table's name in the look of a path
+// the files written, the note of rows not read and the command's last lines, in groups a blank
+// line apart with no title over any, all dim but the references' trees, a table's name in the look
+// of a path
 
 import { describe, expect, test } from 'bun:test';
 
@@ -157,6 +158,42 @@ describe('reportFooter', () => {
     ).split('\n');
 
     expect(lines.slice(-4)).toEqual(['', 'Wrote the record to out.json.', '• a note', '']);
+  });
+
+  test('says the rows were not read in one note line, after the files written and before the command’s lines', () => {
+    const lines = render(
+      reportFooter([], [['Wrote the record to out.json.']], VERSION, false, [], {
+        rowsNotRead: true,
+        after: [['• a note']]
+      }),
+      0
+    ).split('\n');
+
+    expect(lines.slice(-5)).toEqual([
+      '',
+      'Wrote the record to out.json.',
+      '• Rows not read: --no-rows',
+      '• a note',
+      ''
+    ]);
+  });
+
+  test('says nothing of rows when the gate counted them, and with the files alone, a blank line before the note', () => {
+    const plainLines = render(reportFooter([], [], VERSION, false, [], {}), 0);
+    const lines = render(reportFooter([], [], VERSION, false, [], { rowsNotRead: true }), 0).split(
+      '\n'
+    );
+
+    expect(plainLines).not.toContain('Rows not read');
+    expect(lines.slice(-3)).toEqual(['', '• Rows not read: --no-rows', '']);
+  });
+
+  test('draws the note’s mark as a note, its words dim and the option as a command, in colour', () => {
+    const text = render(reportFooter([], [], VERSION, false, [], { rowsNotRead: true }), 16);
+
+    expect(text).toEndWith(
+      '\x1b[90m•\x1b[39m\x1b[2m \x1b[22m\x1b[2mRows not read: \x1b[22m\x1b[1m--no-rows\x1b[22m\n'
+    );
   });
 
   test('draws the note of an unused image from its data, last, after the command’s lines', () => {

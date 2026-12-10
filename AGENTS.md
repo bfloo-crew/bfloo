@@ -18,8 +18,9 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
   a name.
 - `error-code` (`@bfloo/error-code`): reads the code an error carries and says it in words.
 - `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions
-  included, and `connection/lock.ts`, an advisory lock held by a transaction on a connection of
-  its own.
+  included, `connection/lock.ts`, an advisory lock held by a transaction on a connection of its
+  own, and `connection/watched.ts`, a read that a second connection cancels the moment another
+  session waits on it.
 - `eslint-config` and `typescript-config`: the lint rules and the tsconfig bases every package uses.
 - `test-harness`: what every package's tests run with, the playground script, and `bfloo-dev`, which
   runs the CLI of any branch or folder.
@@ -71,8 +72,10 @@ notes are made from).
   `packages/test-harness/postgres.Dockerfile`. One spec runs Supabase's own image, pinned in
   `packages/test-harness/supabase.Dockerfile`, only where `BFLOO_TEST_SUPABASE=1` is set (never in
   CI; otherwise skipped and listed after the run, no failure: `docs/testing/README.md`, "Supabase's
-  image", as of 2026-11-28). The specs of the throwaway's lock through PgBouncer start a
-  PostgreSQL and a PgBouncer of their own in the container lane (`startPooler`, the image pinned
+  image", as of 2026-11-28). The specs of the throwaway's lock through PgBouncer, and the
+  one of the gate's count of rows through it (`rows/count-pooler.docker.spec.ts`, as of
+  2026-12-10), start a PostgreSQL and a PgBouncer of their own in the container lane
+  (`startPooler`, the image pinned
   in `packages/test-harness/pgbouncer.Dockerfile`, which the first spec to need it pulls:
   `docs/testing/README.md`, "The lock through PgBouncer"). A run that fails writes a log of the
   failed tests and the lanes' whole output in `.test-failures/` (git ignores it; the newest 20
