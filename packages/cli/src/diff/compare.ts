@@ -153,7 +153,7 @@ function retypedColumns(
 
 // The changes of a table kept in both snapshots: its name, its kind, its parent, then its columns,
 // constraints and indexes; across two databases (`snapshots`: the two snapshots) the problem of a
-// column or a bound a side could not read
+// bound, a column, a constraint or an index a side could not read
 function keptChanges(
   before: SnapshotTable,
   after: SnapshotTable,
@@ -202,38 +202,32 @@ function keptChanges(
   const indexesBefore = withoutClones(before.indexes, clonedIndexes, same);
   const indexesAfter = withoutClones(after.indexes, clonedIndexes, same);
 
-  // 5. Its constraints first, as the indexes they adopt are needed to compare the indexes: the
-  // oid of the index backing each constraint of the later snapshot (null for a kind no index
-  // backs), told as added, renamed or made again, as a pair under two names has no addition.
-  // Safe: such an index is in no later `indexes`, and a kept constraint's was in no earlier one,
-  // so the only earlier index it matches is one a constraint adopted
+  // 5. Its columns, then its constraints, then its indexes, the problem of a part a side could not
+  // read being the first in that order. The constraints come before the indexes as the indexes
+  // they adopt are needed to compare the indexes: the oid of the index backing each constraint of
+  // the later snapshot (null for a kind no index backs), told as added, renamed or made again, as
+  // a pair under two names has no addition. Safe: such an index is in no later `indexes`, and a
+  // kept constraint's was in no earlier one, so the only earlier index it matches is one a
+  // constraint adopted
+  const columns = diffColumns(to, before.columns, after.columns, madeAgain, across);
+  if ('problem' in columns) return columns;
   const constraints = diffConstraints(
     to,
     after.oid,
     constraintsBefore,
     constraintsAfter,
-    same,
-    retyped,
-    { before: before.portable.constraints, after: after.portable.constraints }
+    across,
+    retyped
   );
+  if ('problem' in constraints) return constraints;
   const adopted = new Set<number>();
   for (const constraint of constraintsAfter) {
     if (constraint.backingIndexOid !== null) adopted.add(constraint.backingIndexOid);
   }
-
-  // 6. Its columns, then its constraints, then its indexes
-  const columns = diffColumns(to, before.columns, after.columns, madeAgain, across);
-  if ('problem' in columns) return columns;
+  const indexes = diffIndexes(to, indexesBefore, indexesAfter, across, adopted);
+  if ('problem' in indexes) return indexes;
   return {
-    changes: [
-      ...changes,
-      ...columns.changes,
-      ...constraints,
-      ...diffIndexes(to, indexesBefore, indexesAfter, same, adopted, {
-        before: before.portable.indexes,
-        after: after.portable.indexes
-      })
-    ]
+    changes: [...changes, ...columns.changes, ...constraints.changes, ...indexes.changes]
   };
 }
 
@@ -347,8 +341,15 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
  * is no difference and one name for two objects is. The result is the changes, or, when a part
  * that is compared cannot be read, the problem, which the caller must stop on: it is never told
  * as the same or as different. The same holds when the two servers write numbers differently or
- * one is not known (`Snapshot.byteOrder`). The constraints and the indexes are still compared by
- * their printed text and their portable forms.
+ * one is not known (`Snapshot.byteOrder`). The constraints and the indexes are compared by what
+ * they refer to, each object named by what its own database says it is: a constraint's kind,
+ * columns by name, flags, a foreign key's table, columns, actions and operators, a check's stored
+ * expression, an exclusion's operators, and the method, operator classes, collations, options,
+ * expressions, condition and `INCLUDE` columns of the index behind a primary key, unique or
+ * exclusion constraint; an index's method, keys, operator classes, collations, key options,
+ * operator class options, expressions, condition, uniqueness, `NULLS NOT DISTINCT`, `INCLUDE`
+ * columns and storage options. A change carries the printed definitions, as it does within one
+ * database (`ConstraintChanged`, `IndexChanged`).
  *
  * @param before - The earlier snapshot.
  * @param after - The later snapshot.

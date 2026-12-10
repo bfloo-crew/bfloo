@@ -38,7 +38,6 @@ export function tableOf(
     indexes: [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { constraints: [], indexes: [] },
     trees: NO_TREES,
     ...parts
   };

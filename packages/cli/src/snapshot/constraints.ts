@@ -4,6 +4,7 @@
 import type { ConstraintRow } from './catalog.ts';
 import type { StoredExpression } from './trees.ts';
 import type {
+  BackingIndexTrees,
   ConstraintKind,
   ConstraintReference,
   ConstraintTrees,
@@ -95,23 +96,57 @@ export function constraintOf(
   };
 }
 
+// The backing index of a primary key, unique or exclusion constraint as the snapshot holds it for a
+// comparison across two databases, or null for any other constraint
+function backingOf(
+  row: ConstraintRow,
+  expressions: StoredExpression | null,
+  predicate: StoredExpression | null
+): BackingIndexTrees | null {
+  if (row.backing_method === null) {
+    return null;
+  }
+  return {
+    method: row.backing_method,
+    includes: (row.backing_includes ?? []).map(Number),
+    nullsNotDistinct: row.backing_nulls_not_distinct === true,
+    operatorClasses: (row.backing_operator_classes ?? []).map(Number),
+    collations: (row.backing_collations ?? []).map(Number),
+    keyOptions: (row.backing_key_options ?? []).map(Number),
+    classOptions: row.backing_class_options ?? [],
+    options: row.backing_options,
+    expressions: expressions?.tree ?? null,
+    predicate: predicate?.tree ?? null
+  };
+}
+
 /**
  * A constraint row's trees and ids as the snapshot holds them for a comparison across two
- * databases (as of 2026-12-10): the check's tree and the lists of operators, converted
- * explicitly as pg may type them.
+ * databases (as of 2026-12-10): whether it is over a period, the check's tree, the lists of
+ * operators, the referenced columns' names and the backing index's, converted explicitly as pg
+ * may type them.
  *
  * @param row - A row of the constraints query (`CONSTRAINTS`).
  * @param check - The check's expression as `readExpression` read it; `null` for a constraint
  * that is no check.
+ * @param backingExpressions - The backing index's expressions as `readExpression` read them;
+ * `null` for a constraint with none.
+ * @param backingPredicate - The backing index's `WHERE` condition as `readExpression` read it;
+ * `null` for none.
  * @returns The constraint's trees.
  */
 export function constraintTreesOf(
   row: ConstraintRow,
-  check: StoredExpression | null
+  check: StoredExpression | null,
+  backingExpressions: StoredExpression | null,
+  backingPredicate: StoredExpression | null
 ): ConstraintTrees {
   return {
     name: row.name,
+    period: row.period,
     check: check?.tree ?? null,
+    referencedColumns: row.ref_column_names ?? [],
+    backing: backingOf(row, backingExpressions, backingPredicate),
     primaryForeignEquality: (row.primary_foreign_equality ?? []).map(Number),
     primaryEquality: (row.primary_equality ?? []).map(Number),
     foreignEquality: (row.foreign_equality ?? []).map(Number),

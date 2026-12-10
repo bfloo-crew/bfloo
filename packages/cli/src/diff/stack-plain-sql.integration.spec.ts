@@ -1218,7 +1218,7 @@ const MIGRATION_BY_NAME = [
       deferrable: true,
       deferred: true
     }),
-    fields: ['definition', 'deferrable', 'deferred']
+    fields: ['deferrable', 'deferred']
   },
   {
     type: 'index-added',

@@ -1,10 +1,12 @@
-// A column's default compared across two fresh PostgreSQL clusters of one major (as of 2026-12-10):
-// the clusters hold no object in common, so the first object a person makes has one oid in both.
-// Only `a_seq` on one and only `b_seq` on the other have the same oid, and a default that calls
-// each is drift (the spec holds the oids equal first); a serial column on both sides, made after
-// objects that give its sequence another oid on one, and an enum default whose type has another
-// oid on one, are none (the spec holds the oids apart first). Each test removes the containers it
-// started.
+// A column's default, a check, a foreign key and an index compared across two fresh PostgreSQL
+// clusters of one major (as of 2026-12-10): the clusters hold no object in common, so the first
+// object a person makes has one oid in both. Only `a_seq` on one and only `b_seq` on the other
+// have the same oid, and a default that calls each is drift (the spec holds the oids equal first),
+// as is a check, a foreign key or an index that refers to one and to the other; a serial column on
+// both sides, made after objects that give its sequence another oid on one, an enum default whose
+// type has another oid on one, and a check, a foreign key or an index that refers to one object
+// that has another oid on one, are none (the spec holds the oids apart first). Each test removes
+// the containers it started.
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -132,6 +134,142 @@ describePostgres('a default across two fresh clusters', () => {
 
         expect(oids[0]).not.toBe(oids[1]);
         expect(changes).toEqual([]);
+      },
+      START
+    );
+  });
+
+  // The constraints and indexes below are compared by what they refer to, never by an oid: the
+  // first object a person makes has one oid in both clusters, so a check that calls `a_fn` on one
+  // and `b_fn` on the other holds the same function id twice, and a table another objects were made
+  // before has another oid in each
+  describe('a constraint and an index', () => {
+    // A function that stands for the first object of a cluster, in the name given
+    const fn = (name: string) =>
+      `CREATE FUNCTION ${name}(int) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT true'`;
+    const fnOid = (name: string) => `SELECT '${name}(int)'::regprocedure::oid::int`;
+    // Two sequences that give everything made after them another oid
+    const SHIFT = 'CREATE SEQUENCE shift_a; CREATE SEQUENCE shift_b;';
+
+    test(
+      'a check that calls a function of another name is drift though both have the oid of the other',
+      async () => {
+        const on = (name: string) => ({
+          sql: `${fn(name)}; CREATE TABLE t (x int, CONSTRAINT ck CHECK (${name}(x)))`,
+          oid: fnOid(name)
+        });
+
+        const { oids, changes } = await between(on('a_fn'), on('b_fn'));
+
+        expect(oids[0]).toBe(oids[1]);
+        expect(changes).toMatchObject([{ type: 'constraint-changed', fields: ['definition'] }]);
+      },
+      START
+    );
+
+    test(
+      'a check that calls one function, which has another oid in each, is none',
+      async () => {
+        const made = `${fn('a_fn')}; CREATE TABLE t (x int, CONSTRAINT ck CHECK (a_fn(x)))`;
+
+        const { oids, changes } = await between(
+          { sql: made, oid: fnOid('a_fn') },
+          { sql: `${SHIFT} ${made}`, oid: fnOid('a_fn') }
+        );
+
+        expect(oids[0]).not.toBe(oids[1]);
+        expect(changes).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'a foreign key to a table of another name is drift though both have the oid of the other',
+      async () => {
+        const on = (owners: string) => ({
+          sql: `CREATE TABLE ${owners} (id int PRIMARY KEY);
+            CREATE TABLE t (o int, CONSTRAINT fk FOREIGN KEY (o) REFERENCES ${owners} (id))`,
+          oid: `SELECT '${owners}'::regclass::oid::int`
+        });
+
+        const { oids, changes } = await between(on('a_owners'), on('b_owners'));
+
+        // The two tables of another name are a removal and an addition of their own
+        expect(oids[0]).toBe(oids[1]);
+        expect(changes.map((change) => change.type)).toEqual([
+          'table-removed',
+          'table-added',
+          'constraint-changed'
+        ]);
+        expect(changes.at(-1)).toMatchObject({ fields: ['definition'] });
+      },
+      START
+    );
+
+    test(
+      'a foreign key to one table, which has another oid in each, is none',
+      async () => {
+        const made = `CREATE TABLE owners (id int PRIMARY KEY);
+          CREATE TABLE t (o int, CONSTRAINT fk FOREIGN KEY (o) REFERENCES owners (id))`;
+        const oid = "SELECT 'owners'::regclass::oid::int";
+
+        const { oids, changes } = await between(
+          { sql: made, oid },
+          { sql: `${SHIFT} ${made}`, oid }
+        );
+
+        expect(oids[0]).not.toBe(oids[1]);
+        expect(changes).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'an index on a function of another name is drift though both have the oid of the other',
+      async () => {
+        const on = (name: string) => ({
+          sql: `CREATE FUNCTION ${name}(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 1';
+            CREATE TABLE t (x int); CREATE INDEX i ON t (${name}(x))`,
+          oid: fnOid(name)
+        });
+
+        const { oids, changes } = await between(on('a_fn'), on('b_fn'));
+
+        expect(oids[0]).toBe(oids[1]);
+        expect(changes).toMatchObject([{ type: 'index-changed', fields: ['definition'] }]);
+      },
+      START
+    );
+
+    test(
+      'an expression index and a partial index on one function, which has another oid in each, is none',
+      async () => {
+        const made = `CREATE FUNCTION a_fn(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 1';
+          CREATE TABLE t (x int); CREATE INDEX i ON t (a_fn(x)); CREATE INDEX j ON t (x) WHERE a_fn(x) > 0`;
+
+        const { oids, changes } = await between(
+          { sql: made, oid: fnOid('a_fn') },
+          { sql: `${SHIFT} ${made}`, oid: fnOid('a_fn') }
+        );
+
+        expect(oids[0]).not.toBe(oids[1]);
+        expect(changes).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'an index whose operator class option differs is drift though both print it the same way',
+      async () => {
+        const on = (siglen: number) => ({
+          sql: `CREATE EXTENSION pg_trgm; CREATE TABLE t (n text);
+            CREATE INDEX i ON t USING gist (n gist_trgm_ops (siglen = ${siglen}))`,
+          oid: 'SELECT 1'
+        });
+
+        const { changes } = await between(on(64), on(32));
+
+        expect(changes).toMatchObject([{ type: 'index-changed', fields: ['definition'] }]);
       },
       START
     );

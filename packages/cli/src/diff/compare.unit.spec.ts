@@ -5,12 +5,20 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { NO_TREES, nothingRead, treeOfText, treesOfColumns } from '../snapshot/stored.fixtures.ts';
+import {
+  NO_TREES,
+  nothingRead,
+  PLAIN_BACKING,
+  treeOfText,
+  treesOfColumns,
+  treesOfConstraints,
+  treesOfIndexes
+} from '../snapshot/stored.fixtures.ts';
 import type {
+  BackingIndexTrees,
   ConstraintReference,
+  ConstraintTrees,
   GeneratedKind,
-  PortableConstraint,
-  PortableIndex,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -82,8 +90,14 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
 }
 
 // A table in `public` with the given columns, no parent and no constraints, indexes or clones,
-// unless the test says otherwise; each column's trees follow its stored text
-function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
+// unless the test says otherwise; each column's trees follow its stored text, and the trees of the
+// constraints and indexes the test gives follow theirs (`treesOfConstraints`, `treesOfIndexes`)
+function table(
+  oid: number,
+  name: string,
+  columns: SnapshotColumn[],
+  rest: Partial<SnapshotTable> = {}
+): SnapshotTable {
   const plain = {
     oid,
     namespace: 'public',
@@ -99,8 +113,11 @@ function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}):
     indexes: [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { constraints: [], indexes: [] },
-    trees: treesOfColumns(columns),
+    trees: {
+      ...treesOfColumns(columns),
+      constraints: treesOfConstraints(rest.constraints ?? []),
+      indexes: treesOfIndexes(rest.indexes ?? [])
+    },
     ...rest
   };
 }
@@ -2947,7 +2964,7 @@ describe('diffSnapshots', () => {
       ])('leaves out an index whose oid backs a constraint $how', ({ earlier, later }) => {
         const before = snapshot(
           table(1, 'users', [column(1, 'id')], {
-            constraints: earlier,
+            constraints: [...earlier],
             indexes: [index(7, 'i', [1]), index(8, 'j', [1])]
           })
         );
@@ -3647,11 +3664,16 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('tells a constraint whose printed definition differs', () => {
-        const earlier = constraint(7, 'u', [1]);
-        const later = constraint(7, 'u', [1], { definition: 'UNIQUE (id, x)' });
+      // The table `users` with the columns `id` and `x`, the second numbered as the test says, and
+      // the constraints given
+      const overTwo = (second: number, ...constraints: SnapshotConstraint[]) =>
+        snapshot(table(1, 'users', [column(1, 'id'), column(second, 'x')], { constraints }));
 
-        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), apart)).toEqual([
+      test('tells a constraint over other columns, carrying both printed definitions', () => {
+        const earlier = constraint(7, 'u', [1]);
+        const later = constraint(7, 'u', [2], { definition: 'UNIQUE (x)' });
+
+        expect(diffSnapshots(overTwo(2, earlier), overTwo(2, later), apart)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
@@ -3662,7 +3684,25 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('tells deferrable, deferred and validated changed, beside the definition', () => {
+      test('tells no change for a constraint over the same columns under other numbers', () => {
+        const earlier = constraint(7, 'u', [1, 2]);
+        const later = constraint(70, 'u', [1, 5]);
+
+        expect(diffSnapshots(overTwo(2, earlier), overTwo(5, later), apart)).toEqual([]);
+      });
+
+      test('tells a key over the same columns in another order, and a check over them as the same', () => {
+        const key = constraint(7, 'u', [1, 2]);
+        const keyFlipped = constraint(7, 'u', [2, 1]);
+        const checkOver = (columns: number[]) => check(8, 'c', '{A}', { columns });
+
+        expect([
+          fieldsOf(diffSnapshots(overTwo(2, key), overTwo(2, keyFlipped), apart)),
+          diffSnapshots(overTwo(2, checkOver([1, 2])), overTwo(2, checkOver([2, 1])), apart)
+        ]).toEqual([[['definition']], []]);
+      });
+
+      test('tells deferrable, deferred and validated changed, and the rule the same', () => {
         const before = withConstraints(constraint(7, 'u', [1]));
         const after = withConstraints(
           constraint(7, 'u', [1], {
@@ -3674,7 +3714,7 @@ describe('diffSnapshots', () => {
         );
 
         expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([
-          ['definition', 'deferrable', 'deferred', 'validated']
+          ['deferrable', 'deferred', 'validated']
         ]);
       });
 
@@ -3691,34 +3731,126 @@ describe('diffSnapshots', () => {
         expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['enforced']]);
       });
 
-      test('ignores the stored fields, which differ between two databases', () => {
-        const before = withConstraints(check(7, 'c', '{A}', { columns: [1] }));
-        const after = withConstraints(check(70, 'c', '{B}', { columns: [2] }));
+      test('ignores the oid and the stored form’s own numbers, which differ between two databases', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(70, 'c', '{A}'));
 
         expect(diffSnapshots(before, after, apart)).toEqual([]);
       });
 
+      test('tells a check whose stored expression differs', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(70, 'c', '{B}'));
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+      });
+
       // A foreign key's table oid and columns differ between two databases by construction
-      test('ignores the table and the columns a foreign key points at, which differ between two databases', () => {
+      test('tells no change for a foreign key to the same table and columns under other numbers', () => {
         const before = withConstraints(foreignKey(7, 'fk', [1]));
         const after = withConstraints(foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5] }));
 
         expect(diffSnapshots(before, after, apart)).toEqual([]);
       });
 
-      test('tells a foreign key’s action changed only as part of its printed definition', () => {
+      test('tells a foreign key to a table of another schema, whatever the oid', () => {
         const before = withConstraints(foreignKey(7, 'fk', [1]));
-        const after = withConstraints({
-          ...foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5], onDelete: 'cascade' }),
-          definition: 'FOREIGN KEY (1) REFERENCES other.parent(id) ON DELETE CASCADE'
-        });
+        const after = withConstraints(foreignKey(7, 'fk', [1], { namespace: 'audit' }));
 
         expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
       });
 
+      test('tells a foreign key’s action changed', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints(
+          foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5], onDelete: 'cascade' })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+      });
+
+      test('tells a foreign key to other columns of its table', () => {
+        const columns = [column(1, 'id')];
+        const pointingAt = (names: string[]) => {
+          const key = foreignKey(7, 'fk', [1]);
+          const trees = treesOfConstraints([key]).map((entry) => ({
+            ...entry,
+            referencedColumns: names
+          }));
+          return snapshot(
+            table(1, 'users', columns, {
+              constraints: [key],
+              trees: { ...treesOfColumns(columns), constraints: trees }
+            })
+          );
+        };
+
+        expect(fieldsOf(diffSnapshots(pointingAt(['id']), pointingAt(['code']), apart))).toEqual([
+          ['definition']
+        ]);
+      });
+
+      // The table `users` holding the constraint given, whose trees are its plain ones with the
+      // fields of `set` and, for a key, those of `backing` in its backing index
+      const withTrees = (
+        key: SnapshotConstraint,
+        set: Partial<ConstraintTrees>,
+        backing: Partial<BackingIndexTrees> = {}
+      ) => {
+        const trees = treesOfConstraints([key]).map((entry) => ({
+          ...entry,
+          ...set,
+          backing: entry.backing === null ? null : { ...PLAIN_BACKING, ...backing }
+        }));
+        const columns = [column(1, 'id')];
+        return snapshot(
+          table(1, 'users', columns, {
+            constraints: [key],
+            trees: { ...treesOfColumns(columns), constraints: trees }
+          })
+        );
+      };
+
+      test('tells a key over a period against a plain one', () => {
+        const key = foreignKey(7, 'fk', [1]);
+
+        expect(
+          fieldsOf(
+            diffSnapshots(
+              withTrees(key, { period: true }),
+              withTrees(key, { period: false }),
+              apart
+            )
+          )
+        ).toEqual([['definition']]);
+      });
+
+      test('tells no change for a key over a period in each database', () => {
+        const key = foreignKey(7, 'fk', [1]);
+
+        expect(
+          diffSnapshots(withTrees(key, { period: true }), withTrees(key, { period: true }), apart)
+        ).toEqual([]);
+      });
+
+      test('tells the storage options of the index behind a key', () => {
+        const key = constraint(7, 'k', [1]);
+        const options = (list: string[] | null) => withTrees(key, {}, { options: list });
+
+        expect(fieldsOf(diffSnapshots(options(['fillfactor=70']), options(null), apart))).toEqual([
+          ['definition']
+        ]);
+        expect(
+          fieldsOf(diffSnapshots(options(['fillfactor=70']), options(['fillfactor=80']), apart))
+        ).toEqual([['definition']]);
+        expect(
+          diffSnapshots(options(['fillfactor=70']), options(['fillfactor=70']), apart)
+        ).toEqual([]);
+      });
+
       // Matched by name, a pair of the same name is never a removal and an addition, whatever the
       // kind
-      test('tells a kind changed under one name across two databases by the printed definition', () => {
+      test('tells a kind changed under one name across two databases', () => {
         const unique = constraint(7, 'k', [1]);
         const primary = constraint(8, 'k', [1], {
           kind: 'primary-key',
@@ -3730,8 +3862,9 @@ describe('diffSnapshots', () => {
         ).toEqual([['definition']]);
       });
 
-      // A stored difference alone (a foreign key made again to another table) is none
-      test('ignores a stored difference across two databases (a foreign key pointing elsewhere)', () => {
+      // The oid of the table a key points at means nothing across two databases: the same schema
+      // and name is the same table
+      test('ignores the oid of the table a foreign key points at, which differs between two databases', () => {
         const pointingAt = foreignKey(7, 'fk', [1]);
         const pointingElsewhere = foreignKey(8, 'fk', [1], { tableOid: 51 });
 
@@ -3748,7 +3881,7 @@ describe('diffSnapshots', () => {
         expect(diffSnapshots(before, after, apart)).toEqual([]);
       });
 
-      describe('a state told once, not also as the printed definition', () => {
+      describe('a state told once, not also as a change of the rule', () => {
         // A key's printed definition with the state words PostgreSQL ends it with, if any
         const rule = 'FOREIGN KEY (a) REFERENCES public.teams(id)';
         const key = (words: string, rest: Partial<SnapshotConstraint> = {}) =>
@@ -3776,9 +3909,10 @@ describe('diffSnapshots', () => {
         });
 
         test('lists definition and the state for another rule with a state change', () => {
-          const another = key(' NOT ENFORCED', {
-            ...off,
-            definition: 'FOREIGN KEY (b) REFERENCES public.teams(id) NOT ENFORCED'
+          const another = withConstraints({
+            ...foreignKey(7, 'fk', [1], { onDelete: 'cascade' }),
+            definition: `${rule} ON DELETE CASCADE NOT ENFORCED`,
+            ...off
           });
 
           expect(fieldsOf(diffSnapshots(key(''), another, apart))).toEqual([
@@ -3811,163 +3945,50 @@ describe('diffSnapshots', () => {
         });
       });
 
-      describe('the portable form of a constraint', () => {
-        // The table `users` with the constraint given (named `c`) and its portable form, if any:
-        // the definition printed under the portable path and the objects it uses
-        function withForm(
-          one: SnapshotConstraint,
-          form: Pick<PortableConstraint, 'definition' | 'uses'> | null
-        ): Snapshot {
-          return snapshot(
-            table(1, 'users', [column(1, 'id')], {
-              constraints: [one],
-              portable: {
-                constraints: form === null ? [] : [{ name: one.name, ...form }],
-                indexes: []
-              }
-            })
-          );
-        }
-
-        // A check on citext printed with the schema the extension sits in, and its portable form
-        const checkIn = (schema: string, rest: Partial<SnapshotConstraint> = {}) =>
-          check(7, 'c', '{A}', {
-            definition: `CHECK ((code OPERATOR(${schema}.<>) ''::${schema}.citext))`,
-            ...rest
-          });
-        const portableCheck = { definition: "CHECK ((code <> ''::citext))", uses: [] };
-
-        // A foreign key printed with the schema of the table it points at
-        const keyTo = (schema: string, rest: Partial<SnapshotConstraint> = {}) => ({
-          ...foreignKey(7, 'c', [1]),
-          definition: `FOREIGN KEY (a) REFERENCES ${schema}.teams(id)`,
-          ...rest
+      // The printed definition is shown, never compared: two databases that print one rule with
+      // another schema for an extension are the same, and two that print alike are not when what
+      // the rule refers to differs (`compare.integration.spec.ts` holds the real ones)
+      test('carries the printed definitions in the change, whatever told it', () => {
+        const earlier = check(7, 'c', '{A}', { definition: "CHECK ((code <> ''::citext))" });
+        const later = check(7, 'c', '{B}', {
+          definition: "CHECK ((code OPERATOR(public.<>) ''::public.citext))"
         });
 
-        test('gives no change for a check that differs only in the schema of an extension', () => {
-          const before = withForm(checkIn('extensions'), portableCheck);
-          const after = withForm(checkIn('public'), portableCheck);
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), apart)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: earlier,
+            after: later,
+            fields: ['definition']
+          }
+        ]);
+      });
 
-          expect(diffSnapshots(before, after, apart)).toEqual([]);
+      test('tells no change for a check printed otherwise whose stored expression is the same', () => {
+        const before = withConstraints(check(7, 'c', '{A}', { definition: 'CHECK ((a > 0))' }));
+        const after = withConstraints(
+          check(7, 'c', '{A}', { definition: 'CHECK ((extensions.f(a) > 0))' })
+        );
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('reads nothing of the trees within one database', () => {
+        // One oid, one stored form, two sets of trees that would differ across two databases
+        const earlier = check(7, 'c', '{A}');
+        const trees = (text: string): SnapshotTable['trees'] => ({
+          ...NO_TREES,
+          constraints: treesOfConstraints([check(7, 'c', text)])
         });
+        const before = snapshot(
+          table(1, 'users', [], { constraints: [earlier], trees: trees('{A}') })
+        );
+        const after = snapshot(
+          table(1, 'users', [], { constraints: [earlier], trees: trees('{B}') })
+        );
 
-        test('tells a check whose objects are the same names in other schemas', () => {
-          const earlier = checkIn('extensions', { definition: 'CHECK ((norm(code) <> 1))' });
-          const later = checkIn('public', { definition: 'CHECK ((norm(code) <> 1))' });
-          const before = withForm(earlier, {
-            definition: 'CHECK ((norm(code) <> 1))',
-            uses: ['function extensions.norm(text)']
-          });
-          const after = withForm(later, {
-            definition: 'CHECK ((norm(code) <> 1))',
-            uses: ['function public.norm(text)']
-          });
-
-          // Printed alike too, the objects it uses alone tell
-          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
-        });
-
-        test('tells a check whose portable text is another', () => {
-          const before = withForm(checkIn('extensions'), portableCheck);
-          const after = withForm(checkIn('public'), {
-            definition: "CHECK ((code = ''::citext))",
-            uses: []
-          });
-
-          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
-        });
-
-        test('tells a foreign key that points into another schema, however it prints', () => {
-          const form = (schema: string) => ({
-            definition: 'FOREIGN KEY (a) REFERENCES teams(id)',
-            uses: [`relation ${schema}`]
-          });
-          const before = withForm(keyTo('app'), form('app'));
-          const after = withForm(keyTo('public'), form('public'));
-
-          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
-        });
-
-        test('gives no change for a foreign key into the same schema, printed alike', () => {
-          const form = {
-            definition: 'FOREIGN KEY (a) REFERENCES teams(id)',
-            uses: ['relation app']
-          };
-
-          expect(
-            diffSnapshots(withForm(keyTo('app'), form), withForm(keyTo('app'), form), apart)
-          ).toEqual([]);
-        });
-
-        test('tells a foreign key whose portable text is another', () => {
-          const before = withForm(keyTo('app'), {
-            definition: 'FOREIGN KEY (a) REFERENCES teams(id)',
-            uses: ['relation app']
-          });
-          const after = withForm(
-            keyTo('app', { definition: 'FOREIGN KEY (a) REFERENCES t2(id)' }),
-            {
-              definition: 'FOREIGN KEY (a) REFERENCES t2(id)',
-              uses: ['relation app']
-            }
-          );
-
-          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
-        });
-
-        test('tells NOT VALID on one side only as validated, never as the definition', () => {
-          const before = withForm(checkIn('extensions'), portableCheck);
-          const after = withForm(
-            checkIn('public', {
-              definition: `CHECK ((code OPERATOR(public.<>) ''::public.citext)) NOT VALID`,
-              validated: false
-            }),
-            { ...portableCheck, definition: `${portableCheck.definition} NOT VALID` }
-          );
-
-          expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['validated']]);
-        });
-
-        test('compares as printed where a side has no entry for the constraint', () => {
-          const bare = withForm(checkIn('public'), null);
-
-          expect(
-            fieldsOf(diffSnapshots(withForm(checkIn('extensions'), portableCheck), bare, apart))
-          ).toEqual([['definition']]);
-          expect(
-            fieldsOf(diffSnapshots(bare, withForm(checkIn('extensions'), portableCheck), apart))
-          ).toEqual([['definition']]);
-          expect(diffSnapshots(bare, withForm(checkIn('public'), portableCheck), apart)).toEqual(
-            []
-          );
-        });
-
-        test('carries the printed definition in the change, never the portable text', () => {
-          const earlier = checkIn('extensions');
-          const later = checkIn('public', { definition: 'CHECK ((code > 0))' });
-          const before = withForm(earlier, portableCheck);
-          const after = withForm(later, { definition: 'CHECK ((code > 0))', uses: [] });
-
-          expect(diffSnapshots(before, after, apart)).toEqual([
-            {
-              type: 'constraint-changed',
-              table: users,
-              before: earlier,
-              after: later,
-              fields: ['definition']
-            }
-          ]);
-        });
-
-        test('reads no portable form within one database', () => {
-          // One oid, one stored form, other objects used: nothing a database stores has moved
-          const earlier = checkIn('extensions');
-          const later = checkIn('public');
-          const before = withForm(earlier, { ...portableCheck, uses: ['function a.f(text)'] });
-          const after = withForm(later, { ...portableCheck, uses: ['function b.f(text)'] });
-
-          expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
-        });
+        expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
       });
 
       test('orders constraints by name in byte order', () => {
@@ -3986,11 +4007,24 @@ describe('diffSnapshots', () => {
     });
 
     describe('indexes', () => {
-      test('matches indexes by name, whatever their oids and stored forms', () => {
+      test('matches indexes by name, whatever their oids', () => {
         const before = withIndexes(index(7, 'i', [1], { expressionsStored: '{A}' }));
-        const after = withIndexes(index(70, 'i', [1], { expressionsStored: '{B}', columns: [2] }));
+        const after = withIndexes(index(70, 'i', [1], { expressionsStored: '{A}' }));
 
         expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells an index over the same columns under other numbers as the same', () => {
+        const on = (second: number, ...indexes: SnapshotIndex[]) =>
+          snapshot(table(1, 'users', [column(1, 'id'), column(second, 'x')], { indexes }));
+
+        expect(
+          diffSnapshots(
+            on(2, index(7, 'i', [1, 2])),
+            on(5, index(70, 'i', [1, 5], { definition: 'CREATE INDEX i ON public.users (id, x)' })),
+            apart
+          )
+        ).toEqual([]);
       });
 
       test('tells an index under another name as a removal and an addition, never a rename', () => {
@@ -4003,9 +4037,10 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('tells the printed definition changed', () => {
+      test('tells an index of another method, carrying both printed definitions', () => {
         const earlier = index(7, 'i', [1]);
         const later = index(70, 'i', [1], {
+          method: 'hash',
           definition: 'CREATE INDEX i ON public.users USING hash (id)'
         });
 
@@ -4020,20 +4055,35 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('tells validity changed, beside the definition', () => {
+      test('tells validity changed, beside the rule', () => {
         const before = withIndexes(index(7, 'i', [1]));
-        const after = withIndexes(
-          index(70, 'i', [1], { definition: 'CREATE UNIQUE INDEX i', valid: false })
-        );
+        const after = withIndexes(index(70, 'i', [1], { unique: true, valid: false }));
 
         expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition', 'valid']]);
       });
 
-      test('ignores the method and the uniqueness fields, which the printed definition holds', () => {
+      test('tells validity changed alone when the rule is the same', () => {
         const before = withIndexes(index(7, 'i', [1]));
-        const after = withIndexes(index(70, 'i', [1], { method: 'hash', unique: true }));
+        const after = withIndexes(index(70, 'i', [1], { valid: false }));
 
-        expect(diffSnapshots(before, after, apart)).toEqual([]);
+        expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['valid']]);
+      });
+
+      // What an index holds that no other test sets, so a part set apart changes it alone
+      const held = { expressionsStored: '{A}', predicateStored: '{A}' };
+      const differing: [string, Partial<SnapshotIndex>][] = [
+        ['its uniqueness', { unique: true }],
+        ['NULLS NOT DISTINCT', { nullsNotDistinct: true }],
+        ['its storage options', { options: ['fillfactor=70'] }],
+        ['its expressions', { expressionsStored: '{B}' }],
+        ['its condition', { predicateStored: '{B}' }]
+      ];
+
+      test.each(differing)('tells an index that differs in %s', (_part, rest) => {
+        const before = withIndexes(index(7, 'i', [1], held));
+        const after = withIndexes(index(70, 'i', [1], { ...held, ...rest }));
+
+        expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition']]);
       });
 
       test('adds an index only the later snapshot has, and keeps the one both have', () => {
@@ -4044,131 +4094,33 @@ describe('diffSnapshots', () => {
         ).toEqual([{ type: 'index-added', table: users, index: index(8, 'new', [1]) }]);
       });
 
-      describe('the portable form of an index', () => {
-        // The table `users` with the index given and its portable form, if any: the definition
-        // printed under the portable path and the objects it uses
-        function withForm(
-          one: SnapshotIndex,
-          form: Pick<PortableIndex, 'definition' | 'uses'> | null
-        ): Snapshot {
-          return snapshot(
-            table(1, 'users', [column(1, 'id')], {
-              indexes: [one],
-              portable: {
-                constraints: [],
-                indexes: form === null ? [] : [{ name: one.name, ...form }]
-              }
-            })
-          );
-        }
-
-        // A trigram index printed with the schema the extension sits in, and its portable form
-        const trigramIn = (schema: string, rest: Partial<SnapshotIndex> = {}) =>
+      // The printed definition is shown, never compared (as of 2026-12-10)
+      test('tells no change for an index printed otherwise whose keys are the same', () => {
+        const before = withIndexes(
           index(7, 'i', [1], {
-            definition: `CREATE INDEX i ON public.users USING gin (code ${schema}.gin_trgm_ops)`,
-            ...rest
-          });
-        const portableTrigram = {
-          definition: 'CREATE INDEX i ON users USING gin (code gin_trgm_ops)',
-          uses: ['operator class gin_trgm_ops']
-        };
+            definition: 'CREATE INDEX i ON public.users USING gin (id gin_trgm_ops)'
+          })
+        );
+        const after = withIndexes(
+          index(7, 'i', [1], {
+            definition: 'CREATE INDEX i ON public.users USING gin (id extensions.gin_trgm_ops)'
+          })
+        );
 
-        test('gives no change for an index that differs only in the schema of an extension', () => {
-          const before = withForm(trigramIn('extensions'), portableTrigram);
-          const after = withForm(trigramIn('public'), portableTrigram);
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
 
-          expect(diffSnapshots(before, after, apart)).toEqual([]);
+      test('reads nothing of the trees within one database', () => {
+        // One oid, one stored form, two sets of trees that would differ across two databases
+        const trees = (text: string): SnapshotTable['trees'] => ({
+          ...NO_TREES,
+          indexes: treesOfIndexes([index(7, 'i', [1], { expressionsStored: text })])
         });
+        const same = index(7, 'i', [1], { expressionsStored: '{A}' });
+        const before = snapshot(table(1, 'users', [], { indexes: [same], trees: trees('{A}') }));
+        const after = snapshot(table(1, 'users', [], { indexes: [same], trees: trees('{B}') }));
 
-        test('tells an index whose objects are the same names in other schemas', () => {
-          const printed = 'CREATE INDEX i ON public.users USING btree (code COLLATE c2)';
-          const portableText = 'CREATE INDEX i ON users USING btree (code COLLATE c2)';
-          const before = withForm(index(7, 'i', [1], { definition: printed }), {
-            definition: portableText,
-            uses: ['collation app.c2']
-          });
-          const after = withForm(index(7, 'i', [1], { definition: printed }), {
-            definition: portableText,
-            uses: ['collation public.c2']
-          });
-
-          // Printed alike too, the objects it uses alone tell
-          expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition']]);
-        });
-
-        test('tells an index whose portable text is another', () => {
-          const before = withForm(trigramIn('extensions'), portableTrigram);
-          const after = withForm(trigramIn('public'), {
-            ...portableTrigram,
-            definition: 'CREATE INDEX i ON users USING gist (code gist_trgm_ops)'
-          });
-
-          expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition']]);
-        });
-
-        test('compares as printed where a side has no entry for the index', () => {
-          const bare = withForm(trigramIn('public'), null);
-
-          expect(
-            indexFields(
-              diffSnapshots(withForm(trigramIn('extensions'), portableTrigram), bare, apart)
-            )
-          ).toEqual([['definition']]);
-          expect(
-            indexFields(
-              diffSnapshots(bare, withForm(trigramIn('extensions'), portableTrigram), apart)
-            )
-          ).toEqual([['definition']]);
-          expect(
-            diffSnapshots(bare, withForm(trigramIn('public'), portableTrigram), apart)
-          ).toEqual([]);
-        });
-
-        test('carries the printed definition in the change, never the portable text', () => {
-          const earlier = trigramIn('extensions');
-          const later = trigramIn('public', {
-            definition: 'CREATE INDEX i ON public.users USING gist (code public.gist_trgm_ops)'
-          });
-          const before = withForm(earlier, portableTrigram);
-          const after = withForm(later, {
-            definition: 'CREATE INDEX i ON users USING gist (code gist_trgm_ops)',
-            uses: ['operator class gist_trgm_ops']
-          });
-
-          expect(diffSnapshots(before, after, apart)).toEqual([
-            {
-              type: 'index-changed',
-              table: users,
-              before: earlier,
-              after: later,
-              fields: ['definition']
-            }
-          ]);
-        });
-
-        test('reads no portable form within one database', () => {
-          // One oid, one stored form, other objects used: nothing a database stores has moved
-          const before = withForm(trigramIn('extensions'), {
-            ...portableTrigram,
-            uses: ['collation a.c']
-          });
-          const after = withForm(trigramIn('public'), {
-            ...portableTrigram,
-            uses: ['collation b.c']
-          });
-
-          expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
-        });
-
-        test('reads no portable form for an index made again within one database', () => {
-          // Another oid, the same printed definition: the same index, whatever the forms say
-          const earlier = trigramIn('public');
-          const later = trigramIn('public', { oid: 70 });
-          const before = withForm(earlier, { ...portableTrigram, uses: ['collation a.c'] });
-          const after = withForm(later, { ...portableTrigram, uses: ['collation b.c'] });
-
-          expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
-        });
+        expect(diffSnapshots(before, after, { sameDatabase: true })).toEqual([]);
       });
     });
 

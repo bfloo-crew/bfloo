@@ -3,11 +3,16 @@
 
 import { emptyIdentities } from './identities.ts';
 import type {
+  BackingIndexTrees,
+  ConstraintTrees,
   Identities,
   Identity,
   IdentityResult,
+  IndexTrees,
   Snapshot,
   SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex,
   SnapshotTable,
   StoredTree,
   StoredTrees
@@ -52,6 +57,68 @@ export function treesOfColumns(columns: readonly SnapshotColumn[]): StoredTrees 
   };
 }
 
+/**
+ * The index behind a hand-made primary key, unique or exclusion constraint (as of 2026-12-10): a
+ * btree with no option, expression or condition, and no key column's operator class or collation
+ * named, so two constraints that differ in nothing else hold the same one.
+ */
+export const PLAIN_BACKING: BackingIndexTrees = {
+  method: 'btree',
+  includes: [],
+  nullsNotDistinct: false,
+  operatorClasses: [],
+  collations: [],
+  keyOptions: [],
+  classOptions: [],
+  options: null,
+  expressions: null,
+  predicate: null
+};
+
+/**
+ * The trees of a hand-made table's constraints (as of 2026-12-10), as a read snapshot holds an
+ * entry for each: over no period, a check's stored text as its one token, the referenced columns
+ * of a foreign key all named `id`, the plain index behind a primary key, unique or exclusion
+ * constraint (`PLAIN_BACKING`), and no operator.
+ *
+ * @param constraints - The table's constraints.
+ * @returns One entry for each, in order.
+ */
+export function treesOfConstraints(constraints: readonly SnapshotConstraint[]): ConstraintTrees[] {
+  return constraints.map((constraint) => ({
+    name: constraint.name,
+    period: false,
+    check: treeOfText(constraint.checkStored),
+    referencedColumns: (constraint.references?.columns ?? []).map(() => 'id'),
+    backing:
+      constraint.kind === 'foreign-key' || constraint.kind === 'check' ? null : PLAIN_BACKING,
+    primaryForeignEquality: [],
+    primaryEquality: [],
+    foreignEquality: [],
+    exclusion: []
+  }));
+}
+
+/**
+ * The trees of a hand-made table's indexes (as of 2026-12-10), as a read snapshot holds an entry
+ * for each: the stored text of the expressions and the condition as one token each, and for each
+ * key column the operator class 0, the collation 0, no key option and no operator class option.
+ *
+ * @param indexes - The table's indexes.
+ * @returns One entry for each, in order.
+ */
+export function treesOfIndexes(indexes: readonly SnapshotIndex[]): IndexTrees[] {
+  return indexes.map((index) => ({
+    name: index.name,
+    expressions: treeOfText(index.expressionsStored),
+    predicate: treeOfText(index.predicateStored),
+    operatorClasses: index.columns.map(() => 0),
+    collations: index.columns.map(() => 0),
+    keyOptions: index.columns.map(() => 0),
+    classOptions: index.columns.map(() => [])
+  }));
+}
+
 // What names an object of a hand-made snapshot: a schema `public` and the printed text as its name
 function namedAs(kind: 'type' | 'collation', name: string): IdentityResult {
   const owner = { schema: 'public' };
@@ -62,10 +129,25 @@ function namedAs(kind: 'type' | 'collation', name: string): IdentityResult {
   return { identity };
 }
 
+// What names the table a hand-made foreign key points at: its schema and its name
+function namedRelation(namespace: string, name: string): IdentityResult {
+  return {
+    identity: {
+      kind: 'relation',
+      owner: { schema: namespace },
+      name,
+      arguments: null,
+      accessMethod: null
+    }
+  };
+}
+
 /**
  * The identities of the types and collations the columns of hand-made tables hold (as of
  * 2026-12-10): each id is named by the column's printed type or collation, so one printed text is
  * one object in every snapshot of a spec whatever its id there, and another text is another object.
+ *
+ * The table a foreign key points at is named too, by the schema and name its reference holds.
  *
  * @param tables - The tables of the snapshot.
  * @returns The identities, with no other id named and no type known.
@@ -73,6 +155,7 @@ function namedAs(kind: 'type' | 'collation', name: string): IdentityResult {
 export function identitiesOfTables(tables: readonly SnapshotTable[]): Identities {
   const types = new Map<number, IdentityResult>();
   const collations = new Map<number, IdentityResult>();
+  const relations = new Map<number, IdentityResult>();
   for (const table of tables) {
     for (const column of table.columns) {
       types.set(column.typeOid, namedAs('type', column.type));
@@ -80,9 +163,17 @@ export function identitiesOfTables(tables: readonly SnapshotTable[]): Identities
         collations.set(column.collationOid, namedAs('collation', column.collation));
       }
     }
+    for (const { references } of table.constraints) {
+      if (references !== null) {
+        relations.set(references.tableOid, namedRelation(references.namespace, references.name));
+      }
+    }
   }
   const nothing = emptyIdentities();
-  return { ...nothing, names: { ...nothing.names, type: types, collation: collations } };
+  return {
+    ...nothing,
+    names: { ...nothing.names, type: types, collation: collations, relation: relations }
+  };
 }
 
 /**

@@ -7,6 +7,7 @@ import { normalizeTree, sameNormalized } from '../lib/node-tree/normalize.ts';
 import type { Catalog, KeyResult, Normalized, NormalizeKeys } from '../lib/node-tree/types.ts';
 import { decodeDatum } from '../snapshot/datums.ts';
 import { sourceOf } from '../snapshot/identities.ts';
+import { byBytes } from '../snapshot/order.ts';
 import type { IdentityCatalog, Snapshot, SnapshotTable, StoredTree } from '../snapshot/types.ts';
 import type { AcrossProblem, UnreadablePart } from './types.ts';
 
@@ -63,6 +64,20 @@ export function unreadable(
     }
   };
 }
+
+/**
+ * Whether a part of a table is the same in two databases, or why a side could not be read (as of
+ * 2026-12-10): what the rules that compare a part answer, `same` or the problem that stops the run.
+ */
+export type Told =
+  | {
+      /** Whether the part is the same in both databases. */
+      same: boolean;
+    }
+  | {
+      /** Why a side could not be read. */
+      problem: AcrossProblem;
+    };
 
 /**
  * Says what an id stands for outside its database: the identity the snapshot read for it, as plain
@@ -128,6 +143,120 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
     };
   }
   return { normalized: attribute.name };
+}
+
+/**
+ * Whether two lists of ids name the same objects in two databases (as of 2026-12-10): each id by
+ * its identity in its own snapshot (`identityAcross`), the two lists compared in order. Lists of
+ * two lengths are two lists, and nothing is read of them; an id a side has no identity for is a
+ * problem, the earlier side's said first.
+ *
+ * @param part - What is compared, for the problem's words.
+ * @param name - The name of what holds the ids (a constraint's or an index's).
+ * @param catalog - The catalog the ids are from.
+ * @param ids - The ids in each snapshot, in the order the catalog keeps them.
+ * @param ids.before - The ids in the earlier snapshot.
+ * @param ids.after - The ids in the later snapshot.
+ * @param tables - The table in each snapshot with its snapshot.
+ * @returns Whether they are the same; or the problem of the side that could not be read.
+ */
+export function sameIdentitiesAcross(
+  part: UnreadablePart,
+  name: string,
+  catalog: IdentityCatalog,
+  ids: { before: readonly number[]; after: readonly number[] },
+  tables: AcrossTables
+): Told {
+  // 1. Two lengths are two lists
+  if (ids.before.length !== ids.after.length) {
+    return { same: false };
+  }
+
+  // 2. Each side's list named, the earlier side first
+  const named = (side: 'before' | 'after') => {
+    const where = tables[side];
+    const found: Normalized[] = [];
+    for (const id of ids[side]) {
+      const identity = identityAcross(where.snapshot, catalog, id);
+      if ('problem' in identity) {
+        return unreadable(side, part, where.table, name, identity.problem);
+      }
+      found.push(identity.normalized);
+    }
+    return { found };
+  };
+  const was = named('before');
+  if ('problem' in was) return was;
+  const is = named('after');
+  if ('problem' in is) return is;
+
+  // 3. The two lists compared as plain values
+  return { same: sameNormalized(was.found, is.found) };
+}
+
+// The name of a column by its number, for a comparison of the columns a constraint or an index
+// covers: the column's name; the empty text for 0, the slot of an expression, which no column
+// name is; and, for a system column, a text that begins with a NUL, which no name does
+function nameOfNumber(table: SnapshotTable, attnum: number): string | undefined {
+  if (attnum === 0) {
+    return '';
+  }
+  if (attnum < 0) {
+    return `\u0000${attnum}`;
+  }
+  return table.columns.find((candidate) => candidate.attnum === attnum)?.name;
+}
+
+/**
+ * Whether two lists of column numbers name the same columns in two databases (as of 2026-12-10):
+ * each number by the name of the column it is in its own table, the two lists of names compared in
+ * order or, for a check's, as sets (PostgreSQL keeps those sorted by number, which means nothing
+ * across two databases). The number 0, the slot of an expression, is the same as another 0 at the
+ * same place and as nothing else. Lists of two lengths are two lists, and nothing is read of them;
+ * a number that names no column (a column dropped) is a problem, the earlier side's said first.
+ *
+ * @param part - What is compared, for the problem's words.
+ * @param name - The name of what holds the columns (a constraint's or an index's).
+ * @param attnums - The column numbers in each snapshot.
+ * @param attnums.before - The numbers in the earlier snapshot.
+ * @param attnums.after - The numbers in the later snapshot.
+ * @param tables - The table in each snapshot with its snapshot.
+ * @param asSet - Whether the order of the columns means nothing.
+ * @returns Whether they are the same; or the problem of the side that could not be read.
+ */
+export function sameColumnNamesAcross(
+  part: UnreadablePart,
+  name: string,
+  attnums: { before: readonly number[]; after: readonly number[] },
+  tables: AcrossTables,
+  asSet: boolean
+): Told {
+  // 1. Two lengths are two lists
+  if (attnums.before.length !== attnums.after.length) {
+    return { same: false };
+  }
+
+  // 2. Each side's numbers named, the earlier side first
+  const named = (side: 'before' | 'after') => {
+    const { table } = tables[side];
+    const found: string[] = [];
+    for (const attnum of attnums[side]) {
+      const column = nameOfNumber(table, attnum);
+      if (column === undefined) {
+        const cause = `the column number ${attnum} of ${table.namespace}.${table.name} names no column (one that was dropped)`;
+        return unreadable(side, part, table, name, cause);
+      }
+      found.push(column);
+    }
+    return { found: asSet ? found.toSorted(byBytes) : found };
+  };
+  const was = named('before');
+  if ('problem' in was) return was;
+  const is = named('after');
+  if ('problem' in is) return is;
+
+  // 3. The two lists compared
+  return { same: was.found.every((column, at) => column === is.found[at]) };
 }
 
 // What a walk of the table's trees in this snapshot asks the snapshot: each id its identity, each

@@ -2,24 +2,13 @@
 // renamed, or kept with other fields
 
 import { byBytes } from '../snapshot/order.ts';
-import type { PortableIndex, SnapshotIndex } from '../snapshot/types.ts';
+import { type TreesByName, treesByName } from '../snapshot/trees-by-name.ts';
+import type { SnapshotIndex } from '../snapshot/types.ts';
+import { sameIndexAcross } from './index-across.ts';
 import { sameNumbers } from './numbers.ts';
-import { type PortableDefinition, sameDefinitionAcrossDatabases } from './portable.ts';
+import type { AcrossTables } from './same-across.ts';
 import { sameStrings } from './strings.ts';
-import type { Change, IndexField, TableName } from './types.ts';
-
-// The portable forms of one index on each side of a comparison across two databases, matched by
-// the index's name; undefined where a snapshot has none for it (a fixture's)
-interface PortableSides {
-  before: PortableIndex | undefined;
-  after: PortableIndex | undefined;
-}
-
-// An index's portable form as a portable definition; undefined where the index has none
-function portableOf(form: PortableIndex | undefined): PortableDefinition | undefined {
-  if (form === undefined) return undefined;
-  return { text: form.definition, uses: form.uses };
-}
+import type { Across, AcrossProblem, Change, IndexField, TableName } from './types.ts';
 
 // A change with the name it sorts at: the index's later name, or its earlier one if removed
 interface Placed {
@@ -27,44 +16,40 @@ interface Placed {
   change: Change;
 }
 
-// The fields of an index that differ between its two snapshots; empty when none does. Within one
-// database they are told by what PostgreSQL stores, so a definition reprinted because a column it
-// uses was renamed is no change; across two, by the printed definition (which holds the method,
-// the uniqueness, the columns, the expressions, the condition and NULLS NOT DISTINCT) or its
-// portable form, which tells an extension's schema from a change only together with the objects
-// the index uses (`sameDefinitionAcrossDatabases`, as of 2026-12-10), and the validity, which no
-// definition shows. `portable` is read only across two databases
-function fieldsChanged(
-  before: SnapshotIndex,
-  after: SnapshotIndex,
-  sameDatabase: boolean,
-  portable: PortableSides
-): IndexField[] {
+// The fields of an index that differ between its two snapshots of one database; empty when none
+// does. They are told by what PostgreSQL stores, so a definition reprinted because a column it
+// uses was renamed is no change: every stored field in turn, then the validity
+function fieldsChangedWithin(before: SnapshotIndex, after: SnapshotIndex): IndexField[] {
   const fields: IndexField[] = [];
-
-  // Within one database, every stored field in turn; across two, the printed definition
-  if (sameDatabase) {
-    if (before.method !== after.method) fields.push('method');
-    if (before.unique !== after.unique) fields.push('unique');
-    if (!sameNumbers(before.columns, after.columns)) fields.push('columns');
-    if (!sameNumbers(before.includes, after.includes)) fields.push('includes');
-    if (before.expressionsStored !== after.expressionsStored) fields.push('expressions');
-    if (before.predicateStored !== after.predicateStored) fields.push('predicate');
-    if (before.nullsNotDistinct !== after.nullsNotDistinct) fields.push('nullsNotDistinct');
-    // The storage options show in the printed definition too, but a definition is not compared here
-    if (!sameStrings(before.options, after.options)) fields.push('options');
-  } else if (
-    !sameDefinitionAcrossDatabases(
-      { before: before.definition, after: after.definition },
-      { before: portableOf(portable.before), after: portableOf(portable.after) }
-    )
-  ) {
-    fields.push('definition');
-  }
+  if (before.method !== after.method) fields.push('method');
+  if (before.unique !== after.unique) fields.push('unique');
+  if (!sameNumbers(before.columns, after.columns)) fields.push('columns');
+  if (!sameNumbers(before.includes, after.includes)) fields.push('includes');
+  if (before.expressionsStored !== after.expressionsStored) fields.push('expressions');
+  if (before.predicateStored !== after.predicateStored) fields.push('predicate');
+  if (before.nullsNotDistinct !== after.nullsNotDistinct) fields.push('nullsNotDistinct');
+  // The storage options show in the printed definition too, but a definition is not compared here
+  if (!sameStrings(before.options, after.options)) fields.push('options');
 
   // Whether the index is usable: stored either way
   if (before.valid !== after.valid) fields.push('valid');
   return fields;
+}
+
+// The fields of an index that differ between its two snapshots of two databases: `definition` when
+// what it refers to differs (`sameIndexAcross`, as of 2026-12-10), then the validity, which no
+// definition shows; or the problem of a part a side could not read
+function fieldsChangedAcross(
+  before: SnapshotIndex,
+  after: SnapshotIndex,
+  across: AcrossTables,
+  trees: { before: TreesByName; after: TreesByName }
+): { fields: IndexField[] } | { problem: AcrossProblem } {
+  const told = sameIndexAcross(before, after, across, trees);
+  if ('problem' in told) return told;
+  const fields: IndexField[] = told.same ? [] : ['definition'];
+  if (before.valid !== after.valid) fields.push('valid');
+  return { fields };
 }
 
 // Whether an index removed and added again under its name is the same one: the same printed
@@ -86,8 +71,8 @@ function sameMadeAgain(before: SnapshotIndex, after: SnapshotIndex): boolean {
 // `definition` when only the printed form tells (a column made DESC).
 function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex): Change | null {
   if (sameMadeAgain(before, after)) return null;
-  // The fields as one database tells them, by what PostgreSQL stores: no portable forms are read
-  const fields = fieldsChanged(before, after, true, { before: undefined, after: undefined });
+  // The fields as one database tells them, by what PostgreSQL stores
+  const fields = fieldsChangedWithin(before, after);
   return {
     type: 'index-changed',
     table,
@@ -104,39 +89,49 @@ function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex
  * @param table - The table, by its later name, which every change carries.
  * @param before - The table's indexes in the earlier snapshot.
  * @param after - The table's indexes in the later snapshot.
- * @param sameDatabase - Whether both snapshots were read from one database: indexes are then
+ * @param across - The table in each snapshot with its snapshot, for a comparison across two
+ * databases; `null` when both snapshots were read from one database. In one database indexes are
  * matched by oid, so a renamed one is told from one dropped and created again (a removal and an
- * addition), and compared as PostgreSQL stores them; otherwise matched by name, none is renamed,
- * and they are compared as printed or by their portable forms (`portable`). In one database, a
- * removal and an addition of the same name are one index made again with a new oid (ALTER COLUMN
- * ... TYPE does): both are dropped if the printed definition, method, uniqueness and validity are
- * equal, else replaced by one `index-changed` that holds the index as it was and as it is, with an
- * oid each. A kept index's change holds both of one oid, and across two databases one from each.
+ * addition), and compared as PostgreSQL stores them. Across two they are matched by name, none is
+ * renamed, and a kept one is compared by what it refers to, each object named by what its own
+ * database says it is (`sameIndexAcross`): a difference is the field `definition`, beside the
+ * validity. An index on one side only is added or removed whatever it holds, and nothing of it is
+ * read. In one database, a removal and an addition of the same name are one index made again with
+ * a new oid (ALTER COLUMN ... TYPE does): both are dropped if the printed definition, method,
+ * uniqueness and validity are equal, else replaced by one `index-changed` that holds the index as
+ * it was and as it is, with an oid each. A kept index's change holds both of one oid, and across
+ * two databases one from each.
  * @param adopted - The oids of the indexes that back the table's constraints in the later
  * snapshot. In one database, a removed index with one of these oids is left out: `ADD CONSTRAINT
  * ... USING INDEX` adopts the index, which the snapshot then leaves out, so the constraint's
- * change (its addition, or a rename or remaking) tells it (as of 2026-11-13). Ignored across two databases.
- * @param portable - The portable forms of the table's indexes in each snapshot
- * (`SnapshotTable.portable`), matched to the indexes by name; read only across two databases,
- * where an index is the same when its definition, printed or as the portable text, is the same and
- * it uses the same objects (`PortableIndex`). An index with no entry on a side is compared as
- * printed. A change carries the printed `SnapshotIndex`, never the portable forms.
- * @returns The changes; none for identical indexes.
+ * change (its addition, or a rename or remaking) tells it (as of 2026-11-13). Ignored across two
+ * databases.
+ * @returns The changes, none for identical indexes, each carrying the printed `SnapshotIndex`;
+ * or, across two databases, the first part of an index a side could not read.
  */
 export function diffIndexes(
   table: TableName,
   before: SnapshotIndex[],
   after: SnapshotIndex[],
-  sameDatabase: boolean,
-  adopted: ReadonlySet<number>,
-  portable: { before: PortableIndex[]; after: PortableIndex[] }
-): Change[] {
-  // 1. The earlier indexes by the key that identifies one across the two snapshots, and each
-  // side's portable forms by the index's name
+  across: AcrossTables | null,
+  adopted: ReadonlySet<number>
+): Across {
+  // 1. The earlier indexes by the key that identifies one across the two snapshots, and, across two
+  // databases, the tables with each side's trees by the index's name (one value, `null` exactly
+  // within one database)
+  const compared =
+    across === null
+      ? null
+      : {
+          tables: across,
+          trees: {
+            before: treesByName(across.before.table),
+            after: treesByName(across.after.table)
+          }
+        };
+  const sameDatabase = compared === null;
   const keyOf = (index: SnapshotIndex) => (sameDatabase ? index.oid : index.name);
   const earlier = new Map(before.map((index) => [keyOf(index), index]));
-  const portableBefore = new Map(portable.before.map((form) => [form.name, form]));
-  const portableAfter = new Map(portable.after.map((form) => [form.name, form]));
 
   // 2. Each later index: added, or matched with its earlier self and renamed or changed
   const placed: Placed[] = [];
@@ -163,10 +158,14 @@ export function diffIndexes(
       placed.push({ name, change: renamed });
     }
     // Same index, other fields: one change listing them
-    const fields = fieldsChanged(old, index, sameDatabase, {
-      before: portableBefore.get(old.name),
-      after: portableAfter.get(index.name)
-    });
+    let fields: IndexField[];
+    if (compared === null) {
+      fields = fieldsChangedWithin(old, index);
+    } else {
+      const found = fieldsChangedAcross(old, index, compared.tables, compared.trees);
+      if ('problem' in found) return found;
+      fields = found.fields;
+    }
     if (fields.length > 0) {
       const changed: Change = { type: 'index-changed', table, before: old, after: index, fields };
       placed.push({ name, change: changed });
@@ -208,5 +207,5 @@ export function diffIndexes(
     if (change !== null) settled.push({ name, change });
   }
   settled.sort((a, b) => byBytes(a.name, b.name));
-  return settled.map((item) => item.change);
+  return { changes: settled.map((item) => item.change) };
 }

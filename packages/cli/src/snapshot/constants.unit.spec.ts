@@ -26,12 +26,15 @@ const QUERIES = [SCHEMAS, TABLES, COLUMNS, CONSTRAINTS, INDEXES, CLONES, ENUMS, 
 
 // The catalogs and columns of what the snapshot does not read, by the kind of thing they hold: a
 // query that named one would read that kind. A marker is a name no query uses for what it does
-// read, so `reloptions` (an index's storage options, read by `INDEXES`), `pg_am` (an index's
-// method), `pg_collation` (a column's collation), `pg_inherits` and `pg_extension` (partitions, and
-// leaving out what an extension made), `reloftype` (a reference onto a table's type) and `pg_proc`
-// (a reference onto a function) are never markers: a table's options are marked by `relpersistence`
-// and its kin instead (as of 2026-12-04). `SCHEMAS` and `REFERENCES` are in the queries too, as
-// they name catalogs of their own
+// read, so `reloptions` (an index's storage options, read by `INDEXES` and, for the index behind a
+// key, `CONSTRAINTS`), `pg_am` (an index's method), `pg_collation` (a column's collation),
+// `pg_inherits` and `pg_extension` (partitions, and leaving out what an extension made),
+// `reloftype` (a reference onto a table's type) and `pg_proc` (a reference onto a function) are
+// never markers: a table's options are marked by `relpersistence` and its kin instead (as of
+// 2026-12-04). `attoptions` is no marker either: `INDEXES` and `CONSTRAINTS` read it of an index's
+// own columns, where PostgreSQL keeps the options of an operator class (`siglen=64`), while a
+// table's per-column settings stay unread (as of 2026-12-10). `SCHEMAS` and `REFERENCES` are in the
+// queries too, as they name catalogs of their own
 const CATALOGS_NOT_READ: Record<string, readonly string[]> = {
   views: ['pg_views', 'pg_rewrite', 'pg_matviews'],
   functions: ['prokind', 'prosrc'],
@@ -57,7 +60,7 @@ const CATALOGS_NOT_READ: Record<string, readonly string[]> = {
   extensions: ['extversion', 'extnamespace', 'pg_available_extensions'],
   schemas: ['nspowner', 'nspacl'],
   table_options: ['relpersistence', 'relreplident', 'reltablespace', 'indisclustered'],
-  column_options: ['attstorage', 'attcompression', 'attstattarget', 'attoptions'],
+  column_options: ['attstorage', 'attcompression', 'attstattarget'],
   inheritance: ['inhseqno', 'relhassubclass'],
   comments_and_security_labels: ['pg_description', 'pg_seclabel', 'obj_description'],
   row_security: ['pg_policy', 'pg_policies', 'relrowsecurity', 'relforcerowsecurity'],

@@ -172,6 +172,49 @@ async function across(first: string, second: string) {
   return changesAcross(await snapshotOf(one.connection), await snapshotOf(two.connection));
 }
 
+// The SQL that makes a platform's database: the schema `app`, and the extensions the cases use in
+// the schema given, as Supabase keeps them (in `extensions`, on the search path) or as a bare
+// CREATE EXTENSION does (in `public`)
+function platform(extensions: string): string {
+  const made =
+    extensions === 'public'
+      ? ''
+      : `CREATE SCHEMA ${extensions}; SET search_path = "$user", public, ${extensions};`;
+  return `CREATE SCHEMA app; ${made}
+  CREATE EXTENSION citext SCHEMA ${extensions};
+  CREATE EXTENSION "uuid-ossp" SCHEMA ${extensions};
+  CREATE EXTENSION pg_trgm SCHEMA ${extensions};
+  CREATE EXTENSION btree_gist SCHEMA ${extensions};
+  CREATE EXTENSION pgcrypto SCHEMA ${extensions};`;
+}
+
+// The changes between a replay that keeps the extensions in `public` and a target that keeps them
+// in `extensions`, each made with the SQL given after its platform; the same SQL where one is
+// given
+function acrossPlatforms(replay: string, target = replay) {
+  return across(`${platform('public')} ${replay}`, `${platform('extensions')} ${target}`);
+}
+
+// The constraint changes of a diff, each as its table, its name and its fields; a change of any
+// other kind gives its type alone, so the test shows it
+function constraintChanges(changes: Change[]) {
+  return changes.map((change) =>
+    change.type === 'constraint-changed'
+      ? [change.table.name, change.after.name, change.fields]
+      : [change.type]
+  );
+}
+
+// The index changes of a diff, each as its table, its name and its fields; a change of any other
+// kind gives its type alone, so the test shows it
+function indexChanges(changes: Change[]) {
+  return changes.map((change) =>
+    change.type === 'index-changed'
+      ? [change.table.name, change.after.name, change.fields]
+      : [change.type]
+  );
+}
+
 describePostgres(
   "the run's server",
   () => {
@@ -2732,27 +2775,6 @@ describePostgres(
       // numbers and the schemas of the extensions are, and are not when a name stands for another
       // object (as of 2026-12-10)
       describe('what a column and a partition bound name, across two databases', () => {
-        // The SQL that makes a platform's database: the schema `app`, and the extensions the
-        // cases use in the schema given, as Supabase keeps them (in `extensions`, on the search
-        // path) or as a bare CREATE EXTENSION does (in `public`)
-        function platform(extensions: string): string {
-          const made =
-            extensions === 'public'
-              ? ''
-              : `CREATE SCHEMA ${extensions}; SET search_path = "$user", public, ${extensions};`;
-          return `CREATE SCHEMA app; ${made}
-          CREATE EXTENSION citext SCHEMA ${extensions};
-          CREATE EXTENSION "uuid-ossp" SCHEMA ${extensions};
-          CREATE EXTENSION pg_trgm SCHEMA ${extensions};`;
-        }
-
-        // The changes between a replay that keeps the extensions in `public` and a target that
-        // keeps them in `extensions`, each made with the SQL given after its platform; the same
-        // SQL where one is given
-        function acrossPlatforms(replay: string, target = replay) {
-          return across(`${platform('public')} ${replay}`, `${platform('extensions')} ${target}`);
-        }
-
         const users = { namespace: 'public', name: 'users' };
 
         // The column changes of a list of changes, each as its column's name and the fields
@@ -3224,15 +3246,6 @@ describePostgres(
           CREATE TABLE child (ref integer REFERENCES ${extensionSchema}.reftab (id))`;
         }
 
-        // The constraint changes of a diff, each as its table, its name and its fields
-        function constraintChanges(changes: Change[]) {
-          return changes.map((change) =>
-            change.type === 'constraint-changed'
-              ? [change.table.name, change.after.name, change.fields]
-              : [change.type]
-          );
-        }
-
         test('tells no change when the extensions sit in another schema', async () => {
           expect(await across(platformIn('extensions'), platformIn('public'))).toEqual([]);
         });
@@ -3328,15 +3341,6 @@ describePostgres(
           CREATE INDEX i_parts ON parts USING gin (name ${e}.gin_trgm_ops)`;
         }
 
-        // The index changes of a diff, each as its table, its name and its fields
-        function indexChanges(changes: Change[]) {
-          return changes.map((change) =>
-            change.type === 'index-changed'
-              ? [change.table.name, change.after.name, change.fields]
-              : [change.type]
-          );
-        }
-
         test('tells no change when the extensions sit in another schema', async () => {
           expect(await across(platformIn('extensions'), platformIn('public'))).toEqual([]);
         });
@@ -3372,7 +3376,739 @@ describePostgres(
           expect(indexChanges(changes)).toEqual([['items', 'i_method', ['definition']]]);
         });
       });
+
+      // A constraint is the same in two databases when it holds the same kind, columns, flags
+      // and objects, named by what they are and where they are, whatever the ids, the column
+      // numbers and the schemas of the extensions are, and is not when a name stands for another
+      // object (as of 2026-12-10)
+      describe('what a constraint refers to, across two databases', () => {
+        // A person's function that a check calls, in the schema given
+        const norm = (schema: string) =>
+          `CREATE FUNCTION ${schema}.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+            AS $$ SELECT lower($1) $$;`;
+
+        // A person's `similarity(text, text)` in `app`, beside pg_trgm's
+        const appSimilarity = `CREATE FUNCTION app.similarity(text, text) RETURNS real
+          LANGUAGE sql IMMUTABLE AS $$ SELECT 0.5::real $$;`;
+
+        // Each case: what it checks, and the SQL made on both sides, whose objects are the same
+        // wherever the extensions sit
+        const same: [string, string][] = [
+          [
+            'a check on a citext column (P06)',
+            `CREATE TABLE items (code citext CONSTRAINT items_check CHECK (code <> ''))`
+          ],
+          [
+            'a check that calls an extension’s function (P07)',
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.3))`
+          ],
+          [
+            'a foreign key between citext columns (P08)',
+            `CREATE TABLE owners (code citext CONSTRAINT owners_code_key UNIQUE);
+            CREATE TABLE items (code citext CONSTRAINT items_fk REFERENCES owners (code))`
+          ],
+          [
+            'a unique constraint on a citext column (P09)',
+            'CREATE TABLE items (code citext CONSTRAINT items_key UNIQUE)'
+          ],
+          [
+            'an exclusion constraint on btree_gist’s equality (P10)',
+            `CREATE TABLE items (room int, during tstzrange,
+              CONSTRAINT items_ex EXCLUDE USING gist (room WITH =, during WITH &&))`
+          ],
+          [
+            'an exclusion constraint on pg_trgm’s operator (X09)',
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING gist (name gist_trgm_ops WITH %))`
+          ],
+          [
+            'an exclusion constraint with a person’s collation (X31)',
+            `CREATE COLLATION public.c2 FROM "C";
+            CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING gist (name COLLATE public.c2 WITH =))`
+          ],
+          [
+            'an exclusion constraint on an expression and a condition',
+            `CREATE TABLE items (name text, room int,
+              CONSTRAINT items_ex EXCLUDE USING gist ((lower(name)) WITH =) WHERE (room > 0))`
+          ],
+          [
+            'a check over a person’s function (P17)',
+            `${norm('public')}
+            CREATE TABLE items (name text CONSTRAINT items_check CHECK (public.norm(name) <> ''))`
+          ],
+          [
+            'a check against constants of a person’s composite and range types (P18)',
+            `CREATE TYPE public.pair AS (a int, b text);
+            CREATE TYPE public.span AS RANGE (subtype = int4);
+            CREATE TABLE items (p public.pair, s public.span,
+              CONSTRAINT items_pair CHECK (p <> '(1,x)'::public.pair),
+              CONSTRAINT items_span CHECK (s <> 'empty'::public.span))`
+          ],
+          [
+            'a check against a constant of a person’s enum, whose ids differ',
+            `CREATE TYPE public.mood AS ENUM ('good', 'bad');
+            CREATE TABLE items (feel public.mood CONSTRAINT items_check CHECK (feel <> 'bad'))`
+          ],
+          [
+            'a check with an extension’s overloaded function (X08)',
+            `CREATE TABLE items (code citext CONSTRAINT items_check CHECK (strpos(code, 'a') > 0))`
+          ],
+          [
+            'a check with a cast to an extension’s type (X11)',
+            `CREATE TABLE items (name text CONSTRAINT items_check CHECK (name::citext <> 'x'))`
+          ],
+          [
+            'a check that holds a regclass constant (X12)',
+            `CREATE TABLE app.t (id int);
+            CREATE TABLE items (rel regclass CONSTRAINT items_check CHECK (rel <> 'app.t'::regclass))`
+          ],
+          [
+            'a NOT VALID check on a citext column (X34)',
+            `CREATE TABLE items (code citext);
+            ALTER TABLE items ADD CONSTRAINT items_check CHECK (code <> '') NOT VALID`
+          ],
+          [
+            'a person’s similarity(text, text) beside pg_trgm’s, which the check calls (X01)',
+            `${appSimilarity}
+            CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.3))`
+          ],
+          [
+            'a person’s function in the schema `extensions`, where only the target keeps pg_trgm (X03)',
+            `CREATE SCHEMA IF NOT EXISTS extensions;
+            CREATE FUNCTION extensions.wrap(real) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT $1 $$;
+            CREATE TABLE items (name text, CONSTRAINT items_check
+              CHECK (extensions.wrap(similarity(name, 'x')) > 0.3))`
+          ],
+          [
+            'a key to a table of another schema (X10)',
+            `CREATE TABLE app.owners (code citext PRIMARY KEY);
+            CREATE TABLE items (code citext CONSTRAINT items_fk REFERENCES app.owners (code))`
+          ],
+          [
+            'a foreign key with actions, a match type and a deferral',
+            `CREATE TABLE owners (id int, team int, PRIMARY KEY (id, team));
+            CREATE TABLE items (owner int, team int, CONSTRAINT items_fk
+              FOREIGN KEY (owner, team) REFERENCES owners (id, team) MATCH FULL
+              ON UPDATE CASCADE ON DELETE SET NULL (owner) DEFERRABLE INITIALLY DEFERRED)`
+          ],
+          [
+            'a primary key with columns of several types and an INCLUDE',
+            `CREATE TABLE items (id int, code citext, n int,
+              CONSTRAINT items_pk PRIMARY KEY (id, code) INCLUDE (n))`
+          ],
+          [
+            'a unique constraint NULLS NOT DISTINCT',
+            `CREATE TABLE items (id int, CONSTRAINT items_key UNIQUE NULLS NOT DISTINCT (id))`
+          ],
+          [
+            'the same storage options on the index of each kind of key',
+            `CREATE TABLE items (id int, a int, room int,
+              CONSTRAINT items_pk PRIMARY KEY (id) WITH (fillfactor = 70),
+              CONSTRAINT items_key UNIQUE (a) WITH (fillfactor = 70),
+              CONSTRAINT items_ex EXCLUDE USING gist (room WITH =) WITH (fillfactor = 70))`
+          ],
+          [
+            'an exclusion constraint on an operator class with an option',
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING gist (name gist_trgm_ops(siglen=64) WITH %))`
+          ]
+        ];
+
+        test.each(same)('tells no change for %s', async (_name, sql) => {
+          expect(await acrossPlatforms(sql)).toEqual([]);
+        });
+
+        test('tells no change for pgcrypto’s function named with its schema, beside the built-in one', async () => {
+          const made = (schema: string) => `CREATE TABLE items (id uuid,
+            CONSTRAINT items_check CHECK (id IS NULL OR ${schema}.gen_random_uuid() IS NOT NULL))`;
+
+          expect(await acrossPlatforms(made('public'), made('extensions'))).toEqual([]);
+        });
+
+        test('tells no change when the columns have other numbers in each database (P16)', async () => {
+          const body = `a int, code citext,
+            CONSTRAINT items_check CHECK (code <> '' AND a > 0),
+            CONSTRAINT items_key UNIQUE (code, a),
+            CONSTRAINT items_ex EXCLUDE USING gist (a WITH =)`;
+
+          const changes = await acrossPlatforms(
+            `CREATE TABLE items (${body})`,
+            `CREATE TABLE items (junk int, ${body}); ALTER TABLE items DROP COLUMN junk`
+          );
+
+          expect(changes).toEqual([]);
+        });
+
+        // The tables `owners` and `items`, with a key from the second to the first, and the table
+        // `owners` made with a column that is dropped again or without it
+        const ownersAndItems = (
+          junk: boolean
+        ) => `CREATE TABLE owners (${junk ? 'junk int, ' : ''}id int, code citext UNIQUE);
+            ${junk ? 'ALTER TABLE owners DROP COLUMN junk;' : ''}
+            CREATE TABLE items (code citext CONSTRAINT items_fk REFERENCES owners (code))`;
+
+        test('tells no change for a key to a table whose column numbers differ (X01)', async () => {
+          expect(await acrossPlatforms(ownersAndItems(false), ownersAndItems(true))).toEqual([]);
+        });
+
+        // The tables `owners` and `items`, with a key from the second to the first that sets
+        // `owner` null on delete, and `items` made with a column that is dropped again or without
+        // it, so `owner` has another number in each database
+        const setNullOnDelete = (junk: boolean) => `CREATE TABLE owners (id int, team int,
+              PRIMARY KEY (id, team));
+            CREATE TABLE items (${junk ? 'junk int, ' : ''}owner int, team int, CONSTRAINT items_fk
+              FOREIGN KEY (owner, team) REFERENCES owners (id, team) ON DELETE SET NULL (owner));
+            ${junk ? 'ALTER TABLE items DROP COLUMN junk;' : ''}`;
+
+        test('tells no change for ON DELETE SET NULL of a column whose number differs', async () => {
+          expect(await acrossPlatforms(setNullOnDelete(false), setNullOnDelete(true))).toEqual([]);
+        });
+
+        // Each case: what it checks, the SQL of the replay and of the target, and the one
+        // constraint of `items` that differs
+        const differ: [string, string, string, string][] = [
+          [
+            'a person’s function moved to the schema of the extensions (D01)',
+            `${norm('public')} CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (norm(name) <> ''))`,
+            `${norm('public')} CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (norm(name) <> ''));
+            ALTER FUNCTION public.norm(text) SET SCHEMA extensions`,
+            'items_check'
+          ],
+          [
+            'a check on another constant (D06)',
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.3))`,
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.4))`,
+            'items_check'
+          ],
+          [
+            'a person’s similarity(text, text) that shadows pg_trgm’s on the target (D08)',
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.3))`,
+            `CREATE FUNCTION public.similarity(text, text) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT 0.5::real $$;
+            CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.3))`,
+            'items_check'
+          ],
+          [
+            'a person’s similarity in `app` against pg_trgm’s, both on each side (X23)',
+            `${appSimilarity} CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (similarity(name, 'x') > 0.3))`,
+            `${appSimilarity} CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (app.similarity(name, 'x') > 0.3))`,
+            'items_check'
+          ],
+          [
+            'a person’s function in `public` against one in `extensions` (X40)',
+            `CREATE FUNCTION public.wrap(real) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT $1 $$;
+            CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (wrap(similarity(name, 'x')) > 0.3))`,
+            `CREATE FUNCTION extensions.wrap(real) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT $1 $$;
+            CREATE TABLE items (name text,
+              CONSTRAINT items_check CHECK (wrap(similarity(name, 'x')) > 0.3))`,
+            'items_check'
+          ],
+          [
+            'a regclass constant naming a table of `app` against one of `public` (X21)',
+            `CREATE TABLE app.t (id int); CREATE TABLE public.t (id int);
+            CREATE TABLE items (rel regclass CONSTRAINT items_check CHECK (rel <> 'public.t'::regclass))`,
+            `CREATE TABLE app.t (id int); CREATE TABLE public.t (id int);
+            CREATE TABLE items (rel regclass CONSTRAINT items_check CHECK (rel <> 'app.t'::regclass))`,
+            'items_check'
+          ],
+          [
+            'a cast to the extension’s citext against one to a person’s domain of that name (X28)',
+            `CREATE DOMAIN app.citext AS text;
+            CREATE TABLE items (v text CONSTRAINT items_check CHECK (v::citext <> ''))`,
+            `CREATE DOMAIN app.citext AS text;
+            CREATE TABLE items (v text CONSTRAINT items_check CHECK (v::app.citext <> ''))`,
+            'items_check'
+          ],
+          [
+            'a check NO INHERIT against one that is not',
+            `CREATE TABLE items (a int CONSTRAINT items_check CHECK (a > 0))`,
+            `CREATE TABLE items (a int CONSTRAINT items_check CHECK (a > 0) NO INHERIT)`,
+            'items_check'
+          ],
+          [
+            'a foreign key to a table of `app` against one of `public` (D09)',
+            `CREATE TABLE app.owners (id int PRIMARY KEY); CREATE TABLE public.owners (id int PRIMARY KEY);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES public.owners (id))`,
+            `CREATE TABLE app.owners (id int PRIMARY KEY); CREATE TABLE public.owners (id int PRIMARY KEY);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES app.owners (id))`,
+            'items_fk'
+          ],
+          [
+            'a foreign key to another column of its table',
+            `CREATE TABLE owners (id int UNIQUE, alt int UNIQUE);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES owners (id))`,
+            `CREATE TABLE owners (id int UNIQUE, alt int UNIQUE);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES owners (alt))`,
+            'items_fk'
+          ],
+          [
+            'a foreign key ON DELETE CASCADE against RESTRICT',
+            `CREATE TABLE owners (id int PRIMARY KEY);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES owners (id) ON DELETE CASCADE)`,
+            `CREATE TABLE owners (id int PRIMARY KEY);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES owners (id) ON DELETE RESTRICT)`,
+            'items_fk'
+          ],
+          [
+            'a foreign key MATCH FULL against MATCH SIMPLE',
+            `CREATE TABLE owners (id int PRIMARY KEY);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES owners (id) MATCH FULL)`,
+            `CREATE TABLE owners (id int PRIMARY KEY);
+            CREATE TABLE items (o int CONSTRAINT items_fk REFERENCES owners (id))`,
+            'items_fk'
+          ],
+          [
+            'an exclusion constraint on another operator (X24)',
+            `CREATE TABLE items (during tstzrange,
+              CONSTRAINT items_ex EXCLUDE USING gist (during WITH &&))`,
+            `CREATE TABLE items (during tstzrange,
+              CONSTRAINT items_ex EXCLUDE USING gist (during WITH =))`,
+            'items_ex'
+          ],
+          [
+            'an exclusion constraint with a collation of `public` against one of `app` (D07)',
+            `CREATE COLLATION public.c2 FROM "C"; CREATE COLLATION app.c2 FROM "C";
+            CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING btree (name COLLATE public.c2 WITH =))`,
+            `CREATE COLLATION public.c2 FROM "C"; CREATE COLLATION app.c2 FROM "C";
+            CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING btree (name COLLATE app.c2 WITH =))`,
+            'items_ex'
+          ],
+          [
+            'an exclusion constraint on a key sorted DESC against ASC',
+            `CREATE TABLE items (room int, CONSTRAINT items_ex EXCLUDE USING btree (room WITH =))`,
+            `CREATE TABLE items (room int,
+              CONSTRAINT items_ex EXCLUDE USING btree (room DESC WITH =))`,
+            'items_ex'
+          ],
+          [
+            'an exclusion constraint on another condition',
+            `CREATE TABLE items (room int,
+              CONSTRAINT items_ex EXCLUDE USING gist (room WITH =) WHERE (room > 1))`,
+            `CREATE TABLE items (room int,
+              CONSTRAINT items_ex EXCLUDE USING gist (room WITH =) WHERE (room > 2))`,
+            'items_ex'
+          ],
+          [
+            'a primary key over columns in another order',
+            `CREATE TABLE items (a int, b int, CONSTRAINT items_key PRIMARY KEY (a, b))`,
+            `CREATE TABLE items (a int, b int, CONSTRAINT items_key PRIMARY KEY (b, a))`,
+            'items_key'
+          ],
+          [
+            'a unique constraint INCLUDE (a) against INCLUDE (b)',
+            `CREATE TABLE items (id int, a int, b int,
+              CONSTRAINT items_key UNIQUE (id) INCLUDE (a))`,
+            `CREATE TABLE items (id int, a int, b int,
+              CONSTRAINT items_key UNIQUE (id) INCLUDE (b))`,
+            'items_key'
+          ],
+          [
+            'a unique constraint NULLS NOT DISTINCT against the default',
+            `CREATE TABLE items (id int, CONSTRAINT items_key UNIQUE (id))`,
+            `CREATE TABLE items (id int, CONSTRAINT items_key UNIQUE NULLS NOT DISTINCT (id))`,
+            'items_key'
+          ],
+          [
+            'a unique constraint of another kind under one name',
+            `CREATE TABLE items (id int NOT NULL, CONSTRAINT items_key UNIQUE (id))`,
+            `CREATE TABLE items (id int NOT NULL, CONSTRAINT items_key PRIMARY KEY (id))`,
+            'items_key'
+          ],
+          [
+            'a unique constraint WITH (fillfactor = 70) against none',
+            `CREATE TABLE items (id int, CONSTRAINT items_key UNIQUE (id) WITH (fillfactor = 70))`,
+            `CREATE TABLE items (id int, CONSTRAINT items_key UNIQUE (id))`,
+            'items_key'
+          ],
+          [
+            'a primary key with another fillfactor',
+            `CREATE TABLE items (id int, CONSTRAINT items_key PRIMARY KEY (id) WITH (fillfactor = 70))`,
+            `CREATE TABLE items (id int, CONSTRAINT items_key PRIMARY KEY (id) WITH (fillfactor = 80))`,
+            'items_key'
+          ],
+          [
+            'an exclusion constraint with a storage option against none',
+            `CREATE TABLE items (room int,
+              CONSTRAINT items_ex EXCLUDE USING gist (room WITH =) WITH (fillfactor = 70))`,
+            `CREATE TABLE items (room int,
+              CONSTRAINT items_ex EXCLUDE USING gist (room WITH =))`,
+            'items_ex'
+          ],
+          [
+            'an exclusion constraint on an operator class option of another value (siglen)',
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING gist (name gist_trgm_ops(siglen=64) WITH %))`,
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_ex EXCLUDE USING gist (name gist_trgm_ops(siglen=32) WITH %))`,
+            'items_ex'
+          ],
+          [
+            'a foreign key ON DELETE SET NULL (a) against SET NULL (b)',
+            `CREATE TABLE owners (id int, a int, b int, PRIMARY KEY (id, a, b));
+            CREATE TABLE items (id int, a int, b int, CONSTRAINT items_fk
+              FOREIGN KEY (id, a, b) REFERENCES owners (id, a, b) ON DELETE SET NULL (a))`,
+            `CREATE TABLE owners (id int, a int, b int, PRIMARY KEY (id, a, b));
+            CREATE TABLE items (id int, a int, b int, CONSTRAINT items_fk
+              FOREIGN KEY (id, a, b) REFERENCES owners (id, a, b) ON DELETE SET NULL (b))`,
+            'items_fk'
+          ]
+        ];
+
+        test.each(differ)('tells %s', async (_name, replay, target, changed) => {
+          const changes = await acrossPlatforms(replay, target);
+
+          expect(constraintChanges(changes)).toEqual([['items', changed, ['definition']]]);
+        });
+
+        test('carries the definitions as each database prints them, with no other part of the rule', async () => {
+          const made = (limit: string) =>
+            `CREATE TABLE items (name text, CONSTRAINT items_check CHECK (similarity(name, 'x') > ${limit}))`;
+
+          const changes = await acrossPlatforms(made('0.3'), made('0.4'));
+
+          expect(changes).toEqual([
+            expect.objectContaining({
+              before: expect.objectContaining({
+                definition: "CHECK ((public.similarity(name, 'x'::text) > (0.3)::double precision))"
+              }),
+              after: expect.objectContaining({
+                definition:
+                  "CHECK ((extensions.similarity(name, 'x'::text) > (0.4)::double precision))"
+              })
+            })
+          ]);
+        });
+      });
+
+      // An index is the same in two databases when it holds the same method, keys, expressions,
+      // condition, operator classes, collations, options and operator class options, named by
+      // what they are and where they are, and is not when a name stands for another object
+      // (as of 2026-12-10)
+      describe('what an index refers to, across two databases', () => {
+        // Each case: what it checks, and the SQL made on both sides
+        const same: [string, string][] = [
+          [
+            'an index on pg_trgm’s gin operator class (P11)',
+            `CREATE TABLE items (name text); CREATE INDEX items_idx ON items USING gin (name gin_trgm_ops)`
+          ],
+          [
+            'an index on a gist operator class with an option (P12)',
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops(siglen=64))`
+          ],
+          [
+            'an expression index and a partial index on a citext column (P13)',
+            `CREATE TABLE items (code citext);
+            CREATE INDEX items_expr ON items ((lower(code::text)));
+            CREATE INDEX items_part ON items (code) WHERE code <> ''`
+          ],
+          [
+            'a unique index on a citext column',
+            'CREATE TABLE items (code citext); CREATE UNIQUE INDEX items_idx ON items (code)'
+          ],
+          [
+            'a person’s operator class of an extension’s name, beside the extension’s default one (X15)',
+            `CREATE OPERATOR CLASS app.citext_ops FOR TYPE text USING btree AS
+              OPERATOR 1 <, OPERATOR 3 =, OPERATOR 5 >, OPERATOR 2 <=, OPERATOR 4 >=,
+              FUNCTION 1 bttextcmp(text, text);
+            CREATE TABLE items (code citext); CREATE INDEX items_idx ON items (code)`
+          ],
+          [
+            'an extension’s non-default operator class on a column of a person’s collation (X32)',
+            `CREATE COLLATION public.c2 FROM "C";
+            CREATE TABLE items (code citext COLLATE public.c2);
+            CREATE INDEX items_idx ON items (code citext_pattern_ops)`
+          ],
+          [
+            'an index on a cast column, with a condition that calls an extension’s function',
+            `CREATE TABLE items (name text, n int);
+            CREATE INDEX items_idx ON items USING gin ((name::text) gin_trgm_ops)
+              WHERE similarity(name, 'x') > 0.5`
+          ],
+          [
+            'keys sorted DESC and NULLS FIRST, with an INCLUDE and storage options',
+            `CREATE TABLE items (a int, b int, c int);
+            CREATE INDEX items_idx ON items (a DESC, b NULLS FIRST) INCLUDE (c) WITH (fillfactor = 70)`
+          ],
+          [
+            'a partial unique index over a constant of a person’s enum, whose ids differ',
+            `CREATE TYPE public.mood AS ENUM ('good', 'bad');
+            CREATE TABLE items (id int, feel public.mood);
+            CREATE UNIQUE INDEX items_idx ON items (id) WHERE feel = 'bad'`
+          ],
+          [
+            'an index over a text search configuration of a person’s',
+            `CREATE TEXT SEARCH CONFIGURATION public.my_english (COPY = english);
+            CREATE TABLE items (body text);
+            CREATE INDEX items_idx ON items USING gin (to_tsvector('public.my_english', body))`
+          ],
+          [
+            'an index of a partitioned table',
+            `CREATE TABLE items (id int, name text) PARTITION BY RANGE (id);
+            CREATE TABLE items_1 PARTITION OF items FOR VALUES FROM (0) TO (10);
+            CREATE INDEX items_idx ON items USING gin (name gin_trgm_ops)`
+          ],
+          [
+            'a unique index NULLS NOT DISTINCT',
+            `CREATE TABLE items (id int); CREATE UNIQUE INDEX items_idx ON items (id) NULLS NOT DISTINCT`
+          ],
+          [
+            'a person’s similarity(text, text) beside pg_trgm’s, which the condition calls (X01)',
+            `CREATE FUNCTION app.similarity(text, text) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT 0.5::real $$;
+            CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items (name) WHERE similarity(name, 'x') > 0.5`
+          ],
+          [
+            'a person’s function in the schema `extensions`, where only the target keeps pg_trgm (X03)',
+            `CREATE SCHEMA IF NOT EXISTS extensions;
+            CREATE FUNCTION extensions.wrap(real) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT $1 $$;
+            CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items ((extensions.wrap(similarity(name, 'x'))))`
+          ]
+        ];
+
+        test.each(same)('tells no change for %s', async (_name, sql) => {
+          expect(await acrossPlatforms(sql)).toEqual([]);
+        });
+
+        test('tells no change when the columns have other numbers in each database (P16)', async () => {
+          const body = `a int, code citext`;
+          const indexes = `CREATE INDEX items_expr ON items ((lower(code::text)), a) WHERE a > 0;
+            CREATE INDEX items_inc ON items (code) INCLUDE (a) WHERE a > 1`;
+
+          const changes = await acrossPlatforms(
+            `CREATE TABLE items (${body}); ${indexes}`,
+            `CREATE TABLE items (junk int, ${body}); ALTER TABLE items DROP COLUMN junk; ${indexes}`
+          );
+
+          expect(changes).toEqual([]);
+        });
+
+        test('tells no change for an operator class option, whatever the schema of the extension', async () => {
+          const made = `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops(siglen=64))`;
+
+          expect(await acrossPlatforms(made)).toEqual([]);
+        });
+
+        // Each case: what it checks, the SQL of the replay and of the target, and the one index
+        // of `items` that differs
+        const differ: [string, string, string, string][] = [
+          [
+            'a gin index against a gist one (D03)',
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gin (name gin_trgm_ops)`,
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops)`,
+            'items_idx'
+          ],
+          [
+            'an operator class option of another value',
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops(siglen=64))`,
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops(siglen=32))`,
+            'items_idx'
+          ],
+          [
+            'an operator class option against none',
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops(siglen=64))`,
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items USING gist (name gist_trgm_ops)`,
+            'items_idx'
+          ],
+          [
+            'a collation of `public` against one of `app` (D07)',
+            `CREATE COLLATION public.c2 FROM "C"; CREATE COLLATION app.c2 FROM "C";
+            CREATE TABLE items (name text); CREATE INDEX items_idx ON items (name COLLATE public.c2)`,
+            `CREATE COLLATION public.c2 FROM "C"; CREATE COLLATION app.c2 FROM "C";
+            CREATE TABLE items (name text); CREATE INDEX items_idx ON items (name COLLATE app.c2)`,
+            'items_idx'
+          ],
+          [
+            'the collation "C" against "POSIX"',
+            `CREATE TABLE items (name text); CREATE INDEX items_idx ON items (name COLLATE "C")`,
+            `CREATE TABLE items (name text); CREATE INDEX items_idx ON items (name COLLATE "POSIX")`,
+            'items_idx'
+          ],
+          [
+            'an extension’s non-default operator class against the default one (X43)',
+            `CREATE TABLE items (code citext);
+            CREATE INDEX items_idx ON items (code citext_pattern_ops)`,
+            `CREATE TABLE items (code citext); CREATE INDEX items_idx ON items (code)`,
+            'items_idx'
+          ],
+          [
+            'an extension’s operator class against a person’s of its name (X27)',
+            `CREATE OPERATOR CLASS app.text_pattern_ops FOR TYPE text USING btree AS
+              OPERATOR 1 <, OPERATOR 3 =, OPERATOR 5 >, OPERATOR 2 <=, OPERATOR 4 >=,
+              FUNCTION 1 bttextcmp(text, text);
+            CREATE TABLE items (name text); CREATE INDEX items_idx ON items (name text_pattern_ops)`,
+            `CREATE OPERATOR CLASS app.text_pattern_ops FOR TYPE text USING btree AS
+              OPERATOR 1 <, OPERATOR 3 =, OPERATOR 5 >, OPERATOR 2 <=, OPERATOR 4 >=,
+              FUNCTION 1 bttextcmp(text, text);
+            CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items (name app.text_pattern_ops)`,
+            'items_idx'
+          ],
+          [
+            'a key sorted DESC against ASC',
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a)`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a DESC)`,
+            'items_idx'
+          ],
+          [
+            'a key NULLS FIRST against NULLS LAST',
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a NULLS FIRST)`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a NULLS LAST)`,
+            'items_idx'
+          ],
+          [
+            'INCLUDE (a) against INCLUDE (b)',
+            `CREATE TABLE items (id int, a int, b int); CREATE INDEX items_idx ON items (id) INCLUDE (a)`,
+            `CREATE TABLE items (id int, a int, b int); CREATE INDEX items_idx ON items (id) INCLUDE (b)`,
+            'items_idx'
+          ],
+          [
+            'a condition on another constant',
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a) WHERE a > 1`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a) WHERE a > 2`,
+            'items_idx'
+          ],
+          [
+            'a condition against none',
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a) WHERE a > 1`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a)`,
+            'items_idx'
+          ],
+          [
+            'an expression of another function',
+            `CREATE TABLE items (name text); CREATE INDEX items_idx ON items ((lower(name)))`,
+            `CREATE TABLE items (name text); CREATE INDEX items_idx ON items ((upper(name)))`,
+            'items_idx'
+          ],
+          [
+            'a condition that calls a person’s function that shadows pg_trgm’s (D08)',
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items (name) WHERE similarity(name, 'x') > 0.5`,
+            `CREATE FUNCTION public.similarity(text, text) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT 0.5::real $$;
+            CREATE TABLE items (name text);
+            CREATE INDEX items_idx ON items (name) WHERE similarity(name, 'x') > 0.5`,
+            'items_idx'
+          ],
+          [
+            'keys in another order',
+            `CREATE TABLE items (a int, b int); CREATE INDEX items_idx ON items (a, b)`,
+            `CREATE TABLE items (a int, b int); CREATE INDEX items_idx ON items (b, a)`,
+            'items_idx'
+          ],
+          [
+            'a unique index against a plain one',
+            `CREATE TABLE items (a int); CREATE UNIQUE INDEX items_idx ON items (a)`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a)`,
+            'items_idx'
+          ],
+          [
+            'NULLS NOT DISTINCT against the default',
+            `CREATE TABLE items (a int); CREATE UNIQUE INDEX items_idx ON items (a)`,
+            `CREATE TABLE items (a int); CREATE UNIQUE INDEX items_idx ON items (a) NULLS NOT DISTINCT`,
+            'items_idx'
+          ],
+          [
+            'another fillfactor',
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a) WITH (fillfactor = 70)`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items (a) WITH (fillfactor = 80)`,
+            'items_idx'
+          ],
+          [
+            'a btree index against a hash one',
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items USING btree (a)`,
+            `CREATE TABLE items (a int); CREATE INDEX items_idx ON items USING hash (a)`,
+            'items_idx'
+          ]
+        ];
+
+        test.each(differ)('tells %s', async (_name, replay, target, changed) => {
+          const changes = await acrossPlatforms(replay, target);
+
+          expect(indexChanges(changes)).toEqual([['items', changed, ['definition']]]);
+        });
+      });
     });
   },
   { versions: 'every' }
+);
+
+// What PostgreSQL 18 adds to a constraint, compared across two databases: a key over a period
+// (`conperiod`), which a plain key does not tell, and a foreign key that is NOT ENFORCED. They
+// exist from 18 only, so the file's other suite, for every major, cannot hold them (as of
+// 2026-12-10)
+describePostgres(
+  'the constraints of PostgreSQL 18, across two databases',
+  () => {
+    // The table `p` that both databases make, its primary key over a period or plain, and the
+    // table `c` whose foreign key to it is over a period or plain. A plain foreign key cannot point
+    // at a key over a period, so the two kinds sit in the two databases whole
+    const periodTables = (period: boolean) => `CREATE EXTENSION btree_gist;
+      CREATE TABLE p (id int, valid daterange,
+        PRIMARY KEY (id, valid ${period ? 'WITHOUT OVERLAPS' : ''}));
+      CREATE TABLE c (id int, valid daterange, CONSTRAINT c_fk
+        FOREIGN KEY (id, ${period ? 'PERIOD' : ''} valid) REFERENCES p (id, ${period ? 'PERIOD' : ''} valid))`;
+
+    test('tells a foreign key over a period against a plain one', async () => {
+      const changes = await across(periodTables(true), periodTables(false));
+
+      // The foreign key, and the key it points at, which is over a period on one side
+      expect(constraintChanges(changes)).toEqual([
+        ['c', 'c_fk', ['definition']],
+        ['p', 'p_pkey', ['definition']]
+      ]);
+    });
+
+    test('tells a primary key WITHOUT OVERLAPS against a plain one', async () => {
+      const changes = await across(
+        `CREATE EXTENSION btree_gist;
+        CREATE TABLE p (id int, valid daterange, PRIMARY KEY (id, valid WITHOUT OVERLAPS))`,
+        `CREATE EXTENSION btree_gist;
+        CREATE TABLE p (id int, valid daterange, PRIMARY KEY (id, valid))`
+      );
+
+      expect(constraintChanges(changes)).toEqual([['p', 'p_pkey', ['definition']]]);
+    });
+
+    test('tells no change for the same keys over a period in each database', async () => {
+      expect(await across(periodTables(true), periodTables(true))).toEqual([]);
+    });
+
+    test('tells a foreign key that is NOT ENFORCED against an enforced one by its flag', async () => {
+      const made = (flag: string) => `CREATE TABLE p (id int PRIMARY KEY);
+        CREATE TABLE c (id int, CONSTRAINT c_fk FOREIGN KEY (id) REFERENCES p (id) ${flag})`;
+
+      const changes = await across(made('NOT ENFORCED'), made(''));
+
+      expect(constraintChanges(changes)).toEqual([['c', 'c_fk', ['enforced']]]);
+    });
+  },
+  { versions: 'every', from: 18 }
 );

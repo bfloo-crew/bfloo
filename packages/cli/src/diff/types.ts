@@ -350,9 +350,10 @@ export interface ConstraintMadeAgain {
  * The fields of a constraint that can differ: its covered `columns`, the foreign key's
  * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
  * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `enforced`, `validated`, a
- * check's stored form (`check`), and its printed `definition` taken without its trailing state
- * words, which counts across two databases, and in one for a constraint made again whose stored
- * fields show no difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
+ * check's stored form (`check`), and `definition`, which stands for any difference in what the
+ * constraint refers to across two databases (the other stored fields are told by name there, not
+ * one by one), and in one database for a constraint made again whose stored fields show no
+ * difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
  * and validated, enforced and NOT VALID, or NOT ENFORCED (never validated): `enforced` names a
  * move into or out of NOT ENFORCED, and `validated` only a move between the two enforced states,
  * so one change never lists both.
@@ -373,10 +374,13 @@ export type ConstraintField =
 /**
  * A kept constraint whose fields changed: one change for the constraint. Within one database a
  * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
- * because a column it uses was renamed is no change; across two, when the definition without its
- * trailing state words (`withoutStateWords`: printed, or in its portable form with the objects it
- * uses, which an extension in another schema leaves alone), `deferrable`, `deferred`, `enforced`
- * or `validated` differ. Also, in one database, the one change of a constraint dropped and added
+ * because a column it uses was renamed is no change; across two, when what the constraint refers
+ * to differs (`fields` lists `definition`: its kind, its columns by name, a foreign key's table,
+ * columns, actions and match type and operators, a check's expression, an exclusion's operators,
+ * and for a primary key, unique or exclusion constraint its index's method, operator classes,
+ * collations, options, expressions, condition and included columns, each by the identity of the
+ * object it names, as of 2026-12-10), or `deferrable`, `deferred`, `enforced` or `validated`
+ * differ. Also, in one database, the one change of a constraint dropped and added
  * again under its name with a new oid that is not the same one (a check rebuilt for a retyped
  * column, which cannot be told from one rewritten, is shown with both printed forms, and marked
  * `retyped` when only its stored form differs).
@@ -457,9 +461,10 @@ export interface IndexRenamed {
 /**
  * The fields of an index that can differ: its access `method`, `unique`, its key `columns`, its
  * `includes`, its `expressions`, its `predicate` (the `WHERE` condition), `nullsNotDistinct`,
- * `valid`, its storage `options` (`WITH (...)`), and its printed `definition`, which counts across
- * two databases, and in one for an index made again whose stored fields show no difference (a
- * column made DESC).
+ * `valid`, its storage `options` (`WITH (...)`), and `definition`, which stands for any difference
+ * in what the index refers to across two databases (the other stored fields are told by name
+ * there, not one by one), and in one database for an index made again whose stored fields show no
+ * difference (a column made DESC).
  */
 export type IndexField =
   | 'method'
@@ -476,10 +481,12 @@ export type IndexField =
 /**
  * A kept index whose fields changed: one change for the index. Within one database a field counts
  * when what PostgreSQL stores for it differs, so a definition reprinted because a column it uses
- * was renamed is no change; across two, when the definition (printed, or in its portable form with
- * the objects it uses, which an extension in another schema leaves alone) or the validity differ.
- * Also, in one database, the one change of an index dropped and created again under its name with
- * a new oid that is not the same one.
+ * was renamed is no change; across two, when what the index refers to differs (`fields` lists
+ * `definition`: its method, uniqueness, keys by column name, expressions and condition, operator
+ * classes, collations, key options, operator class options, `NULLS NOT DISTINCT` and `INCLUDE`
+ * columns, each by the identity of the object it names, and its storage options, as of
+ * 2026-12-10) or the validity differs. Also, in one database, the one change of an index dropped
+ * and created again under its name with a new oid that is not the same one.
  */
 export interface IndexChanged {
   /** The change's kind. */
@@ -659,11 +666,21 @@ export type Change =
  * | `type`                 | A column's type                                          |
  * | `collation`            | A column's collation                                     |
  * | `bound`                | A partition's bound                                      |
+ * | `check`                | A check constraint's expression                          |
+ * | `constraint`           | What a key or an exclusion constraint refers to          |
+ * | `index`                | What an index refers to                                  |
  *
- * Later commits add the other things a comparison reads (a check, a constraint, an index, a
- * partition key), each with its own words.
+ * A later commit adds the partition key, with its own words.
  */
-export type UnreadablePart = 'default' | 'generated expression' | 'type' | 'collation' | 'bound';
+export type UnreadablePart =
+  | 'default'
+  | 'generated expression'
+  | 'type'
+  | 'collation'
+  | 'bound'
+  | 'check'
+  | 'constraint'
+  | 'index';
 
 /**
  * A part of one database that a comparison across two databases cannot read, so it cannot say
@@ -677,7 +694,10 @@ export interface Unreadable {
   side: 'before' | 'after';
   /** What was being read. */
   part: UnreadablePart;
-  /** The name of what holds the part: a column's name; `null` for a partition's bound. */
+  /**
+   * The name of what holds the part: a column's, a constraint's or an index's name; `null` for a
+   * partition's bound.
+   */
   name: string | null;
   /** The table that holds it; for a bound, the partition. */
   table: TableName;

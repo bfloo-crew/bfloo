@@ -38,6 +38,18 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     primary_equality: null,
     foreign_equality: null,
     exclusion: null,
+    ref_column_names: null,
+    backing_method: null,
+    backing_includes: null,
+    backing_expressions_tree: null,
+    backing_predicate_tree: null,
+    backing_operator_classes: null,
+    backing_collations: null,
+    backing_key_options: null,
+    backing_class_options: null,
+    backing_nulls_not_distinct: null,
+    backing_options: null,
+    period: false,
     ...rest
   };
 }
@@ -281,8 +293,8 @@ describe('constraintTreesOf', () => {
   test('carries the name and the check’s tree, and none for a constraint that is no check', () => {
     const expression = checkExpression();
 
-    const check = constraintTreesOf(row({ name: 'ck', contype: 'c' }), expression);
-    const unique = constraintTreesOf(row(), null);
+    const check = constraintTreesOf(row({ name: 'ck', contype: 'c' }), expression, null, null);
+    const unique = constraintTreesOf(row(), null, null, null);
 
     expect([check.name, check.check, unique.name, unique.check]).toEqual([
       'ck',
@@ -300,6 +312,8 @@ describe('constraintTreesOf', () => {
         foreign_equality: [99, 100],
         exclusion: [1752]
       }),
+      null,
+      null,
       null
     );
 
@@ -315,8 +329,90 @@ describe('constraintTreesOf', () => {
     const typedAsStrings = Object.assign(row(), { exclusion: ['1752'] });
 
     expect([
-      constraintTreesOf(row(), null).primaryForeignEquality,
-      constraintTreesOf(typedAsStrings, null).exclusion
+      constraintTreesOf(row(), null, null, null).primaryForeignEquality,
+      constraintTreesOf(typedAsStrings, null, null, null).exclusion
     ]).toEqual([[], [1752]]);
+  });
+
+  test('gives the names of the referenced columns in order, and none for any other constraint', () => {
+    const foreign = constraintTreesOf(
+      foreignKeyRow({ ref_column_names: ['b', 'a'] }),
+      null,
+      null,
+      null
+    );
+
+    expect([
+      foreign.referencedColumns,
+      constraintTreesOf(row(), null, null, null).referencedColumns
+    ]).toEqual([['b', 'a'], []]);
+  });
+
+  test('gives the index behind a key as the snapshot holds it, and none for a constraint with no index', () => {
+    const expressions = checkExpression();
+    const backed = row({
+      backing_method: 'gist',
+      backing_includes: [3],
+      backing_expressions_tree: '{E}',
+      backing_predicate_tree: null,
+      backing_operator_classes: [10_010, 10_020],
+      backing_collations: [0, 100],
+      backing_key_options: [0, 3],
+      backing_class_options: [['siglen=64'], []],
+      backing_nulls_not_distinct: true,
+      backing_options: ['fillfactor=70']
+    });
+
+    const read = constraintTreesOf(backed, null, expressions, null);
+
+    expect([read.backing, constraintTreesOf(row(), null, null, null).backing]).toEqual([
+      {
+        method: 'gist',
+        includes: [3],
+        nullsNotDistinct: true,
+        operatorClasses: [10_010, 10_020],
+        collations: [0, 100],
+        keyOptions: [0, 3],
+        classOptions: [['siglen=64'], []],
+        options: ['fillfactor=70'],
+        expressions: expressions.tree,
+        predicate: null
+      },
+      null
+    ]);
+  });
+
+  test('gives no storage options for a backing index that has none', () => {
+    const plain = row({ backing_method: 'btree', backing_options: null });
+
+    expect(constraintTreesOf(plain, null, null, null).backing?.options).toBeNull();
+  });
+
+  test('says whether the constraint is over a period, false where the row says so', () => {
+    expect([
+      constraintTreesOf(row({ period: true }), null, null, null).period,
+      constraintTreesOf(row({ period: false }), null, null, null).period
+    ]).toEqual([true, false]);
+  });
+
+  test('converts the ids of the backing index that pg types as strings', () => {
+    const typedAsStrings = Object.assign(
+      row({ backing_method: 'btree', backing_includes: [], backing_nulls_not_distinct: false }),
+      {
+        backing_operator_classes: ['10010'],
+        backing_collations: ['100'],
+        backing_key_options: ['3'],
+        backing_includes: ['4']
+      }
+    );
+
+    const read = constraintTreesOf(typedAsStrings, null, null, null).backing;
+
+    expect([read?.operatorClasses, read?.collations, read?.keyOptions, read?.includes]).toEqual([
+      [10_010],
+      [100],
+      [3],
+      [4]
+    ]);
   });
 });

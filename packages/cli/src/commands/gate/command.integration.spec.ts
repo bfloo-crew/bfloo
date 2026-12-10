@@ -949,6 +949,37 @@ describePostgres("the run's server", () => {
         expect(outcome.wrote).toBe(false);
       });
 
+      // A check and an index whose rule holds an `aclitem` constant, made by a migration both
+      // databases ran alike: the gate says which of them it could not read (as of 2026-12-10)
+      test.each([
+        [
+          'a check',
+          `ADD COLUMN acl aclitem, ADD CONSTRAINT users_acl_check CHECK (acl = 'postgres=r/postgres'::aclitem)`,
+          'the check users_acl_check of public.users'
+        ],
+        [
+          'an index',
+          `ADD COLUMN acl aclitem; CREATE INDEX users_acl_idx ON users (id) WHERE acl = 'postgres=r/postgres'::aclitem`,
+          'the index users_acl_idx of public.users'
+        ]
+      ])('ends with 4 and names %s it cannot read', async (_what, change, thing) => {
+        const { repo, shell } = await deploy(
+          { 'migrations/001.sql': `${USERS} ALTER TABLE users ${change};` },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toMatch(
+          new RegExp(
+            `^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \\d+\\.\\d+ stores ${thing} in the replay \\(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\\)\\n`
+          )
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+
       test('says it as a compare_failed problem with --json', async () => {
         const { repo, shell } = await deploy(UNREADABLE, {
           'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'

@@ -832,50 +832,40 @@ this list: a change that adds, moves or removes a file updates it.
   for both), whether a column's NOT NULL is validated (`notNullValidated`, from the NOT NULL row
   PostgreSQL 18 keeps in `pg_constraint`, which is never a constraint of the snapshot) and whether
   a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18);
-  and, since 2026-12-09, each table's `portable` forms, which only the comparison across two
-  databases reads, never shown and never in the JSON record: for each constraint and, since
-  2026-12-10, each index its definition printed without the schema of an extension and the objects
-  it depends on (`uses`; `PortableConstraint`, `PortableIndex`; a column's own portable form was
-  removed on 2026-12-10, the columns being compared by their trees); and, since 2026-12-10, each
-  table's `trees` (`StoredTrees`: the parsed tree of every stored expression, or
-  why it could not be read, and the ids of the operators, operator classes and collations of its
-  constraints, indexes and partition key, which the comparison across two databases reads and the
-  JSON record never shows), the server's `byteOrder` and `server` (its major and its version,
+  and, since 2026-12-10, each table's `trees` (`StoredTrees`: the parsed tree of every stored
+  expression, or why it could not be read, the ids of the operators, operator classes and
+  collations of its constraints, indexes and partition key, the options of each index key's
+  operator class (`classOptions`), whether a constraint is over a period (`period`), the names of
+  a foreign key's referenced columns (`referencedColumns`) and the index behind a primary key,
+  unique or exclusion constraint (`backing`, its storage options too), which the comparison across
+  two databases reads and the JSON record never shows; a constraint and an index are compared by
+  these trees and by what each database names what they refer to, never by their printed
+  definitions), the server's `byteOrder` and `server` (its major and its version,
   `SnapshotServer`, which picks the table of nodes a tree is read by and which the refusal's
   message names) and the `identities` of every id the trees, the rows, the columns' types and
   collations and the constants hold (`Identities`: a name for each id by catalog, an extension's
   member by the extension and a built-in by `pg_catalog`, and the facts a constant's bytes are
   read by, `TypeFacts`)),
-  `catalog.ts` (the ten set-based queries over the catalogs, and the rows they answer with: six
+  `catalog.ts` (the eight set-based queries over the catalogs, and the rows they answer with: six
   read the schemas they are given, as one parameter of exact names, the seventh reads the schemas
   the database has, and the eighth, `REFERENCES`, reads the references from the objects of the
   given schemas onto objects in schemas not given: PostgreSQL's dependency records of kinds `n`
   and `a`, a foreign key's two records as one reference with its target columns from `confkey`, a
   column's type followed through arrays and compared schemas' domains, and the parents of a
-  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28; the ninth query,
-  `PORTABLE_CONSTRAINTS`, answers the same constraints as `CONSTRAINTS` under a `search_path` that
-  `PORTABLE_PATH` sets from the schemas given and the schemas of the database's extensions: each
-  one's definition and the objects it depends on, named by one rule (`usesOf`: a function by its
-  argument types alone and a whole relation, a sequence or the table a `regclass` literal names,
-  by its schema alone, as of 2026-12-09, and an index of a table an extension owns by the
-  extension and that table, as of 2026-12-10, as the index is no member of the extension itself),
-  with the constraint's own table left out of them: its own dependency records; for a primary key, a
-  unique and an exclusion constraint, also the records of the index that backs it (its operator
-  classes and a person's collation; a foreign key's `conindid` is the referenced table's index, so
-  none of its records are read; the records of a partition's index attached to its parent's, kinds
-  `P` and `S`, are left out); and each operator of `conexclop`, which an exclusion has and, from
-  PostgreSQL 18, a key `WITHOUT OVERLAPS`, as of 2026-12-10; the tenth, `PORTABLE_INDEXES`,
-  answers the same indexes as `INDEXES` under that path, the two selected by one private fragment
-  so they cannot read different ones: each one's definition and the objects it depends on, named
-  by the same rule, from the index's own dependency records, its operator classes (an
-  extension's default one too), a collation that is not the column's, and the functions,
-  operators and types of its expressions and its condition, with its columns and its table, which
-  an expression index depends on as a whole, left out, as of 2026-12-10; the stored expressions
+  partition and an `INHERITS` child from `pg_inherits`, as of 2026-11-28; the stored expressions
   themselves, the `adbin`, `conbin`, `indexprs`, `indpred` and `relpartbound` the other queries
   select as raw text, and the key of `pg_partitioned_table`, with the ids `indclass`,
   `indcollation`, `indoption`, `conpfeqop`, `conppeqop`, `conffeqop` and `conexclop` hold, as of
-  2026-12-10; and two more, `BYTE_ORDER`, the stored rule of the system view `pg_roles`, and
-  `IDENTITIES`, which names every id asked for, by catalog, as of 2026-12-10),
+  2026-12-10; for each index key column the options of its operator class, read from the index's
+  own `pg_attribute.attoptions`, the only place PostgreSQL keeps them; for a foreign key the names
+  of the columns it points at (`confkey` through the referenced table's columns), and for a
+  primary key, a unique and an exclusion constraint the index behind it (`conindid`: its access
+  method, `INCLUDE` columns, `NULLS NOT DISTINCT`, operator classes, collations, key options,
+  operator class options, storage options, expressions and condition), and whether a constraint
+  is over a period (`conperiod`, from PostgreSQL 18, read as `conenforced` is so that one query
+  text runs on 15 to 18, false before), as of 2026-12-10; and two more, `BYTE_ORDER`, the stored
+  rule of the system view `pg_roles`, and `IDENTITIES`, which names every id asked for, by
+  catalog, as of 2026-12-10),
   `byte-order.ts` (`readByteOrder`: the server's byte order, told from the header of the one
   `text` constant that rule holds, `BYTE_ORDER_PROBE`, `unknown` when it is neither, which no
   constant is then read under) with `byte-order.unit.spec.ts`,
@@ -890,7 +880,7 @@ this list: a change that adds, moves or removes a file updates it.
   `identities.ts` (`readIdentities`: every id the trees, the rows and the constants hold, named
   by `IDENTITIES`: the first statement is always sent, a second only for the ids its answer
   brought to light and a third only for those of the second, `MAX_IDENTITY_READS` (3) at most, so
-  a snapshot makes 17, 18 or 19 statements in all, and an id still unnamed after the last is a
+  a snapshot makes 13, 14 or 15 statements in all, and an id still unnamed after the last is a
   problem (`not read: …`); an extension's member by the extension, its kind and its name,
   anything else by its kind, schema and name, with its argument types for a function and an
   operator, an array by its element and a multirange by its range, and a type by its kind (base,
@@ -905,9 +895,11 @@ this list: a change that adds, moves or removes a file updates it.
   or attribute numbers is refused, `ID_HOLDING_TYPES`) with `datums.unit.spec.ts` and
   `datums.fixtures.ts` (test only: the constants that spec writes by hand, in both byte orders),
   `stored.fixtures.ts` (test only: for the specs that build a snapshot by hand, the trees of a
-  table's columns from the printed text its columns hold (`treesOfColumns`), the identities that
-  name each column's type and collation by that text (`identitiesOfTables`) and the byte order,
-  server and identities of a snapshot (`nothingRead`)),
+  table's columns from the printed text its columns hold (`treesOfColumns`), those of its
+  constraints and indexes (`treesOfConstraints`, `treesOfIndexes`, with the plain index behind a
+  key, `PLAIN_BACKING`), the identities that name each column's type and collation by that text
+  and the table a foreign key points at (`identitiesOfTables`) and the byte order, server and
+  identities of a snapshot (`nothingRead`)),
   `references.ts` (the references query's rows made into the snapshot's `references`, for the kept
   tables, sorted in byte order), `added-references.ts` (which of a head's references its base
   lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
@@ -920,18 +912,16 @@ this list: a change that adds, moves or removes a file updates it.
   by theme), each item with the word a person reads, a stable machine name (the word with
   underscores) and what it covers, which the terminal says as words only, the comment and the
   manual with the covers, and the records name; a kind under neither list is not checked either,
-  as of 2026-12-04; bfloo's
-  namespace, the migration tools' bookkeeping tables, the schemas no one lists (`OWN_SCHEMAS`: the
-  names and the prefix), the kinds of a reference with their words (`REFERENCE_KINDS`), the
-  session settings the read pins, `PRINT_SETTINGS`, and the `search_path` it pins,
-  `PINNED_SEARCH_PATH`, which the portable forms' read puts back, as of 2026-12-09; and, as of
-  2026-12-10, `BYTE_ORDER_PROBE` (the constant a server's byte order is told from),
-  `REGISTERED_TYPES` (the types whose values are one object's id, each with its catalog),
-  `ANONYMOUS_RECORD_TYPE` and `ACL_ITEM_TYPE` (the two types a constant is read by rules of their
-  own), `ID_HOLDING_TYPES` (the types whose values are ids or attribute numbers a database does not
-  share, which a constant is refused for, each with why), `IDENTITY_CATALOGS` (the catalogs an id
-  is named from) and `MAX_IDENTITY_READS` (the most statements that name the ids of one
-  snapshot)),
+  as of 2026-12-04; bfloo's namespace, the migration tools' bookkeeping tables, the schemas no one
+  lists (`OWN_SCHEMAS`: the names and the prefix), the kinds of a reference with their words
+  (`REFERENCE_KINDS`), the session settings the read pins, `PRINT_SETTINGS`, and the `search_path`
+  it pins, `PINNED_SEARCH_PATH`; and, as of 2026-12-10, `BYTE_ORDER_PROBE` (the constant a
+  server's byte order is told from), `REGISTERED_TYPES` (the types whose values are one object's
+  id, each with its catalog), `ANONYMOUS_RECORD_TYPE` and `ACL_ITEM_TYPE` (the two types a constant
+  is read by rules of their own), `ID_HOLDING_TYPES` (the types whose values are ids or attribute
+  numbers a database does not share, which a constant is refused for, each with why),
+  `IDENTITY_CATALOGS` (the catalogs an id is named from) and `MAX_IDENTITY_READS` (the most
+  statements that name the ids of one snapshot)),
   `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
   the items of `SNAPSHOT_CHECKED` or `SNAPSHOT_NOT_CHECKED` it belongs to, or, for a catalog that
   belongs to none, why; and the letters of `relkind`, `typtype` and `prokind` the same way, as of
@@ -939,22 +929,18 @@ this list: a change that adds, moves or removes a file updates it.
   of `pg_catalog` that is in no item fails the spec, naming it, so a new catalog of a later major
   is placed when it appears),
   `left-out.ts` (which table is left out and why),
-  `portable.ts` (`readPortableForms`: the constraints' and the indexes' portable forms read under
-  the portable path and put back to the pinned one, each table's by its `oid`, their `uses`
-  sorted in byte order, as of 2026-12-10),
   `read.ts` (the snapshot of the schemas it is given, read in a session already open, read-only
   and at one moment, which it checks with the server first and refuses otherwise, with
   `search_path` and the settings of `PRINT_SETTINGS` pinned so the role's, the database's and the
   server's do not change the text; from settings on a connection opened and ended there; and the
   schemas the database has, `readSchemasIn`, which the snapshot also records in `schemas`: every
   one PostgreSQL does not own and bfloo does not, empty ones included, as of 2026-11-28; and the
-  references, in `references`, and, since 2026-12-09, each table's `portable` forms, constraints
-  and, since 2026-12-10, indexes, whose counts it holds to the table's own.
+  references, in `references`.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
   name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
-  snapshot's `byteOrder`, `server` and `identities`: seventeen statements however many tables
-  there are (the fifteen a snapshot made before, the byte order's and the identities' first, which
-  is always sent), and an eighteenth and a nineteenth only when an answer brought more ids to
+  snapshot's `byteOrder`, `server` and `identities`: thirteen statements however many tables
+  there are (the eleven of a snapshot without them, the byte order's and the identities' first,
+  which is always sent), and a fourteenth and a fifteenth only when an answer brought more ids to
   light),
   `order.ts` (`byBytes`, the byte order names are sorted in, which the diff, the review and the
   references use),
@@ -1025,14 +1011,19 @@ this list: a change that adds, moves or removes a file updates it.
   that compares the stored tree of a part on both sides, treating a part one side lacks as
   different without reading the other, and makes the problem of the side that cannot be read into
   the `Unreadable` a comparison ends with, naming the part, the column or none, the table and the
-  side, with `unreadable`) with `same-across.unit.spec.ts` (hand-made snapshots: what the rule
-  tells the same and the way a tree is refused), `compare-refusal.unit.spec.ts` (hand-made
-  snapshots: every part a comparison across two databases cannot read, the default of a column
-  whose type differs, which is never read, and two servers of two byte orders, one unknown, or two
-  majors), `hand-snapshots.fixtures.ts` (test only: the one-table snapshots those two specs build)
-  and `same-across.docker.spec.ts` (two fresh clusters of one major, whose first objects have one
-  oid in both, which the spec holds equal first: a default that calls another sequence is drift;
-  and whose oids it holds apart: a serial column and an enum default are none),
+  side, with `unreadable`; `sameIdentitiesAcross` tells two lists of ids of one catalog the same
+  by identity, and `sameColumnNamesAcross` two lists of column numbers by the names of the
+  columns) with `same-across.unit.spec.ts` (hand-made snapshots: what the rule tells the same and
+  the way a tree is refused), `compare-refusal.unit.spec.ts` (hand-made snapshots: every part a
+  comparison across two databases cannot read, of a column, a partition, a check, a constraint or
+  an index, what it never reads (the default of a column whose type differs, the check of a
+  constraint of another kind, a constraint or an index one side lacks), and two servers of two
+  byte orders, one unknown, or two majors), `hand-snapshots.fixtures.ts` (test only: the
+  one-table snapshots those two specs build) and `same-across.docker.spec.ts`
+  (two fresh clusters of one major, whose first objects have one oid in both, which the spec
+  holds equal first: a default, a check, a foreign key or an index that refers to another object
+  is drift; and whose oids it holds apart: a serial column, an enum default and a check, a
+  foreign key or an index that refers to one object are none),
   `across.fixtures.ts` (test only: `changesAcross`, the changes across two databases for a spec
   that expects the comparison to be made),
   `columns.ts` (one table's columns compared, matched by attnum or by name, a type, default,
@@ -1049,39 +1040,47 @@ this list: a change that adds, moves or removes a file updates it.
   NULL as the later snapshot has them, as `fields` lists only what moved and a finding about a
   column that stayed virtual needs them, as of 2026-11-26), `constraints.ts` (one table's
   constraints compared, matched by oid or by name, a field told changed by its stored form in one
-  database and by the printed definition across two, taken without its trailing ` NOT VALID` and
-  ` NOT ENFORCED` (`definitions.ts`'s `withoutStateWords`), so a state is never also a
-  `definition` change, except that, by the table's `portable` constraints matched by name and as
-  of 2026-12-10, a definition is also the same when its portable text, printed without the
-  schemas of extensions, is the same and it uses the same objects
-  (`diff/portable.ts`'s `sameDefinitionAcrossDatabases`), the state words taken off the portable
-  text too; `enforced` and `validated` are never both told, a constraint being in one of three
-  states; one dropped and added again under its name, as a drop and an add,
-  `ALTER COLUMN ... TYPE` (also with the type the column has, which Rails' `change_column`
-  writes) or a Prisma model rename does, is one `constraint-made-again` when it is the same rule
-  (nothing when PostgreSQL made it again for a retyped column, or for a retyped column a foreign
-  key points at, which the column's own change tells), else one `constraint-changed` (marked
-  `retyped` for a check made again for a retyped column whose only difference is its stored form,
-  which PostgreSQL re-parses for the new type); one dropped and added again under another name as
-  the same rule, as Django does to a foreign key after a table rename, is one
-  `constraint-made-again` too, each removal pairing with the first addition of the same rule in
-  name order; a rename in place (the same oid under another name) stays `constraint-renamed`; the
-  three states of a constraint (enforced and validated, NOT VALID, NOT ENFORCED) are told as of
-  2026-11-25. `compare.ts` passes the retyped columns down, their attnums by table oid),
+  database and, across two and as of 2026-12-10, by what each database says it is
+  (`constraint-across.ts`'s `sameConstraintAcross`: the printed definition is shown and never
+  compared), the flags (`deferrable`, `deferred`, `enforced`, `validated`) told as fields of
+  their own beside it, so a state is never also a `definition` change; `enforced` and `validated`
+  are never both told, a constraint being in one of three states; one dropped and added again
+  under its name, as a drop and an add, `ALTER COLUMN ... TYPE` (also with the type the column has,
+  which Rails' `change_column` writes) or a Prisma model rename does, is one
+  `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
+  retyped column, or for a retyped column a foreign key points at, which the column's own change
+  tells), else one `constraint-changed` (marked `retyped` for a check made again for a retyped
+  column whose only difference is its stored form, which PostgreSQL re-parses for the new type);
+  one dropped and added again under another name as the same rule, as Django does to a foreign key
+  after a table rename, is one `constraint-made-again` too, each removal pairing with the first
+  addition of the same rule in name order; a rename in place (the same oid under another name)
+  stays `constraint-renamed`; the three states of a constraint (enforced and validated, NOT VALID,
+  NOT ENFORCED) are told as of 2026-11-25. `compare.ts` passes the retyped columns down, their
+  attnums by table oid),
+  `constraint-across.ts` (as of 2026-12-10, `sameConstraintAcross`: whether a constraint of one
+  name is the same in two databases, told as far as the first difference and so read only as far
+  as it compares: its kind, columns by name (a check's as a set), whether it is over a period
+  (`conperiod`, read from PostgreSQL 18, false before), flags and actions, a foreign key's
+  referenced table by identity and referenced columns by name, its operators by identity, a
+  check's expression by `sameStoredAcross`, and the index behind a key or an exclusion constraint
+  by `sameKeysAcross`, its storage options (`reloptions`) included),
+  `index-across.ts` (`sameIndexAcross`: the same for an index, its uniqueness as a value, its
+  other parts by `sameKeysAcross`), `index-keys-across.ts` (`sameKeysAcross`: the keys an index
+  and the index behind a constraint share, by column name (a 0 stands for an expression, told by
+  its place), the access method, operator classes and collations by identity (an operator class
+  with its access method), storage options, key options, operator class options as values,
+  `NULLS NOT DISTINCT`, `INCLUDE` columns by name, and the expressions and the condition by
+  `sameStoredAcross`),
   `indexes.ts` (one table's indexes compared the same way; one dropped and created again under its
   name is no change when it is the same one, else one change of it; across two databases an index
-  is the same by its printed definition or its portable form, as of 2026-12-10, and in one
-  database the portable forms are never read), `enums.ts` (the enum types compared, matched by oid
+  is the same by what each database says it is (`index-across.ts`, as of 2026-12-10), the printed
+  definition shown and never compared), `enums.ts` (the enum types compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
   label added, renamed, removed or reordered each means something else to a reviewer. In one
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
   type, its labels compared by text, and the columns moved to it, or to its array type, have not
   changed their type: a snapshot's enum type carries the oid of its array type for that),
-  `definitions.ts` (a printed constraint definition without its trailing state words),
-  `portable.ts` (the one rule that tells a printed definition the same in two databases: printed
-  alike, or, with a portable form on both sides, the same objects used in the same order and the
-  same text, printed or portable, which the constraint's and the index's comparisons share, as of
-  2026-12-10), `numbers.ts` (two lists of attnums told the same, as a list or as a
+  `numbers.ts` (two lists of attnums told the same, as a list or as a
   set), `strings.ts` (two lists of strings, as an index's storage options, told the same),
   `compare.ts` (two snapshots compared: tables matched by oid or by schema and name, the changes
   in a fixed order: the enum types' first, as a type is made before a column uses it, then each

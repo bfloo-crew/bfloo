@@ -3,12 +3,20 @@
 // comparison across two databases (same-across.unit.spec.ts, compare-refusal.unit.spec.ts)
 
 import { parseNodeTree } from '../lib/node-tree/parse.ts';
-import { nothingRead, treesOfColumns } from '../snapshot/stored.fixtures.ts';
+import {
+  nothingRead,
+  treesOfColumns,
+  treesOfConstraints,
+  treesOfIndexes
+} from '../snapshot/stored.fixtures.ts';
 import type {
   Identity,
+  IdentityCatalog,
   IdentityResult,
   Snapshot,
   SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex,
   SnapshotTable,
   StoredTree,
   StoredTrees,
@@ -24,6 +32,28 @@ export function named(kind: 'type' | 'collation', name: string): Identity {
   return kind === 'type'
     ? { kind, owner, name, typeKind: 'base', base: null }
     : { kind, owner, name, arguments: null, accessMethod: null };
+}
+
+/**
+ * What names an object of a catalog other than the types outside its database: the schema `public`
+ * and a name. A kind of identity the catalog has no object of here (a schema, a type) is a bug of
+ * the spec.
+ */
+export function namedObject(catalog: IdentityCatalog, name: string): Identity {
+  const owner = { schema: 'public' };
+  switch (catalog) {
+    case 'function':
+    case 'operator':
+    case 'operator-class':
+    case 'operator-family':
+    case 'collation':
+    case 'relation':
+    case 'text-search-configuration':
+    case 'text-search-dictionary':
+      return { kind: catalog, owner, name, arguments: null, accessMethod: null };
+    default:
+      throw new Error(`a spec cannot name an object of the catalog '${catalog}'`);
+  }
 }
 
 /** The facts of the type `integer`, which a constant of it is read with. */
@@ -104,6 +134,18 @@ export interface Parts {
   types?: [number, string][];
   /** The id and name of each collation it names. */
   collations?: [number, string][];
+  /**
+   * The id and name, in the schema `public`, of each object it names of a catalog (an operator
+   * class, an operator, a function, a relation), besides the types and collations.
+   */
+  objects?: [IdentityCatalog, number, string][];
+  /**
+   * The table's constraints, whose trees follow them (`treesOfConstraints`) unless `trees` sets
+   * them.
+   */
+  constraints?: SnapshotConstraint[];
+  /** The table's indexes, whose trees follow them (`treesOfIndexes`) unless `trees` sets them. */
+  indexes?: SnapshotIndex[];
   /** The id and facts of each type a constant of it can be read with. */
   facts?: [number, TypeFacts][];
   /** The id of each type that could not be named, and why. */
@@ -127,12 +169,16 @@ export function snapshotOf(parts: Parts = {}): Snapshot {
     partitionOf: parts.partitionOf ?? null,
     partitionKey: null,
     columns,
-    constraints: [],
-    indexes: [],
+    constraints: parts.constraints ?? [],
+    indexes: parts.indexes ?? [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { constraints: [], indexes: [] },
-    trees: { ...treesOfColumns(columns), ...parts.trees }
+    trees: {
+      ...treesOfColumns(columns),
+      constraints: treesOfConstraints(parts.constraints ?? []),
+      indexes: treesOfIndexes(parts.indexes ?? []),
+      ...parts.trees
+    }
   };
   const types = new Map<number, IdentityResult>([
     [25, { identity: named('type', 'text') }],
@@ -145,7 +191,12 @@ export function snapshotOf(parts: Parts = {}): Snapshot {
   const collations = new Map<number, IdentityResult>(
     (parts.collations ?? []).map(([oid, name]) => [oid, { identity: named('collation', name) }])
   );
-  const base = nothingRead();
+  // The base names the table a foreign key points at; the objects the parts name are added to it
+  const base = nothingRead([table]);
+  const names = { ...base.identities.names, type: types, collation: collations };
+  for (const [catalog, oid, name] of parts.objects ?? []) {
+    names[catalog] = new Map([...names[catalog], [oid, { identity: namedObject(catalog, name) }]]);
+  }
   return {
     tables: [table],
     enums: [],
@@ -155,10 +206,7 @@ export function snapshotOf(parts: Parts = {}): Snapshot {
     ...base,
     byteOrder: parts.byteOrder ?? 'little',
     server: { major: parts.major ?? 16, version: '16.4' },
-    identities: {
-      names: { ...base.identities.names, type: types, collation: collations },
-      types: new Map(parts.facts ?? [])
-    }
+    identities: { names, types: new Map(parts.facts ?? []) }
   };
 }
 

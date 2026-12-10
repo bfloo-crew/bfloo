@@ -2,7 +2,12 @@
 // to get a drift change, and `change-parts.unit.spec.ts` diffs in one database to get a change
 
 import { column } from '../review/review.fixtures.ts';
-import { nothingRead, treesOfColumns } from '../snapshot/stored.fixtures.ts';
+import {
+  nothingRead,
+  treesOfColumns,
+  treesOfConstraints,
+  treesOfIndexes
+} from '../snapshot/stored.fixtures.ts';
 import type {
   Snapshot,
   SnapshotColumn,
@@ -28,7 +33,8 @@ export interface TableParts {
  * @returns The snapshot, with no enum types and nothing left out.
  */
 export function withTable(parts: TableParts): Snapshot {
-  // 1. The one table, its columns' trees following their stored text
+  // 1. The one table, the trees of its columns, constraints and indexes following their stored
+  // text
   const columns = parts.columns ?? [column('a')];
   const table: SnapshotTable = {
     oid: 1,
@@ -42,8 +48,11 @@ export function withTable(parts: TableParts): Snapshot {
     indexes: parts.indexes ?? [],
     clonedConstraints: [],
     clonedIndexes: [],
-    portable: { constraints: [], indexes: [] },
-    trees: treesOfColumns(columns)
+    trees: {
+      ...treesOfColumns(columns),
+      constraints: treesOfConstraints(parts.constraints ?? []),
+      indexes: treesOfIndexes(parts.indexes ?? [])
+    }
   };
 
   // 2. The snapshot of it, its columns' types and collations named

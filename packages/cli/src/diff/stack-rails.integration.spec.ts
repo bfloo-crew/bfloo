@@ -1292,7 +1292,7 @@ const MIGRATION_BY_NAME = [
       onUpdate: 'no action',
       onDelete: 'no action'
     }),
-    fields: ['definition', 'deferrable', 'deferred']
+    fields: ['deferrable', 'deferred']
   },
   {
     type: 'constraint-removed',

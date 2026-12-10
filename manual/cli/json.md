@@ -688,7 +688,11 @@ added or dropped carries its validity in `not_null_not_valid`, not as a second f
 A constraint's state is told once. Its `definition` is as PostgreSQL prints it, and PostgreSQL ends
 it with `NOT VALID` or `NOT ENFORCED` when the constraint is in that state; between two databases
 that state is told by `validated` and `enforced`, and `definition` is listed in `fields` only when
-the rule itself differs (another column, another check), beside the state if that differs too.
+the rule itself differs (another column, another check), beside the state if that differs too. On
+the gate, the printed `definition` is shown and is not what the gate compares: it compares what the
+rule refers to, so two databases that print one rule differently are the same, and two that print
+it alike are not when what it refers to is another. `definition` in `fields` says that the rule
+differs, whatever the two printed texts say.
 
 ## The gate record
 

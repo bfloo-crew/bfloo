@@ -606,7 +606,10 @@ function treesOf(text: string, where: 'default' | 'check' | 'predicate' | 'bound
         ? [
             {
               name: 'ck',
+              period: false,
               check: tree,
+              referencedColumns: [],
+              backing: null,
               primaryForeignEquality: [],
               primaryEquality: [],
               foreignEquality: [],
@@ -623,7 +626,8 @@ function treesOf(text: string, where: 'default' | 'check' | 'predicate' | 'bound
               predicate: tree,
               operatorClasses: [],
               collations: [],
-              keyOptions: []
+              keyOptions: [],
+              classOptions: []
             }
           ]
         : [],
@@ -737,7 +741,8 @@ describe('missingIds', () => {
           predicate: null,
           operatorClasses: [10_010, 10_020],
           collations: [0, 100],
-          keyOptions: [0, 0]
+          keyOptions: [0, 0],
+          classOptions: [[], []]
         }
       ],
       partition: {
@@ -790,7 +795,10 @@ describe('missingIds', () => {
       constraints: [
         {
           name: 'fk',
+          period: false,
           check: null,
+          referencedColumns: [],
+          backing: null,
           primaryForeignEquality: [96],
           primaryEquality: [97],
           foreignEquality: [98],

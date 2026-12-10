@@ -302,74 +302,6 @@ export interface SnapshotClone {
 }
 
 /**
- * One constraint's forms for a comparison across two databases, read with the schemas of
- * extensions on the `search_path` (`PORTABLE_CONSTRAINTS`): never shown to a person and never in
- * the JSON record (as of 2026-12-10).
- */
-export interface PortableConstraint {
-  /** The constraint's name, which ties this entry to its `SnapshotConstraint`. */
-  name: string;
-  /**
-   * `pg_get_constraintdef` printed under the portable path, so an extension's objects and the
-   * objects of the schemas compared come without their schema.
-   */
-  definition: string;
-  /**
-   * The objects the constraint depends on, each named by what it is and where it is, in byte order
-   * and without duplicates: `extension "uuid-ossp" function uuid_generate_v4()` for an extension's
-   * object (its schema left out), `function public.norm(text)` for any other, schema included, a
-   * function named by its argument types alone. They are: a check's functions, operators and
-   * types; a foreign key's equality operator and the index of the key it references (a whole
-   * relation, named by its schema alone, `relation public`, its name left out, or by the
-   * extension and the table when the index belongs to a table an extension owns, `extension
-   * postgis relation spatial_ref_sys`); for a primary key, a unique or an exclusion constraint,
-   * the operator classes and a person's collation of the index that backs it (its link to a
-   * partitioned parent's index is no use of an object); and a constraint's operators from
-   * `conexclop`: an exclusion's, and, on PostgreSQL 18, those of a key `WITHOUT OVERLAPS`. The
-   * printed text alone would pass a person's own object moved to another schema; this tells it
-   * apart. The constraint's own table and its columns are left out.
-   */
-  uses: string[];
-}
-
-/**
- * One index's forms for a comparison across two databases, read with the schemas of extensions on
- * the `search_path` (`PORTABLE_INDEXES`): never shown to a person and never in the JSON record
- * (as of 2026-12-10).
- */
-export interface PortableIndex {
-  /** The index's name, which ties this entry to its `SnapshotIndex`. */
-  name: string;
-  /**
-   * `pg_get_indexdef` printed under the portable path, so an extension's objects and the objects
-   * of the schemas compared come without their schema.
-   */
-  definition: string;
-  /**
-   * The objects the index depends on, each named as `PortableConstraint.uses` names them, in byte
-   * order and without duplicates: the operator classes of its keys (an extension's default one
-   * too), a collation that is not the column's default, and the functions, operators and types of
-   * its expressions and its `WHERE` condition. The printed text alone would pass a person's own
-   * object moved to another schema; this tells it apart. The index's columns and its table are
-   * left out.
-   */
-  uses: string[];
-}
-
-/**
- * What a comparison across two databases reads beside the printed forms, as an extension may sit
- * in another schema in each (as of 2026-12-10): the constraints' (`PortableConstraint`) and the
- * indexes' (`PortableIndex`). A column's type, default and generation expression are compared by
- * their identities and stored trees instead (`SnapshotTable.trees`, `Snapshot.identities`).
- */
-export interface PortableForms {
-  /** One entry for each constraint of the table, in the order `constraints` holds them. */
-  constraints: PortableConstraint[];
-  /** One entry for each index of the table, in the order `indexes` holds them. */
-  indexes: PortableIndex[];
-}
-
-/**
  * How the server writes a number in memory, which a constant's bytes depend on (as of
  * 2026-12-10): `little` or `big` as read from a constant the server stored itself
  * (`readByteOrder`), `unknown` when that constant was not found or reads as neither.
@@ -416,6 +348,50 @@ export interface ColumnTrees {
 }
 
 /**
+ * What an index stores for each of its key columns beside its expressions and its condition (as of
+ * 2026-12-10), as `pg_index` and the index's own `pg_attribute` rows keep it: one entry for each
+ * key column (`indnkeyatts` of them), never for an `INCLUDE` column. An index of a table and the
+ * index behind a primary key, a unique or an exclusion constraint hold it alike.
+ */
+export interface IndexKeys {
+  /** The operator class of each key column (`indclass`). */
+  operatorClasses: number[];
+  /** The collation of each key column (`indcollation`). */
+  collations: number[];
+  /** The options of each key column (`indoption`): the flag bits for descending and nulls first. */
+  keyOptions: number[];
+  /**
+   * The options of each key column's operator class (`pg_attribute.attoptions` of the index's own
+   * column, such as `siglen=64` for `gist_trgm_ops`), each column's sorted in byte order and `[]`
+   * for a column whose operator class has none. They are the only place PostgreSQL keeps them.
+   */
+  classOptions: string[][];
+  /** The key's expressions as a stored list (`indexprs`); `null` for a key of columns only. */
+  expressions: StoredTree | null;
+  /** The `WHERE` condition's stored tree (`indpred`); `null` for none. */
+  predicate: StoredTree | null;
+}
+
+/**
+ * The index behind a primary key, a unique or an exclusion constraint, as a comparison across two
+ * databases reads it (as of 2026-12-10): what the constraint's own row does not hold. The key
+ * columns are the constraint's `columns`; the index's expressions stand where they hold a 0.
+ */
+export interface BackingIndexTrees extends IndexKeys {
+  /** The access method's name (`pg_am.amname`): `btree`, `gist`, or one an extension adds. */
+  method: string;
+  /** The attnums of the `INCLUDE` columns of `indkey`, in order; empty for none. */
+  includes: number[];
+  /** Whether it counts nulls as equal (`indnullsnotdistinct`). */
+  nullsNotDistinct: boolean;
+  /**
+   * Its storage options (`pg_class.reloptions` of the index, such as `fillfactor=70`), sorted in
+   * byte order, as `SnapshotIndex.options` holds an index's; `null` for none.
+   */
+  options: string[] | null;
+}
+
+/**
  * The trees and the ids of one constraint, tied to its `SnapshotConstraint` by `name`. The four
  * lists of operators are `pg_constraint`'s own columns, each as the ids of the operators in order:
  * empty for a constraint that has none.
@@ -423,8 +399,26 @@ export interface ColumnTrees {
 export interface ConstraintTrees {
   /** The constraint's name. */
   name: string;
+  /**
+   * Whether it is over a period (`conperiod`, PostgreSQL 18 and later): a foreign key with `PERIOD`
+   * or a primary key or unique constraint `WITHOUT OVERLAPS`; false on 15 to 17, where the column
+   * does not exist, and for any other constraint (as of 2026-12-10).
+   */
+  period: boolean;
   /** A check's stored tree (`conbin`); `null` exactly where `checkStored` is. */
   check: StoredTree | null;
+  /**
+   * The names of the columns a foreign key points at (`confkey` read through the referenced
+   * table's columns), in the key's order; empty for any other constraint. A name, as the numbers
+   * are the referenced table's own in each database, and the table may be one the snapshot does
+   * not hold.
+   */
+  referencedColumns: string[];
+  /**
+   * The index behind a primary key, a unique or an exclusion constraint (`conindid`); `null` for
+   * any other constraint.
+   */
+  backing: BackingIndexTrees | null;
   /**
    * The operators that compare a foreign key's referenced column with its referencing column
    * (`conpfeqop`), one for each column of the key.
@@ -446,22 +440,13 @@ export interface ConstraintTrees {
 }
 
 /**
- * The trees and the ids of one index, tied to its `SnapshotIndex` by `name`. The three lists hold
- * what `pg_index` keeps for each column of the key (`indnkeyatts` of them).
+ * The trees and the ids of one index, tied to its `SnapshotIndex` by `name`: what the index keeps
+ * for each column of its key (`IndexKeys`), the expressions and the condition `null` exactly where
+ * `expressionsStored` and `predicateStored` are.
  */
-export interface IndexTrees {
+export interface IndexTrees extends IndexKeys {
   /** The index's name. */
   name: string;
-  /** The key's expressions as a stored list (`indexprs`); `null` exactly where `expressionsStored` is. */
-  expressions: StoredTree | null;
-  /** The `WHERE` condition's stored tree (`indpred`); `null` exactly where `predicateStored` is. */
-  predicate: StoredTree | null;
-  /** The operator class of each key column (`indclass`). */
-  operatorClasses: number[];
-  /** The collation of each key column (`indcollation`). */
-  collations: number[];
-  /** The options of each key column (`indoption`): the flag bits for descending and nulls first. */
-  keyOptions: number[];
 }
 
 /** How a partitioned table is split, from `partstrat`. */
@@ -496,11 +481,12 @@ export interface PartitionTrees {
 }
 
 /**
- * What a table holds for a comparison across two databases beside the printed forms and
- * `PortableForms` (as of 2026-12-10): each stored expression as a parsed tree, and the ids of the
- * operator classes, collations and operators the rows keep. Never shown to a person and never in
- * the JSON record; the ids compare only within one database until `Snapshot.identities` names
- * them.
+ * What a table holds for a comparison across two databases beside the printed forms (as of
+ * 2026-12-10): each stored expression as a parsed tree, and the ids of the operator classes,
+ * collations and operators the rows keep, with the options of the operator classes and, for a
+ * constraint, what its backing index and its referenced columns hold. Never shown to a person and
+ * never in the JSON record; the ids compare only within one database until `Snapshot.identities`
+ * names them.
  */
 export interface StoredTrees {
   /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */
@@ -569,11 +555,6 @@ export interface SnapshotTable {
    * is in `indexes`. A backing index is told by its constraint, also when that is a clone.
    */
   clonedIndexes: SnapshotClone[];
-  /**
-   * The forms a comparison across two databases reads beside the printed ones; never shown to a
-   * person and never in the JSON record (as of 2026-12-09).
-   */
-  portable: PortableForms;
   /**
    * The stored trees and the ids a comparison across two databases reads (as of 2026-12-10);
    * never shown to a person and never in the JSON record.

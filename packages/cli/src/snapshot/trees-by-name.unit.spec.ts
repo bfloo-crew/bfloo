@@ -20,7 +20,10 @@ const TREES: StoredTrees = {
   constraints: [
     {
       name: 'a',
+      period: false,
       check: { problem: 'the check of a' },
+      referencedColumns: [],
+      backing: null,
       primaryForeignEquality: [],
       primaryEquality: [],
       foreignEquality: [],
@@ -34,7 +37,8 @@ const TREES: StoredTrees = {
       predicate: { problem: 'the predicate of a' },
       operatorClasses: [10_010],
       collations: [0],
-      keyOptions: [0]
+      keyOptions: [0],
+      classOptions: [[]]
     }
   ]
 };

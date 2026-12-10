@@ -28,6 +28,7 @@ function row(rest: Partial<IndexRow> = {}): IndexRow {
     operator_classes: [10_010],
     key_collations: [0],
     key_options: [0],
+    class_options: [[]],
     ...rest
   };
 }
@@ -114,11 +115,16 @@ describe('indexOf', () => {
 });
 
 describe('indexTreesOf', () => {
-  test('carries the name, the trees and the ids of each key column', () => {
+  test('carries the name, the trees, the ids and the operator class options of each key column', () => {
     const expressions = constantExpression(5);
 
     const found = indexTreesOf(
-      row({ operator_classes: [10_010, 10_020], key_collations: [0, 100], key_options: [0, 3] }),
+      row({
+        operator_classes: [10_010, 10_020],
+        key_collations: [0, 100],
+        key_options: [0, 3],
+        class_options: [['siglen=64'], []]
+      }),
       expressions,
       null
     );
@@ -129,7 +135,8 @@ describe('indexTreesOf', () => {
       predicate: null,
       operatorClasses: [10_010, 10_020],
       collations: [0, 100],
-      keyOptions: [0, 3]
+      keyOptions: [0, 3],
+      classOptions: [['siglen=64'], []]
     });
   });
 

@@ -183,7 +183,11 @@ function treesOf(table: SnapshotTable): StoredTree[] {
   const { columns, constraints, indexes, partition } = table.trees;
   const stored = [
     ...columns.flatMap((column) => [column.default, column.generated]),
-    ...constraints.map((constraint) => constraint.check),
+    ...constraints.flatMap((constraint) => [
+      constraint.check,
+      constraint.backing?.expressions ?? null,
+      constraint.backing?.predicate ?? null
+    ]),
     ...indexes.flatMap((index) => [index.expressions, index.predicate]),
     partition.bound,
     partition.key?.expressions ?? null
@@ -194,7 +198,8 @@ function treesOf(table: SnapshotTable): StoredTree[] {
 // Every id the rows of a table hold outside its trees, each with its catalog: the type and the
 // collation of its columns (the collation 0 of a type with none names nothing and is left out
 // with the rest), the operators of its constraints, the table a foreign key points at, and the
-// operator classes and collations of the keys of its indexes and of its partition key
+// operator classes and collations of the keys of its indexes, of the indexes behind its primary
+// key, unique and exclusion constraints, and of its partition key
 function rowIds(table: SnapshotTable): { catalog: IdentityCatalog; id: number }[] {
   const ids: { catalog: IdentityCatalog; id: number }[] = [];
   for (const column of table.columns) {
@@ -218,6 +223,11 @@ function rowIds(table: SnapshotTable): { catalog: IdentityCatalog; id: number }[
     }
   }
   const keys: { operatorClasses: number[]; collations: number[] }[] = [...table.trees.indexes];
+  for (const constraint of table.trees.constraints) {
+    if (constraint.backing !== null) {
+      keys.push(constraint.backing);
+    }
+  }
   if (table.trees.partition.key !== null) {
     keys.push(table.trees.partition.key);
   }
@@ -233,8 +243,9 @@ function rowIds(table: SnapshotTable): { catalog: IdentityCatalog; id: number }[
  * a stored tree holds in a field of a catalog (`{ id }` and `{ ids }` of the table of nodes, and
  * the types that attribute numbers belong to), every id inside the constants of the trees as far
  * as the types known so far let them be read, and every id the rows keep: the operator classes
- * and collations of an index's keys and a partition key's, the operators of a constraint, and the
- * table a foreign key points at. The id 0, which names nothing, is never listed.
+ * and collations of the keys of an index, of the index behind a primary key, unique or exclusion
+ * constraint and of a partition key, the operators of a constraint, and the table a foreign key
+ * points at. The id 0, which names nothing, is never listed.
  *
  * Reading it again once the answer is in finds the ids that answer made readable: a constant of
  * an array of `regclass` holds ids only the array's element type tells. A tree the table of nodes
@@ -616,9 +627,9 @@ export interface IdentityClient {
 
 /**
  * Reads the identities of every id a snapshot's tables hold (as of 2026-12-10), in at most
- * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 16 other statements, so
- * 17 in all, 18 when a constant holds ids only its types' facts reveal (an array or a composite
- * of registered objects) and 19 at most.
+ * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 12 other statements, so
+ * 13 in all, 14 when a constant holds ids only its types' facts reveal (an array or a composite
+ * of registered objects) and 15 at most.
  *
  * 1. The first statement is always sent, even when the tables hold no id (its lists are empty): it
  *    names the ids `missingIds` finds and every type they reach.
