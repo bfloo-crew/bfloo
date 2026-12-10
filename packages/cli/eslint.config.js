@@ -176,6 +176,10 @@ export default [
       ],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
+      // A stored expression's text form (`pg_node_tree`) read, each node's fields per PostgreSQL
+      // major, and the walk that normalizes a tree with the keys its caller gives: it knows
+      // nothing of bfloo and imports nothing (as of 2026-12-10)
+      'lib/node-tree': [],
       'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],
