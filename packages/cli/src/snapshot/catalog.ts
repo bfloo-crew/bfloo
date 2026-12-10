@@ -562,15 +562,14 @@ export interface PortableConstraintRow {
 
 /**
  * Every constraint {@link CONSTRAINTS} reads, the same rows in the same order (both are selected
- * by one fragment), with its forms for
- * a comparison across two databases (as of 2026-12-10): its definition printed under the portable
- * path, which the caller sets first ({@link PORTABLE_PATH}), so an extension's objects and the
- * objects of the schemas compared come without their schema, and what it depends on. As for
- * {@link PORTABLE_COLUMNS}, the text alone would pass a person's own function, type, operator
- * class or collation moved to another schema; `uses` tells them apart, named by the same rules.
- * The dependencies are read from three places, each keyed on an oid, and the constraint's own
- * table (its `pg_class` row as a whole, which a check on no column depends on) is left out of all
- * three, as the table's own columns are:
+ * by one fragment), with its forms for a comparison across two databases (as of 2026-12-10): its
+ * definition printed under the portable path, which the caller sets first ({@link PORTABLE_PATH}),
+ * so an extension's objects and the objects of the schemas compared come without their schema, and
+ * what it depends on. As for {@link PORTABLE_COLUMNS}, the text alone would pass a person's own
+ * function, type, operator class or collation moved to another schema; `uses` tells them apart,
+ * named by the same rules. The dependencies are read from three places, each keyed on an oid, and
+ * the constraint's own table (its `pg_class` row as a whole, which a check on no column depends
+ * on) is left out of all three, as the table's own columns are:
  *
  * 1. The constraint's own records (`pg_depend`, `classid` `pg_constraint`): a check's functions,
  * operators and types, and a foreign key's equality operator and the index of the key it
