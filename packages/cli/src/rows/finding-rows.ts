@@ -10,7 +10,11 @@ import type { ReadyQuestion, RowQuestion } from './types.ts';
  * rows the table held, the values held by more than one row for a count of duplicates, and the
  * query that lists the rows when there are any. The query is the question's own under the
  * target's names (`rowsQuery`, at most `QUERY_ROW_LIMIT` rows), so it is there only when `count` is
- * above 0: a person has no rows to look at otherwise.
+ * above 0: a person has no rows to look at otherwise. It is never there for a count made table by
+ * table because the question's table has a foreign partition or child (as of 2026-12-11): the
+ * query reads through the table, so it would reach the foreign table and list rows the statement
+ * never checks, and a query over the local tables alone cannot be written as one (the children may
+ * have other columns, and the partitions other column orders).
  *
  * @param question - What was asked, ready to be counted.
  * @param counts - What the scan answered: `count` is the rows the question counts (those that hold
@@ -20,11 +24,14 @@ import type { ReadyQuestion, RowQuestion } from './types.ts';
  * @param counts.tableRows - The rows the table held.
  * @param counts.values - The values held by more than one row for a count of duplicates; `null`
  * for any other count, which groups no rows.
+ * @param query - Whether the finding may have a query to copy; `false` for a count made table by
+ * table over the local tables of a table with a foreign partition or child. `true` when left out.
  * @returns The finding's `rows`, with no reason (`notCounted: null`).
  */
 export function countedRows(
   question: ReadyQuestion,
-  counts: { count: number; tableRows: number; values: number | null }
+  counts: { count: number; tableRows: number; values: number | null },
+  query = true
 ): FindingRows {
   return {
     counted: question.counted,
@@ -32,7 +39,7 @@ export function countedRows(
     tableRows: counts.tableRows,
     values: counts.values,
     nameInTarget: question.nameInTarget,
-    query: counts.count > 0 ? rowsQuery(question) : null,
+    query: query && counts.count > 0 ? rowsQuery(question) : null,
     notCounted: null
   };
 }

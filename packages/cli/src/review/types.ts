@@ -362,21 +362,22 @@ export type RowsCounted = 'null' | 'all' | 'duplicate';
  * is a fact of the run, never a failure of it: the gate goes on, and a count never changes the
  * verdict.
  *
- * | Code               | There is no number because                                       |
- * | ------------------ | ---------------------------------------------------------------- |
- * | `drift`            | the target differs from what the deployed commit makes           |
- * | `no_read_right`    | the gate's role may not read the table or the column             |
- * | `row_security`     | row security shows the role only some of the rows                |
- * | `time_limit`       | the time all the counts of the run may take was spent            |
- * | `gave_way`         | another session needed the table, and the count stopped          |
- * | `locked`           | another session held a lock on the table                         |
- * | `replica_conflict` | the replica cancelled the read to apply changes                  |
- * | `no_watch`         | no second connection could watch the counts, so none ran         |
- * | `new_column`       | a column of the key is new in the change, so the target lacks it |
- * | `renamed`          | an expression or condition of the key reads a renamed column     |
- * | `not_same`         | what the key uses is not on the target, or could not be named    |
- * | `operator_class`   | the key's operator class has an equality the count cannot follow |
- * | `failed`           | the server said something else (its message is in the text only) |
+ * | Code                | There is no number because                                       |
+ * | ------------------- | ---------------------------------------------------------------- |
+ * | `drift`             | the target differs from what the deployed commit makes           |
+ * | `no_read_right`     | the gate's role may not read the table or the column             |
+ * | `row_security`      | row security shows the role only some of the rows                |
+ * | `time_limit`        | the time all the counts of the run may take was spent            |
+ * | `gave_way`          | another session needed the table, and the count stopped          |
+ * | `locked`            | another session held a lock on the table                         |
+ * | `replica_conflict`  | the replica cancelled the read to apply changes                  |
+ * | `no_watch`          | no second connection could watch the counts, so none ran         |
+ * | `new_column`        | a column of the key is new in the change, so the target lacks it |
+ * | `renamed`           | an expression or condition of the key reads a renamed column     |
+ * | `not_same`          | what the key uses is not on the target, or could not be named    |
+ * | `operator_class`    | the key's operator class has an equality the count cannot follow |
+ * | `foreign_partition` | the key's table has a foreign partition, so no key can be made   |
+ * | `failed`            | the server said something else (its message is in the text only) |
  *
  * Under `drift` a count would be of names the target may not have, as the finding's names come
  * from the deployed commit's migrations; under `row_security` it would be of fewer rows than the
@@ -385,8 +386,12 @@ export type RowsCounted = 'null' | 'all' | 'duplicate';
  * which name the column, the function, the class or the collation, are in the text only. A key
  * column the change renames is counted under the target's name, so `renamed` is of a column that
  * only an expression or the condition of the key reads: the print of either is SQL text in the
- * head's names, which the target does not have. Every code is listed for users in
- * `manual/cli/json.md`.
+ * head's names, which the target does not have. `foreign_partition` is of a count of duplicates
+ * (as of 2026-12-11): PostgreSQL makes no unique key on a partitioned table that has a foreign
+ * partition, so there is nothing to count. A table counted leaf by leaf (it has a foreign
+ * partition or child, which no count reads) has the reason of the first leaf not counted
+ * (`no_read_right`, `row_security`, `time_limit`, and so on), which the text names (`CountedRows`).
+ * Every code is listed for users in `manual/cli/json.md`.
  */
 export type NotCountedReason =
   | 'drift'
@@ -401,6 +406,7 @@ export type NotCountedReason =
   | 'renamed'
   | 'not_same'
   | 'operator_class'
+  | 'foreign_partition'
   | 'failed';
 
 /**

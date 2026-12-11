@@ -70,7 +70,7 @@ export interface CountingInput {
  */
 export async function countFindings(input: CountingInput): Promise<CountedRows> {
   // 1. `--no-rows`: nothing is asked, so nothing is even worked out
-  const nothing: CountedRows = { rows: new Map(), problems: new Map() };
+  const nothing: CountedRows = { rows: new Map(), problems: new Map(), leafNames: new Map() };
   if (input.noRows) return nothing;
 
   // 2. What the findings ask of the target, none when no finding is one a count settles
@@ -83,7 +83,9 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
   if (questions.length === 0) return nothing;
 
   // 3. A target that has drifted is not counted: each question is told so, and nothing connects
-  if (input.drifted) return { rows: allNotCounted(questions, 'drift'), problems: new Map() };
+  if (input.drifted) {
+    return { rows: allNotCounted(questions, 'drift'), problems: new Map(), leafNames: new Map() };
+  }
 
   // 4. The count, as a line of the checklist that ends as failed when it gave no number at all; a
   // line only when something is asked of the target, as `countRows` answers a key it already knows

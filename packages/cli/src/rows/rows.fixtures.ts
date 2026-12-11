@@ -1,7 +1,7 @@
 // Test only: the questions of a count, built by hand under the names a target has, for the specs of
-// the rights, the check of a key on the target, the SQL, the findings' rows, the questions and the
-// count (rights.unit.spec.ts, same-on-target.unit.spec.ts, sql.unit.spec.ts,
-// finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
+// the rights, the leaves, the check of a key on the target, the SQL, the findings' rows, the
+// questions and the count (rights.unit.spec.ts, leaves.unit.spec.ts, same-on-target.unit.spec.ts,
+// sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
 // count.integration.spec.ts, count-pooler.docker.spec.ts)
 
 import { expect } from 'bun:test';
@@ -116,6 +116,35 @@ export function rightsRow(
     finding,
     table_found: true,
     column_found: true,
+    can_use_schema: true,
+    can_read: true,
+    row_security: false,
+    tuples: 120,
+    relkind: 'r',
+    foreign_below: false,
+    ...parts
+  };
+}
+
+/**
+ * A row of the leaves' query (`leavesSql`), as `pg` gives it, for a local table the role may read:
+ * every right, no row security and an estimate of 120 rows; each field can be overridden by its
+ * column's name.
+ *
+ * @param finding - The finding the row answers.
+ * @param name - The leaf's name, in the schema `public` (`leaf_namespace` can be overridden).
+ * @param parts - The columns to give another value.
+ * @returns The row.
+ */
+export function leafRow(
+  finding: number,
+  name: string,
+  parts: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    finding,
+    leaf_namespace: 'public',
+    leaf_name: name,
     can_use_schema: true,
     can_read: true,
     row_security: false,
@@ -241,6 +270,8 @@ export function duplicates(
  * @param question - The question about duplicates.
  * @param grouped - How each key column is grouped; by default as above, for each of the key's
  * columns.
+ * @param ownRowsOnly - Whether the key covers the table's own rows only (a plain table); `false`
+ * (through the table) when left out.
  * @returns The question, ready to be counted.
  */
 export function groupedAs(
@@ -249,9 +280,10 @@ export function groupedAs(
     source,
     inputType: 'text',
     collation: 'pg_catalog."default"'
-  }))
+  })),
+  ownRowsOnly = false
 ): GroupedQuestion {
-  return { ...question, grouped };
+  return { ...question, grouped, ownRowsOnly };
 }
 
 /**

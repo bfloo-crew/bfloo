@@ -24,6 +24,7 @@ import {
   groupedAs,
   keyColumn,
   keyExpression,
+  leafRow,
   namedKeyPart,
   nulls,
   rightsRow,
@@ -51,6 +52,9 @@ interface Script {
   // The answer to the check of how the target compares the keys (a row for each key column, by
   // default: every class and collation there and the same)
   same?: (sql: string) => WatchedRead;
+  // The answer to the query of the leaves of tables with a foreign descendant (no row, by default:
+  // every partition is foreign)
+  leaves?: (sql: string) => WatchedRead;
   // The answer to a scan of a table, by the table's name; a count of 1 for every question, in a
   // table of 10 rows, by default
   scan?: (table: string, sql: string) => WatchedRead;
@@ -78,6 +82,37 @@ interface Seen {
 function allowed(sql: string): WatchedRead {
   const findings = [...sql.matchAll(/\((\d+), \d+, E'/g)].map(([, finding]) => Number(finding));
   return { rows: findings.map((finding) => rightsRow(finding)) };
+}
+
+// What the rights query says of a table that is partitioned and has a foreign partition
+const FOREIGN_PARTITION = { relkind: 'p', foreign_below: true };
+
+// What the rights query says of a plain table that has a foreign child
+const FOREIGN_CHILD = { relkind: 'r', foreign_below: true };
+
+// The answer to the rights query with the columns a test gives each finding's row, by the finding
+// (every right and a plain table with no foreign descendant for any other column or finding), and
+// `rest` for the rows of the findings it does not name
+function rightsWith(
+  byFinding: Record<number, Record<string, unknown>>,
+  rest: Record<string, unknown> = {}
+): (sql: string) => WatchedRead {
+  return (sql) => {
+    const findings = [...sql.matchAll(/\((\d+), \d+, E'/g)].map(([, finding]) => Number(finding));
+    return { rows: findings.map((finding) => rightsRow(finding, byFinding[finding] ?? rest)) };
+  };
+}
+
+// The answer to the query of the leaves when no test says otherwise: no row, as every partition
+// and child is foreign
+function noLeaves(): WatchedRead {
+  return { rows: [] };
+}
+
+// The answer to the query of the leaves for the leaves a test names, each of the finding it is for:
+// the leaves of one finding, each by its name, with the rights of `leafRow`
+function leavesFor(finding: number, names: string[], parts: Record<string, unknown> = {}) {
+  return (): WatchedRead => ({ rows: names.map((name) => leafRow(finding, name, parts)) });
 }
 
 // The answer to the check of the keys when no test says otherwise: every key column of `text_ops`
@@ -148,14 +183,18 @@ async function counted(
         read: async (sql, limits) => {
           // 1. The read, which the clock moves by what the script says it takes
           seen.reads.push({ sql, limits });
-          const table = /FROM public\.(\w+)$/.exec(sql)?.[1];
-          const keyed = /FROM public\.(\w+) GROUP BY/.exec(sql)?.[1];
-          const catalog = sql.startsWith('SET LOCAL') ? 'same' : 'rights';
+          const table = /FROM (?:ONLY )?public\.(\w+)$/.exec(sql)?.[1];
+          const keyed = /FROM (?:ONLY )?public\.(\w+) GROUP BY/.exec(sql)?.[1];
+          let catalog = 'rights';
+          if (sql.startsWith('SET LOCAL')) catalog = 'same';
+          if (sql.includes('AS leaf_name')) catalog = 'leaves';
           clock.now += script.takes?.[table ?? keyed ?? catalog] ?? 0;
 
-          // 2. A scan of a table or of a key, or else the check of the keys or the rights query
+          // 2. A scan of a table or of a key, or else the check of the keys, the leaves' query or
+          // the rights query
           if (table !== undefined) return (script.scan ?? tenRows)(table, sql);
           if (keyed !== undefined) return (script.duplicates ?? oneShared)(keyed, sql);
+          if (catalog === 'leaves') return (script.leaves ?? noLeaves)(sql);
           return catalog === 'same' ? (script.same ?? alike)(sql) : (script.rights ?? allowed)(sql);
         },
         close: async () => {
@@ -192,7 +231,9 @@ function findingsOf(scan: Scan): number[] {
 
 // The tables the scans read, in order, a table's scan or a key's
 function scanned(seen: Seen): string[] {
-  return seen.reads.flatMap(({ sql }) => /FROM public\.(\w+)(?:$| GROUP BY)/.exec(sql)?.[1] ?? []);
+  return seen.reads.flatMap(
+    ({ sql }) => /FROM (?:ONLY )?public\.(\w+)(?:$| GROUP BY)/.exec(sql)?.[1] ?? []
+  );
 }
 
 describe('limitsOf', () => {
@@ -296,13 +337,57 @@ describe('scansOf', () => {
   test('makes no scan for no question', () => {
     expect(scansOf([])).toEqual([]);
   });
+
+  test('scans each leaf of a question apart, FROM ONLY, ordered by the leaf’s own estimate', () => {
+    const leaf = (name: string, tuples: number | null) => ({
+      table: tableOf(name),
+      withheld: null,
+      tuples
+    });
+
+    const scans = scansOf([
+      {
+        question: nulls(0, tableOf('fp'), 'v'),
+        tuples: 1,
+        leaves: [leaf('big', 500), leaf('tiny', 2)]
+      },
+      { question: nulls(1, tableOf('orders'), 'a'), tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => [scan.table.name, scan.kind === 'table' && scan.only])).toEqual([
+      ['tiny', true],
+      ['orders', false],
+      ['big', true]
+    ]);
+  });
+
+  test('makes one scan of a leaf for the questions that share it, and another of the same table read through itself', () => {
+    const leaf = { table: tableOf('fp1'), withheld: null, tuples: 5 };
+
+    const scans = scansOf([
+      { question: nulls(0, tableOf('fp'), 'v'), tuples: 1, leaves: [leaf] },
+      { question: everyRow(1, tableOf('fp')), tuples: 1, leaves: [leaf] },
+      { question: nulls(2, tableOf('fp1'), 'w'), tuples: 5 }
+    ]);
+
+    expect(scans.map((scan) => [scan.kind === 'table' && scan.only, findingsOf(scan)])).toEqual([
+      [true, [0, 1]],
+      [false, [2]]
+    ]);
+  });
+
+  test('makes no scan for a question with no leaf to read', () => {
+    expect(scansOf([{ question: nulls(0, tableOf('fp'), 'v'), tuples: 1, leaves: [] }])).toEqual(
+      []
+    );
+  });
 });
 
 describe('countRows, the session', () => {
   test('connects and opens nothing for no question', async () => {
     const { counted: result, seen } = await counted([]);
 
-    expect(result).toEqual({ rows: new Map(), problems: new Map() });
+    expect(result).toEqual({ rows: new Map(), problems: new Map(), leafNames: new Map() });
     expect(seen.opens).toEqual([]);
   });
 
@@ -793,7 +878,7 @@ describe('countRows, the duplicates of a key', () => {
       values: 3,
       nameInTarget: null,
       query:
-        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
       notCounted: null
     });
   });
@@ -958,6 +1043,420 @@ describe('countRows, the duplicates of a key', () => {
     });
 
     expect(reasons(result)).toEqual([[0, 'failed']]);
+  });
+});
+
+describe('countRows, a table with a foreign partition or child', () => {
+  // The rights of every question's table when it is partitioned and has a foreign partition
+  const partitioned = { rights: rightsWith({}, FOREIGN_PARTITION) };
+
+  test('reads the rights, then the leaves once for all, then each leaf FROM ONLY, never the table', async () => {
+    const { counted: result, seen } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: leavesFor(0, ['fp1', 'fp2'])
+    });
+
+    expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
+      'WITH asked (finding, place, namespace, name, column_name) AS (',
+      'WITH RECURSIVE asked (finding, namespace, name, column_name) AS (',
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp1',
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp2'
+    ]);
+    expect(seen.reads[1]?.sql).toContain("VALUES (0, E'public', E'fp', E'v')");
+    expect(result.rows.get(0)).toMatchObject({ count: 2, tableRows: 20, notCounted: null });
+  });
+
+  test('gives no query to copy for a count above 0, as one through the table reads the foreign table', async () => {
+    const { counted: result } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), everyRow(1, tableOf('fp')), nulls(2, tableOf('orders'), 'a')],
+      {
+        rights: rightsWith({ 0: FOREIGN_PARTITION, 1: FOREIGN_CHILD }),
+        leaves: () => ({ rows: [leafRow(0, 'fp1'), leafRow(1, 'fp1')] })
+      }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 1, notCounted: null, query: null });
+    expect(result.rows.get(1)).toMatchObject({ count: 10, notCounted: null, query: null });
+    expect(result.rows.get(2)?.query).toBe(
+      'SELECT * FROM public.orders WHERE a IS NOT DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
+
+  test('sums the numbers of the leaves, for a count of every row too', async () => {
+    const { counted: result } = await counted([everyRow(0, tableOf('fp'))], {
+      ...partitioned,
+      leaves: leavesFor(0, ['fp1', 'fp2', 'fp3']),
+      scan: (table) => ({ rows: [{ table_rows: { fp2: '5' }[table] ?? '10' }] })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({
+      counted: 'all',
+      count: 25,
+      tableRows: 25,
+      notCounted: null
+    });
+  });
+
+  test('reads the leaves in order of their size with every other scan, the smallest first', async () => {
+    const { seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('orders'), 'a')],
+      {
+        rights: rightsWith({ 0: FOREIGN_PARTITION, 1: { tuples: 50 } }),
+        leaves: () => ({
+          rows: [
+            leafRow(0, 'large', { tuples: 900 }),
+            leafRow(0, 'small', { tuples: 3 }),
+            leafRow(0, 'unknown', { tuples: -1 })
+          ]
+        })
+      }
+    );
+
+    expect(scanned(seen)).toEqual(['small', 'orders', 'large', 'unknown']);
+  });
+
+  test('reads a table with no foreign descendant through the table, and asks no leaves for it', async () => {
+    const { seen } = await counted([
+      nulls(0, tableOf('orders'), 'a'),
+      everyRow(1, tableOf('tags'))
+    ]);
+
+    expect(seen.reads.some(({ sql }) => sql.includes('AS leaf_name'))).toBe(false);
+    expect(seen.reads.some(({ sql }) => sql.includes('ONLY'))).toBe(false);
+  });
+
+  test('keeps a table counted through itself and the same table counted as a leaf two scans', async () => {
+    const { seen } = await counted([nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('fp1'), 'w')], {
+      rights: rightsWith({ 0: FOREIGN_PARTITION }),
+      leaves: leavesFor(0, ['fp1'])
+    });
+
+    expect(scanned(seen)).toEqual(['fp1', 'fp1']);
+    expect(seen.reads.slice(2).map(({ sql }) => sql.includes('FROM ONLY public.fp1'))).toEqual([
+      false,
+      true
+    ]);
+  });
+
+  test('reads a leaf once for the questions that share it, each with its own column', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('fp'), 'w')],
+      {
+        ...partitioned,
+        leaves: () => ({ rows: [leafRow(0, 'fp1'), leafRow(1, 'fp1')] })
+      }
+    );
+
+    expect(scanned(seen)).toEqual(['fp1']);
+    expect(seen.reads.at(-1)?.sql).toContain(
+      'AS q0, count(*) FILTER (WHERE w IS NOT DISTINCT FROM NULL) AS q1'
+    );
+    expect(reasons(result)).toEqual([
+      [0, null],
+      [1, null]
+    ]);
+  });
+
+  test('counts none of none, and reads no table, when every partition is foreign', async () => {
+    const { counted: result, seen } = await counted([nulls(0, tableOf('fp'), 'v')], partitioned);
+
+    expect(result.rows.get(0)).toEqual({
+      counted: 'null',
+      count: 0,
+      tableRows: 0,
+      values: null,
+      nameInTarget: null,
+      query: null,
+      notCounted: null
+    });
+    expect(scanned(seen)).toEqual([]);
+    expect(seen.reads).toHaveLength(2);
+  });
+
+  test('says no_read_right, naming the first leaf the role may not read, and reads no leaf', async () => {
+    const { counted: result, seen } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: () => ({
+        rows: [
+          leafRow(0, 'fp1'),
+          leafRow(0, 'fp2', { can_read: false }),
+          leafRow(0, 'fp3', { can_use_schema: false })
+        ]
+      })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'no_read_right']]);
+    expect(result.leafNames).toEqual(new Map([[0, 'public.fp2']]));
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('says row_security, naming the leaf row security applies to', async () => {
+    const { counted: result } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: () => ({ rows: [leafRow(0, 'fp1'), leafRow(0, 'fp2', { row_security: true })] })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'row_security']]);
+    expect(result.leafNames).toEqual(new Map([[0, 'public.fp2']]));
+  });
+
+  test('withholds only the question whose column the role may not read of a leaf another may be counted over', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('fp'), 'w')],
+      {
+        ...partitioned,
+        leaves: () => ({ rows: [leafRow(0, 'fp1'), leafRow(1, 'fp1', { can_read: false })] })
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, null],
+      [1, 'no_read_right']
+    ]);
+    expect(seen.reads.at(-1)?.sql).not.toContain('AS q1');
+  });
+
+  test('says what a leaf’s scan gave, naming it, and reads no other leaf for the question', async () => {
+    const { counted: result, seen } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: () => ({
+        rows: [
+          leafRow(0, 'fp1', { tuples: 1 }),
+          leafRow(0, 'fp2', { tuples: 2 }),
+          leafRow(0, 'fp3', { tuples: 3 })
+        ]
+      }),
+      scan: exceptAt('fp2', { gaveWay: true })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'gave_way']]);
+    expect(result.leafNames).toEqual(new Map([[0, 'public.fp2']]));
+    expect(scanned(seen)).toEqual(['fp1', 'fp2']);
+  });
+
+  test('keeps a failure’s words and names the leaf', async () => {
+    const { counted: result } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: leavesFor(0, ['fp1']),
+      scan: () => ({
+        problem: { what: ['permission denied for table fp1'], code: '42501' },
+        code: '42501'
+      })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe('permission denied for table fp1');
+    expect(result.leafNames.get(0)).toBe('public.fp1');
+  });
+
+  test('says failed, naming the leaf, for a leaf whose row holds no number', async () => {
+    const { counted: result } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: leavesFor(0, ['fp1']),
+      scan: () => ({ rows: [{ table_rows: 'many', q0: '1' }] })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
+    expect(result.leafNames.get(0)).toBe('public.fp1');
+  });
+
+  test('says time_limit, naming the leaf not read, when the time is spent before its scan', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v')],
+      {
+        ...partitioned,
+        leaves: () => ({
+          rows: [leafRow(0, 'fp1', { tuples: 1 }), leafRow(0, 'fp2', { tuples: 2 })]
+        }),
+        takes: { fp1: 61_000 }
+      },
+      60
+    );
+
+    expect(reasons(result)).toEqual([[0, 'time_limit']]);
+    expect(result.leafNames.get(0)).toBe('public.fp2');
+    expect(scanned(seen)).toEqual(['fp1']);
+  });
+
+  test('says time_limit, with no leaf, when no time is left to ask for the leaves', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v')],
+      { ...partitioned, takes: { rights: 61_000 } },
+      60
+    );
+
+    expect(reasons(result)).toEqual([[0, 'time_limit']]);
+    expect(result.leafNames.size).toBe(0);
+    expect(seen.reads).toHaveLength(1);
+  });
+
+  test('gives every such question the reason of the leaves’ read when it gave no rows', async () => {
+    const { counted: result } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), everyRow(1, tableOf('fp'))],
+      { ...partitioned, leaves: () => ({ gaveWay: true }) }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'gave_way'],
+      [1, 'gave_way']
+    ]);
+    expect(result.leafNames.size).toBe(0);
+  });
+
+  test('says failed when the answer about the leaves is not understood', async () => {
+    const { counted: result } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: () => ({ rows: [leafRow(0, 'fp1', { can_read: 'yes' })] })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the server's answer to what the role may read was not understood"
+    );
+  });
+
+  test('says failed, naming the leaf, for a sum the record cannot hold exactly', async () => {
+    const nearlyMost = String(Number.MAX_SAFE_INTEGER - 1);
+    const { counted: result } = await counted([nulls(0, tableOf('fp'), 'v')], {
+      ...partitioned,
+      leaves: () => ({
+        rows: [leafRow(0, 'fp1', { tuples: 1 }), leafRow(0, 'fp2', { tuples: 2 })]
+      }),
+      scan: () => ({ rows: [{ table_rows: nearlyMost, q0: '1' }] })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the server's answer was not a count the record can hold"
+    );
+    expect(result.leafNames.get(0)).toBe('public.fp2');
+  });
+
+  test('ends the count of every question, naming the leaf, when a leaf’s scan ends the session', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('orders'), 'a')],
+      {
+        rights: rightsWith({ 0: FOREIGN_PARTITION, 1: { tuples: 50 } }),
+        leaves: () => ({
+          rows: [leafRow(0, 'fp1', { tuples: 1 }), leafRow(0, 'fp2', { tuples: 2 })]
+        }),
+        scan: exceptAt('fp1', {
+          problem: { what: ['the connection was lost'] },
+          code: undefined
+        })
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'failed'],
+      [1, 'failed']
+    ]);
+    expect(plain(result.problems.get(0) ?? [])).toBe('the connection was lost');
+    expect(plain(result.problems.get(1) ?? [])).toBe('the connection was lost');
+    expect(result.leafNames).toEqual(new Map([[0, 'public.fp1']]));
+    expect(scanned(seen)).toEqual(['fp1']);
+  });
+
+  test('reads no more leaves for a question whose leaf gave way, and still reads a later leaf another question shares', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('fp'), 'w')],
+      {
+        ...partitioned,
+        leaves: () => ({
+          rows: [
+            leafRow(0, 'fp1', { tuples: 1 }),
+            leafRow(0, 'fp2', { tuples: 2 }),
+            leafRow(1, 'fp2', { tuples: 2 })
+          ]
+        }),
+        scan: exceptAt('fp1', { gaveWay: true })
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'gave_way'],
+      [1, null]
+    ]);
+    expect(result.leafNames).toEqual(new Map([[0, 'public.fp1']]));
+    expect(scanned(seen)).toEqual(['fp1', 'fp2']);
+    expect(seen.reads.at(-1)?.sql).toContain('AS q1');
+    expect(seen.reads.at(-1)?.sql).not.toContain('AS q0');
+    expect(result.rows.get(1)).toMatchObject({ count: 1, tableRows: 10, notCounted: null });
+  });
+
+  test('counts the others as it always does when one question is owed to a leaf', async () => {
+    const { counted: result } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), nulls(1, tableOf('orders'), 'a')],
+      {
+        rights: rightsWith({ 0: FOREIGN_PARTITION }),
+        leaves: () => ({ rows: [leafRow(0, 'fp1', { row_security: true })] })
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'row_security'],
+      [1, null]
+    ]);
+  });
+});
+
+describe('countRows, the rows a key covers', () => {
+  test('scans a plain table FROM ONLY, and gives the query to copy FROM ONLY', async () => {
+    const { counted: result, seen } = await counted([duplicates(0, tableOf('ip'), ['email'])]);
+
+    expect(seen.reads.at(-1)?.sql).toContain(' FROM ONLY public.ip GROUP BY ');
+    expect(result.rows.get(0)?.query).toContain(' FROM ONLY public.ip WHERE ');
+  });
+
+  test('scans a plain table with a foreign child FROM ONLY too, which no key covers', async () => {
+    const { counted: result, seen } = await counted([duplicates(0, tableOf('ip'), ['email'])], {
+      rights: rightsWith({}, FOREIGN_CHILD)
+    });
+
+    expect(seen.reads.at(-1)?.sql).toContain(' FROM ONLY public.ip GROUP BY ');
+    expect(reasons(result)).toEqual([[0, null]]);
+  });
+
+  test('scans a partitioned table through the table, which its key covers whole', async () => {
+    const { counted: result, seen } = await counted([duplicates(0, tableOf('p'), ['email'])], {
+      rights: rightsWith({}, { relkind: 'p' })
+    });
+
+    expect(seen.reads.at(-1)?.sql).toContain(' FROM public.p GROUP BY ');
+    expect(result.rows.get(0)?.query).toContain(' FROM public.p WHERE ');
+  });
+
+  test('does not count a key on a partitioned table with a foreign partition, and scans nothing', async () => {
+    const { counted: result, seen } = await counted(
+      [duplicates(0, tableOf('fp'), ['id']), nulls(1, tableOf('orders'), 'a')],
+      { rights: rightsWith({ 0: FOREIGN_PARTITION }) }
+    );
+
+    expect(result.rows.get(0)).toEqual({
+      counted: 'duplicate',
+      count: null,
+      tableRows: null,
+      values: null,
+      nameInTarget: null,
+      query: null,
+      notCounted: 'foreign_partition'
+    });
+    expect(result.problems.size).toBe(0);
+    expect(result.leafNames.size).toBe(0);
+    expect(reasons(result)).toEqual([
+      [0, 'foreign_partition'],
+      [1, null]
+    ]);
+    expect(scanned(seen)).toEqual(['orders']);
+    expect(seen.reads.some(({ sql }) => sql.includes('GROUP BY'))).toBe(false);
+  });
+
+  test('asks the target nothing more of a key that is not counted for a foreign partition', async () => {
+    const { seen } = await counted([duplicates(0, tableOf('fp'), ['id'])], {
+      rights: rightsWith({}, FOREIGN_PARTITION)
+    });
+
+    expect(seen.reads).toHaveLength(1);
   });
 });
 

@@ -1,8 +1,10 @@
 // The count of the rows the questions ask of the target: one session of two connections that gives
 // way to the target's other sessions, what the role may read asked first, then how the target
 // compares each unique key (as of 2026-12-11), then one scan for each table and one for each key,
-// the smallest table first, all inside one time budget. Everything it cannot count is told by its
-// reason, never thrown, and a count never ends the run (as of 2026-12-10)
+// the smallest table first, all inside one time budget. A table with a foreign partition or child
+// is counted over its local tables, one scan each, summed, so no foreign table is ever read (as of
+// 2026-12-11). Everything it cannot count is told by its reason, never thrown, and a count never
+// ends the run (as of 2026-12-10)
 
 import { MAX_STATEMENT_TIMEOUT } from '@bfloo/database/connection/constants';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -17,7 +19,9 @@ import type { TableName } from '../diff/types.ts';
 import type { FindingRows } from '../review/types.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, TABLE_ROWS_COLUMN, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { countedRows, notCountedRows } from './finding-rows.ts';
+import { type Leaf, readLeaves } from './leaves.ts';
 import {
+  ANSWER_NOT_UNDERSTOOD,
   type NotCounted,
   notCountedByEvaluationOf,
   notCountedOf,
@@ -49,12 +53,19 @@ import type {
  * the code alone, and a count that was not made for another reason has none. A key that evaluates
  * an expression or a condition on each row never has the server's phrase, which can quote a row's
  * value: its words name the error by its SQLSTATE.
+ *
+ * `leafNames` has one for each question counted leaf by leaf (its table has a foreign partition or
+ * child, as of 2026-12-11) that was not counted because of one of the leaves: the leaf's name
+ * (`public.fp1`), which the text puts before the reason, whatever the reason is. It is the one
+ * way the leaf is told: the words of `problems` are the reason's own and never name it.
  */
 export interface CountedRows {
   /** What each finding's `rows` is in the record, by the finding's place among the findings. */
   rows: ReadonlyMap<number, FindingRows>;
   /** The words for each finding whose count failed or names what it lacks, by its place. */
   problems: ReadonlyMap<number, Words>;
+  /** The leaf each finding's missing count was owed to, by its place, as `schema.table`. */
+  leafNames: ReadonlyMap<number, string>;
 }
 
 /** What a count is given, and what a spec may replace. */
@@ -86,11 +97,38 @@ export interface CountInput {
   open?: typeof openWatchedSession;
 }
 
-// What one question came to: the finding's `rows`, and for a count that failed or names what it
-// lacks, its words
+// What one question came to: the finding's `rows`, for a count that failed or names what it lacks
+// its words, and for a count not made because of one leaf of its table, that leaf's name
 interface Answer {
   rows: FindingRows;
   problem?: Words;
+  leaf?: string;
+}
+
+// A question that may be counted, with what its scans need of it: the table's estimated rows, and
+// for a key whether it covers the table's own rows only; for a question of NULLs or of every row
+// whose table has a foreign descendant, its local tables, each read for it apart
+interface Readable {
+  question: RowQuestion;
+  tuples: number | null;
+  ownRowsOnly: boolean;
+  leaves?: readonly Leaf[];
+}
+
+/**
+ * A question ready to be scanned (as of 2026-12-11): the question as it is counted, its table's
+ * estimated rows (`pg_class.reltuples`, `null` where the server has none), and, for a question of
+ * NULLs or of every row whose table has a foreign partition or child, the local tables it is
+ * counted over, which are read instead of the table (`Leaf`, ready to be read: the role may read
+ * each).
+ */
+export interface ToScan {
+  /** The question, ready to be counted. */
+  question: ReadyQuestion;
+  /** The table's estimated rows; `null` for none. */
+  tuples: number | null;
+  /** The local tables to read, with their own estimates; left out to read the table itself. */
+  leaves?: readonly Leaf[];
 }
 
 /**
@@ -108,6 +146,12 @@ export type Scan =
       kind: 'table';
       /** The table, by the names the target has. */
       table: TableName;
+      /**
+       * Whether it reads the table's own rows only (`FROM ONLY`): the table is a leaf of a
+       * question counted leaf by leaf, whose answers are summed (as of 2026-12-11). Through the
+       * table, partitions and children included, when `false`.
+       */
+      only: boolean;
       /** The questions about it, in their order. */
       questions: (NullQuestion | AllQuestion)[];
       /** The table's estimated rows; `null` for none. */
@@ -124,10 +168,20 @@ export type Scan =
       tuples: number | null;
     };
 
-// An answer for a question that was not counted: its reason, and its words when it has some
+// An answer for a question that was not counted: its reason, and its words and the leaf it was
+// owed to when it has some
 function unanswered(question: RowQuestion, why: NotCounted): Answer {
   const rows = notCountedRows(question, why.reason);
-  return why.problem === undefined ? { rows } : { rows, problem: why.problem };
+  return {
+    rows,
+    ...(why.problem === undefined ? {} : { problem: why.problem }),
+    ...(why.leaf === undefined ? {} : { leaf: why.leaf })
+  };
+}
+
+// A table as a person reads its name: `schema.table`
+function nameOfTable({ namespace, name }: TableName): string {
+  return `${namespace}.${name}`;
 }
 
 // What a read that gave no rows says, once the budget is known: a statement cancelled (`57014`)
@@ -187,28 +241,32 @@ export function limitsOf(leftMillis: number): ReadLimits {
  * that has one, as it may be the largest; scans of the same size keep the order of their first
  * question.
  *
- * @param readable - The questions that may be counted, each with its table's estimated rows
- * (`null` for none).
+ * A question with `leaves` (as of 2026-12-11) is not scanned through its table but at each leaf,
+ * `FROM ONLY` it, with the leaf's own estimate, and the questions that share a leaf share its scan;
+ * a table scanned through itself and the same table scanned as a leaf are two scans.
+ *
+ * @param readable - The questions that may be counted (`ToScan`).
  * @returns The scans, in the order to run them.
  */
-export function scansOf(
-  readable: readonly { question: ReadyQuestion; tuples: number | null }[]
-): Scan[] {
+export function scansOf(readable: readonly ToScan[]): Scan[] {
   // 1. The questions of each table together, in the order the tables first appear, and each
   // question about duplicates as a scan of its own
   const scans: Scan[] = [];
   const byTable = new Map<string, Scan & { kind: 'table' }>();
-  for (const { question, tuples } of readable) {
-    if (question.counted === 'duplicate') {
-      scans.push({ kind: 'duplicate', table: question.table, question, tuples });
-      continue;
-    }
-    const key = tableKey(question.table);
+  // Adds a question to the scan of a table, made the first time the table is read
+  const scanTable = (
+    table: TableName,
+    only: boolean,
+    question: NullQuestion | AllQuestion,
+    tuples: number | null
+  ) => {
+    const key = `${only ? 'only' : 'through'}:${tableKey(table)}`;
     const scan = byTable.get(key);
     if (scan === undefined) {
       const made: Scan & { kind: 'table' } = {
         kind: 'table',
-        table: question.table,
+        table,
+        only,
         questions: [question],
         tuples
       };
@@ -216,6 +274,15 @@ export function scansOf(
       scans.push(made);
     } else {
       scan.questions.push(question);
+    }
+  };
+  for (const { question, tuples, leaves } of readable) {
+    if (question.counted === 'duplicate') {
+      scans.push({ kind: 'duplicate', table: question.table, question, tuples });
+    } else if (leaves === undefined) {
+      scanTable(question.table, false, question, tuples);
+    } else {
+      for (const leaf of leaves) scanTable(leaf.table, true, question, leaf.tuples);
     }
   }
 
@@ -246,19 +313,26 @@ function notANumber(question: RowQuestion): Answer {
   };
 }
 
+// The numbers a table's scan gave for a question: its count and the table's rows (the same for a
+// count of every row), or undefined when the row holds no number the record can hold
+function numbersOf(
+  question: NullQuestion | AllQuestion,
+  row: Record<string, unknown> | undefined
+): { count: number; tableRows: number } | undefined {
+  const tableRows = numberOf(row?.[TABLE_ROWS_COLUMN]);
+  const count = question.counted === 'all' ? tableRows : numberOf(row?.[answerColumn(question)]);
+  return tableRows === undefined || count === undefined ? undefined : { count, tableRows };
+}
+
 // What a question comes to from the row its table's scan gave: its count and the table's rows, or a
 // count that failed when the row holds no number the record can hold
 function answerOf(
   question: NullQuestion | AllQuestion,
   row: Record<string, unknown> | undefined
 ): Answer {
-  // 1. The table's rows, and the question's count (the table's rows for a count of every row)
-  const tableRows = numberOf(row?.[TABLE_ROWS_COLUMN]);
-  const count = question.counted === 'all' ? tableRows : numberOf(row?.[answerColumn(question)]);
-
-  // 2. A row that has no such number says what the server gave, which is no count
-  if (tableRows === undefined || count === undefined) return notANumber(question);
-  return { rows: countedRows(question, { count, tableRows, values: null }) };
+  const numbers = numbersOf(question, row);
+  if (numbers === undefined) return notANumber(question);
+  return { rows: countedRows(question, { ...numbers, values: null }) };
 }
 
 // What a question about duplicates comes to from the row its scan gave: the table's rows, the
@@ -281,21 +355,21 @@ function duplicateAnswerOf(
 // answer. The others are ready as they are
 async function readyQuestions(
   session: WatchedSession,
-  readable: readonly { question: RowQuestion; tuples: number | null }[],
+  readable: readonly Readable[],
   context: {
     left: () => number;
     environment: string;
     give: (question: RowQuestion, why: NotCounted) => void;
   }
-): Promise<{ question: ReadyQuestion; tuples: number | null }[]> {
+): Promise<ToScan[]> {
   // 1. The questions about duplicates, asked of the target at once, with the time there is
-  const ready: { question: ReadyQuestion; tuples: number | null }[] = [];
-  const keys: { question: DuplicateQuestion; tuples: number | null }[] = [];
-  for (const { question, tuples } of readable) {
+  const ready: ToScan[] = [];
+  const keys: { question: DuplicateQuestion; tuples: number | null; ownRowsOnly: boolean }[] = [];
+  for (const { question, tuples, ownRowsOnly, leaves } of readable) {
     if (question.counted === 'duplicate') {
-      keys.push({ question, tuples });
+      keys.push({ question, tuples, ownRowsOnly });
     } else {
-      ready.push({ question, tuples });
+      ready.push(leaves === undefined ? { question, tuples } : { question, tuples, leaves });
     }
   }
   if (keys.length === 0) return ready;
@@ -312,7 +386,7 @@ async function readyQuestions(
 
   // 2. Each by what the target answered: a read that gave no rows is each one's reason, a key it
   // compares otherwise is not counted, and the rest are grouped as it said
-  for (const { question, tuples } of keys) {
+  for (const { question, tuples, ownRowsOnly } of keys) {
     const same = 'same' in asked ? asked.same.get(question.finding) : undefined;
     if ('unanswered' in asked) {
       context.give(question, readNotCounted(asked.unanswered, context.left()));
@@ -322,7 +396,101 @@ async function readyQuestions(
     } else if (same.found === 'differs') {
       context.give(question, { reason: same.reason, problem: same.problem, over: false });
     } else {
-      ready.push({ question: { ...question, grouped: same.grouped }, tuples });
+      ready.push({ question: { ...question, grouped: same.grouped, ownRowsOnly }, tuples });
+    }
+  }
+  return ready;
+}
+
+// Adds what the scan of one leaf gave to the sums of a question counted leaf by leaf, and, once the
+// last of its leaves is read, gives its answer, the sums, with no query to copy, as one through the
+// table would read the foreign table; a row with no number the record can hold, or a sum that is
+// no longer one the record can hold exactly, is its answer at once, naming the leaf (as of
+// 2026-12-11)
+function addLeaf(
+  answers: Map<number, Answer>,
+  question: NullQuestion | AllQuestion,
+  sum: { count: number; tableRows: number; left: number },
+  read: { row: Record<string, unknown> | undefined; leaf: string | undefined }
+): void {
+  // 1. A leaf whose row is no number, or whose number makes a sum the record cannot hold exactly,
+  // ends the question's count
+  const numbers = numbersOf(question, read.row);
+  const count = sum.count + (numbers?.count ?? 0);
+  const tableRows = sum.tableRows + (numbers?.tableRows ?? 0);
+  if (numbers === undefined || !Number.isSafeInteger(count) || !Number.isSafeInteger(tableRows)) {
+    const failed = notANumber(question);
+    answers.set(
+      question.finding,
+      read.leaf === undefined ? failed : { ...failed, leaf: read.leaf }
+    );
+    return;
+  }
+
+  // 2. The sums, and the answer when no leaf is left to read
+  sum.count = count;
+  sum.tableRows = tableRows;
+  sum.left -= 1;
+  if (sum.left === 0) {
+    const counts = { count, tableRows, values: null };
+    answers.set(question.finding, { rows: countedRows(question, counts, false) });
+  }
+}
+
+// The questions of NULLs and of every row whose table has a foreign partition or child, made ready
+// by the leaves the role may read: the local tables each is counted over (as of 2026-12-11). A
+// leaf the role may not read, or an answer that is not understood, is the question's answer (the
+// first leaf the role may not read, by the query's order); a question whose partitions and children
+// are all foreign has no row to count, so it is counted as none of none, as a foreign table's rows
+// are never the migration's to check. The others are ready as they are
+async function leafQuestions(
+  session: WatchedSession,
+  summed: readonly { question: NullQuestion | AllQuestion; tuples: number | null }[],
+  context: {
+    left: () => number;
+    give: (question: RowQuestion, why: NotCounted) => void;
+    settle: (question: RowQuestion, answer: Answer) => void;
+  }
+): Promise<Readable[]> {
+  // 1. The leaves of every such question asked of the target at once, with the time there is
+  if (summed.length === 0) return [];
+  if (context.left() <= 0) {
+    for (const { question } of summed) {
+      context.give(question, { reason: 'time_limit', over: false });
+    }
+    return [];
+  }
+  const asked = await readLeaves(
+    session,
+    summed.map(({ question }) => question),
+    limitsOf(context.left())
+  );
+  if ('unanswered' in asked) {
+    for (const { question } of summed) {
+      context.give(question, readNotCounted(asked.unanswered, context.left()));
+    }
+    return [];
+  }
+
+  // 2. Each question by its leaves: an answer not understood fails it, a leaf the role may not read
+  // withholds it, no leaf at all counts none, and the rest are read leaf by leaf
+  const ready: Readable[] = [];
+  for (const { question, tuples } of summed) {
+    const found = asked.leaves.get(question.finding);
+    if (found === undefined || found.found === 'failed') {
+      const problem = found?.problem ?? ANSWER_NOT_UNDERSTOOD;
+      context.give(question, { reason: 'failed', problem, over: false });
+      continue;
+    }
+    const withheld = found.leaves.find((leaf) => leaf.withheld !== null);
+    if (withheld !== undefined && withheld.withheld !== null) {
+      const leaf = nameOfTable(withheld.table);
+      context.give(question, { reason: withheld.withheld, leaf, over: false });
+    } else if (found.leaves.length === 0) {
+      const counts = { count: 0, tableRows: 0, values: null };
+      context.settle(question, { rows: countedRows(question, counts) });
+    } else {
+      ready.push({ question, tuples, ownRowsOnly: false, leaves: found.leaves });
     }
   }
   return ready;
@@ -354,8 +522,11 @@ async function countIn(
   }
 
   // 2. Each question by what the role may do: a table or column the target lacks fails, a right it
-  // lacks or row security withholds the count, and the rest may be counted
-  const readable: { question: RowQuestion; tuples: number | null }[] = [];
+  // lacks or row security withholds the count, a key on a partitioned table with a foreign
+  // partition cannot be made (`foreign_partition`), a question of NULLs or of every row on a table
+  // with a foreign descendant is counted over its local tables, and the rest may be counted
+  const readable: Readable[] = [];
+  const summed: { question: NullQuestion | AllQuestion; tuples: number | null }[] = [];
   for (const question of questions) {
     const right = asked.rights.get(question.finding);
     if (right === undefined || right.found === 'failed') {
@@ -363,42 +534,77 @@ async function countIn(
       give([question], { reason: 'failed', problem, over: false });
     } else if (right.found === 'withheld') {
       give([question], { reason: right.notCounted, over: false });
+    } else if (question.counted === 'duplicate') {
+      if (right.relkind === 'p' && right.foreignBelow) {
+        give([question], { reason: 'foreign_partition', over: false });
+      } else {
+        readable.push({ question, tuples: right.tuples, ownRowsOnly: right.relkind === 'r' });
+      }
+    } else if (right.foreignBelow) {
+      summed.push({ question, tuples: right.tuples });
     } else {
-      readable.push({ question, tuples: right.tuples });
+      readable.push({ question, tuples: right.tuples, ownRowsOnly: false });
     }
   }
 
-  // 3. How the target compares each key, asked once for all, which leaves the questions ready
-  const ready = await readyQuestions(session, readable, {
+  // 3. The local tables of each question on a table with a foreign descendant, asked once for all,
+  // with what the role may read of each
+  const leafReadable = await leafQuestions(session, summed, {
+    left: budget.left,
+    give: (question, why) => give([question], why),
+    settle: (question, answer) => answers.set(question.finding, answer)
+  });
+
+  // 4. How the target compares each key, asked once for all, which leaves the questions ready
+  const ready = await readyQuestions(session, [...readable, ...leafReadable], {
     left: budget.left,
     environment: budget.environment,
     give: (question, why) => give([question], why)
   });
 
-  // 4. One scan for each table and each key, the smallest first, each with the time that is left.
+  // 5. One scan for each table, leaf and key, the smallest first, each with the time that is left.
   // When the time is spent the rest are not read; when a read ends the session (a connection
-  // lost), neither are they, and each says what the server said
+  // lost), neither are they, and each says what the server said. The leaves of a question are
+  // summed as they come: a leaf that gives no number is the question's answer, and its other
+  // leaves are not read for it
+  const sums = new Map<number, { count: number; tableRows: number; left: number }>();
+  for (const { question, leaves } of ready) {
+    if (leaves !== undefined)
+      sums.set(question.finding, { count: 0, tableRows: 0, left: leaves.length });
+  }
   let over: NotCounted | undefined;
   for (const scan of scansOf(ready)) {
-    const scanned = scan.kind === 'table' ? scan.questions : [scan.question];
+    // 5.1 The questions this scan still answers: those with no answer yet
+    const open = (question: RowQuestion) => !answers.has(question.finding);
+    const pending = scan.kind === 'table' ? scan.questions.filter(open) : [scan.question];
+    if (pending.length === 0) continue;
+
+    // 5.2 A scan of a leaf names it in whatever it fails with
+    const leaf = scan.kind === 'table' && scan.only ? nameOfTable(scan.table) : undefined;
+    const failure = (why: NotCounted): NotCounted => (leaf === undefined ? why : { ...why, leaf });
     if (over !== undefined) {
-      give(scanned, over);
+      give(pending, failure(over));
     } else if (budget.left() <= 0) {
-      give(scanned, spent);
+      give(pending, failure(spent));
     } else {
       const sql =
         scan.kind === 'table'
-          ? tableScanSql(scan.table, scan.questions)
+          ? tableScanSql(scan.table, scan.questions.filter(open), scan.only)
           : duplicateScanSql(scan.question);
       const read = await session.read(sql, limitsOf(budget.left()));
       if (!('rows' in read)) {
         const evaluating = scan.kind === 'duplicate' ? evaluatingOf(scan.question) : undefined;
         const why = readNotCounted(read, budget.left(), evaluating);
-        give(scanned, why);
+        give(pending, failure(why));
         over = why.over ? why : undefined;
       } else if (scan.kind === 'table') {
-        for (const question of scan.questions) {
-          answers.set(question.finding, answerOf(question, read.rows[0]));
+        for (const question of scan.questions.filter(open)) {
+          const sum = sums.get(question.finding);
+          if (sum === undefined) {
+            answers.set(question.finding, answerOf(question, read.rows[0]));
+          } else {
+            addLeaf(answers, question, sum, { row: read.rows[0], leaf });
+          }
         }
       } else {
         answers.set(scan.question.finding, duplicateAnswerOf(scan.question, read.rows[0]));
@@ -420,10 +626,30 @@ async function countIn(
  *
  * **The order.** First one read of the catalog for everything the questions name: the tables and
  * columns the target has, what the role may read, whether row security would show the role only
- * some rows, and the size of each table (`readRights`). Then, when a question is about
- * duplicates, one read of how the target compares each key (`readSameOnTarget`). Then one scan for
- * each table, all of its questions of NULLs and rows in one pass (`tableScanSql`), and one for each
- * key (`duplicateScanSql`), the smallest table first (`scansOf`).
+ * some rows, the size of each table, what kind of table it is and whether a foreign table is among
+ * its partitions or children (`readRights`). Then, for the questions of NULLs and of every row on a
+ * table with a foreign descendant, one read of its local tables and what the role may read of each
+ * (`readLeaves`). Then, when a question is about duplicates, one read of how the target compares
+ * each key (`readSameOnTarget`). Then one scan for each table, all of its questions of NULLs and
+ * rows in one pass (`tableScanSql`), and one for each key (`duplicateScanSql`), the smallest table
+ * first (`scansOf`).
+ *
+ * **Which rows a scan reads** (as of 2026-12-11): a count never reads a foreign table, whose rows
+ * live on a server the gate was never pointed at. A question of NULLs or of every row on a table
+ * without a foreign descendant reads through the table, as before. On a table with one it is
+ * counted over the table itself and its local descendants (every table of its `pg_inherits` tree
+ * whose kind is a plain table), one scan `FROM ONLY` each, and the numbers are summed; a partitioned
+ * table in the tree holds no row and is not read, and a foreign one never is. The role needs the
+ * rights of each leaf, and a leaf it may not read, or whose scan gives no number, is the reason of
+ * the whole question, named by `CountedRows.leafNames`; with no local leaf at all the question is
+ * counted as 0 of 0 rows. A partition whose detach is pending is not a leaf, as PostgreSQL leaves
+ * it out of the statement. A question about duplicates reads the rows its key covers: `FROM ONLY` a
+ * plain table, whose unique key never covers its children, and through a partitioned table, which
+ * is not counted (`foreign_partition`) when a foreign partition is at any depth below it, as the
+ * key cannot be made. The table's own rights are asked as well as each leaf's. The choice between
+ * reading through the table and table by table is made from a catalog read that holds no lock, so
+ * a partition attached or detached before the scan can make one table's count off by that
+ * partition's rows, and one dropped before it makes its scan fail, naming it (as of 2026-12-11).
  *
  * **The budget.** `limitSeconds` is the time for the whole count, from the moment it starts. Each
  * read may take what is left (`limitsOf`) and waits for a lock at most `ROWS_LOCK_TIMEOUT_MILLIS`;
@@ -440,8 +666,9 @@ async function countIn(
  * | A print's object the target lacks, or a name with other candidates | `not_same`, with words in `problems`           |
  * | A key's expression or condition fails on a row      | `failed`, with the SQLSTATE's words in `problems`, no value    |
  * | A class whose equality the count cannot follow      | `operator_class`, with words in `problems`                     |
+ * | A key on a partitioned table with a foreign partition | `foreign_partition`                                          |
  * | The target lacks the table or a column              | `failed`, with words in `problems`                             |
- * | The role may not read it, or not use its schema     | `no_read_right`                                                |
+ * | The role may not read it, or not use its schema     | `no_read_right`; for a leaf of the table, with its name in `leafNames` |
  * | The role may not run a function a key's expression calls | `no_read_right`, with words in `problems`                 |
  * | Row security shows the role only some rows          | `row_security`                                                 |
  * | The watcher cancelled the scan, as a session waited | `gave_way`                                                     |
@@ -453,7 +680,12 @@ async function countIn(
  * | The reading connection did not open                 | `failed`, with words in `problems`                             |
  * | Any other failure                                   | `failed`, with words in `problems`                             |
  *
- * A count has its query only when it is above 0.
+ * A count has its query only when it is above 0 and was made through its table: one counted leaf by
+ * leaf has `query: null` whatever its count, as a query through the table would read the foreign
+ * table (`countedRows`). It has the same reasons for each of its leaves (`row_security`,
+ * `time_limit`, `gave_way`, `locked`, `replica_conflict`, `failed`), the first leaf not counted
+ * deciding. A sum of the leaves that no number of the record can hold exactly is `failed`, naming
+ * the leaf.
  *
  * A failure that has no code of the server's (a connection lost, a server that said nothing) ends
  * the session: the scans not yet read are `failed` with its words, and none is read after it.
@@ -461,8 +693,9 @@ async function countIn(
  * Every failure is a value; this never throws for what the target does.
  *
  * @param input - What the run has ({@link CountInput}).
- * @returns Each question's `rows`, and the words for those that failed or name what they lack
- * ({@link CountedRows}); empty maps when there is no question, and then nothing connects.
+ * @returns Each question's `rows`, the words for those that failed or name what they lack, and the
+ * names of the leaves of those not counted because of one ({@link CountedRows}); empty maps when there is no
+ * question, and then nothing connects.
  */
 export async function countRows(input: CountInput): Promise<CountedRows> {
   // 1. Nothing asked, nothing opened; a question not asked of the target has its answer already
@@ -506,15 +739,16 @@ export async function countRows(input: CountInput): Promise<CountedRows> {
   }
 }
 
-// The two maps a count gives, from each question's answer: every question has a `rows`, and a
-// count that failed or names what it lacks has its words; a question with no answer (which a count
-// never leaves) is failed
+// The three maps a count gives, from each question's answer: every question has a `rows`, a count
+// that failed or names what it lacks has its words, and one owed to a leaf its name; a question
+// with no answer (which a count never leaves) is failed
 function resultOf(
   questions: readonly RowQuestion[],
   answers: ReadonlyMap<number, Answer>
 ): CountedRows {
   const rows = new Map<number, FindingRows>();
   const problems = new Map<number, Words>();
+  const leafNames = new Map<number, string>();
   for (const question of questions) {
     const answer = answers.get(question.finding) ?? {
       rows: notCountedRows(question, 'failed'),
@@ -522,6 +756,7 @@ function resultOf(
     };
     rows.set(question.finding, answer.rows);
     if (answer.problem !== undefined) problems.set(question.finding, answer.problem);
+    if (answer.leaf !== undefined) leafNames.set(question.finding, answer.leaf);
   }
-  return { rows, problems };
+  return { rows, problems, leafNames };
 }

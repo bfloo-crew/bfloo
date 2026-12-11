@@ -9,7 +9,10 @@
 // a key (as of 2026-12-11): found and none, NULL keys with and without NULLS NOT DISTINCT, a
 // nondeterministic collation, text_pattern_ops, a class with another equality, a class or
 // collation the target lacks, a right on one key column only, row security, a lock and a schema
-// change it gives way to
+// change it gives way to; and the tables with a foreign partition or an inheritance child (as of
+// 2026-12-11), whose foreign table is never read (its server is down): the local partitions
+// counted leaf by leaf at any depth, a key on such a partitioned table not counted, a key on an
+// inheritance parent counted over its own rows, and a role granted the parent only
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -38,7 +41,7 @@ import {
   nulls,
   tableOf
 } from './rows.fixtures.ts';
-import type { RowQuestion } from './types.ts';
+import type { KeyColumn, RowQuestion } from './types.ts';
 
 // A role's login, as `testRole` gives it
 interface Login {
@@ -70,8 +73,71 @@ async function countAs(
   });
   return {
     rows: counted.rows,
-    said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)]))
+    said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)])),
+    leafNames: counted.leafNames
   };
+}
+
+// A key column of an integer: `int4_ops` and no collation
+function integer(name: string): KeyColumn {
+  return keyColumn(name, {
+    operatorClass: namedKeyPart('operator-class', 'int4_ops'),
+    collation: null
+  });
+}
+
+// A server for foreign tables that nothing can reach: `postgres_fdw`, pointed at a port nothing
+// listens on, so any connection to it is refused at once, with a mapping for the test's user. A
+// count that reads a foreign table of it fails, which a count that does not read one cannot
+async function unreachableServer(sql: Client): Promise<void> {
+  await sql.query('CREATE EXTENSION postgres_fdw');
+  await sql.query(
+    "CREATE SERVER far FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'none')"
+  );
+  await sql.query("CREATE USER MAPPING FOR CURRENT_USER SERVER far OPTIONS (user 'nobody')");
+}
+
+// A table `fp` of `id` and `v`, partitioned by range of `id`: a local partition `fp1` (0 to 99) and
+// a foreign one, `fp2` (100 to 199), on a server nothing can reach (`unreachableServer`)
+async function partitionedWithForeign(sql: Client): Promise<void> {
+  await unreachableServer(sql);
+  await sql.query('CREATE TABLE fp (id int, v text) PARTITION BY RANGE (id)');
+  await sql.query('CREATE TABLE fp1 PARTITION OF fp FOR VALUES FROM (0) TO (100)');
+  await sql.query(
+    'CREATE FOREIGN TABLE fp2 PARTITION OF fp FOR VALUES FROM (100) TO (200) SERVER far'
+  );
+}
+
+// Leaves the detach of a partition pending, as a `DETACH PARTITION ... CONCURRENTLY` cancelled in
+// its second step does (as of 2026-12-11): another session holds the read locks of a plan of the
+// parent (`EXPLAIN` plans it with every partition and reads none, a foreign one too), which the
+// detach waits for until its time runs out. PostgreSQL leaves such a partition
+// out of the statements it runs on the parent (`pg_inherits.inhdetachpending`), and the test says
+// the detach is pending before it goes on
+async function leavePendingDetach(
+  connection: DatabaseConnection,
+  sql: Client,
+  parent: string,
+  partition: string
+): Promise<void> {
+  await withSession(connection, async (reading) => {
+    await reading.query('BEGIN');
+    await reading.query(`EXPLAIN SELECT * FROM ${parent}`);
+    await sql.query('SET statement_timeout = 500');
+    try {
+      await expect(
+        sql.query(`ALTER TABLE ${parent} DETACH PARTITION ${partition} CONCURRENTLY`)
+      ).rejects.toThrow('statement timeout');
+    } finally {
+      await sql.query('RESET statement_timeout');
+    }
+  });
+  const { rows } = await sql.query<{ inhdetachpending: boolean }>(
+    'SELECT inhdetachpending FROM pg_inherits WHERE inhrelid = $1::regclass',
+    [partition]
+  );
+
+  expect(rows).toEqual([{ inhdetachpending: true }]);
 }
 
 // Runs the query a count gives to copy (every statement of it) and gives the rows of its SELECT; a
@@ -382,6 +448,299 @@ describePostgres(
 
         expect(counted.rows.size).toBe(0);
         expect(await sessionsOpen(sql)).toBe(0);
+      });
+    });
+
+    describe('countRows, foreign partitions and inheritance children', () => {
+      test('counts the local partitions only, never reading the foreign one, whose server is down', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query("INSERT INTO fp VALUES (1, NULL), (2, 'a'), (3, NULL), (4, 'b')");
+
+        const counted = await countAs(connection, [
+          nulls(0, tableOf('fp'), 'v'),
+          everyRow(1, tableOf('fp'))
+        ]);
+
+        // The foreign partition cannot be read: a count through the table fails, which proves the
+        // count above never did
+        await expect(sql.query('SELECT count(*) FROM fp')).rejects.toThrow(
+          'could not connect to server'
+        );
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { counted: 'null', count: 2, tableRows: 4, query: null, notCounted: null },
+          { counted: 'all', count: 4, tableRows: 4, query: null, notCounted: null }
+        ]);
+        expect(counted.leafNames.size).toBe(0);
+      });
+
+      test('counts every local table below a partitioned table, at any depth, and none of the foreign ones', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE deep (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE deep_mid PARTITION OF deep FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE deep_a PARTITION OF deep_mid FOR VALUES FROM (0) TO (50)');
+        await sql.query(
+          'CREATE FOREIGN TABLE deep_b PARTITION OF deep_mid FOR VALUES FROM (50) TO (100) SERVER far'
+        );
+        await sql.query('CREATE TABLE deep_c PARTITION OF deep FOR VALUES FROM (100) TO (200)');
+        await sql.query('INSERT INTO deep VALUES (1, NULL), (2, NULL), (3, $1), (150, NULL)', [
+          'x'
+        ]);
+
+        const counted = await countAs(connection, [nulls(0, tableOf('deep'), 'v')]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 4, notCounted: null });
+      });
+
+      test('counts none of none for a partitioned table whose every partition is foreign', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE remote (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE FOREIGN TABLE remote_1 PARTITION OF remote FOR VALUES FROM (0) TO (100) SERVER far'
+        );
+
+        const counted = await countAs(connection, [nulls(0, tableOf('remote'), 'v')]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 0,
+          tableRows: 0,
+          query: null,
+          notCounted: null
+        });
+      });
+
+      test('does not count a unique key on a partitioned table with a foreign partition, which no key can be made on', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (2, NULL)');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('fp'), [integer('id')])]);
+
+        await expect(sql.query('CREATE UNIQUE INDEX fp_u ON fp (id)')).rejects.toThrow(
+          'cannot create unique index on partitioned table'
+        );
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'duplicate',
+          count: null,
+          tableRows: null,
+          values: null,
+          nameInTarget: null,
+          query: null,
+          notCounted: 'foreign_partition'
+        });
+        expect(counted.said.size).toBe(0);
+      });
+
+      test('does not count a key on a table whose foreign partition is below a partitioned partition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE deep (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE deep_mid PARTITION OF deep FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query(
+          'CREATE FOREIGN TABLE deep_b PARTITION OF deep_mid FOR VALUES FROM (0) TO (100) SERVER far'
+        );
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('deep'), [integer('id')])
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'foreign_partition']]);
+      });
+
+      test('counts a key on a partitioned table with local partitions only through the table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE local (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE local_a PARTITION OF local FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE local_b PARTITION OF local FOR VALUES FROM (100) TO (200)');
+        await sql.query("INSERT INTO local VALUES (1, 'a'), (1, 'b'), (150, 'c')");
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('local'), [integer('id')])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, tableRows: 3 });
+      });
+
+      test('counts a key on an inheritance parent over its own rows only, as its unique index covers no child', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE ip (email text)');
+        await sql.query('CREATE TABLE ic () INHERITS (ip)');
+        await sql.query("INSERT INTO ip VALUES ('a')");
+        await sql.query("INSERT INTO ic VALUES ('a')");
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('ip'), ['email'])]);
+        await sql.query('CREATE UNIQUE INDEX ip_u ON ip (email)');
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 0,
+          values: 0,
+          tableRows: 1,
+          query: null,
+          notCounted: null
+        });
+      });
+
+      test('counts the duplicates of an inheritance parent’s own rows, and gives a query that lists them FROM ONLY the parent', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE ip (email text)');
+        await sql.query('CREATE TABLE ic () INHERITS (ip)');
+        await sql.query("INSERT INTO ip VALUES ('a'), ('a'), ('b')");
+        await sql.query("INSERT INTO ic VALUES ('b')");
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('ip'), ['email'])]);
+
+        const rows = rowsOf(counted, 0);
+
+        expect(rows).toMatchObject({ count: 2, values: 1, tableRows: 3 });
+        expect(rows.query).toContain('FROM ONLY public.ip WHERE');
+        expect(await listed(sql, rows.query ?? '')).toMatchObject([
+          { email: 'a', bfloo_shared: '2' },
+          { email: 'a', bfloo_shared: '2' }
+        ]);
+        await expect(sql.query('CREATE UNIQUE INDEX ip_u ON ip (email)')).rejects.toThrow(
+          'could not create unique index'
+        );
+      });
+
+      test('counts the NULLs of an inheritance parent and of its children, which SET NOT NULL checks too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE nc (v text)');
+        await sql.query('CREATE TABLE ncc () INHERITS (nc)');
+        await sql.query("INSERT INTO nc VALUES (NULL), ('a')");
+        await sql.query('INSERT INTO ncc VALUES (NULL)');
+
+        const counted = await countAs(connection, [nulls(0, tableOf('nc'), 'v')]);
+
+        await expect(sql.query('ALTER TABLE nc ALTER COLUMN v SET NOT NULL')).rejects.toThrow(
+          'contains null values'
+        );
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+
+      test('counts the NULLs of an inheritance parent and its local children, never its foreign child', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE ip2 (v text)');
+        await sql.query('CREATE TABLE lc () INHERITS (ip2)');
+        await sql.query('CREATE FOREIGN TABLE fc () INHERITS (ip2) SERVER far');
+        await sql.query("INSERT INTO ip2 VALUES (NULL), ('a')");
+        await sql.query('INSERT INTO lc VALUES (NULL), (NULL)');
+
+        const counted = await countAs(connection, [
+          nulls(0, tableOf('ip2'), 'v'),
+          everyRow(1, tableOf('ip2'))
+        ]);
+
+        await expect(sql.query('SELECT count(*) FROM ip2')).rejects.toThrow(
+          'could not connect to server'
+        );
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { count: 3, tableRows: 4, notCounted: null },
+          { count: 4, tableRows: 4, notCounted: null }
+        ]);
+      });
+
+      test('counts a key on an inheritance parent with a foreign child over the parent’s own rows', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE ip3 (email text)');
+        await sql.query('CREATE FOREIGN TABLE fc3 () INHERITS (ip3) SERVER far');
+        await sql.query("INSERT INTO ip3 VALUES ('a'), ('a')");
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('ip3'), ['email'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, tableRows: 2 });
+      });
+
+      test('says no_read_right, naming the leaf, for a role granted the parent only', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL)');
+        const login = await roleWith(database, 'parent_only', 'GRANT SELECT ON fp TO $role');
+
+        const counted = await countAs(connection, [nulls(0, tableOf('fp'), 'v')], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.fp1']]));
+        expect(counted.said.size).toBe(0);
+      });
+
+      test('leaves a local partition whose detach is pending out of the count, as the statement does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('CREATE TABLE fp3 PARTITION OF fp FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO fp VALUES (1, 'a'), (250, NULL), (251, NULL)");
+        await leavePendingDetach(connection, sql, 'fp', 'fp3');
+
+        const counted = await countAs(connection, [nulls(0, tableOf('fp'), 'v')]);
+
+        const altered = await sql.query('ALTER TABLE fp ALTER COLUMN v SET NOT NULL');
+
+        expect(altered.command).toBe('ALTER');
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 1, notCounted: null });
+      });
+
+      test('does not take a foreign partition whose detach is pending for one a key cannot be made on', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (1, NULL)');
+        await leavePendingDetach(connection, sql, 'fp', 'fp2');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('fp'), [integer('id')])]);
+
+        await expect(sql.query('CREATE UNIQUE INDEX fp_u ON fp (id)')).rejects.toThrow(
+          'could not create unique index'
+        );
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 2,
+          values: 1,
+          tableRows: 2,
+          notCounted: null
+        });
+      });
+
+      test('counts for a role granted the column of every local leaf', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (2, $1)', ['x']);
+        const login = await roleWith(
+          database,
+          'leaf_reader',
+          'GRANT SELECT ON fp TO $role',
+          'GRANT SELECT (v) ON fp1 TO $role'
+        );
+
+        const counted = await countAs(connection, [nulls(0, tableOf('fp'), 'v')], { login });
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2, notCounted: null });
+      });
+
+      test('says row_security, naming the leaf row security applies to', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (2, $1)', ['x']);
+        const login = await roleWith(
+          database,
+          'leaf_filtered',
+          'GRANT SELECT ON fp TO $role',
+          'GRANT SELECT (v) ON fp1 TO $role'
+        );
+        await sql.query('ALTER TABLE fp1 ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY only_one ON fp1 FOR SELECT USING (id = 1)');
+
+        const filtered = await countAs(connection, [nulls(0, tableOf('fp'), 'v')], { login });
+
+        expect(reasonsOf(filtered)).toEqual([[0, 'row_security']]);
+        expect(filtered.leafNames).toEqual(new Map([[0, 'public.fp1']]));
       });
     });
 
@@ -738,7 +1097,7 @@ describePostgres(
           values: 2,
           nameInTarget: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           notCounted: null
         });
       });

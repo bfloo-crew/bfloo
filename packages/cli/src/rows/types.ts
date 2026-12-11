@@ -188,6 +188,13 @@ export interface GroupedKey {
 export interface GroupedQuestion extends DuplicateQuestion {
   /** The key's columns in key order, as the count groups them. */
   grouped: GroupedKey[];
+  /**
+   * Whether the key covers the table's own rows only (as of 2026-12-11): the table is a plain one
+   * (`relkind` `r`), and a unique key on it never covers the rows of the tables that inherit from
+   * it, so the scan and the query to copy read `FROM ONLY` the table. `false` for a partitioned
+   * table, whose key covers every partition, so they read through the table.
+   */
+  ownRowsOnly: boolean;
 }
 
 /**

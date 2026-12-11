@@ -437,6 +437,33 @@ print of the expression says the column by its new name, which the target does n
 key column the change gives another type, or a class or collation the target has otherwise, is
 `not_same`. Exclusion constraints are never counted.
 
+**Foreign tables are never read.** A partition, or a table that inherits from the counted one, can
+be a foreign table: its rows live on another server, through a foreign data wrapper such as
+`postgres_fdw`. A count never reads one. The gate would reach a server it was never pointed at, and
+PostgreSQL itself checks no foreign row when it adds a `NOT NULL`. A table with no foreign partition
+or child is counted through the table. A table with one is counted over its local tables: itself
+and its local partitions and children, at any depth, each read on its own, and the numbers added
+up. The count is then of those rows (`12 of 48,310 rows hold NULL` counts the local rows), and it
+has no `query` to copy, as a query through the table would read the foreign table and list rows the
+statement never checks. The role needs the rights of each of them, and a table of them that the
+role may not read, or whose count was not made, is the reason of the whole count, which the line
+names before it: `not counted: public.orders_2024: the time for counting ran out`. A table whose
+partitions and children are all foreign has no local row to check, and is counted as 0 rows, which
+the lines say as they say any table with none: `no row holds NULL (0 rows)` for a count of NULLs,
+and `orders has no rows: the column can be added` for a count of every row. A partition whose
+`DETACH PARTITION ... CONCURRENTLY` was cancelled half way is left out, as PostgreSQL leaves it out
+of the statements it runs on the table.
+
+**A key counts the rows it covers.** A unique key on a plain table covers that table's own rows and
+never those of a table that inherits from it, so only the table's own rows are grouped: a value
+held by the table and by its child is no duplicate, and the index is made. A unique key on a
+partitioned table covers every partition, but PostgreSQL makes none when a partition, at any depth,
+is a foreign table. Such a key is not counted, and the line says so:
+
+`not counted: events has a foreign partition, so the key cannot be made on it`
+
+The query that lists the duplicates reads the same rows.
+
 **What a line names.** When the change renames a table or a column, the target still has the earlier
 name. The gate counts under it, and the line names it as well, after the environment's name:
 `orders.shipped_at (public.orders.shipped in production)`.
@@ -490,7 +517,10 @@ counts, the gate asks PostgreSQL what the role may read, and whether row securit
   them gets `not counted: the gate's role may not read orders.shipped`, and the run goes on. A
   role may also lack the right to run a function an expression calls (`EXECUTE`), which the gate
   tells the same way, though the line then reads
-  `the gate's role may not run a function the key uses or read a column it reads`.
+  `the gate's role may not run a function the key uses or read a column it reads`. A table with a
+  foreign partition or child is counted over its local tables, and the role needs these rights on
+  each of them, not on the table alone: a role granted the table only gets
+  `not counted: public.orders_2024: the gate's role may not read orders.shipped`.
 - **Row security may show a role only some rows of a table.** A count of some rows is smaller than
   the truth, so the gate gives no number: `not counted: row security shows the role only some rows`.
   A role row security does not apply to sees every row and is counted: a superuser, a role with
@@ -570,6 +600,8 @@ gate goes on, and the verdict and the exit code are as without the count.
 | `another session needed the table`                                                    | A session waited on the count, which gave way                                                                                                                                      |
 | `another session held a lock on the table`                                            | The table was locked, and the count does not wait for a lock                                                                                                                       |
 | `the replica cancelled the read to apply changes`                                     | The target is a replica, and PostgreSQL cancelled the read                                                                                                                         |
+| `public.orders_2024: the time for counting ran out`                                   | The table has a foreign partition or child, so it is counted over its local tables, and the one named is the first that was not counted: the line puts its name before the reason  |
+| `events has a foreign partition, so the key cannot be made on it`                     | A unique key on a partitioned table with a foreign partition, which PostgreSQL cannot make (`foreign_partition`)                                                                   |
 | `slug is new in this change`                                                          | A column the key, its expression or its condition reads is added by the change (`new_column`)                                                                                      |
 | `region is renamed in this change, and the key's expression reads it by its new name` | A column the key's expression or condition reads is renamed by the change (`renamed`)                                                                                              |
 | `production has no public.normalize(text)`, `production has another public.normalize` | The target lacks a function, operator, type or collation the key's print names, or has other overloads of it (`not_same`)                                                          |

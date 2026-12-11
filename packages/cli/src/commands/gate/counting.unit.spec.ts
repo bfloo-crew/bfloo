@@ -88,29 +88,41 @@ function inputFor(changes: Change[], parts: Partial<CountingInput> = {}): Counti
 
 describe('countFindings', () => {
   test('counts nothing and connects to nothing with --no-rows', async () => {
-    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const { count, given } = counting({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map()
+    });
 
     const counted = await countFindings(inputFor(NOT_NULL, { noRows: true, count }));
 
-    expect(counted).toEqual({ rows: new Map(), problems: new Map() });
+    expect(counted).toEqual({ rows: new Map(), problems: new Map(), leafNames: new Map() });
     expect(given).toEqual([]);
   });
 
   test('counts nothing, shows no line and connects to nothing when no finding is one a count settles', async () => {
-    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const { count, given } = counting({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map()
+    });
     const progress = recordedProgress();
 
     const counted = await countFindings(
       inputFor(DROPPED, { count, shown: progress.start({ checklist: true }) })
     );
 
-    expect(counted).toEqual({ rows: new Map(), problems: new Map() });
+    expect(counted).toEqual({ rows: new Map(), problems: new Map(), leafNames: new Map() });
     expect(given).toEqual([]);
     expect(progress.events).toEqual(['start checklist']);
   });
 
   test('says drift for every question, and connects to nothing, when the target has drifted', async () => {
-    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const { count, given } = counting({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map()
+    });
     const progress = recordedProgress();
 
     const counted = await countFindings(
@@ -140,7 +152,7 @@ describe('countFindings', () => {
   });
 
   test('counts what the findings ask, on the target’s settings and inside the time limit given', async () => {
-    const answer = { rows: new Map([[0, COUNTED]]), problems: new Map() };
+    const answer = { rows: new Map([[0, COUNTED]]), problems: new Map(), leafNames: new Map() };
     const { count, given } = counting(answer);
 
     const counted = await countFindings(inputFor(NOT_NULL, { count, limitSeconds: 90 }));
@@ -165,7 +177,11 @@ describe('countFindings', () => {
   });
 
   test('shows the count as one line of the checklist, done when a number was counted', async () => {
-    const { count } = counting({ rows: new Map([[0, COUNTED]]), problems: new Map() });
+    const { count } = counting({
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map(),
+      leafNames: new Map()
+    });
     const progress = recordedProgress();
 
     await countFindings(inputFor(NOT_NULL, { count, shown: progress.start({ checklist: true }) }));
@@ -178,7 +194,11 @@ describe('countFindings', () => {
   });
 
   test('names the environment on the line, as the config does', async () => {
-    const { count } = counting({ rows: new Map([[0, COUNTED]]), problems: new Map() });
+    const { count } = counting({
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map(),
+      leafNames: new Map()
+    });
     const progress = recordedProgress();
 
     await countFindings(
@@ -205,7 +225,8 @@ describe('countFindings', () => {
         [0, COUNTED],
         [1, notCountedRows(question, 'locked')]
       ]),
-      problems: new Map()
+      problems: new Map(),
+      leafNames: new Map()
     });
     const progress = recordedProgress();
 
@@ -224,7 +245,8 @@ describe('countFindings', () => {
     };
     const { count } = counting({
       rows: new Map([[0, notCountedRows(question, 'no_watch')]]),
-      problems: new Map()
+      problems: new Map(),
+      leafNames: new Map()
     });
     const progress = recordedProgress();
 
@@ -240,7 +262,8 @@ describe('countFindings', () => {
   test('gives the words of the counts that failed, for the text', async () => {
     const answer = {
       rows: new Map([[0, COUNTED]]),
-      problems: new Map([[3, ['permission denied for table orders']]])
+      problems: new Map([[3, ['permission denied for table orders']]]),
+      leafNames: new Map([[3, 'public.fp1']])
     };
     const { count } = counting(answer);
 
@@ -249,6 +272,19 @@ describe('countFindings', () => {
     expect([...counted.problems].map(([finding, words]) => [finding, plain(words)])).toEqual([
       [3, 'permission denied for table orders']
     ]);
+  });
+
+  test('gives the leaf each count that was not made was owed to, for the text', async () => {
+    const answer = {
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map(),
+      leafNames: new Map([[3, 'public.fp1']])
+    };
+    const { count } = counting(answer);
+
+    const counted = await countFindings(inputFor(NOT_NULL, { count }));
+
+    expect(counted.leafNames).toEqual(new Map([[3, 'public.fp1']]));
   });
 
   test('asks the duplicates of a unique index the head holds, read from the head’s snapshot', async () => {
@@ -263,7 +299,11 @@ describe('countFindings', () => {
       })
     ]);
     const changes: Change[] = [{ type: 'index-added', table: at('orders'), index }];
-    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const { count, given } = counting({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map()
+    });
 
     await countFindings(inputFor(changes, { count, head }));
 
@@ -289,7 +329,11 @@ describe('countFindings', () => {
       { type: 'column-added', table: at('orders'), column: column('slug', 'text') },
       { type: 'index-added', table: at('orders'), index }
     ];
-    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const { count, given } = counting({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map()
+    });
     const progress = recordedProgress();
 
     await countFindings(
@@ -303,7 +347,11 @@ describe('countFindings', () => {
   });
 
   test('counts without a checklist, as a run with --json has none', async () => {
-    const { count, given } = counting({ rows: new Map([[0, COUNTED]]), problems: new Map() });
+    const { count, given } = counting({
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map(),
+      leafNames: new Map()
+    });
 
     const counted = await countFindings(inputFor(NOT_NULL, { count, shown: undefined }));
 

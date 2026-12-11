@@ -1408,11 +1408,17 @@ this list: a change that adds, moves or removes a file updates it.
   condition reads that the change renames, or what the head's identities could not name or the
   trees could not be read), `sql.ts` (pure: one scan per table for all its NULL questions, one per
   key for its duplicates, each under a pinned search path with the key's expressions and condition
-  guarded by `CASE`, and the query a person copies, which always pins the path first),
+  guarded by `CASE`, `FROM ONLY` a plain table for a key and for a leaf, as of 2026-12-11, and the
+  query a person copies, which always pins the path first),
   `rights.ts` (one query of the
   catalog before any count: the tables and columns the target has, each column a question reads,
   a key's own and those its expressions and condition read, what the role may read, whether row
-  security applies, each table's estimated size), `same-on-target.ts` (one query of the catalog
+  security applies, each table's estimated size, its kind and whether a foreign table is among its
+  partitions or children at any depth), `leaves.ts` (a second query of the catalog, only when a
+  question of NULLs or of every row is about a table with a foreign descendant, as of 2026-12-11:
+  the table's local tables, itself and its partitions and children at any depth, each with the
+  role's rights on it, row security and size, which are read one by one and summed so that no
+  foreign table is ever read), `same-on-target.ts` (one query of the catalog
   before a count of duplicates: each key place's operator class and collation found on the target
   by its identity, the class's input type, and whether its equality is the default btree class's,
   and every function, operator, type and collation a print refers to found by its signature,
@@ -1421,8 +1427,9 @@ this list: a change that adds, moves or removes a file updates it.
   the server's message),
   `finding-rows.ts` (pure: a question's `FindingRows`, counted or not) and `count.ts`
   (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`, the rights first, then
-  how each key compares, then the scans, the smallest table first, inside one time budget; every
-  failure a value, the server's words for a failed count kept apart from the record). Its specs
+  the leaves of a table with a foreign descendant, then how each key compares, then the scans, the
+  smallest table first, inside one time budget; every failure a value, the server's words for a
+  failed count kept apart from the record, and the leaf a count is owed to kept apart too). Its specs
   run the counts on every major (`count.integration.spec.ts`, the duplicates of a key included)
   and through PgBouncer (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined

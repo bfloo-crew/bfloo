@@ -13,6 +13,7 @@ import type { Line, MarkName, Span, StyledSpan } from '../../output/types.ts';
 import { findingParts } from '../../report/finding-parts.ts';
 import { wordFor } from '../../report/plural.ts';
 import type { FindingRows, GateFinding, GateRecord, NotCountedReason } from '../../review/types.ts';
+import type { CountedRows } from '../../rows/count.ts';
 
 // How far the lines are moved in under the heading, in spaces, as the Schemas block's rows are
 const ROW_INDENT = 2;
@@ -60,6 +61,8 @@ const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
     problem ?? say`what the key uses is not the same in ${asName(environment)}`,
   operator_class: ({ problem }) =>
     problem ?? say`the key uses an operator class whose equality the count cannot follow`,
+  foreign_partition: ({ read }) =>
+    say`${asName(read)} has a foreign partition, so the key cannot be made on it`,
   failed: ({ problem }) => problem ?? say`the count could not be made`
 };
 
@@ -154,16 +157,20 @@ function foundWords(rows: FindingRows, place: Place): { mark: MarkName; words: W
 function lineWords(
   rows: FindingRows,
   place: Place,
-  facts: Omit<ReasonFacts, 'read'>
+  facts: Omit<ReasonFacts, 'read'>,
+  leaf: string | undefined
 ): { mark: MarkName; text: readonly Span[] } {
   // 1. A reason: what the role would have to read is the target's name for what was counted,
-  // else the column's name, or the table's for a count of every row and of a key's duplicates
+  // else the column's name, or the table's for a count of every row and of a key's duplicates. A
+  // count owed to one leaf of its table (as of 2026-12-11) names the leaf, a name, before the
+  // reason: `not counted: public.fp1: the time for counting ran out`
   if (rows.notCounted !== null) {
     const read = rows.nameInTarget ?? (rows.counted === 'null' ? nameOf(place) : place.table);
     const reason = REASON_WORDS[rows.notCounted]({ ...facts, read });
+    const named = leaf === undefined ? [] : say`${asName(leaf)}: `;
     return {
       mark: 'skip',
-      text: sentence([NOT_COUNTED, reason]).map((word) =>
+      text: sentence([NOT_COUNTED, named, reason]).map((word) =>
         typeof word === 'string' ? asDim(word) : word
       )
     };
@@ -196,15 +203,23 @@ function lineWords(
  * It never shows a row's contents, and a count never changes the verdict.
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
- * @param problems - The sentence of each count that failed (`failed`), as the server said it, or
- * that names what a key lacks (`new_column`, `renamed`, `not_same`, `operator_class`), or the right
- * a scan lacked (`no_read_right`), by the finding's place among the findings; such a count with no
- * sentence says it in general words.
+ * @param counted - What the count told besides the findings' `rows`, the two maps that travel
+ * together (`CountedRows`), by the finding's place among the findings.
+ * @param counted.problems - The sentence of each count that failed (`failed`), as the server said
+ * it, or that names what a key lacks (`new_column`, `renamed`, `not_same`, `operator_class`), or the
+ * right a scan lacked (`no_read_right`); such a count with no sentence says it in general words.
+ * @param counted.leafNames - The leaf table a count was not made because of (as of 2026-12-11), as
+ * `schema.table`: a table with a foreign partition or child is counted over its local tables, and
+ * the line names the one whose reason it tells, as a name before the reason. The reason's own words
+ * are the same, whatever the leaf; none for a count of one table.
  * @returns The lines, none when no finding has `rows`.
  * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
  * duplicates has no values: a bug in what made them.
  */
-export function rowsLines(record: GateRecord, problems: ReadonlyMap<number, Words>): Line[] {
+export function rowsLines(
+  record: GateRecord,
+  counted: Pick<CountedRows, 'problems' | 'leafNames'>
+): Line[] {
   // 1. Each finding counted, with its label (the mark, the name, and the target's name for it when
   // the change renames it) and what is said of it
   const { environment } = record;
@@ -212,7 +227,12 @@ export function rowsLines(record: GateRecord, problems: ReadonlyMap<number, Word
     const { rows } = finding;
     if (rows === null) return [];
     const where = placeOf(finding);
-    const said = lineWords(rows, where, { environment, problem: problems.get(place) });
+    const said = lineWords(
+      rows,
+      where,
+      { environment, problem: counted.problems.get(place) },
+      counted.leafNames.get(place)
+    );
     const target =
       rows.nameInTarget === null
         ? []

@@ -47,7 +47,11 @@ differs, and counts the rows its findings are about.
   (`not_counted`). `--no-rows` turns it off, and `--rows-time-limit <seconds>` (60 when left out,
   1 to 3600) bounds the time all the counts may take. The counts are exact and read-only, and give
   way to any other session that waits on them
-  ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)).
+  ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)). A count never reads a
+  foreign table (a partition or an inheritance child on another server): a table with one is
+  counted over its local tables, and a unique key on a partitioned table with a foreign partition,
+  which PostgreSQL cannot make, is not counted (`foreign_partition`); a key on a table with
+  inheritance children counts that table's own rows.
 
 ## 0.1.1 - 2026-12-09
 

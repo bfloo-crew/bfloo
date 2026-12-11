@@ -21,6 +21,9 @@ import {
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { rowsLines } from './rows-block.ts';
 
+// What a count tells of the findings besides their `rows` when it names no problem and no leaf
+const NO_NOTES = { problems: new Map<number, Words>(), leafNames: new Map<number, string>() };
+
 // Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
 // finding of `orders.shipped_at` that the target calls `shipped` (so the column the role may not
 // read is its full name there), and a finding the server's own sentence is given for; the reasons
@@ -118,7 +121,7 @@ function blockOf(
     ...(options.environment === undefined ? {} : { environment: options.environment })
   });
 
-  return render(rowsLines(record, options.problems ?? new Map()), 0)
+  return render(rowsLines(record, { ...NO_NOTES, problems: options.problems ?? new Map() }), 0)
     .split('\n')
     .slice(0, -1);
 }
@@ -243,6 +246,87 @@ describe('rowsLines', () => {
     }
   );
 
+  test('says a key on a table with a foreign partition cannot be made, naming the table as the target has it', () => {
+    const lines = blockOf([
+      {
+        finding: uniqueAdded('events_id_key', 'events'),
+        rows: not('foreign_partition', { counted: 'duplicate' })
+      },
+      {
+        finding: uniqueAdded('bills_number_key', 'bills'),
+        rows: not('foreign_partition', { counted: 'duplicate', nameInTarget: 'public.invoices' })
+      }
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      '  – events_id_key                                      not counted: events has a foreign partition, so the key cannot be made on it',
+      '  – bills_number_key (public.invoices in production)   not counted: public.invoices has a foreign partition, so the key cannot be made on it'
+    ]);
+  });
+
+  test('marks the table of a foreign partition as a name, which a pipe shows plain', () => {
+    const record = gateRecordWith({
+      findings: [uniqueAdded('events_id_key', 'events')],
+      rows: new Map([[0, not('foreign_partition', { counted: 'duplicate' })]])
+    });
+
+    const text = render(rowsLines(record, NO_NOTES), 16);
+
+    expect(text).toContain(
+      '\x1b[2mnot counted: \x1b[22m\x1b[1mevents\x1b[22m\x1b[2m has a foreign partition, so the key cannot be made on it\x1b[22m'
+    );
+  });
+
+  test.each(REASONS)(
+    'names the leaf before the reason of a count owed to one: %s',
+    (reason, words) => {
+      const problems = new Map([[0, say`relation "public.orders" does not exist`]]);
+
+      const record = gateRecordWith({
+        findings: [nullAdded('orders', 'shipped_at')],
+        rows: new Map([[0, not(reason, { nameInTarget: 'public.orders.shipped' })]])
+      });
+      const leafNames = new Map([[0, 'public.fp1']]);
+      const lines = render(rowsLines(record, { problems, leafNames }), 0).split('\n');
+
+      expect(lines[1]).toBe(
+        `  – orders.shipped_at (public.orders.shipped in production)   not counted: public.fp1: ${words}`
+      );
+    }
+  );
+
+  test('marks the leaf as a name, and the rest of the reason as it is', () => {
+    const record = gateRecordWith({
+      findings: [nullAdded('orders', 'shipped_at')],
+      rows: new Map([[0, not('time_limit')]])
+    });
+
+    const leafNames = new Map([[0, 'public.fp1']]);
+    const text = render(rowsLines(record, { ...NO_NOTES, leafNames }), 16);
+
+    expect(text).toContain(
+      '\x1b[2mnot counted: \x1b[22m\x1b[1mpublic.fp1\x1b[22m\x1b[2m: the time for counting ran out\x1b[22m'
+    );
+  });
+
+  test('names a leaf by the finding’s place, and no leaf for the others', () => {
+    const record = gateRecordWith({
+      findings: [nullAdded('orders', 'paid_at'), nullAdded('orders', 'shipped_at')],
+      rows: new Map([
+        [0, not('time_limit')],
+        [1, not('time_limit')]
+      ])
+    });
+
+    const leafNames = new Map([[1, 'public.fp1']]);
+    const lines = render(rowsLines(record, { ...NO_NOTES, leafNames }), 0).split('\n');
+
+    expect(lines.slice(1, 3)).toEqual([
+      '  – orders.paid_at      not counted: the time for counting ran out',
+      '  – orders.shipped_at   not counted: public.fp1: the time for counting ran out'
+    ]);
+  });
+
   test('names the key’s table the role may not read, as the target has it', () => {
     const lines = blockOf([
       {
@@ -267,7 +351,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, shared({ values: null })]])
     });
 
-    expect(() => rowsLines(record, new Map())).toThrow(
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(
       new Error('A count of duplicates has no values: its rows hold a count but no values')
     );
   });
@@ -450,7 +534,7 @@ describe('rowsLines', () => {
       ])
     });
 
-    const text = render(rowsLines(record, new Map()), 16);
+    const text = render(rowsLines(record, NO_NOTES), 16);
 
     expect(text).toBe(
       [
@@ -468,7 +552,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, every(3)]])
     });
 
-    const text = render(rowsLines(record, new Map()), 16);
+    const text = render(rowsLines(record, NO_NOTES), 16);
 
     expect(text).toContain(
       '\x1b[1mappointments\x1b[22m has 3 rows: the migration fails unless it fills \x1b[1mroom_id\x1b[22m itself'
@@ -481,7 +565,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, nulls()]])
     });
 
-    const lines = render(rowsLines(record, new Map()), 0, 60).split('\n');
+    const lines = render(rowsLines(record, NO_NOTES), 0, 60).split('\n');
 
     expect(lines).toEqual([
       'Rows in production',
@@ -498,8 +582,8 @@ describe('rowsLines', () => {
       rows: new Map([[0, nulls({ count: null })]])
     });
 
-    expect(() => rowsLines(record, new Map())).toThrow(Error);
-    expect(() => rowsLines(record, new Map())).toThrow(
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(Error);
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(
       new Error('A finding counted has no number: its rows hold neither a count nor a reason')
     );
   });
@@ -511,7 +595,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, not('failed')]])
     });
 
-    expect(render(rowsLines(record, problems), 16)).toContain(
+    expect(render(rowsLines(record, { ...NO_NOTES, problems }), 16)).toContain(
       '\x1b[2mnot counted: the table \x1b[22m\x1b[1morders\x1b[22m\x1b[2m was dropped meanwhile\x1b[22m'
     );
   });

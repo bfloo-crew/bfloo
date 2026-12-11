@@ -19,7 +19,7 @@ function column(name: string): KeySource {
 
 describe('tableScanSql', () => {
   test('reads a table once for the rows it holds and the NULLs of one column', () => {
-    const sql = tableScanSql(at('orders'), [nulls(0, at('orders'), 'shipped_at')]);
+    const sql = tableScanSql(at('orders'), [nulls(0, at('orders'), 'shipped_at')], false);
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q0 FROM public.orders'
@@ -27,10 +27,11 @@ describe('tableScanSql', () => {
   });
 
   test('reads a table once for all its questions: one count of NULLs for each', () => {
-    const sql = tableScanSql(at('orders'), [
-      nulls(0, at('orders'), 'shipped_at'),
-      nulls(3, at('orders'), 'paid_at')
-    ]);
+    const sql = tableScanSql(
+      at('orders'),
+      [nulls(0, at('orders'), 'shipped_at'), nulls(3, at('orders'), 'paid_at')],
+      false
+    );
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q3 FROM public.orders'
@@ -38,37 +39,52 @@ describe('tableScanSql', () => {
   });
 
   test('adds nothing for a question about every row, whose answer is the table’s rows', () => {
-    const sql = tableScanSql(at('orders'), [everyRow(1, at('orders'))]);
+    const sql = tableScanSql(at('orders'), [everyRow(1, at('orders'))], false);
 
     expect(sql).toBe('SELECT count(*) AS table_rows FROM public.orders');
   });
 
   test('adds a count of NULLs only for the questions that ask for them, among every row’s', () => {
-    const sql = tableScanSql(at('orders'), [
-      everyRow(0, at('orders')),
-      nulls(2, at('orders'), 'paid_at')
-    ]);
+    const sql = tableScanSql(
+      at('orders'),
+      [everyRow(0, at('orders')), nulls(2, at('orders'), 'paid_at')],
+      false
+    );
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q2 FROM public.orders'
     );
   });
 
+  test('reads the table’s own rows with ONLY, for a leaf of a table counted leaf by leaf', () => {
+    const sql = tableScanSql(at('fp1'), [nulls(0, at('fp'), 'v'), everyRow(1, at('fp'))], true);
+
+    expect(sql).toBe(
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp1'
+    );
+  });
+
+  test('reads through the table, partitions and children included, when ONLY is false', () => {
+    const question = nulls(0, at('fp'), 'v');
+
+    expect(tableScanSql(at('fp'), [question], false)).toEndWith('FROM public.fp');
+  });
+
   test('writes a table in another schema with its schema', () => {
     const table = at('orders', 'archive');
 
-    expect(tableScanSql(table, [nulls(0, table, 'paid_at')])).toBe(
+    expect(tableScanSql(table, [nulls(0, table, 'paid_at')], false)).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q0 FROM archive.orders'
     );
   });
 
   test('quotes a name that needs it: capitals, spaces, a keyword, a quote mark', () => {
     const table = at('Order Items', 'Sales');
-    const sql = tableScanSql(table, [
-      nulls(0, table, 'Shipped At'),
-      nulls(1, table, 'order'),
-      nulls(2, table, 'say "hi"')
-    ]);
+    const sql = tableScanSql(
+      table,
+      [nulls(0, table, 'Shipped At'), nulls(1, table, 'order'), nulls(2, table, 'say "hi"')],
+      false
+    );
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE "Shipped At" IS NOT DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE "order" IS NOT DISTINCT FROM NULL) AS q1, count(*) FILTER (WHERE "say ""hi""" IS NOT DISTINCT FROM NULL) AS q2 FROM "Sales"."Order Items"'
@@ -77,7 +93,7 @@ describe('tableScanSql', () => {
 
   test('keeps a name with SQL in it inside one quoted name, so it runs as a name and nothing else', () => {
     const table = at('orders; DROP TABLE users; --');
-    const sql = tableScanSql(table, [nulls(0, table, "x'; DELETE FROM orders; --")]);
+    const sql = tableScanSql(table, [nulls(0, table, "x'; DELETE FROM orders; --")], false);
 
     expect(sql).toBe(
       `SELECT count(*) AS table_rows, count(*) FILTER (WHERE "x'; DELETE FROM orders; --" IS NOT DISTINCT FROM NULL) AS q0 FROM public."orders; DROP TABLE users; --"`
@@ -92,6 +108,23 @@ describe('duplicateScanSql', () => {
     expect(sql).toBe(
       'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
     );
+  });
+
+  test('reads FROM ONLY a plain table, which a unique key on it covers alone, whatever children it has', () => {
+    const question = groupedAs(duplicates(0, at('ip'), ['email']), undefined, true);
+
+    expect(duplicateScanSql(question)).toContain(
+      ' FROM ONLY public.ip GROUP BY email::text COLLATE pg_catalog."default"'
+    );
+  });
+
+  test('reads through a partitioned table, whose key covers every partition', () => {
+    const question = groupedAs(duplicates(0, at('p'), ['email']), undefined, false);
+
+    const sql = duplicateScanSql(question);
+
+    expect(sql).toContain(' FROM public.p GROUP BY ');
+    expect(sql).not.toContain('ONLY');
   });
 
   test('starts every scan by pinning the search path for its transaction, plain keys too', () => {
@@ -202,6 +235,23 @@ describe('rowsQuery', () => {
     );
   });
 
+  test('lists the rows FROM ONLY a plain table, as the scan reads them, and through a partitioned one', () => {
+    const only = groupedAs(duplicates(0, at('ip'), ['email']), undefined, true);
+    const through = groupedAs(duplicates(0, at('p'), ['email']), undefined, false);
+
+    expect(rowsQuery(only)).toContain(
+      ' FROM ONLY public.ip WHERE email IS DISTINCT FROM NULL) shared'
+    );
+    expect(rowsQuery(through)).toContain(
+      ' FROM public.p WHERE email IS DISTINCT FROM NULL) shared'
+    );
+  });
+
+  test('lists a count of NULLs and of every row through the table, even for a table counted leaf by leaf', () => {
+    expect(rowsQuery(nulls(0, at('fp'), 'v'))).not.toContain('ONLY');
+    expect(rowsQuery(everyRow(0, at('fp')))).not.toContain('ONLY');
+  });
+
   test('keeps the rows with a NULL key for a key that counts NULLs as equal', () => {
     const question = groupedAs(duplicates(0, at('codes'), ['code'], { nullsNotDistinct: true }), [
       { source: column('code'), inputType: 'text', collation: null }
@@ -301,6 +351,8 @@ describe('answerColumn', () => {
   test('names a column of a scan as the scan writes it', () => {
     const question = nulls(3, at('orders'), 'paid_at');
 
-    expect(tableScanSql(at('orders'), [question])).toContain(`AS ${answerColumn(question)} FROM`);
+    expect(tableScanSql(at('orders'), [question], false)).toContain(
+      `AS ${answerColumn(question)} FROM`
+    );
   });
 });

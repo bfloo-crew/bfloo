@@ -3991,7 +3991,7 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4021,7 +4021,7 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4157,6 +4157,44 @@ describePostgres("the run's server", () => {
         'fail Could not count rows in production',
         'finish'
       ]);
+    });
+
+    test('names the leaf a count was not made for in the text, and gives the reason alone in the record, for a table with a foreign partition', async () => {
+      // A partitioned table with a local partition and a foreign one, on a server nothing can reach
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': [
+            'CREATE EXTENSION postgres_fdw;',
+            "CREATE SERVER far FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'none');",
+            "CREATE USER MAPPING FOR CURRENT_USER SERVER far OPTIONS (user 'nobody');",
+            'CREATE TABLE fp (id integer, v text) PARTITION BY RANGE (id);',
+            'CREATE TABLE fp1 PARTITION OF fp FOR VALUES FROM (0) TO (100);',
+            'CREATE FOREIGN TABLE fp2 PARTITION OF fp FOR VALUES FROM (100) TO (200) SERVER far;'
+          ].join('\n')
+        },
+        { 'migrations/002.sql': 'ALTER TABLE fp ALTER COLUMN v SET NOT NULL;' }
+      );
+      await target.sql.query('INSERT INTO fp VALUES (1, NULL)');
+
+      // A role granted the parent only, which may not read the local partition on its own
+      const login = await testRole(target.connection, target.sql, 'parent_only');
+      await target.sql.query(`GRANT SELECT ON fp TO "${login.user}"`);
+      const as = { ...shell, PRODUCTION_DATABASE_URL: urlOf(target.connection, login) };
+      const next = await withEmptyThrowaway(as);
+
+      const text = await gate(argsOf(), repo, as);
+      const json = await gate(argsOf('--json'), repo, next.shell);
+
+      expect(text.stdout).toContain("not counted: public.fp1: the gate's role may not read fp.v");
+      expect(countedOf(json)).toContainEqual({
+        counted: 'null',
+        count: null,
+        table_rows: null,
+        values: null,
+        name_in_target: null,
+        query: null,
+        not_counted: 'no_read_right'
+      });
     });
 
     test('refuses a --rows-time-limit that is no whole number of seconds, ending with 2', async () => {

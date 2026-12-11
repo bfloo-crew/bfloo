@@ -37,6 +37,16 @@ describe('countedRows', () => {
     expect(rows).toMatchObject({ count: 0, tableRows: 48_310, query: null, notCounted: null });
   });
 
+  test('holds no query for a count above 0 when the caller says there may be none', () => {
+    const rows = countedRows(
+      nulls(0, tableOf('orders'), 'shipped_at'),
+      { count: 12, tableRows: 48_310, values: null },
+      false
+    );
+
+    expect(rows).toMatchObject({ count: 12, tableRows: 48_310, query: null, notCounted: null });
+  });
+
   test('holds the query of every row for a count of a table’s rows', () => {
     const rows = countedRows(everyRow(1, tableOf('appointments')), {
       count: 3120,
