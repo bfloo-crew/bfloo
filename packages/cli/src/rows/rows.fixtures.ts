@@ -1,6 +1,8 @@
 // Test only: the questions of a count, built by hand under the names a target has, for the specs of
-// the rights, the count and the gate's counting step (rights.unit.spec.ts, count.unit.spec.ts,
-// count.integration.spec.ts, count-pooler.docker.spec.ts, commands/gate/counting.unit.spec.ts)
+// the rights, the check of a key on the target, the SQL, the findings' rows, the questions and the
+// count (rights.unit.spec.ts, same-on-target.unit.spec.ts, sql.unit.spec.ts,
+// finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
+// count.integration.spec.ts, count-pooler.docker.spec.ts)
 
 import { expect } from 'bun:test';
 
@@ -8,7 +10,21 @@ import { openWatchedSession } from '@bfloo/database/connection/watched';
 import { eventually } from '@bfloo/test-harness';
 
 import type { TableName } from '../diff/types.ts';
-import type { RowQuestion } from './types.ts';
+import type { NamedIdentity } from '../snapshot/types.ts';
+import { PIN_SEARCH_PATH } from './constants.ts';
+import type {
+  AllQuestion,
+  DuplicateQuestion,
+  GroupedKey,
+  GroupedQuestion,
+  KeyColumn,
+  NullQuestion
+} from './types.ts';
+
+// How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`, after
+// the statement that pins the search path), as against the reads of the catalog, which start with
+// the same statement and go on with `WITH`
+const SCAN_STARTS = ['SELECT count(*)', `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`];
 
 /**
  * Runs a schema change while a count that lingers (`lingeringScans`) holds its lock, as one
@@ -39,11 +55,12 @@ export async function changeWhileCounting<Result>(
 }
 
 /**
- * Opens a watched session whose scans last: each scan of a table is followed, in the same
- * transaction, by a sleep, so the scan's lock on the table is held while the sleep runs and a
- * schema change that arrives meanwhile queues behind it, as one does behind a count of a table too
- * large to read in a moment. The sleep is what the watcher cancels. Every other read (the rights
- * query) is as it is. A spec gives it as `countRows`'s `open`.
+ * Opens a watched session whose scans last: each scan of a table, or of a key's duplicates, is
+ * followed, in the same transaction, by a sleep, so the scan's lock on the table is held while the
+ * sleep runs and a schema change that arrives meanwhile queues behind it, as one does behind a count
+ * of a table too large to read in a moment. The sleep is what the watcher cancels. Every other read
+ * (the rights query, the check of how the target compares a key) is as it is. A spec gives it as
+ * `countRows`'s `open`.
  *
  * @param seconds - How long each scan's transaction sleeps, if nothing cancels it.
  * @returns A replacement for `openWatchedSession`.
@@ -61,7 +78,9 @@ export function lingeringScans(seconds: number): typeof openWatchedSession {
         close: () => session.close(),
         read: (sql, limits) =>
           session.read(
-            sql.startsWith('SELECT count(*)') ? `${sql}; SELECT pg_sleep(${seconds})` : sql,
+            SCAN_STARTS.some((start) => sql.startsWith(start))
+              ? `${sql}; SELECT pg_sleep(${seconds})`
+              : sql,
             limits
           )
       }
@@ -120,8 +139,119 @@ export function nulls(
   table: TableName,
   column: string,
   nameInTarget: string | null = null
-): RowQuestion {
+): NullQuestion {
   return { finding, table, column, counted: 'null', nameInTarget };
+}
+
+/**
+ * An operator class or a collation named as a snapshot's identities name one, in a schema
+ * (`pg_catalog` when left out) or of an extension.
+ *
+ * @param kind - `operator-class` (a btree one) or `collation`.
+ * @param name - Its name.
+ * @param owner - Its schema, or the extension it belongs to; `pg_catalog` when left out.
+ * @returns The identity.
+ */
+export function namedKeyPart(
+  kind: 'operator-class' | 'collation',
+  name: string,
+  owner: { schema: string } | { extension: string } = { schema: 'pg_catalog' }
+): NamedIdentity {
+  return {
+    kind,
+    owner,
+    name,
+    arguments: null,
+    accessMethod: kind === 'operator-class' ? 'btree' : null
+  };
+}
+
+/**
+ * A key column of a question about duplicates: by default of `text_ops` and the default collation,
+ * both of `pg_catalog`.
+ *
+ * @param column - The column by the name the target has.
+ * @param parts - The class or the collation to give instead (`null` for a type with none).
+ * @returns The key column.
+ */
+export function keyColumn(column: string, parts: Partial<KeyColumn> = {}): KeyColumn {
+  return {
+    source: { kind: 'column', column },
+    operatorClass: namedKeyPart('operator-class', 'text_ops'),
+    collation: namedKeyPart('collation', 'default'),
+    ...parts
+  };
+}
+
+/**
+ * A key place of a question about duplicates that is an expression, as the replay printed it: by
+ * default of `text_ops` and the default collation, both of `pg_catalog`.
+ *
+ * @param expression - The expression's print (`lower(email)`).
+ * @param parts - The class or the collation to give instead (`null` for a type with none).
+ * @returns The key place.
+ */
+export function keyExpression(expression: string, parts: Partial<KeyColumn> = {}): KeyColumn {
+  return {
+    source: { kind: 'expression', expression },
+    operatorClass: namedKeyPart('operator-class', 'text_ops'),
+    collation: namedKeyPart('collation', 'default'),
+    ...parts
+  };
+}
+
+/**
+ * A question about the duplicates of a key, for the finding at a place, asked of the target.
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The key's table, by the names the target has.
+ * @param columns - The key's columns, by the names the target has, each of `text_ops` and the
+ * default collation, or as given.
+ * @param parts - The other fields to give instead: the key's name (`<table>_key` by default),
+ * `nullsNotDistinct` (false), `nameInTarget` (null), `predicate` (null), `references` (none),
+ * `reads` (none) or `unasked` (null).
+ * @returns The question.
+ */
+export function duplicates(
+  finding: number,
+  table: TableName,
+  columns: readonly (string | KeyColumn)[],
+  parts: Partial<DuplicateQuestion> = {}
+): DuplicateQuestion {
+  return {
+    finding,
+    table,
+    counted: 'duplicate',
+    key: `${table.name}_key`,
+    columns: columns.map((column) => (typeof column === 'string' ? keyColumn(column) : column)),
+    nullsNotDistinct: false,
+    nameInTarget: null,
+    predicate: null,
+    references: [],
+    reads: [],
+    unasked: null,
+    ...parts
+  };
+}
+
+/**
+ * A question about duplicates as the target groups its key: each column cast to `text` under
+ * `pg_catalog."default"`, or as given.
+ *
+ * @param question - The question about duplicates.
+ * @param grouped - How each key column is grouped; by default as above, for each of the key's
+ * columns.
+ * @returns The question, ready to be counted.
+ */
+export function groupedAs(
+  question: DuplicateQuestion,
+  grouped: GroupedKey[] = question.columns.map(({ source }) => ({
+    source,
+    inputType: 'text',
+    collation: 'pg_catalog."default"'
+  }))
+): GroupedQuestion {
+  return { ...question, grouped };
 }
 
 /**
@@ -137,6 +267,6 @@ export function everyRow(
   finding: number,
   table: TableName,
   nameInTarget: string | null = null
-): RowQuestion {
+): AllQuestion {
   return { finding, table, column: null, counted: 'all', nameInTarget };
 }

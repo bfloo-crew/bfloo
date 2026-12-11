@@ -1,6 +1,8 @@
 // The rows area's named settings: how many rows the query to copy lists, how long all the counts of
 // a run may take and the range a team may set it in, and how a count gives way to the target's
-// other sessions (as of 2026-12-10)
+// other sessions (as of 2026-12-10), and the path the reads of keys run under (as of 2026-12-11)
+
+import { PINNED_SEARCH_PATH } from '../snapshot/constants.ts';
 
 /**
  * The most rows the query a finding gives to copy lists (100). Enough to see which rows are meant
@@ -44,6 +46,28 @@ export const ROWS_LOCK_TIMEOUT_MILLIS = 1000;
  * cancel itself takes.
  */
 export const WATCH_INTERVAL_MILLIS = 500;
+
+/**
+ * The statement a read of the target starts with to resolve every name as the replay printed it
+ * (as of 2026-12-11): the search path of the snapshot's prints (`PINNED_SEARCH_PATH`) for the
+ * read's own transaction, so a function, operator, type or collation outside `pg_catalog` is found
+ * by the schema it was printed with and `pg_catalog` is searched first. `SET LOCAL`, so it ends
+ * with the read's transaction.
+ */
+export const PIN_SEARCH_PATH = `SET LOCAL search_path = ${PINNED_SEARCH_PATH};`;
+
+/**
+ * The statements the query a person copies for a duplicate opens with (as of 2026-12-11): a
+ * read-only transaction, and in it the same path (`PIN_SEARCH_PATH`), as a path of theirs that
+ * names another schema before `pg_catalog` can make `lower(email)` call another `lower` (run on
+ * PostgreSQL 15 to 18: with `public.lower(text)` and the path `public, pg_catalog`, the call is
+ * `public.lower`). The transaction keeps the path from lasting in their session, and the query
+ * from writing; `CLOSE_PINNED_READ` ends it.
+ */
+export const OPEN_PINNED_READ = `BEGIN READ ONLY;\n${PIN_SEARCH_PATH}`;
+
+/** The statement that ends the transaction `OPEN_PINNED_READ` opens, and with it the path. */
+export const CLOSE_PINNED_READ = 'COMMIT;';
 
 /**
  * The name the scan of a table gives the count of its rows (`table_rows`). The answer to a

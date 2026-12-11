@@ -6,6 +6,7 @@
 import type {
   BookkeepingTable,
   IdentityCatalog,
+  PrintedCatalog,
   PrintSetting,
   ReferenceKindRow,
   SnapshotScopeItem
@@ -418,6 +419,17 @@ export const IDENTITY_CATALOGS: readonly IdentityCatalog[] = [
   'enum-label',
   'text-search-configuration',
   'text-search-dictionary'
+];
+
+/**
+ * The catalogs of `PrintedCatalog` in the order `PRINTED_REFERENCES` takes them as its parameters,
+ * `$1` to `$4`, and the order an index's printed references are listed in (as of 2026-12-11).
+ */
+export const PRINTED_CATALOGS: readonly PrintedCatalog[] = [
+  'function',
+  'operator',
+  'type',
+  'collation'
 ];
 
 /**

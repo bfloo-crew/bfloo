@@ -38,8 +38,11 @@ differs, and counts the rows its findings are about.
   where and asking you to report it.
 - `bfloo gate` counts the rows its findings are about. For a `NOT NULL` added to a column, or
   validated, it counts on the target the rows that hold NULL (or, for a column the change adds, every
-  row of the table), shows the numbers under the findings in a block headed `Rows in <environment>`,
-  and gives each finding a `rows` in the JSON record (a finding it does not count has `rows` `null`).
+  row of the table); for a unique index, a unique key or a primary key it adds, the values that more
+  than one row holds (a key over an expression such as `lower(email)` and a partial key included),
+  how many values and rows, and a query that lists them; it shows the numbers under the findings
+  in a block headed `Rows in <environment>`, and gives each finding a `rows` in the JSON record (a
+  finding it does not count has `rows` `null`).
   A count never changes a verdict or an exit code; one that cannot be made says why
   (`not_counted`). `--no-rows` turns it off, and `--rows-time-limit <seconds>` (60 when left out,
   1 to 3600) bounds the time all the counts may take. The counts are exact and read-only, and give

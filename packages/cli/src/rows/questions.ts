@@ -1,10 +1,30 @@
 // What the target's rows are asked: one question for each finding a count can settle, under the
-// names the target has. Pure: nothing here connects (as of 2026-12-10)
+// names the target has. Pure: nothing here connects (as of 2026-12-10). A unique key the change
+// adds asks for its duplicates, read through the head's snapshot, over columns, expressions and a
+// condition alike (as of 2026-12-11)
+
+import { asName, say, type Words } from '@bfloo/words';
 
 import type { Change, ColumnAdded, ColumnChanged, TableName } from '../diff/types.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
-import type { Snapshot } from '../snapshot/types.ts';
-import type { RowQuestion } from './types.ts';
+import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
+import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
+import type { NodeValue } from '../lib/node-tree/types.ts';
+import { IDENTITY_CATALOGS } from '../snapshot/constants.ts';
+import { idsOfTrees } from '../snapshot/identities.ts';
+import { treesByName } from '../snapshot/trees-by-name.ts';
+import type {
+  Identities,
+  IndexKeys,
+  NamedIdentity,
+  PrintedKeys,
+  PrintedReference,
+  Snapshot,
+  SnapshotColumn,
+  SnapshotTable,
+  StoredTree
+} from '../snapshot/types.ts';
+import type { DuplicateQuestion, KeyColumn, KeySource, RowQuestion, Unasked } from './types.ts';
 
 // A table as one key: its schema and its name as a JSON list, so no two tables share one
 function tableKey(table: TableName): string {
@@ -19,18 +39,39 @@ function columnKey(table: TableName, column: string): string {
 // How the change names what the target has under other names, as the diff tells it (every name it
 // holds is the later snapshot's unless said): the target's names for the tables the change renamed
 // or moved, by the later name; the later names of the tables the change adds, which the target has
-// none of; and the target's names for the columns the change renamed, by the table's later name and
-// the column's
+// none of; the target's names for the columns the change renamed, by the table's later name and
+// the column's; the columns the change adds, even under the name of one it drops or renames; and
+// the columns whose values the change rewrites (as of 2026-12-11), by the table's later name and the
+// column's later name
 interface Renames {
   tables: Map<string, TableName>;
   added: Set<string>;
   columns: Map<string, string>;
+  newColumns: Set<string>;
+  rewritten: Set<string>;
+}
+
+// What every question is asked with: the renames, the names of each table's columns in the
+// database the deployed commit's migrations make (by the table's key), and the head's snapshot,
+// which holds the keys the change adds
+interface Asking {
+  renames: Renames;
+  held: ReadonlyMap<string, Set<string>>;
+  head: Snapshot;
 }
 
 // The renames and additions among the changes: a table renamed or moved is told by its two names,
-// a column renamed by its table's later name and its two
+// a column renamed by its table's later name and its two, a column added or one whose type or
+// generation expression changes by its table's later name and its own. A column dropped and added
+// again under its name is told by its addition, as the diff matches columns by attnum
 function renamesOf(changes: readonly Change[]): Renames {
-  const renames: Renames = { tables: new Map(), added: new Set(), columns: new Map() };
+  const renames: Renames = {
+    tables: new Map(),
+    added: new Set(),
+    columns: new Map(),
+    newColumns: new Set(),
+    rewritten: new Set()
+  };
   for (const change of changes) {
     if (change.type === 'table-renamed' || change.type === 'table-moved') {
       renames.tables.set(tableKey(change.after), change.before);
@@ -38,6 +79,13 @@ function renamesOf(changes: readonly Change[]): Renames {
       renames.added.add(tableKey(change.table));
     } else if (change.type === 'column-renamed') {
       renames.columns.set(columnKey(change.table, change.after), change.before);
+    } else if (change.type === 'column-added') {
+      renames.newColumns.add(columnKey(change.table, change.column.name));
+    } else if (
+      change.type === 'column-changed' &&
+      (change.fields.type !== undefined || change.fields.generated !== undefined)
+    ) {
+      renames.rewritten.add(columnKey(change.table, change.column.name));
     }
   }
   return renames;
@@ -61,61 +109,376 @@ function columnChangeOf(finding: TableFinding): ColumnAdded | ColumnChanged | un
   );
 }
 
-// The question of one finding, or undefined when the finding is none a count settles, or what it
-// names the target does not have; `held` is the names of each table's columns in the database the
-// deployed commit's migrations make, by the table's key
-function questionOf(
-  finding: Finding,
-  place: number,
-  renames: Renames,
-  held: ReadonlyMap<string, Set<string>>
-): RowQuestion | undefined {
-  // 1. Only a NOT NULL added or validated is counted in this version, and one that a column's
-  // change gives: the NULLs of a column kept, or the rows of a table a column is added to
+// The table a finding names, by the name the target has (the earlier name of one renamed or
+// moved), with the target's full name when it differs and its columns in the deployed commit's
+// database; undefined for a table the change adds, which the target does not have at all, and for
+// any the deployed commit's database lacks
+function targetTableOf(
+  table: TableName,
+  { renames, held }: Asking
+): { table: TableName; moved: string | null; columns: Set<string> } | undefined {
+  const later = tableKey(table);
+  if (renames.added.has(later)) return undefined;
+  const moved = renames.tables.get(later);
+  const target = moved ?? table;
+  const columns = held.get(tableKey(target));
+  if (columns === undefined) return undefined;
+  const name = moved === undefined ? null : `${target.namespace}.${target.name}`;
+  return { table: target, moved: name, columns };
+}
+
+// The question of a NOT NULL finding, or undefined when the finding is none such a count settles,
+// or what it names the target does not have
+function nullQuestionOf(finding: Finding, place: number, asking: Asking): RowQuestion | undefined {
+  // 1. Only a NOT NULL added or validated, and one that a column's change gives: the NULLs of a
+  // column kept, or the rows of a table a column is added to
   if (finding.code !== 'not-null-added' && finding.code !== 'not-null-validated') return undefined;
   const change = columnChangeOf(finding);
   if (finding.column === null || change === undefined) return undefined;
 
-  // 2. A generated column is told by what it computes, which is counted once expressions are
+  // 2. A generated column is told by what it computes, which a NOT NULL count does not follow yet:
+  // it is not counted (as of 2026-12-11)
   if (isGenerated(finding, change)) return undefined;
 
-  // 3. The table by the name the target has: the earlier name of one renamed or moved. A table the
-  // change adds is not there at all, and neither is any the deployed commit's database lacks
-  const later = tableKey(finding.table);
-  if (renames.added.has(later)) return undefined;
-  const moved = renames.tables.get(later);
-  const table = moved ?? finding.table;
-  const columns = held.get(tableKey(table));
-  if (columns === undefined) return undefined;
+  // 3. The table by the name the target has
+  const target = targetTableOf(finding.table, asking);
+  if (target === undefined) return undefined;
+  const { table, moved } = target;
 
   // 4. A column added is counted as the table's rows, as every row would hold NULL in it
   if (change.type === 'column-added') {
     if (finding.code !== 'not-null-added') return undefined;
-    const name = `${table.namespace}.${table.name}`;
-    return {
-      finding: place,
-      table,
-      column: null,
-      counted: 'all',
-      nameInTarget: moved === undefined ? null : name
-    };
+    return { finding: place, table, column: null, counted: 'all', nameInTarget: moved };
   }
 
   // 5. A column kept is counted by the name the target has, which is the earlier one when the
   // change renames it; one the target lacks is not counted
-  const renamed = renames.columns.get(columnKey(finding.table, finding.column));
+  const renamed = asking.renames.columns.get(columnKey(finding.table, finding.column));
   const column = renamed ?? finding.column;
-  if (!columns.has(column)) return undefined;
+  if (!target.columns.has(column)) return undefined;
   return {
     finding: place,
     table,
     column,
     counted: 'null',
     nameInTarget:
-      moved === undefined && renamed === undefined
-        ? null
-        : `${table.namespace}.${table.name}.${column}`
+      moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
   };
+}
+
+// What an index keeps of its keys and condition, stored and as printed (`IndexTrees`,
+// `BackingIndexTrees`)
+type HeadKeys = IndexKeys & { printed: PrintedKeys };
+
+// What the head's snapshot holds of a unique key a finding names: its key places by attnum (0 for
+// an expression), whether it counts NULLs as equal, and what its index keeps of its keys and
+// condition (`null` when its trees are not there)
+interface HeadKey {
+  name: string;
+  attnums: number[];
+  nullsNotDistinct: boolean;
+  keys: HeadKeys | null;
+}
+
+// A unique key a finding is about: what holds it (an index, or a constraint), its name and its table
+// by the later name
+interface NamedKey {
+  of: 'index' | 'constraint';
+  name: string;
+  table: TableName;
+}
+
+// The unique key a finding is about: a unique index added, or a unique key or primary key added as
+// a constraint (`USING INDEX` and deferrable ones too; never an exclusion constraint); undefined
+// for a finding about another thing, whatever index or constraint it names
+function uniqueKeyOf(finding: Finding): NamedKey | undefined {
+  if (finding.code === 'unique-index-added' && 'index' in finding) {
+    return { of: 'index', name: finding.index, table: finding.table };
+  }
+  const { kind } = finding.facts;
+  if (finding.code !== 'constraint-added' || !('constraint' in finding)) return undefined;
+  if (kind !== 'unique' && kind !== 'primary-key') return undefined;
+  return { of: 'constraint', name: finding.constraint, table: finding.table };
+}
+
+// The unique key as the head's table holds it, by its name; undefined for one the table lacks
+function headKeyOf(key: NamedKey, table: SnapshotTable): HeadKey | undefined {
+  // 1. A unique index, its key from its row and its key columns' classes from its trees
+  const trees = treesByName(table);
+  if (key.of === 'index') {
+    const index = table.indexes.find(({ name }) => name === key.name);
+    if (index === undefined) return undefined;
+    return {
+      name: index.name,
+      attnums: index.columns,
+      nullsNotDistinct: index.nullsNotDistinct,
+      keys: trees.indexes.get(index.name) ?? null
+    };
+  }
+
+  // 2. A unique key or a primary key, its key from its row and the rest from the index behind it
+  const constraint = table.constraints.find(({ name }) => name === key.name);
+  if (constraint === undefined) return undefined;
+  const backing = trees.constraints.get(constraint.name)?.backing ?? null;
+  return {
+    name: constraint.name,
+    attnums: constraint.columns,
+    nullsNotDistinct: backing?.nullsNotDistinct ?? false,
+    keys: backing
+  };
+}
+
+// The operator class or the collation an id names in the head's snapshot, as the catalog of that
+// kind names it; undefined for an id it could not name
+function namedOf(
+  identities: Identities,
+  catalog: 'operator-class' | 'collation',
+  id: number
+): NamedIdentity | undefined {
+  const named = identities.names[catalog].get(id);
+  if (named === undefined || !('identity' in named)) return undefined;
+  const { identity } = named;
+  return identity.kind === catalog ? identity : undefined;
+}
+
+// Why a question is not asked, with its words
+function unaskedOf(reason: Unasked['reason'], problem: Words): { unasked: Unasked } {
+  return { unasked: { reason, problem } };
+}
+
+// Where a column is read: by the key itself, which a rename is followed through, or by an
+// expression or the condition of the key, whose print is SQL text that no rename rewrites
+type Reading = 'key' | TreeReading;
+
+// What a key keeps as a tree, and a column is read by: its expressions or its condition
+type TreeReading = 'expression' | 'condition';
+
+// A column of the head's table as the target has it, or why the question cannot be asked: the head's
+// name walked back through a rename (a key reads it by that name on the target). A column the
+// change adds is new, though the target has a column of its name when the change drops or renames
+// that one; one the change renames and an expression or the condition reads is told apart, as
+// the print reads it by its new name, which the target lacks; one the change gives another type or
+// another generation expression holds other values after it than the target's rows do, which a
+// count of them would not be of
+function targetColumnOf(
+  column: SnapshotColumn,
+  head: SnapshotTable,
+  target: { columns: Set<string> },
+  asking: Asking,
+  reading: Reading
+): { name: string } | { unasked: Unasked } {
+  const here = columnKey(head, column.name);
+  const renamed = asking.renames.columns.get(here);
+  const name = renamed ?? column.name;
+  if (asking.renames.newColumns.has(here)) {
+    return unaskedOf('new_column', say`${asName(column.name)} is new in this change`);
+  }
+  if (reading !== 'key' && renamed !== undefined) {
+    const renamedBy = say`${asName(column.name)} is renamed in this change`;
+    return unaskedOf(
+      'renamed',
+      say`${renamedBy}, and the key's ${reading} reads it by its new name`
+    );
+  }
+  if (!target.columns.has(name)) {
+    return unaskedOf('new_column', say`${asName(column.name)} is new in this change`);
+  }
+  if (asking.renames.rewritten.has(here)) {
+    return unaskedOf('not_same', say`${asName(column.name)} is rewritten in this change`);
+  }
+  return { name };
+}
+
+// The stored tree of the key's expressions or condition when it can be trusted: read whole, with
+// every id in it named by the head's identities; else the words of why not. A tree that is a
+// problem, or one that holds an id the identities could not name, cannot be (the key's printed
+// references leave such an id out, so this check keeps the count honest)
+function trustedTreeOf(
+  tree: StoredTree,
+  reading: TreeReading,
+  key: HeadKey,
+  head: Snapshot
+): { tree: NodeValue } | { problem: Words } {
+  const unread = { problem: say`the ${reading} of ${asName(key.name)} could not be read` };
+  if ('problem' in tree) return unread;
+  const fields = nodeFieldsOf(head.server.major);
+  if (fields === undefined) return unread;
+  const ids = idsOfTrees([tree], fields, head.byteOrder, head.identities);
+  for (const catalog of IDENTITY_CATALOGS) {
+    for (const id of ids[catalog]) {
+      const named = head.identities.names[catalog].get(id);
+      if (named === undefined || !('identity' in named)) return unread;
+    }
+  }
+  return tree;
+}
+
+// What a key asks of the target, once its places are read: the places, the condition's print, what
+// the prints refer to, and the columns the expressions and the condition read
+interface KeyAsked {
+  columns: KeyColumn[];
+  predicate: string | null;
+  references: PrintedReference[];
+  reads: string[];
+}
+
+// A key place as words, for the reason a class or a collation of it could not be named: a column by
+// its name, an expression by its print
+function placeWords(source: KeySource, head: string): Words {
+  return source.kind === 'column' ? say`${asName(head)}` : say`the expression ${asName(head)}`;
+}
+
+// The key as the target reads it, or why the question cannot be asked: a column the key, an
+// expression or the condition reads that the change adds (the target lacks it, or holds another of
+// that name), one it renames that an expression or the condition reads, one it rewrites (a new type
+// or generation expression), an expression or condition that cannot be read or named, or a place
+// whose operator class or collation the head's snapshot cannot name
+function keyOf(
+  key: HeadKey,
+  head: SnapshotTable,
+  target: { table: TableName; columns: Set<string> },
+  asking: Asking
+): KeyAsked | { unasked: Unasked } {
+  // 1. What the key's index keeps of each place, which a key whose trees are not there lacks
+  const { keys } = key;
+  if (
+    keys === null ||
+    keys.operatorClasses.length < key.attnums.length ||
+    keys.collations.length < key.attnums.length
+  ) {
+    const what = say`the operator classes and collations of ${asName(key.name)}`;
+    return unaskedOf('not_same', say`${what} could not be read`);
+  }
+
+  // 2. The key's expressions and condition, each read whole and named, or the key is not asked
+  const trees: { reading: TreeReading; tree: NodeValue }[] = [];
+  const stored = [
+    { reading: 'expression' as const, tree: keys.expressions },
+    { reading: 'condition' as const, tree: keys.predicate }
+  ];
+  for (const { reading, tree } of stored) {
+    if (tree === null) continue;
+    const trusted = trustedTreeOf(tree, reading, key, asking.head);
+    if ('problem' in trusted) return unaskedOf('not_same', trusted.problem);
+    trees.push({ reading, tree: trusted.tree });
+  }
+
+  // 3. Each place: a column by its name on the target, an expression by the print the replay made
+  const places: { source: KeySource; head: string }[] = [];
+  for (const [at, attnum] of key.attnums.entries()) {
+    if (attnum === 0) {
+      const expression = keys.printed.keys[at];
+      if (typeof expression !== 'string' || keys.expressions === null) {
+        const unread = say`the expression of ${asName(key.name)} could not be read`;
+        return unaskedOf('not_same', unread);
+      }
+      places.push({ source: { kind: 'expression', expression }, head: expression });
+      continue;
+    }
+    const column = head.columns.find((held) => held.attnum === attnum);
+    if (column === undefined) {
+      return unaskedOf('not_same', say`${asName(key.name)} has a column the head does not hold`);
+    }
+    const found = targetColumnOf(column, head, target, asking, 'key');
+    if ('unasked' in found) return found;
+    places.push({ source: { kind: 'column', column: found.name }, head: column.name });
+  }
+
+  // 4. The columns the expressions and the condition read, each by its name on the target; the
+  // whole row reads every column of the table
+  const reads: string[] = [];
+  for (const { reading, tree } of trees) {
+    const read = columnsReadBy(tree);
+    if ('problem' in read) {
+      return unaskedOf('not_same', say`the ${reading} of ${asName(key.name)} could not be read`);
+    }
+    const attnums = read.wholeRow ? head.columns.map(({ attnum }) => attnum) : read.attnums;
+    for (const attnum of attnums) {
+      const column = head.columns.find((held) => held.attnum === attnum);
+      if (column === undefined) {
+        const unknown = say`the ${reading} of ${asName(key.name)} reads a column the head does not hold`;
+        return unaskedOf('not_same', unknown);
+      }
+      const found = targetColumnOf(column, head, target, asking, reading);
+      if ('unasked' in found) return found;
+      if (!reads.includes(found.name)) reads.push(found.name);
+    }
+  }
+
+  // 5. The condition's print, which a condition that has a tree must have
+  const predicate = keys.predicate === null ? null : keys.printed.predicate;
+  if (keys.predicate !== null && predicate === null) {
+    return unaskedOf('not_same', say`the condition of ${asName(key.name)} could not be read`);
+  }
+
+  // 6. Each place's operator class and collation, by the names the head's snapshot gives them; a
+  // collation of 0 is a type that has none
+  const columns: KeyColumn[] = [];
+  for (const [at, place] of places.entries()) {
+    const { identities } = asking.head;
+    const operatorClass = namedOf(identities, 'operator-class', keys.operatorClasses[at] ?? 0);
+    if (operatorClass === undefined) {
+      const of = say`the operator class of ${placeWords(place.source, place.head)}`;
+      return unaskedOf('not_same', say`${of} could not be named`);
+    }
+    const collationId = keys.collations[at] ?? 0;
+    const collation = collationId === 0 ? null : namedOf(identities, 'collation', collationId);
+    if (collation === undefined) {
+      const of = say`the collation of ${placeWords(place.source, place.head)}`;
+      return unaskedOf('not_same', say`${of} could not be named`);
+    }
+    columns.push({ source: place.source, operatorClass, collation });
+  }
+
+  // 7. What the prints refer to, only for a key that has a print to run: an expression place or
+  // a tree
+  const printed = trees.length > 0 || places.some(({ source }) => source.kind === 'expression');
+  return { columns, predicate, references: printed ? keys.printed.references : [], reads };
+}
+
+// The question of a finding about a unique key the change adds, or undefined when the finding is
+// none, or its table is one the target lacks
+function duplicateQuestionOf(
+  finding: Finding,
+  place: number,
+  asking: Asking
+): DuplicateQuestion | undefined {
+  // 1. Only a finding about a unique key names one, whatever else it names
+  const named = uniqueKeyOf(finding);
+  if (named === undefined) return undefined;
+
+  // 2. The key's table on the target and in the head; a table the change adds asks nothing
+  const target = targetTableOf(named.table, asking);
+  if (target === undefined) return undefined;
+  const head = asking.head.tables.find(
+    ({ namespace, name }) => namespace === named.table.namespace && name === named.table.name
+  );
+
+  // 3. The key as the head holds it
+  const key = head === undefined ? undefined : headKeyOf(named, head);
+  const asked = {
+    finding: place,
+    table: target.table,
+    nameInTarget: target.moved,
+    counted: 'duplicate' as const,
+    key: named.name,
+    columns: [],
+    predicate: null,
+    references: [],
+    reads: []
+  };
+  if (head === undefined || key === undefined) {
+    const problem = say`${asName(named.name)} is not in the head's snapshot`;
+    return { ...asked, nullsNotDistinct: false, unasked: { reason: 'not_same', problem } };
+  }
+
+  // 4. Its places under the target's names, its condition and what they read, or why it is not
+  // asked
+  const read = keyOf(key, head, target, asking);
+  const { nullsNotDistinct } = key;
+  return 'unasked' in read
+    ? { ...asked, nullsNotDistinct, unasked: read.unasked }
+    : { ...asked, ...read, nullsNotDistinct, unasked: null };
 }
 
 /**
@@ -133,10 +496,32 @@ function questionOf(
  * | `not-null-added` on a column kept | the rows that hold NULL in the column (`null`) |
  * | `not-null-added` on a column added | every row of the table (`all`): nothing fills the column |
  * | `not-null-validated` | the rows that hold NULL in the column (`null`) |
+ * | `unique-index-added` | the rows that share a value of the key (`duplicate`) |
+ * | `constraint-added` of a unique key or a primary key | the rows that share a value of the key (`duplicate`), a key added `USING INDEX` or deferrable too |
  *
- * **Never asked:** any other finding; a `NOT NULL` column that is generated, as the rows it
- * computes NULL for are another count; and a finding about a table or column the deployed commit's
- * database does not have (a table the change adds, or a name the walk back does not find in it).
+ * A key's places are the head's (`head`): attnums of its table, named through its columns and
+ * walked back through `column-renamed`, each with the operator class and the collation its index
+ * keeps, named by the head's `identities`, and whether it counts NULLs as equal. A place that is
+ * an expression (attnum 0, as of 2026-12-11) is the print the replay made of it
+ * (`printed.keys`), and a partial key has the print of its condition (`printed.predicate`) and
+ * what the prints refer to (`printed.references`); the columns the stored trees of the expressions
+ * and the condition read (a variable of the tree's own level, a whole-row one reading every
+ * column) are kept for the rights.
+ *
+ * **Asked with a reason, never counted** (`unasked`): a key over a column the change adds
+ * (`new_column`: one the deployed commit's table lacks, or holds under that name only because the
+ * change drops or renames the column that had it), also when only an expression or the condition
+ * reads it; an expression or condition that reads a column the change renames (`renamed`), as its
+ * print is SQL text in the head's names and is never rewritten; a key over a column the change
+ * gives another type or generation expression, whose rows hold other values after it
+ * (`not_same`); a key whose index the head's snapshot does not hold, whose expression or
+ * condition is a stored tree that could not be read or holds an id the head's identities could
+ * not name, or whose operator class or collation it could not name (`not_same`).
+ *
+ * **Never asked:** any other finding, an exclusion constraint among them; a `NOT NULL` column that
+ * is generated, as the rows it computes NULL for are another count; and a finding about a table or
+ * column the deployed commit's database does not have (a table the change adds, or a name the walk
+ * back does not find in it).
  *
  * @param input - What the run has.
  * @param input.findings - The findings of the head's migrations, as the record holds them: a
@@ -144,26 +529,33 @@ function questionOf(
  * @param input.changes - The diff's changes from the deployed commit's database to the head's,
  * which the findings were made from, and which tell what was renamed, moved and added.
  * @param input.deployed - The snapshot of the database the deployed commit's migrations make.
+ * @param input.head - The snapshot of the database the head's migrations make, which holds each
+ * key the change adds.
  * @returns The questions, in the findings' order.
  */
 export function questionsOf(input: {
   findings: readonly Finding[];
   changes: readonly Change[];
   deployed: Snapshot;
+  head: Snapshot;
 }): RowQuestion[] {
   // 1. What the change renamed, moved and added, and the columns each table of the deployed
   // commit's database has
-  const renames = renamesOf(input.changes);
-  const held = new Map(
-    input.deployed.tables.map((table) => [
-      tableKey(table),
-      new Set(table.columns.map((column) => column.name))
-    ])
-  );
+  const asking: Asking = {
+    renames: renamesOf(input.changes),
+    held: new Map(
+      input.deployed.tables.map((table) => [
+        tableKey(table),
+        new Set(table.columns.map((column) => column.name))
+      ])
+    ),
+    head: input.head
+  };
 
   // 2. Each finding's question, if it has one, by its place
   return input.findings.flatMap((finding, place) => {
-    const question = questionOf(finding, place, renames, held);
+    const question =
+      nullQuestionOf(finding, place, asking) ?? duplicateQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

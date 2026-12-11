@@ -35,11 +35,13 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
 
       const through = await countRows({
         settings: settingsOf(pooled),
+        environment: 'production',
         questions: SHIPPED,
         limitSeconds: 60
       });
       const straight = await countRows({
         settings: settingsOf(direct),
+        environment: 'production',
         questions: SHIPPED,
         limitSeconds: 60
       });
@@ -68,6 +70,7 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
       const counted = await changeWhileCounting(
         countRows({
           settings: settingsOf(pooled),
+          environment: 'production',
           questions: SHIPPED,
           limitSeconds: 60,
           open: lingeringScans(30)
@@ -101,7 +104,12 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
       const { direct, pooled } = await pooler.newDatabase();
       await queryOn(direct, 'CREATE TABLE orders (id integer PRIMARY KEY, shipped_at timestamptz)');
 
-      await countRows({ settings: settingsOf(pooled), questions: SHIPPED, limitSeconds: 60 });
+      await countRows({
+        settings: settingsOf(pooled),
+        environment: 'production',
+        questions: SHIPPED,
+        limitSeconds: 60
+      });
       const left = await pooler.query(
         `SELECT
            (SELECT count(*)::int FROM pg_stat_activity

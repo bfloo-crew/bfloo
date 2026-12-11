@@ -109,7 +109,8 @@ written the safe way, and this page tells that way.
 
 It reads the structure of a throwaway database, not the rows of yours. It cannot tell whether a
 row would break a new rule, only that one could. `bfloo gate` reads your target too, and counts the
-rows that a new `NOT NULL` would fail on ([what it counts](gate.md#rows-it-counts-in-the-target)).
+rows that a new `NOT NULL` would fail on, and the values a new unique key would fail on
+([what it counts](gate.md#rows-it-counts-in-the-target)).
 
 ### What the Bfloo CLI does not tell
 
@@ -587,6 +588,12 @@ well.
 A check added on a partitioned table is told for the table and for each partition, as each one
 holds the check; a primary key, unique key or foreign key is told once.
 
+`bfloo gate` counts the values that would fail a primary key or a unique key, on the target, beside
+this finding: the values held by more than one row, over columns or expressions, and over only the
+rows a condition takes when the key is partial
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)). Any other kind of
+constraint is not counted.
+
 ### `constraint-added-on-new-columns`
 
 - Severity: note
@@ -784,6 +791,11 @@ is refused on the parent: create the index on the parent ON ONLY, build each par
 CONCURRENTLY, and attach them with `ALTER INDEX ... ATTACH PARTITION`. A unique index over only
 columns this pull request adds with nothing to fill them is `index-added` instead, as every row
 holds NULL there and NULL passes (unless the index counts NULLs as equal, `NULLS NOT DISTINCT`).
+
+`bfloo gate` counts the values that would fail, on the target, beside this finding: the values
+held by more than one row, for an index over columns or expressions, and over only the rows its
+condition takes when it is partial
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
 
 ### `index-added`
 

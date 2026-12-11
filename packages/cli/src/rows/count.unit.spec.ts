@@ -17,8 +17,18 @@ import { plain } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
-import { countRows, limitsOf, scansOf } from './count.ts';
-import { everyRow, nulls, rightsRow, tableOf } from './rows.fixtures.ts';
+import { countRows, limitsOf, type Scan, scansOf } from './count.ts';
+import {
+  duplicates,
+  everyRow,
+  groupedAs,
+  keyColumn,
+  keyExpression,
+  namedKeyPart,
+  nulls,
+  rightsRow,
+  tableOf
+} from './rows.fixtures.ts';
 import type { RowQuestion } from './types.ts';
 
 // How the target is reached in these specs: no connection is made, so only its shape matters
@@ -38,10 +48,17 @@ const SETTINGS: Settings = {
 interface Script {
   // The answer to the rights query (a row for each question, by default: every right)
   rights?: (sql: string) => WatchedRead;
+  // The answer to the check of how the target compares the keys (a row for each key column, by
+  // default: every class and collation there and the same)
+  same?: (sql: string) => WatchedRead;
   // The answer to a scan of a table, by the table's name; a count of 1 for every question, in a
   // table of 10 rows, by default
   scan?: (table: string, sql: string) => WatchedRead;
-  // The milliseconds a read takes, by what it reads (`rights`, or a table's name); 0 by default
+  // The answer to a scan of a key's duplicates, by the table's name; 1 value held by 2 of 10 rows
+  // by default
+  duplicates?: (table: string, sql: string) => WatchedRead;
+  // The milliseconds a read takes, by what it reads (`rights`, `same`, or a table's name); 0 by
+  // default
   takes?: Record<string, number>;
   // The milliseconds opening takes
   opening?: number;
@@ -59,8 +76,45 @@ interface Seen {
 
 // The answer to a rights query when no test says otherwise: every right, for every question's row
 function allowed(sql: string): WatchedRead {
-  const findings = [...sql.matchAll(/\((\d+), E'/g)].map(([, finding]) => Number(finding));
+  const findings = [...sql.matchAll(/\((\d+), \d+, E'/g)].map(([, finding]) => Number(finding));
   return { rows: findings.map((finding) => rightsRow(finding)) };
+}
+
+// The answer to the check of the keys when no test says otherwise: every key column of `text_ops`
+// and the default collation, as the target has them
+function alike(sql: string): WatchedRead {
+  const places = [...sql.matchAll(/\((\d+), (\d+), (?:E'|NULL)/g)].map(([, finding, place]) => [
+    Number(finding),
+    Number(place)
+  ]);
+  return { rows: places.map(([finding, place]) => sameRow(finding ?? 0, {}, place)) };
+}
+
+// A row of the check of the keys, for a key place the target compares as the head does
+function sameRow(
+  finding: number,
+  parts: Record<string, unknown> = {},
+  place = 0
+): Record<string, unknown> {
+  return {
+    kind: 'key',
+    finding,
+    place,
+    object_found: null,
+    same_candidates: null,
+    class_found: true,
+    input_type: 'text',
+    same_equality: true,
+    collation_found: true,
+    collation: 'pg_catalog."default"',
+    ...parts
+  };
+}
+
+// The answer to a scan of a key when no test says otherwise: 1 value held by 2 of 10 rows, as the
+// server gives sums and counts, as text
+function oneShared(): WatchedRead {
+  return { rows: [{ table_rows: '10', values: '1', count: '2' }] };
 }
 
 // The answer to a scan when no test says otherwise: a table of 10 rows, 1 of which holds NULL
@@ -95,12 +149,14 @@ async function counted(
           // 1. The read, which the clock moves by what the script says it takes
           seen.reads.push({ sql, limits });
           const table = /FROM public\.(\w+)$/.exec(sql)?.[1];
-          clock.now += script.takes?.[table ?? 'rights'] ?? 0;
+          const keyed = /FROM public\.(\w+) GROUP BY/.exec(sql)?.[1];
+          const catalog = sql.startsWith('SET LOCAL') ? 'same' : 'rights';
+          clock.now += script.takes?.[table ?? keyed ?? catalog] ?? 0;
 
-          // 2. A scan of a table, or else the rights query
-          return table === undefined
-            ? (script.rights ?? allowed)(sql)
-            : (script.scan ?? tenRows)(table, sql);
+          // 2. A scan of a table or of a key, or else the check of the keys or the rights query
+          if (table !== undefined) return (script.scan ?? tenRows)(table, sql);
+          if (keyed !== undefined) return (script.duplicates ?? oneShared)(keyed, sql);
+          return catalog === 'same' ? (script.same ?? alike)(sql) : (script.rights ?? allowed)(sql);
         },
         close: async () => {
           seen.closes += 1;
@@ -111,6 +167,7 @@ async function counted(
 
   const result = await countRows({
     settings: SETTINGS,
+    environment: 'production',
     questions,
     limitSeconds,
     now: () => clock.now,
@@ -126,9 +183,16 @@ function reasons(
   return [...result.rows].map(([finding, rows]) => [finding, rows.notCounted]);
 }
 
-// The tables the scans read, in order
+// The findings of the questions a scan answers
+function findingsOf(scan: Scan): number[] {
+  return scan.kind === 'table'
+    ? scan.questions.map(({ finding }) => finding)
+    : [scan.question.finding];
+}
+
+// The tables the scans read, in order, a table's scan or a key's
 function scanned(seen: Seen): string[] {
-  return seen.reads.flatMap(({ sql }) => /FROM public\.(\w+)$/.exec(sql)?.[1] ?? []);
+  return seen.reads.flatMap(({ sql }) => /FROM public\.(\w+)(?:$| GROUP BY)/.exec(sql)?.[1] ?? []);
 }
 
 describe('limitsOf', () => {
@@ -161,11 +225,25 @@ describe('scansOf', () => {
       { question: nulls(2, tableOf('orders'), 'c'), tuples: 10 }
     ]);
 
-    expect(
-      scans.map(({ table, questions }) => [table.name, questions.map((q) => q.finding)])
-    ).toEqual([
+    expect(scans.map((scan) => [scan.table.name, findingsOf(scan)])).toEqual([
       ['invoices', [1]],
       ['orders', [0, 2]]
+    ]);
+  });
+
+  test('makes one scan for each key, apart from its table’s scan, ordered with the tables', () => {
+    const scans = scansOf([
+      { question: nulls(0, tableOf('orders'), 'a'), tuples: 10 },
+      { question: groupedAs(duplicates(1, tableOf('orders'), ['b'])), tuples: 10 },
+      { question: groupedAs(duplicates(2, tableOf('orders'), ['c'])), tuples: 10 },
+      { question: groupedAs(duplicates(3, tableOf('tags'), ['d'])), tuples: 2 }
+    ]);
+
+    expect(scans.map((scan) => [scan.kind, scan.table.name, findingsOf(scan)])).toEqual([
+      ['duplicate', 'tags', [3]],
+      ['table', 'orders', [0]],
+      ['duplicate', 'orders', [1]],
+      ['duplicate', 'orders', [2]]
     ]);
   });
 
@@ -257,6 +335,7 @@ describe('countRows, the session', () => {
 
     const run = countRows({
       settings: SETTINGS,
+      environment: 'production',
       questions: [nulls(0, tableOf('orders'), 'a')],
       limitSeconds: 60,
       open
@@ -306,7 +385,7 @@ describe('countRows, the scans', () => {
     ]);
 
     expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
-      'WITH asked (finding, namespace, name, column_name) AS (',
+      'WITH asked (finding, place, namespace, name, column_name) AS (',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q2 FROM public.orders',
       'SELECT count(*) AS table_rows FROM public.invoices'
     ]);
@@ -669,6 +748,216 @@ describe('countRows, the time', () => {
       [1, 'time_limit'],
       [2, 'time_limit']
     ]);
+  });
+});
+
+describe('countRows, the duplicates of a key', () => {
+  test('reads the rights, then how the target compares the keys, then one scan for each key', async () => {
+    const { seen } = await counted([
+      duplicates(0, tableOf('orders'), ['number']),
+      nulls(1, tableOf('orders'), 'shipped_at'),
+      duplicates(2, tableOf('orders'), ['code', 'region'])
+    ]);
+
+    expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
+      'WITH asked (finding, place, namespace, name, column_name) AS (',
+      'SET LOCAL search_path = pg_catalog, pg_temp;',
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q1 FROM public.orders',
+      'SET LOCAL search_path = pg_catalog, pg_temp;',
+      'SET LOCAL search_path = pg_catalog, pg_temp;'
+    ]);
+    // Each scan of a key pins the path first, then groups the key
+    expect(seen.reads.at(-2)?.sql).toContain('GROUP BY number::text COLLATE pg_catalog."default"');
+    expect(seen.reads.at(-1)?.sql).toContain(
+      'GROUP BY code::text COLLATE pg_catalog."default", region::text COLLATE pg_catalog."default"'
+    );
+  });
+
+  test('asks the rights of each key column, one row each', async () => {
+    const { seen } = await counted([duplicates(4, tableOf('orders'), ['code', 'region'])]);
+
+    expect(seen.reads[0]?.sql).toContain(
+      "(4, 0, E'public', E'orders', E'code'), (4, 1, E'public', E'orders', E'region')"
+    );
+  });
+
+  test('gives the values, the rows that share them and the table’s rows, with the query to copy', async () => {
+    const { counted: result } = await counted([duplicates(0, tableOf('orders'), ['number'])], {
+      duplicates: () => ({ rows: [{ table_rows: '48310', values: '3', count: '7' }] })
+    });
+
+    expect(result.rows.get(0)).toEqual({
+      counted: 'duplicate',
+      count: 7,
+      tableRows: 48_310,
+      values: 3,
+      nameInTarget: null,
+      query:
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+      notCounted: null
+    });
+  });
+
+  test('groups each key column as the target said: its input type and its collation', async () => {
+    const { seen } = await counted([duplicates(0, tableOf('codes'), ['code', 'n'])], {
+      same: () => ({
+        rows: [
+          sameRow(0, { input_type: 'public.citext', collation: 'public.ci' }),
+          sameRow(0, { input_type: null, collation: null })
+        ]
+      })
+    });
+
+    expect(seen.reads.at(-1)?.sql).toContain('GROUP BY code::public.citext COLLATE public.ci, n,');
+  });
+
+  test('says new_column or not_same, with its words, for a question not asked, and connects for none', async () => {
+    const problem = ['region is new in this change'];
+    const { counted: result, seen } = await counted([
+      duplicates(0, tableOf('orders'), [], { unasked: { reason: 'new_column', problem } }),
+      duplicates(1, tableOf('orders'), [], {
+        unasked: { reason: 'not_same', problem: ['the operator class of code could not be named'] }
+      })
+    ]);
+
+    expect(reasons(result)).toEqual([
+      [0, 'new_column'],
+      [1, 'not_same']
+    ]);
+    expect([...result.problems.values()].map((words) => plain(words))).toEqual([
+      'region is new in this change',
+      'the operator class of code could not be named'
+    ]);
+    expect(seen.opens).toEqual([]);
+  });
+
+  test('asks the rest when some questions are not asked', async () => {
+    const unasked = { reason: 'new_column' as const, problem: ['region is new in this change'] };
+    const { counted: result } = await counted([
+      duplicates(0, tableOf('orders'), [], { unasked }),
+      nulls(1, tableOf('orders'), 'a')
+    ]);
+
+    expect(reasons(result)).toEqual([
+      [0, 'new_column'],
+      [1, null]
+    ]);
+  });
+
+  test('says not_same and operator_class, with words naming the environment, as the target answered', async () => {
+    const custom = keyColumn('code', {
+      operatorClass: namedKeyPart('operator-class', 'ci_ops', { schema: 'public' })
+    });
+    const collated = keyColumn('name', {
+      collation: namedKeyPart('collation', 'ci', { extension: 'icu_ext' })
+    });
+    const { counted: result, seen } = await counted(
+      [
+        duplicates(0, tableOf('codes'), [custom]),
+        duplicates(1, tableOf('people'), [collated]),
+        duplicates(2, tableOf('tags'), ['slug'])
+      ],
+      {
+        same: () => ({
+          rows: [
+            sameRow(0, { same_equality: false }),
+            sameRow(1, { collation_found: false, collation: null }),
+            sameRow(2, { class_found: false, input_type: null, same_equality: false })
+          ]
+        })
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'operator_class'],
+      [1, 'not_same'],
+      [2, 'not_same']
+    ]);
+    expect([...result.problems.values()].map((words) => plain(words))).toEqual([
+      'code uses public.ci_ops, whose equality the count cannot follow',
+      'production has no ci of the extension icu_ext',
+      'production has no pg_catalog.text_ops'
+    ]);
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('gives each key the reason of a check that gave no rows, and counts the rest', async () => {
+    const { counted: result } = await counted(
+      [duplicates(0, tableOf('orders'), ['number']), nulls(1, tableOf('orders'), 'a')],
+      { same: () => ({ gaveWay: true }) }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'gave_way'],
+      [1, null]
+    ]);
+  });
+
+  test('says time_limit for every key, and checks none, when the rights used all the time', async () => {
+    const { counted: result, seen } = await counted(
+      [duplicates(0, tableOf('orders'), ['number'])],
+      { takes: { rights: 60_000 } }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'time_limit']]);
+    expect(seen.reads).toHaveLength(1);
+  });
+
+  test('says failed, in words, for a scan of a key whose row holds no count the record can hold', async () => {
+    const { counted: result } = await counted([duplicates(0, tableOf('orders'), ['number'])], {
+      duplicates: () => ({ rows: [{ table_rows: '10', values: null, count: '2' }] })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the server's answer was not a count the record can hold"
+    );
+  });
+
+  test.each([
+    ['an expression', { columns: [keyExpression('(100 / n)')] }, 'expression'],
+    ['a condition', { predicate: '(100 / n) > 1' }, 'condition'],
+    [
+      'both',
+      { columns: [keyExpression('(100 / n)')], predicate: 'n > 0' },
+      'expression or condition'
+    ]
+  ])(
+    'names the SQLSTATE, never the server’s message or a value, for a scan of a key with %s that fails on a row',
+    async (_, parts, evaluating) => {
+      const message = 'invalid input syntax for type integer: "secret-value"';
+      const { counted: result } = await counted(
+        [duplicates(0, tableOf('orders'), ['n'], { ...parts })],
+        { duplicates: () => ({ problem: { what: [message], code: '22012' }, code: '22012' }) }
+      );
+
+      const said = plain(result.problems.get(0) ?? []);
+
+      expect(reasons(result)).toEqual([[0, 'failed']]);
+      expect(said).toBe(
+        `the key's ${evaluating} fails on a row (22012, division by zero): the migration fails on it too`
+      );
+      expect(said).not.toContain('secret-value');
+    }
+  );
+
+  test('says what a plain key’s failed scan says, as before, whatever the code', async () => {
+    const { counted: result } = await counted([duplicates(0, tableOf('orders'), ['number'])], {
+      duplicates: () => ({
+        problem: { what: ['the server’s words'], code: '22012' },
+        code: '22012'
+      })
+    });
+
+    expect(plain(result.problems.get(0) ?? [])).toBe('the server’s words');
+  });
+
+  test('says failed for a key the target’s answer says nothing of', async () => {
+    const { counted: result } = await counted([duplicates(0, tableOf('orders'), ['number'])], {
+      same: () => ({ rows: [] })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
   });
 });
 

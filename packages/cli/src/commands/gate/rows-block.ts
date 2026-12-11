@@ -24,8 +24,8 @@ const NOT_COUNTED = 'not counted: ';
 // the machine it runs on
 const NUMBER_FORMAT = new Intl.NumberFormat('en-US');
 
-// What a line names of the finding: the table, and the column when the finding is about one, each
-// as the findings' tree shows it
+// What a line names of the finding: the table, and the column, index or constraint when the
+// finding is about one, each as the findings' tree shows it
 interface Place {
   table: string;
   column: string | null;
@@ -33,7 +33,7 @@ interface Place {
 
 // What the words of a reason may name: the environment the gate counted in, what the gate's role
 // would have to read for the count (by the name the target has), and the sentence of the server
-// when the count failed
+// when the count failed, or of the gate when it names what a key lacks (as of 2026-12-11)
 interface ReasonFacts {
   environment: string;
   read: string;
@@ -44,7 +44,8 @@ interface ReasonFacts {
 // code added without words is a type error; a spec holds each one
 const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
   drift: ({ environment }) => say`${asName(environment)} differs from the deployed commit`,
-  no_read_right: ({ read }) => say`the gate's role may not read ${asName(read)}`,
+  no_read_right: ({ read, problem }) =>
+    problem ?? say`the gate's role may not read ${asName(read)}`,
   row_security: () => say`row security shows the role only some rows`,
   time_limit: () => say`the time for counting ran out`,
   gave_way: () => say`another session needed the table`,
@@ -52,6 +53,13 @@ const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
   replica_conflict: () => say`the replica cancelled the read to apply changes`,
   no_watch: () =>
     say`no second connection could be opened to watch the counts, so nothing was counted`,
+  new_column: ({ problem }) => problem ?? say`a column of the key is new in this change`,
+  renamed: ({ problem }) =>
+    problem ?? say`the key's expression or condition reads a column this change renames`,
+  not_same: ({ environment, problem }) =>
+    problem ?? say`what the key uses is not the same in ${asName(environment)}`,
+  operator_class: ({ problem }) =>
+    problem ?? say`the key uses an operator class whose equality the count cannot follow`,
   failed: ({ problem }) => problem ?? say`the count could not be made`
 };
 
@@ -85,6 +93,27 @@ function nameOf({ table, column }: Place): string {
   return column === null ? table : `${table}.${column}`;
 }
 
+// The mark and the words of a count of duplicates: the values held by more than one row and the
+// rows that hold them (`1 value is held by 2 rows`), or none of the table's rows (a count of
+// duplicates always has its values; one without is a bug)
+function duplicateWords(
+  values: number | null,
+  count: number,
+  tableRows: number
+): { mark: MarkName; words: Words } {
+  if (values === null) {
+    throw new Error('A count of duplicates has no values: its rows hold a count but no values');
+  }
+  if (count === 0) {
+    return { mark: 'ok', words: say`no value is held by two rows (${rowsText(tableRows)})` };
+  }
+  const held = `${numberText(values)} ${wordFor(values, 'value')} ${values === 1 ? 'is' : 'are'}`;
+  return {
+    mark: 'fail',
+    words: say`${held} held by ${rowsText(count)}: the migration fails unless it changes them first`
+  };
+}
+
 // The mark of a line and the words that follow the name: what was found when a count was made, with
 // the facts of the numbers narrowed (a record with neither a number nor a reason is a bug)
 function foundWords(rows: FindingRows, place: Place): { mark: MarkName; words: Words } {
@@ -107,7 +136,10 @@ function foundWords(rows: FindingRows, place: Place): { mark: MarkName; words: W
     };
   }
 
-  // 3. The rows that hold NULL, of all the table holds
+  // 3. The rows that share a value of a key, and the values they share
+  if (rows.counted === 'duplicate') return duplicateWords(rows.values, count, tableRows);
+
+  // 4. The rows that hold NULL, of all the table holds
   if (count === 0) return { mark: 'ok', words: say`no row holds NULL (${rowsText(tableRows)})` };
   const holds = count === 1 ? 'holds' : 'hold';
   const them = count === 1 ? 'that row' : 'them';
@@ -125,9 +157,9 @@ function lineWords(
   facts: Omit<ReasonFacts, 'read'>
 ): { mark: MarkName; text: readonly Span[] } {
   // 1. A reason: what the role would have to read is the target's name for what was counted,
-  // else the column's name, or the table's for a count of every row
+  // else the column's name, or the table's for a count of every row and of a key's duplicates
   if (rows.notCounted !== null) {
-    const read = rows.nameInTarget ?? (rows.counted === 'all' ? place.table : nameOf(place));
+    const read = rows.nameInTarget ?? (rows.counted === 'null' ? nameOf(place) : place.table);
     const reason = REASON_WORDS[rows.notCounted]({ ...facts, read });
     return {
       mark: 'skip',
@@ -148,26 +180,29 @@ function lineWords(
  * the run counted, those whose `rows` is not `null`, in the findings' order.
  *
  * A line is its mark, the finding's name as the findings' tree names it (`orders.shipped_at`, the
- * table and the column, in bold), the name the target has for it with the environment, in
- * parentheses, only when the change renames it (`FindingRows.nameInTarget`: `(public.orders.shipped
- * in production)`), and then, in one column for all the lines, what was found. All numbers have
- * their thousands set apart with commas, whatever the machine's language.
+ * table and the column, in bold; for a count of duplicates the index's or the constraint's name
+ * alone, `orders_number_key`, as of 2026-12-11), the name the target has for it with the
+ * environment, in parentheses, only when the change renames it (`FindingRows.nameInTarget`:
+ * `(public.orders.shipped in production)`, the table's for a key), and then, in one column for all
+ * the lines, what was found. All numbers have their thousands set apart with commas, whatever the
+ * machine's language.
  *
- * | Mark | The line says                                                                    |
- * | ---- | -------------------------------------------------------------------------------- |
- * | `✗`  | rows were found: `12 of 48,310 rows hold NULL`, or the rows of a table to fill   |
- * | `✓`  | none was found: `no row holds NULL (48,310 rows)`, or a table with no rows       |
- * | `–`  | nothing was counted: `not counted:` and the reason, dim (`NotCountedReason`)     |
+ * | Mark | The line says                                                                                                            |
+ * | ---- | ------------------------------------------------------------------------------------------------------------------------ |
+ * | `✗`  | rows were found: `12 of 48,310 rows hold NULL`, the rows of a table to fill, or `3 values are held by 7 rows`            |
+ * | `✓`  | none was found: `no row holds NULL (48,310 rows)`, a table with no rows, or `no value is held by two rows (48,310 rows)` |
+ * | `–`  | nothing was counted: `not counted:` and the reason, dim (`NotCountedReason`)                                             |
  *
  * It never shows a row's contents, and a count never changes the verdict.
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
- * @param problems - The sentence of each count that failed (`failed`), by the finding's place
- * among the findings, as the server said it; a `failed` count with no sentence says that the count
- * could not be made.
+ * @param problems - The sentence of each count that failed (`failed`), as the server said it, or
+ * that names what a key lacks (`new_column`, `renamed`, `not_same`, `operator_class`), or the right
+ * a scan lacked (`no_read_right`), by the finding's place among the findings; such a count with no
+ * sentence says it in general words.
  * @returns The lines, none when no finding has `rows`.
- * @throws {Error} When a finding's `rows` hold neither a count nor a reason: a bug in what made
- * them.
+ * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
+ * duplicates has no values: a bug in what made them.
  */
 export function rowsLines(record: GateRecord, problems: ReadonlyMap<number, Words>): Line[] {
   // 1. Each finding counted, with its label (the mark, the name, and the target's name for it when
@@ -182,7 +217,8 @@ export function rowsLines(record: GateRecord, problems: ReadonlyMap<number, Word
       rows.nameInTarget === null
         ? []
         : say` (${asName(rows.nameInTarget)} in ${asName(environment)})`;
-    const label = [' '.repeat(ROW_INDENT), mark(said.mark), ' ', asName(nameOf(where)), ...target];
+    const name = rows.counted === 'duplicate' ? (where.column ?? where.table) : nameOf(where);
+    const label = [' '.repeat(ROW_INDENT), mark(said.mark), ' ', asName(name), ...target];
     return [{ label, width: widthOf(label), text: said.text }];
   });
   if (entries.length === 0) return [];

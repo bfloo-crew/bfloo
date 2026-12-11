@@ -833,11 +833,11 @@ its page. The fields of a `rows` that is not `null`:
 
 | Field            | Type           | Holds                                                                                                                                                                                                                                                   |
 | ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `counted`        | string         | What the count is of, `"null"` or `"all"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                                              |
+| `counted`        | string         | What the count is of, `"null"`, `"all"` or `"duplicate"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                               |
 | `count`          | number or null | The rows counted, exactly, never a sample or a cap; `null` when `not_counted` is set                                                                                                                                                                    |
 | `table_rows`     | number or null | The rows the table held, from the same read as `count`; `null` when `not_counted` is set                                                                                                                                                                |
-| `values`         | number or null | Always `null` in this version: it is for kinds of count that group rows, and there are none yet                                                                                                                                                         |
-| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table, when the change renames or moves it; `null` when the name is the same on both sides                                            |
+| `values`         | number or null | For a count of `"duplicate"`, the values held by more than one row, `count` being the rows that hold them; `null` for any other count, and when `not_counted` is set                                                                                    |
+| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table or a key's table, when the change renames or moves it; `null` when the name is the same on both sides                           |
 | `query`          | string or null | A read-only statement that lists the rows counted, to run on the target with your own access, such as `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`; `null` unless `count` is above `0`. The Bfloo CLI never runs it |
 | `not_counted`    | string or null | Why there is no number, one of [the values below](#the-values-of-not_counted); `null` when there is one                                                                                                                                                 |
 
@@ -847,27 +847,32 @@ row.
 
 #### The values of `counted`
 
-| Value    | The count is of                                              | Used for                                                                                                                    |
-| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `"null"` | the rows of the finding's table that hold NULL in its column | [`not-null-added`](findings.md#not-null-added) on a column kept, and [`not-null-validated`](findings.md#not-null-validated) |
-| `"all"`  | every row of the finding's table                             | `not-null-added` on a column the change adds: nothing fills it in the rows the table holds, so each would hold NULL         |
+| Value         | The count is of                                                                         | Used for                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"null"`      | the rows of the finding's table that hold NULL in its column                            | [`not-null-added`](findings.md#not-null-added) on a column kept, and [`not-null-validated`](findings.md#not-null-validated)                                                                                                  |
+| `"all"`       | every row of the finding's table                                                        | `not-null-added` on a column the change adds: nothing fills it in the rows the table holds, so each would hold NULL                                                                                                          |
+| `"duplicate"` | the rows of the finding's table that share a value of a new unique key with another row | [`unique-index-added`](findings.md#unique-index-added), and [`constraint-added`](findings.md#constraint-added) for a unique key or a primary key, over columns or expressions, with or without a condition (a partial index) |
 
 #### The values of `not_counted`
 
 Each is a fact about the run, never a failure of it: the gate goes on, and `outcome` and the exit
 code are as they would be without the count.
 
-| Value              | There is no number because                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `drift`            | the target differs from what the deployed commit makes, so nothing was counted           |
-| `no_read_right`    | the gate's role may not read the table or the column                                     |
-| `row_security`     | row security shows the role only some of the table's rows, so no smaller number is given |
-| `time_limit`       | the time all the counts of the run may take (`--rows-time-limit`) was spent              |
-| `gave_way`         | another session needed the table, so the count stopped                                   |
-| `locked`           | another session held a lock on the table, and the count does not wait for one            |
-| `replica_conflict` | the replica cancelled the read to apply changes                                          |
-| `no_watch`         | no second connection could be opened to watch the counts, so none was made               |
-| `failed`           | another reason, such as a table the target lacks; its words are in the report only       |
+| Value              | There is no number because                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drift`            | the target differs from what the deployed commit makes, so nothing was counted                                                                       |
+| `no_read_right`    | the gate's role may not read the table or a column the count reads                                                                                   |
+| `row_security`     | row security shows the role only some of the table's rows, so no smaller number is given                                                             |
+| `time_limit`       | the time all the counts of the run may take (`--rows-time-limit`) was spent                                                                          |
+| `gave_way`         | another session needed the table, so the count stopped                                                                                               |
+| `locked`           | another session held a lock on the table, and the count does not wait for one                                                                        |
+| `replica_conflict` | the replica cancelled the read to apply changes                                                                                                      |
+| `no_watch`         | no second connection could be opened to watch the counts, so none was made                                                                           |
+| `new_column`       | a column the unique key, its expression or its condition reads is new in this change, so the target has no value of it                               |
+| `renamed`          | a column the key's expression or condition reads is renamed in this change, so the print names it as the target does not                             |
+| `not_same`         | a key column is rewritten, or a class, collation, function, operator or type the key uses is unnamed, missing or other on the target                 |
+| `operator_class`   | the key's operator class has an equality of its own, which the count cannot follow                                                                   |
+| `failed`           | another reason, such as a table the target lacks, or a key's expression or condition that raises an error on a row; its words are in the report only |
 
 A script should take a value it does not know as "not counted, for another reason": a later version
 may add values to both lists.

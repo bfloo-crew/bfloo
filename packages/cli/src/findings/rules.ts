@@ -12,7 +12,7 @@ import type {
   PartitionDetached,
   TableName
 } from '../diff/types.ts';
-import { constraintFindingsOf } from './constraint-rules.ts';
+import { constraintFindingsOf, type NullsEqual } from './constraint-rules.ts';
 import { dropKeyOf, droppedIn, isDroppedWith, owningDrop } from './dropped-with.ts';
 import { indexFindingsOf } from './index-rules.ts';
 import { newUnfilledColumns } from './new-columns.ts';
@@ -212,11 +212,13 @@ function columnKey(table: TableName, column: string): string {
 }
 
 // The findings of one change; `added` holds the columns that replace a removed one of their name,
-// and `unfilled` the columns added with nothing to fill them
+// `unfilled` the columns added with nothing to fill them, and `nullsEqual` the keys that count
+// NULLs as equal
 function findingsOfChange(
   change: Change,
   added: Map<string, ColumnAdded>,
-  unfilled: Set<string>
+  unfilled: Set<string>,
+  nullsEqual: NullsEqual
 ): Finding[] {
   switch (change.type) {
     case 'table-removed':
@@ -299,7 +301,7 @@ function findingsOfChange(
     case 'constraint-renamed':
     case 'constraint-made-again':
     case 'constraint-changed':
-      return constraintFindingsOf(change, unfilled);
+      return constraintFindingsOf(change, unfilled, nullsEqual);
     case 'index-added':
     case 'index-removed':
     case 'index-renamed':
@@ -483,10 +485,17 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * constraint or index. An index that goes INVALID and also changes otherwise gets `index-replaced`
  * and then `index-invalid`.
  *
+ * A unique key added over only columns the change adds with nothing to fill them is a note
+ * (`constraint-added-on-new-columns`), unless it counts NULLs as equal (`NULLS NOT DISTINCT`),
+ * which `nullsEqual` tells from the later snapshot's index behind the key (as of 2026-12-11).
+ *
  * @param changes - The diff's changes, from `diffSnapshots`.
+ * @param nullsEqual - Whether a key of the later snapshot counts NULLs as equal, by its table's
+ * later name and its own (`NullsEqual`); left out, no key does, as for changes made by hand with
+ * no snapshot behind them.
  * @returns The findings, in the changes' order, a changed column's in the fields' order.
  */
-export function findingsOf(changes: Change[]): Finding[] {
+export function findingsOf(changes: Change[], nullsEqual: NullsEqual = () => false): Finding[] {
   // 1. The columns added, by key, to pair with a removed column of the same name and table
   const added = new Map<string, ColumnAdded>();
   const removed = new Set<string>();
@@ -520,7 +529,7 @@ export function findingsOf(changes: Change[]): Finding[] {
     if (removed.has(key) || isDroppedWith(change, dropped)) return [];
     const drop = dropKeyOf(change, dropped);
     const taken = drop === undefined ? undefined : withDrop.get(drop);
-    return findingsOfChange(change, added, unfilled).map((found) =>
+    return findingsOfChange(change, added, unfilled, nullsEqual).map((found) =>
       taken === undefined ? found : { ...found, changes: taken }
     );
   });

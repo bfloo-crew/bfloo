@@ -38,7 +38,8 @@ const TREES: StoredTrees = {
       operatorClasses: [10_010],
       collations: [0],
       keyOptions: [0],
-      classOptions: [[]]
+      classOptions: [[]],
+      printed: { keys: [null], predicate: null, references: [] }
     }
   ]
 };

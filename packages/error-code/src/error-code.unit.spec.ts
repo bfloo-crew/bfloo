@@ -1,9 +1,9 @@
-// An error's code and a file's reason: `errorCode` reading the code from anything thrown, and
-// `reason` saying the system's codes for a file in words
+// An error's code and a file's reason: `errorCode` reading the code from anything thrown, `reason`
+// saying the system's codes for a file in words, and `conditionOf` the condition of a SQLSTATE
 
 import { describe, expect, test } from 'bun:test';
 
-import { errorCode, reason } from './error-code.ts';
+import { conditionOf, errorCode, reason } from './error-code.ts';
 
 describe('errorCode', () => {
   test('reads the code of an error that carries one', () => {
@@ -46,5 +46,20 @@ describe('reason', () => {
 
   test('gives the code itself when it has no words here', () => {
     expect(reason('EMFILE')).toBe('EMFILE');
+  });
+});
+
+describe('conditionOf', () => {
+  test.each([
+    ['22P02', 'invalid text representation'],
+    ['22012', 'division by zero'],
+    ['22003', 'numeric value out of range'],
+    ['P0001', 'raise exception']
+  ])('says %s in words', (code, words) => {
+    expect(conditionOf(code)).toBe(words);
+  });
+
+  test('has no words for a code it does not know', () => {
+    expect(conditionOf('XX000')).toBeUndefined();
   });
 });

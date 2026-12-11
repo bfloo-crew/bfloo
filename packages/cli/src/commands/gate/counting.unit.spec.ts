@@ -10,11 +10,12 @@ import { plain } from '@bfloo/words';
 
 import type { Change } from '../../diff/types.ts';
 import { findingsOf } from '../../findings/rules.ts';
-import { at, column } from '../../review/review.fixtures.ts';
+import { at, column, indexOf } from '../../review/review.fixtures.ts';
 import { columnOf, snapshotOf, tableOf } from '../../review/sql.fixtures.ts';
 import type { FindingRows } from '../../review/types.ts';
 import type { countRows } from '../../rows/count.ts';
 import { notCountedRows } from '../../rows/finding-rows.ts';
+import { NO_TREES, treesOfIndexes } from '../../snapshot/stored.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { countFindings, type CountingInput } from './counting.ts';
 
@@ -77,6 +78,7 @@ function inputFor(changes: Change[], parts: Partial<CountingInput> = {}): Counti
     findings: findingsOf(changes),
     changes,
     deployed: DEPLOYED,
+    head: DEPLOYED,
     drifted: false,
     noRows: false,
     limitSeconds: 60,
@@ -147,6 +149,7 @@ describe('countFindings', () => {
     expect(given).toEqual([
       {
         settings: SETTINGS,
+        environment: 'production',
         limitSeconds: 90,
         questions: [
           {
@@ -246,6 +249,57 @@ describe('countFindings', () => {
     expect([...counted.problems].map(([finding, words]) => [finding, plain(words)])).toEqual([
       [3, 'permission denied for table orders']
     ]);
+  });
+
+  test('asks the duplicates of a unique index the head holds, read from the head’s snapshot', async () => {
+    const index = indexOf('orders_shipped_at_key', 'CREATE UNIQUE INDEX …', {
+      unique: true,
+      columns: [1]
+    });
+    const head = snapshotOf([
+      tableOf(1, 'orders', [columnOf('shipped_at')], {
+        indexes: [index],
+        trees: { ...NO_TREES, indexes: treesOfIndexes([index]) }
+      })
+    ]);
+    const changes: Change[] = [{ type: 'index-added', table: at('orders'), index }];
+    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+
+    await countFindings(inputFor(changes, { count, head }));
+
+    expect(given[0]?.questions).toMatchObject([
+      { finding: 0, counted: 'duplicate', key: 'orders_shipped_at_key' }
+    ]);
+  });
+
+  test('shows no line when every question is a key that cannot be counted, which connects to nothing', async () => {
+    // A unique index over a column kept and one the change adds: the question is known not to be
+    // countable (an index over new columns only is a note, which asks nothing)
+    const index = indexOf('orders_slug_key', 'CREATE UNIQUE INDEX …', {
+      unique: true,
+      columns: [1, 2]
+    });
+    const head = snapshotOf([
+      tableOf(1, 'orders', [columnOf('shipped_at'), columnOf('slug', 'text')], {
+        indexes: [index],
+        trees: { ...NO_TREES, indexes: treesOfIndexes([index]) }
+      })
+    ]);
+    const changes: Change[] = [
+      { type: 'column-added', table: at('orders'), column: column('slug', 'text') },
+      { type: 'index-added', table: at('orders'), index }
+    ];
+    const { count, given } = counting({ rows: new Map(), problems: new Map() });
+    const progress = recordedProgress();
+
+    await countFindings(
+      inputFor(changes, { count, head, shown: progress.start({ checklist: true }) })
+    );
+
+    expect(given[0]?.questions).toMatchObject([
+      { counted: 'duplicate', unasked: { reason: 'new_column' } }
+    ]);
+    expect(progress.events).toEqual(['start checklist']);
   });
 
   test('counts without a checklist, as a run with --json has none', async () => {

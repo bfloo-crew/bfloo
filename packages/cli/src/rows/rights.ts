@@ -1,11 +1,13 @@
 // What the role the gate connects as may read of the tables the questions name, asked once before
-// any count, in one query on the catalog: a table or column the target lacks, a right the role
-// lacks, row security that would show the role only some rows, and the size of each table for the
-// order the counts run in. The SQL is built apart from the run (as of 2026-12-10)
+// any count, in one query on the catalog, a row for each column a question reads (as of
+// 2026-12-11): a table or column the target lacks, a right the role lacks, row security that would
+// show the role only some rows, and the size of each table for the order the counts run in. The
+// SQL is built apart from the run (as of 2026-12-10)
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
 import { asName, say, type Words } from '@bfloo/words';
 
+import { escapedLiteral } from '../lib/sql-names.ts';
 import type { Unanswered } from './not-counted.ts';
 import type { RowQuestion } from './types.ts';
 
@@ -47,11 +49,23 @@ export type Right =
       problem: Words;
     };
 
-// A name as a string literal the server reads the same whatever its `standard_conforming_strings`:
-// an escape string (`E'…'`), each backslash and each single quote inside doubled. A plain literal
-// would read a backslash in a name as an escape where that setting is off (as of 2026-12-10)
-function escapedLiteral(text: string): string {
-  return `E'${text.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
+/**
+ * The columns a question reads, each one row of the rights query, in order: its column for a count
+ * of NULLs, none (`null`) for a count of every row, and for a count of duplicates (as of
+ * 2026-12-11) the key's own columns, then every other column its expressions and its condition
+ * read, each once; `[null]` for a key that reads none (an expression of constants), as the scan's
+ * `count(*)` asks for any one.
+ *
+ * @param question - What is asked.
+ * @returns The columns by the names the target has; `[null]` for a question that names none.
+ */
+export function columnsRead(question: RowQuestion): (string | null)[] {
+  if (question.counted !== 'duplicate') return [question.column];
+  const own = question.columns.flatMap(({ source }) =>
+    source.kind === 'column' ? [source.column] : []
+  );
+  const columns = [...new Set([...own, ...question.reads])];
+  return columns.length === 0 ? [null] : columns;
 }
 
 /**
@@ -62,7 +76,10 @@ function escapedLiteral(text: string): string {
  * role may not use or a column that is not there, where this answers each question apart. Each
  * name is written as an escape string literal, and no other value is in the query.
  *
- * One row for each question, ordered by its finding, with these columns:
+ * One row for each column a question reads (`columnsRead`: one for a count of NULLs or of every
+ * row, one per column the key, its expressions and its condition read for a count of duplicates,
+ * as of 2026-12-11), ordered by the question's
+ * finding and then the column's place, with these columns:
  *
  * | Column           | Holds                                                                      |
  * | ---------------- | -------------------------------------------------------------------------- |
@@ -75,28 +92,32 @@ function escapedLiteral(text: string): string {
  * | `tuples`         | `pg_class.reltuples`, the estimate of rows; `-1` where there is none        |
  *
  * The right to read is the right the count's own statement needs: `SELECT` on the table or on the
- * column for a count of NULLs, and `SELECT` on the table or on any one column for a count of every
- * row (`count(*)` names no column, and PostgreSQL asks for any), so a role granted one column may
+ * column for a count of NULLs, on each column the key, its expressions and its condition read for a
+ * count of duplicates, and `SELECT` on the table or on any one column for a count of every row
+ * (`count(*)` names no column, and PostgreSQL asks for any), so a role granted one column may
  * count over it.
  *
- * @param questions - What is asked, at least one.
+ * @param questions - What is asked, at least one, none of them `unasked`.
  * @returns The statement, without a closing `;`.
  * @throws {Error} When there is no question: a bug of the caller, which has nothing to ask.
  */
 export function rightsSql(questions: readonly RowQuestion[]): string {
-  // 1. The questions as a list of values: the finding, then the schema, the table and the column
-  // (none for a question of every row) as literals
+  // 1. The columns the questions read as a list of values: the finding, the column's place, then
+  // the schema, the table and the column (none for a question of every row) as literals
   if (questions.length === 0) {
     throw new Error('rightsSql needs at least one question to ask the catalog about.');
   }
-  const asked = questions.map(({ finding, table, column }) => {
-    const named = column === null ? 'NULL::text' : escapedLiteral(column);
-    return `(${finding}, ${escapedLiteral(table.namespace)}, ${escapedLiteral(table.name)}, ${named})`;
-  });
+  const asked = questions.flatMap((question) =>
+    columnsRead(question).map((column, place) => {
+      const { finding, table } = question;
+      const named = column === null ? 'NULL::text' : escapedLiteral(column);
+      return `(${finding}, ${place}, ${escapedLiteral(table.namespace)}, ${escapedLiteral(table.name)}, ${named})`;
+    })
+  );
 
-  // 2. Each question's table, column, rights and size, found by name, so a name the target lacks
+  // 2. Each column's table, column, rights and size, found by name, so a name the target lacks
   // gives a row with nothing found rather than an error
-  return `WITH asked (finding, namespace, name, column_name) AS (
+  return `WITH asked (finding, place, namespace, name, column_name) AS (
   VALUES ${asked.join(', ')}
 )
 SELECT
@@ -115,7 +136,7 @@ LEFT JOIN pg_namespace n ON n.nspname = asked.namespace
 LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = asked.name AND c.relkind IN ('r', 'p')
 LEFT JOIN pg_attribute a
   ON a.attrelid = c.oid AND a.attname = asked.column_name AND a.attnum > 0 AND NOT a.attisdropped
-ORDER BY asked.finding`;
+ORDER BY asked.finding, asked.place`;
 }
 
 // What one row of the rights query says, once it is read as the types it should have
@@ -183,64 +204,73 @@ function tableOf({ table }: RowQuestion): string {
   return `${table.namespace}.${table.name}`;
 }
 
-// What one question's answer comes to: the target lacks the table or the column, the role may not
-// read it, row security would show it only some rows, or it may be counted
-function rightOf(question: RowQuestion, answered: Answered | undefined): Right {
-  // 1. No answer, or one that is not as the query gives
-  if (answered === undefined) {
+// What one question's answer comes to, from the rows of the columns it reads, in order: the target
+// lacks the table or a column, the role may not read one, row security would show it only some
+// rows, or it may be counted
+function rightOf(question: RowQuestion, answered: readonly Answered[] | undefined): Right {
+  // 1. No answer, or not one row for each column the question reads
+  const columns = columnsRead(question);
+  const [first] = answered ?? [];
+  if (answered?.length !== columns.length || first === undefined) {
     return {
       found: 'failed',
       problem: [`the server's answer to what the role may read was not understood`]
     };
   }
 
-  // 2. What the target lacks, said by the names the question has
-  if (!answered.tableFound) {
+  // 2. What the target lacks, said by the names the question has: the table, then the first
+  // column it lacks
+  if (answered.some(({ tableFound }) => !tableFound)) {
     return { found: 'failed', problem: say`${asName(tableOf(question))} is not in the database` };
   }
-  if (!answered.columnFound && question.column !== null) {
+  const missing = columns.find((column, at) => column !== null && !answered[at]?.columnFound);
+  if (missing !== undefined && missing !== null) {
     return {
       found: 'failed',
-      problem: say`${asName(tableOf(question))} has no column ${asName(question.column)}`
+      problem: say`${asName(tableOf(question))} has no column ${asName(missing)}`
     };
   }
 
-  // 3. A right the role lacks, which comes before row security: with no right, no row is read at
-  // all
-  if (!answered.canUseSchema || !answered.canRead) {
+  // 3. A right the role lacks on any column, which comes before row security: with no right, no
+  // row is read at all
+  if (answered.some(({ canUseSchema, canRead }) => !canUseSchema || !canRead)) {
     return { found: 'withheld', notCounted: 'no_read_right' };
   }
 
   // 4. Row security that shows the role only some rows: a count would be smaller than the table,
   // and no number is better than that one
-  if (answered.rowSecurity) {
+  if (first.rowSecurity) {
     return { found: 'withheld', notCounted: 'row_security' };
   }
-  return { found: 'readable', tuples: answered.tuples };
+  return { found: 'readable', tuples: first.tuples };
 }
 
 /**
  * Reads what the catalog answered (`rightsSql`) as what each question may be given.
  *
  * **Order of the checks,** the first that holds being the answer: the table is not there (`failed`,
- * in words), the column is not there (`failed`), the role may not use the schema or read what the
- * question counts (`withheld`, `no_read_right`), row security applies to the role (`withheld`,
- * `row_security`), and else the count may be made (`readable`). A question with no row among the
- * rows, or whose row is not what the query gives, is `failed` too.
+ * in words), a column is not there (`failed`, naming the first), the role may not use the schema
+ * or read every column the question reads (`withheld`, `no_read_right`), row security applies to
+ * the role (`withheld`, `row_security`), and else the count may be made (`readable`). A question
+ * without one row for each column it reads (`columnsRead`), or with a row that is not what the
+ * query gives, is `failed` too.
  *
  * @param questions - What was asked.
- * @param rows - The rows the query gave, as `pg` parses them.
+ * @param rows - The rows the query gave, as `pg` parses them, in the query's order.
  * @returns What each question may be given, by its finding.
  */
 export function rightsOf(
   questions: readonly RowQuestion[],
   rows: readonly Record<string, unknown>[]
 ): Map<number, Right> {
-  // 1. Each row read as its types, by its finding
-  const answers = new Map<number, Answered>();
+  // 1. Each row read as its types, by its finding, in the order of the question's columns; a row
+  // that is not as the query gives is dropped, which leaves its question short of one
+  const answers = new Map<number, Answered[]>();
   for (const row of rows) {
     const read = answeredOf(row);
-    if (read !== undefined) answers.set(read.finding, read.answered);
+    if (read !== undefined) {
+      answers.set(read.finding, [...(answers.get(read.finding) ?? []), read.answered]);
+    }
   }
 
   // 2. What each question comes to

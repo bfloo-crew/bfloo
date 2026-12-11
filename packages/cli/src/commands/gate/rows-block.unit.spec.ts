@@ -1,25 +1,32 @@
 // `rowsLines`: the block of a gate's text that tells what it counted of the target's rows, read as
 // a person sees it: its heading, a line for each finding counted with each mark, the words of each
-// count and of each reason one is not made, the names the target has, the numbers with their
+// count (NULLs, every row, a key's duplicates named by the key alone) and of each reason one is
+// not made, the names the target has, the numbers with their
 // thousands set apart, the environment's name, the texts in one column whatever the names' lengths,
 // and no block when nothing was counted
 
 import { describe, expect, test } from 'bun:test';
 
-import { asName, say, type Words } from '@bfloo/words';
+import { asName, plain, say, type Words } from '@bfloo/words';
 
 import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
-import { at, found, gateRecordWith } from '../../review/review.fixtures.ts';
+import {
+  at,
+  found,
+  foundConstraint,
+  foundIndex,
+  gateRecordWith
+} from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { rowsLines } from './rows-block.ts';
 
-// Every reason a count is not made, with the words that follow `not counted: ` for a finding of
-// `orders.shipped_at` that the target calls `shipped` (so the column the role may not read is its
-// full name there), and a finding the server's own sentence is given for
+// Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
+// finding of `orders.shipped_at` that the target calls `shipped` (so the column the role may not
+// read is its full name there), and a finding the server's own sentence is given for; the reasons
+// of a count of duplicates are `DUPLICATE_REASONS`
 const REASONS: [NotCountedReason, string][] = [
   ['drift', 'production differs from the deployed commit'],
-  ['no_read_right', "the gate's role may not read public.orders.shipped"],
   ['row_security', 'row security shows the role only some rows'],
   ['time_limit', 'the time for counting ran out'],
   ['gave_way', 'another session needed the table'],
@@ -27,6 +34,31 @@ const REASONS: [NotCountedReason, string][] = [
   ['replica_conflict', 'the replica cancelled the read to apply changes'],
   ['no_watch', 'no second connection could be opened to watch the counts, so nothing was counted'],
   ['failed', 'relation "public.orders" does not exist']
+];
+
+// The reasons only a count of duplicates gives, with the words the count gives for each and the
+// words said when it gives none
+const DUPLICATE_REASONS: [NotCountedReason, Words, string][] = [
+  [
+    'new_column',
+    say`${asName('slug')} is new in this change`,
+    'a column of the key is new in this change'
+  ],
+  [
+    'renamed',
+    say`${asName('region')} is renamed in this change, and the key's expression reads it by its new name`,
+    "the key's expression or condition reads a column this change renames"
+  ],
+  [
+    'not_same',
+    say`production has no ${asName('public.ci')}`,
+    'what the key uses is not the same in production'
+  ],
+  [
+    'operator_class',
+    say`${asName('code')} uses ${asName('public.ci_ops')}, whose equality the count cannot follow`,
+    'the key uses an operator class whose equality the count cannot follow'
+  ]
 ];
 
 // A count of the rows that hold NULL, which found 12 of 48,310 unless the parts say otherwise
@@ -56,6 +88,17 @@ function not(notCounted: NotCountedReason, parts: Partial<FindingRows> = {}): Fi
 // A finding of a NOT NULL added to a column, which the gate counts
 function nullAdded(table: string, column: string, namespace = 'public'): Finding {
   return found('not-null-added', 'danger', column, { expression: null }, at(table, namespace));
+}
+
+// A count of the duplicates of a key: 3 values held by 7 of 48,310 rows unless the parts say
+// otherwise
+function shared(parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'duplicate', count: 7, values: 3, ...parts });
+}
+
+// A finding of a unique index added to a table, which the gate counts the duplicates of
+function uniqueAdded(index: string, table: string): Finding {
+  return foundIndex('unique-index-added', 'warning', { definition: '…' }, index, at(table));
 }
 
 // A finding the gate does not count, which has no `rows`
@@ -120,6 +163,113 @@ describe('rowsLines', () => {
       'Rows in production',
       `  – orders.shipped_at (public.orders.shipped in production)   not counted: ${words}`
     ]);
+  });
+
+  test('names the column the role may not read for a no_read_right with no words of its own', () => {
+    const lines = blockOf([
+      {
+        finding: nullAdded('orders', 'shipped_at'),
+        rows: not('no_read_right', { nameInTarget: 'public.orders.shipped' })
+      }
+    ]);
+
+    expect(lines[1]).toContain("not counted: the gate's role may not read public.orders.shipped");
+  });
+
+  test('says the right a scan lacked in its own words for a no_read_right that has them', () => {
+    const problems = new Map([
+      [0, say`the gate's role may not run a function the key uses or read a column it reads`]
+    ]);
+
+    const lines = blockOf(
+      [{ finding: nullAdded('orders', 'shipped_at'), rows: not('no_read_right') }],
+      { problems }
+    );
+
+    expect(lines[1]).toContain(
+      "not counted: the gate's role may not run a function the key uses or read a column it reads"
+    );
+  });
+
+  test('names a key by its index or constraint alone, and tells the values its rows share', () => {
+    const lines = blockOf(
+      [
+        {
+          finding: uniqueAdded('customers_email_key', 'customers'),
+          rows: shared({ values: 1, count: 2 })
+        },
+        {
+          finding: uniqueAdded('orders_number_key', 'orders'),
+          rows: shared({ count: 0, values: 0 })
+        },
+        {
+          finding: foundConstraint(
+            'constraint-added',
+            'warning',
+            { kind: 'unique' },
+            'invoices_number_key',
+            at('invoices')
+          ),
+          rows: shared({ nameInTarget: 'public.bills' })
+        },
+        {
+          finding: uniqueAdded('tags_slug_key', 'tags'),
+          rows: not('new_column', { counted: 'duplicate' })
+        }
+      ],
+      { problems: new Map([[3, say`${asName('slug')} is new in this change`]]) }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ customers_email_key                                1 value is held by 2 rows: the migration fails unless it changes them first',
+      '  ✓ orders_number_key                                  no value is held by two rows (48,310 rows)',
+      '  ✗ invoices_number_key (public.bills in production)   3 values are held by 7 rows: the migration fails unless it changes them first',
+      '  – tags_slug_key                                      not counted: slug is new in this change'
+    ]);
+  });
+
+  test.each(DUPLICATE_REASONS)(
+    'says why a count of duplicates was not made: %s, in the words given or its own',
+    (reason, given, own) => {
+      const rows = not(reason, { counted: 'duplicate' });
+      const finding = uniqueAdded('codes_code_key', 'codes');
+
+      const said = blockOf([{ finding, rows }], { problems: new Map([[0, given]]) });
+      const unsaid = blockOf([{ finding, rows }]);
+
+      expect(said[1]).toBe(`  – codes_code_key   not counted: ${plain(given)}`);
+      expect(unsaid[1]).toBe(`  – codes_code_key   not counted: ${own}`);
+    }
+  );
+
+  test('names the key’s table the role may not read, as the target has it', () => {
+    const lines = blockOf([
+      {
+        finding: uniqueAdded('orders_number_key', 'orders'),
+        rows: not('no_read_right', { counted: 'duplicate' })
+      },
+      {
+        finding: uniqueAdded('bills_number_key', 'bills'),
+        rows: not('no_read_right', { counted: 'duplicate', nameInTarget: 'public.invoices' })
+      }
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      "  – orders_number_key                                  not counted: the gate's role may not read orders",
+      "  – bills_number_key (public.invoices in production)   not counted: the gate's role may not read public.invoices"
+    ]);
+  });
+
+  test('refuses a count of duplicates with no values: a bug in what made it', () => {
+    const record = gateRecordWith({
+      findings: [uniqueAdded('orders_number_key', 'orders')],
+      rows: new Map([[0, shared({ values: null })]])
+    });
+
+    expect(() => rowsLines(record, new Map())).toThrow(
+      new Error('A count of duplicates has no values: its rows hold a count but no values')
+    );
   });
 
   test('says a count that failed with no sentence given could not be made', () => {
