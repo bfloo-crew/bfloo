@@ -32,8 +32,9 @@ jobs:
     name: Plan
     runs-on: ubuntu-24.04
     # The limit stops a run that hangs; it leaves room for the full verify of a final release, which
-    # starts the PostgreSQL containers of the tests
-    timeout-minutes: 30
+    # starts the PostgreSQL containers of the tests and takes as long as the Checks job's (ci.yml,
+    # more than 20 minutes as of 2026-12-11)
+    timeout-minutes: 40
     permissions:
       contents: read
     outputs:
