@@ -1,9 +1,10 @@
 // `buildIdentities`, `missingIds` and the pure parts around them, on hand-made catalog rows and
 // hand-made trees: how each catalog's row becomes an identity (an extension's member by the
 // extension, an array by its element, a function by its argument types), which ids a snapshot
-// still has to ask about, what an id no row has is, and the reads `readIdentities` makes of a
-// client that answers from rows made by hand: the first always, a second for what the first brings
-// to light, none past the cap (as of 2026-12-10)
+// still has to ask about, every id some trees hold (`idsOfTrees`, as of 2026-12-11), what an id no
+// row has is, and the reads `readIdentities` makes of a client that answers from rows made by hand:
+// the first always, a second for what the first brings to light, none past the cap (as of
+// 2026-12-10)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -15,11 +16,12 @@ import {
   buildIdentities,
   emptyIdentities,
   emptyIdSets,
+  idsOfTrees,
   missingIds,
   readIdentities,
   sourceOf
 } from './identities.ts';
-import { NO_TREES } from './stored.fixtures.ts';
+import { listedIds, NO_TREES, REGCLASS_PG_CLASS, storedTreeOf } from './stored.fixtures.ts';
 import { readExpression, treeReaderOf } from './trees.ts';
 import type {
   Identity,
@@ -627,7 +629,8 @@ function treesOf(text: string, where: 'default' | 'check' | 'predicate' | 'bound
               operatorClasses: [],
               collations: [],
               keyOptions: [],
-              classOptions: []
+              classOptions: [],
+              printed: { keys: [], predicate: null, references: [] }
             }
           ]
         : [],
@@ -644,19 +647,6 @@ const A_GREATER_THAN_5 =
   '{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 :location -1} ' +
   `${CONST_5}) :location -1}`;
 
-// A `regclass` constant naming the relation 1259, `pg_class`, on a little-endian server
-const REGCLASS_PG_CLASS =
-  '{CONST :consttype 2205 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false :location -1 :constvalue 4 [ -21 4 0 0 0 0 0 0 ]}';
-
-// The sets of ids as plain arrays, by catalog, leaving the catalogs with none out
-function listed(sets: ReturnType<typeof emptyIdSets>): Record<string, number[]> {
-  return Object.fromEntries(
-    Object.entries(sets)
-      .filter(([, ids]) => ids.size > 0)
-      .map(([catalog, ids]) => [catalog, [...ids].toSorted((left, right) => left - right)])
-  );
-}
-
 describe('missingIds', () => {
   // The table of nodes of PostgreSQL 16, which the texts above are written for
   const fields = nodeFieldsOf(16);
@@ -664,7 +654,7 @@ describe('missingIds', () => {
   test('lists the ids a tree holds, by catalog: operators, types and the constant’s type', () => {
     const table = tableOf(1, 't', [], { trees: treesOf(A_GREATER_THAN_5, 'check') });
 
-    expect(listed(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
+    expect(listedIds(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
       operator: [521],
       type: [16, 23]
     });
@@ -672,7 +662,7 @@ describe('missingIds', () => {
 
   test('looks in every place a table stores an expression', () => {
     const places = (['default', 'check', 'predicate', 'bound'] as const).map((where) =>
-      listed(
+      listedIds(
         missingIds(
           [tableOf(1, 't', [], { trees: treesOf(CONST_5, where) })],
           fields,
@@ -692,13 +682,13 @@ describe('missingIds', () => {
       emptyIdSets()
     );
 
-    expect(listed(missingIds([table], fields, 'little', known))).toEqual({ type: [16] });
+    expect(listedIds(missingIds([table], fields, 'little', known))).toEqual({ type: [16] });
   });
 
   test('lists the id a regclass constant holds, read from its bytes before its type is known', () => {
     const table = tableOf(1, 't', [], { trees: treesOf(REGCLASS_PG_CLASS, 'default') });
 
-    expect(listed(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
+    expect(listedIds(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
       relation: [1259],
       type: [2205]
     });
@@ -708,7 +698,7 @@ describe('missingIds', () => {
     const big = REGCLASS_PG_CLASS.replace('[ -21 4 0 0 0 0 0 0 ]', '[ 0 0 0 0 0 0 4 -21 ]');
     const table = tableOf(1, 't', [], { trees: treesOf(big, 'default') });
 
-    expect(listed(missingIds([table], fields, 'big', emptyIdentities()))).toEqual({
+    expect(listedIds(missingIds([table], fields, 'big', emptyIdentities()))).toEqual({
       relation: [1259],
       type: [2205]
     });
@@ -717,7 +707,7 @@ describe('missingIds', () => {
   test('lists no relation for a regclass constant of an unknown byte order', () => {
     const table = tableOf(1, 't', [], { trees: treesOf(REGCLASS_PG_CLASS, 'default') });
 
-    expect(listed(missingIds([table], fields, 'unknown', emptyIdentities()))).toEqual({
+    expect(listedIds(missingIds([table], fields, 'unknown', emptyIdentities()))).toEqual({
       type: [2205]
     });
   });
@@ -726,7 +716,7 @@ describe('missingIds', () => {
     const none = REGCLASS_PG_CLASS.replace('[ -21 4 0 0 0 0 0 0 ]', '[ 0 0 0 0 0 0 0 0 ]');
     const table = tableOf(1, 't', [], { trees: treesOf(none, 'default') });
 
-    expect(listed(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
+    expect(listedIds(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
       type: [2205]
     });
   });
@@ -742,7 +732,8 @@ describe('missingIds', () => {
           operatorClasses: [10_010, 10_020],
           collations: [0, 100],
           keyOptions: [0, 0],
-          classOptions: [[], []]
+          classOptions: [[], []],
+          printed: { keys: [null, null], predicate: null, references: [] }
         }
       ],
       partition: {
@@ -758,7 +749,7 @@ describe('missingIds', () => {
     };
 
     expect(
-      listed(missingIds([tableOf(1, 't', [], { trees })], fields, 'little', emptyIdentities()))
+      listedIds(missingIds([tableOf(1, 't', [], { trees })], fields, 'little', emptyIdentities()))
     ).toEqual({
       collation: [100],
       'operator-class': [10_010, 10_020, 10_030]
@@ -808,7 +799,7 @@ describe('missingIds', () => {
     };
     const table: SnapshotTable = tableOf(1, 't', [], { constraints: [foreignKey], trees });
 
-    expect(listed(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
+    expect(listedIds(missingIds([table], fields, 'little', emptyIdentities()))).toEqual({
       operator: [96, 97, 98, 1752],
       relation: [50]
     });
@@ -822,15 +813,17 @@ describe('missingIds', () => {
     const table = tableOf(1, 't', [], { trees: treesOf(A_GREATER_THAN_5, 'check') });
 
     expect([
-      listed(
+      listedIds(
         missingIds([tableOf(1, 't', [], { trees: unread })], fields, 'little', emptyIdentities())
       ),
-      listed(missingIds([table], undefined, 'little', emptyIdentities()))
+      listedIds(missingIds([table], undefined, 'little', emptyIdentities()))
     ]).toEqual([{}, {}]);
   });
 
   test('lists nothing for a snapshot that holds no id', () => {
-    expect(listed(missingIds([tableOf(1, 't')], fields, 'little', emptyIdentities()))).toEqual({});
+    expect(listedIds(missingIds([tableOf(1, 't')], fields, 'little', emptyIdentities()))).toEqual(
+      {}
+    );
   });
 
   test('does not list a type the identities name already, even when its facts could not be built', () => {
@@ -844,7 +837,7 @@ describe('missingIds', () => {
     });
     const known = buildIdentities([unreadable], emptyIdSets());
 
-    expect(listed(missingIds([table], fields, 'little', known))).toEqual({});
+    expect(listedIds(missingIds([table], fields, 'little', known))).toEqual({});
   });
 });
 
@@ -899,6 +892,43 @@ function clientHolding(rows: IdentityRow[]) {
     }
   };
 }
+
+describe('idsOfTrees', () => {
+  // The table of nodes of PostgreSQL 16, which the texts above are written for
+  const fields = nodeFieldsOf(16);
+
+  test('lists every id the trees hold, by catalog, those the identities name too', () => {
+    const known = buildIdentities(
+      [INT4, row('operator', 521, '>', { argument_types: [23, 23] })],
+      emptyIdSets()
+    );
+
+    const found = idsOfTrees(
+      [storedTreeOf(A_GREATER_THAN_5), storedTreeOf(CONST_5)],
+      fields,
+      'little',
+      known
+    );
+
+    expect(listedIds(found)).toEqual({ operator: [521], type: [16, 23] });
+  });
+
+  test('lists the id a registered constant holds, never the id 0', () => {
+    const none = REGCLASS_PG_CLASS.replace('[ -21 4 0 0 0 0 0 0 ]', '[ 0 0 0 0 0 0 0 0 ]');
+
+    expect([
+      listedIds(idsOfTrees([storedTreeOf(REGCLASS_PG_CLASS)], fields, 'little', emptyIdentities())),
+      listedIds(idsOfTrees([storedTreeOf(none)], fields, 'little', emptyIdentities()))
+    ]).toEqual([{ relation: [1259], type: [2205] }, { type: [2205] }]);
+  });
+
+  test('finds nothing in no tree, in a tree that could not be read, and with no table of nodes', () => {
+    expect([
+      listedIds(idsOfTrees([null, { problem: 'unread' }], fields, 'little', emptyIdentities())),
+      listedIds(idsOfTrees([storedTreeOf(CONST_5)], undefined, 'little', emptyIdentities()))
+    ]).toEqual([{}, {}]);
+  });
+});
 
 describe('readIdentities', () => {
   // The table of nodes of PostgreSQL 16, which the texts above are written for

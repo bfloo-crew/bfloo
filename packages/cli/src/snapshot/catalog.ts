@@ -323,6 +323,10 @@ export interface ConstraintRow {
   backing_nulls_not_distinct: boolean | null;
   /** The backing index's storage options, as {@link IndexRow.options}. */
   backing_options: string[] | null;
+  /** The backing index's key columns as printed, as {@link IndexRow.printed_keys}. */
+  backing_printed_keys: (string | null)[] | null;
+  /** The backing index's condition as printed, as {@link IndexRow.printed_predicate}. */
+  backing_printed_predicate: string | null;
   /**
    * `conperiod`: whether the constraint is over a period, a foreign key with `PERIOD` or a key
    * `WITHOUT OVERLAPS` (PostgreSQL 18 and later); false on 15 to 17, where the column does not
@@ -355,6 +359,17 @@ function keyClassOptions(indexOid: string, keyCount: string): string {
     FROM pg_attribute ia WHERE ia.attrelid = ${indexOid} AND ia.attnum BETWEEN 1 AND ${keyCount})`;
 }
 
+// Each key column of an index as PostgreSQL prints it alone (as of 2026-12-11): an array of `text`
+// with one entry for each key column in order, an expression's `pg_get_indexdef(index, n, true)`,
+// and NULL for a plain column (its `indkey` entry is not 0), whose print would only be its name.
+// Printed under the path the caller pinned, so an object outside `pg_catalog` has its schema.
+// `index` is the SQL alias of the caller's `pg_index` row
+function printedKeys(index: string): string {
+  return `ARRAY(SELECT CASE WHEN (string_to_array(${index}.indkey::text, ' ')::int2[])[k] = 0
+      THEN pg_get_indexdef(${index}.indexrelid, k, true) END
+    FROM generate_series(1, ${index}.indnkeyatts) AS k ORDER BY k)`;
+}
+
 // The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
 // `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
 // (`conparentid`)
@@ -374,7 +389,8 @@ const READ_CONSTRAINTS = `WHERE ${COVERED}
  * foreign key's referenced columns are also read by name, and a primary key, unique and exclusion
  * constraint's backing index by what it stores (its access method, expressions, condition,
  * operator classes, collations, key options, operator class options and storage options,
- * `INCLUDE` columns and `NULLS NOT DISTINCT`), as an index of its own is read ({@link INDEXES}).
+ * `INCLUDE` columns and `NULLS NOT DISTINCT`) and by its keys and condition as printed (as of
+ * 2026-12-11), as an index of its own is read ({@link INDEXES}).
  * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
  * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or
  * foreign key, and the foreign key a referencing table gets for each partition of the table it
@@ -409,6 +425,8 @@ export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS 
     THEN ${keyClassOptions('bi.indexrelid', 'bi.indnkeyatts')} END AS backing_class_options,
   bi.indnullsnotdistinct AS backing_nulls_not_distinct,
   (SELECT array_agg(o ORDER BY o COLLATE "C") FROM unnest(bc.reloptions) AS o) AS backing_options,
+  CASE WHEN bi.indexrelid IS NOT NULL THEN ${printedKeys('bi')} END AS backing_printed_keys,
+  pg_get_expr(bi.indpred, bi.indrelid, true) AS backing_printed_predicate,
   ${PERIOD} AS period
 FROM pg_constraint k
 JOIN pg_class c ON c.oid = k.conrelid
@@ -467,6 +485,13 @@ export interface IndexRow {
   valid: boolean;
   /** The index's storage options (`pg_class.reloptions`) sorted in byte order; null for none. */
   options: string[] | null;
+  /**
+   * Each key column as `pg_get_indexdef(indexrelid, n, true)` prints it under the pinned path, one
+   * entry for each key column in order, null for a plain column (as of 2026-12-11).
+   */
+  printed_keys: (string | null)[];
+  /** The `WHERE` condition as `pg_get_expr(indpred, indrelid, true)` prints it; null for none. */
+  printed_predicate: string | null;
 }
 
 // The attnums `indkey` lists, as a one-based array: the first `indnkeyatts` are the key, the rest
@@ -497,7 +522,8 @@ WHERE ${COVERED}
  * stored trees' text), the operator class, collation and options of each key column (`indclass`,
  * `indcollation`, `indoption`, and the options of each operator class, as of 2026-12-10),
  * `NULLS NOT DISTINCT`, validity and storage
- * options (`WITH (...)`). An index that backs a primary key, a
+ * options (`WITH (...)`); and each key expression and the condition printed alone (as of
+ * 2026-12-11), as a later run sends them to another database. An index that backs a primary key, a
  * unique or an exclusion constraint (`pg_constraint.conindid`) is left out, as the constraint
  * tells it; a foreign key's `conindid` is the referenced table's unique index, which stays. The
  * copy of a partitioned table's index on each partition (`relispartition`, also in `pg_inherits`)
@@ -515,7 +541,9 @@ export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS na
   string_to_array(i.indoption::text, ' ')::int2[] AS key_options,
   ${keyClassOptions('i.indexrelid', 'i.indnkeyatts')} AS class_options,
   i.indnullsnotdistinct AS nulls_not_distinct, i.indisvalid AS valid,
-  (SELECT array_agg(o ORDER BY o COLLATE "C") FROM unnest(ic.reloptions) AS o) AS options
+  (SELECT array_agg(o ORDER BY o COLLATE "C") FROM unnest(ic.reloptions) AS o) AS options,
+  ${printedKeys('i')} AS printed_keys,
+  pg_get_expr(i.indpred, i.indrelid, true) AS printed_predicate
 ${READ_INDEXES}
 ORDER BY i.indrelid, ic.relname COLLATE "C"`;
 
@@ -1207,3 +1235,94 @@ LEFT JOIN LATERAL (SELECT e.extname FROM pg_catalog.pg_depend d
     AND d.refclassid = 'pg_catalog.pg_extension'::pg_catalog.regclass AND d.deptype = 'e'
   LIMIT 1) x ON true
 WHERE c.oid = ANY($12::pg_catalog.oid[])`;
+
+/** One object as {@link PRINTED_REFERENCES} answers. */
+export interface PrintedReferenceRow {
+  /** The catalog the row is from: `function`, `operator`, `type` or `collation`. */
+  catalog: string;
+  /** The object's `oid`, a number to pg. */
+  oid: number;
+  /** The name of the schema it lives in (`pg_namespace.nspname`). */
+  schema: string;
+  /** Its own name (`proname`, `oprname`, `typname` or `collname`). */
+  name: string;
+  /** Its name with its schema and, for a function or an operator, its argument types. */
+  signature: string;
+  /**
+   * The signature of every function or operator of the same schema and name, itself included, in
+   * no set order; null for a type and a collation.
+   */
+  candidates: string[] | null;
+}
+
+// An object's schema (`pn`, the alias of its `pg_namespace` row) and its name, each by
+// `quote_ident`, joined by a dot: a type's and a collation's signature, and the start of a
+// function's. `name` is the SQL of the name's column
+function qualifiedName(name: string): string {
+  return `pg_catalog.quote_ident(pn.nspname) || '.' || pg_catalog.quote_ident(${name})`;
+}
+
+// A function's signature as `PrintedReference.signature` holds it: its schema and name
+// (`qualifiedName`), and its argument types (`proargtypes`, the ones a call is matched against: a
+// function's input arguments, and a procedure's `OUT` ones too) by `format_type`, joined by a
+// comma. `proc` is the SQL alias of a `pg_proc` row
+function functionSignature(proc: string): string {
+  return `${qualifiedName(`${proc}.proname`)} || '(' ||
+    pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.format_type(a.type, NULL)
+      FROM pg_catalog.unnest(${proc}.proargtypes::pg_catalog.oid[]) WITH ORDINALITY AS a(type, at)
+      ORDER BY a.at), ',') || ')'`;
+}
+
+// An operator's signature as `PrintedReference.signature` holds it: its schema by `quote_ident`, its
+// name as it is (an operator's is never quoted), and its left and right types by `format_type`,
+// `NONE` for the side it lacks. `operator` is the SQL alias of a `pg_operator` row
+function operatorSignature(operator: string): string {
+  return `pg_catalog.quote_ident(pn.nspname) || '.' || ${operator}.oprname::pg_catalog.text || '(' ||
+    CASE WHEN ${operator}.oprleft = 0 THEN 'NONE' ELSE pg_catalog.format_type(${operator}.oprleft, NULL) END || ',' ||
+    CASE WHEN ${operator}.oprright = 0 THEN 'NONE' ELSE pg_catalog.format_type(${operator}.oprright, NULL) END || ')'`;
+}
+
+/**
+ * What the objects an index's printed keys and condition refer to are named (as of 2026-12-11),
+ * in one statement: four parameters, each an array of `oid`, `$1` functions, `$2` operators, `$3`
+ * types and `$4` collations. One row for each id found, none for one the database lacks.
+ *
+ * | Catalog   | `signature`                                 | `candidates`                                       |
+ * | --------- | ------------------------------------------- | -------------------------------------------------- |
+ * | function  | `schema.name(argument types)`               | every function of its schema and name, all kinds   |
+ * | operator  | `schema.name(left type,right type)`         | every operator of its schema and name              |
+ * | type      | `schema.name`                               | null                                               |
+ * | collation | `schema.name`                               | null                                               |
+ *
+ * The schema is the one the object lives in, also for an object an extension owns. A type is
+ * printed by `format_type`, which writes one outside `pg_catalog` with its schema under the path
+ * the snapshot pins: the caller runs it under that path (`PINNED_SEARCH_PATH`), never the
+ * display path, so the signatures read as the printed keys do.
+ */
+export const PRINTED_REFERENCES = `SELECT 'function' AS catalog, p.oid, pn.nspname::pg_catalog.text AS schema,
+  p.proname::pg_catalog.text AS name, ${functionSignature('p')} AS signature,
+  ARRAY(SELECT ${functionSignature('c')} FROM pg_catalog.pg_proc c
+    WHERE c.pronamespace = p.pronamespace AND c.proname = p.proname) AS candidates
+FROM pg_catalog.pg_proc p
+JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
+WHERE p.oid = ANY($1::pg_catalog.oid[])
+UNION ALL
+SELECT 'operator', o.oid, pn.nspname::pg_catalog.text, o.oprname::pg_catalog.text,
+  ${operatorSignature('o')},
+  ARRAY(SELECT ${operatorSignature('c')} FROM pg_catalog.pg_operator c
+    WHERE c.oprnamespace = o.oprnamespace AND c.oprname = o.oprname)
+FROM pg_catalog.pg_operator o
+JOIN pg_catalog.pg_namespace pn ON pn.oid = o.oprnamespace
+WHERE o.oid = ANY($2::pg_catalog.oid[])
+UNION ALL
+SELECT 'type', t.oid, pn.nspname::pg_catalog.text, t.typname::pg_catalog.text,
+  ${qualifiedName('t.typname')}, NULL
+FROM pg_catalog.pg_type t
+JOIN pg_catalog.pg_namespace pn ON pn.oid = t.typnamespace
+WHERE t.oid = ANY($3::pg_catalog.oid[])
+UNION ALL
+SELECT 'collation', k.oid, pn.nspname::pg_catalog.text, k.collname::pg_catalog.text,
+  ${qualifiedName('k.collname')}, NULL
+FROM pg_catalog.pg_collation k
+JOIN pg_catalog.pg_namespace pn ON pn.oid = k.collnamespace
+WHERE k.oid = ANY($4::pg_catalog.oid[])`;

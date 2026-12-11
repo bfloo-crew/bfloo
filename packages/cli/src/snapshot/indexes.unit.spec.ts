@@ -29,6 +29,8 @@ function row(rest: Partial<IndexRow> = {}): IndexRow {
     key_collations: [0],
     key_options: [0],
     class_options: [[]],
+    printed_keys: [null],
+    printed_predicate: null,
     ...rest
   };
 }
@@ -136,7 +138,26 @@ describe('indexTreesOf', () => {
       operatorClasses: [10_010, 10_020],
       collations: [0, 100],
       keyOptions: [0, 3],
-      classOptions: [['siglen=64'], []]
+      classOptions: [['siglen=64'], []],
+      printed: { keys: [null], predicate: null, references: [] }
+    });
+  });
+
+  test('carries the printed keys and condition over, with no reference until they are read', () => {
+    const found = indexTreesOf(
+      row({
+        columns: [1, 0],
+        printed_keys: [null, 'lower(email)'],
+        printed_predicate: 'deleted_at IS NULL'
+      }),
+      null,
+      null
+    );
+
+    expect(found.printed).toEqual({
+      keys: [null, 'lower(email)'],
+      predicate: 'deleted_at IS NULL',
+      references: []
     });
   });
 

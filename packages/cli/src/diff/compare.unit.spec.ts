@@ -19,6 +19,7 @@ import type {
   ConstraintReference,
   ConstraintTrees,
   GeneratedKind,
+  PrintedKeys,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -46,6 +47,37 @@ function diffSnapshots(
     ? diffSnapshotsOf(before, after, { sameDatabase: true })
     : changesAcross(before, after);
 }
+
+// An index's key printed with its function in `pg_catalog`, and what it refers to
+const PRINTED_LOWER: PrintedKeys = {
+  keys: ['lower(email)'],
+  predicate: null,
+  references: [
+    {
+      catalog: 'function',
+      schema: 'pg_catalog',
+      name: 'lower',
+      signature: 'pg_catalog.lower(text)',
+      candidates: ['pg_catalog.lower(text)']
+    }
+  ]
+};
+
+// The same key printed otherwise, with a condition and another reference: what a path, or a
+// function of another schema, would print
+const PRINTED_OTHERWISE: PrintedKeys = {
+  keys: ['ext.lower(email)'],
+  predicate: 'email IS NOT NULL',
+  references: [
+    {
+      catalog: 'function',
+      schema: 'ext',
+      name: 'lower',
+      signature: 'ext.lower(text)',
+      candidates: ['ext.lower(integer)', 'ext.lower(text)']
+    }
+  ]
+};
 
 // The oids a test column's printed types stand for; any other type gets an oid of its own, in the
 // order a test names it (`typeOidOf`)
@@ -4045,6 +4077,15 @@ describe('diffSnapshots', () => {
         ).toEqual([]);
       });
 
+      test('tells no change for the index behind a key alike but for its printed keys', () => {
+        const key = constraint(7, 'k', [1]);
+        const printedAs = (printed: PrintedKeys) => withTrees(key, {}, { printed });
+
+        expect(
+          diffSnapshots(printedAs(PRINTED_LOWER), printedAs(PRINTED_OTHERWISE), apart)
+        ).toEqual([]);
+      });
+
       test('tells the storage options of the index behind a key', () => {
         const key = constraint(7, 'k', [1]);
         const options = (list: string[] | null) => withTrees(key, {}, { options: list });
@@ -4336,6 +4377,26 @@ describe('diffSnapshots', () => {
         );
 
         expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      // The keys printed under the pinned path are for a run on another database, never compared
+      // (as of 2026-12-11)
+      test('tells no change for an index alike but for its printed keys and what they refer to', () => {
+        const same = index(7, 'i', [0], { expressionsStored: '{A}' });
+        const printedAs = (printed: PrintedKeys): Snapshot =>
+          snapshot(
+            table(1, 'users', [], {
+              indexes: [same],
+              trees: {
+                ...NO_TREES,
+                indexes: treesOfIndexes([same]).map((entry) => ({ ...entry, printed }))
+              }
+            })
+          );
+
+        expect(
+          diffSnapshots(printedAs(PRINTED_LOWER), printedAs(PRINTED_OTHERWISE), apart)
+        ).toEqual([]);
       });
 
       test('reads nothing of the trees within one database', () => {

@@ -1,6 +1,7 @@
 // The identities of the ids a snapshot's stored trees, rows and constants hold: which of them to
 // ask the database about, how its answer becomes an identity for each, and the read itself, so a
-// comparison across two databases can say what an id names where the ids differ
+// comparison across two databases can say what an id names where the ids differ; and every id some
+// trees hold, named or not, which the printed keys of an index refer to (`idsOfTrees`)
 
 import { normalizeTree } from '../lib/node-tree/normalize.ts';
 import type { KeyResult, NodeFields, NormalizeKeys } from '../lib/node-tree/types.ts';
@@ -123,30 +124,24 @@ function registeredId(
   return { catalog, id: four.reduce((value, byte) => value * 256 + byte, 0) };
 }
 
-// The keys of a walk that records every id it meets that the identities do not name yet, and
-// answers every key with nothing, so the walk goes through the whole tree. A constant is read as
-// far as what is known goes, which names more ids as the types in it become known
+// What a walk does with each id it meets: `recordingKeys` hands it every one, the id 0 included
+type Recorder = (catalog: IdentityCatalog, id: number) => void;
+
+// The keys of a walk that hands every id it meets to `record`, and answers every key with nothing,
+// so the walk goes through the whole tree. A constant is read as far as the types the identities
+// know go, which names more ids as the types in it become known
 function recordingKeys(
   byteOrder: ByteOrder,
   identities: Identities,
-  missing: IdSets
+  record: Recorder
 ): NormalizeKeys {
-  // 1. What a lookup records when the identities hold no answer: an id that names nothing never
-  const record = (catalog: IdentityCatalog, id: number): void => {
-    if (id !== 0 && !identities.names[catalog].has(id)) {
-      missing[catalog].add(id);
-    }
-  };
+  // 1. What a constant is read with: each type and id it meets recorded, and answered with what
+  // the identities hold
   const source: DatumSource = {
     byteOrder,
     type: (type) => {
-      // A type the identities name already is never asked again, whether or not its facts could
-      // be built: the same row would answer the same
-      const facts = identities.types.get(type);
-      if (facts === undefined && type !== 0) {
-        record('type', type);
-      }
-      return facts;
+      record('type', type);
+      return identities.types.get(type);
     },
     identity: (catalog, id) => {
       record(catalog, id);
@@ -264,17 +259,23 @@ export function missingIds(
   byteOrder: ByteOrder,
   identities: Identities
 ): IdSets {
+  // 1. What is recorded: an id the identities do not name yet, never the id 0, which names nothing.
+  // A type they name is never asked again, whether or not its facts could be built: the same row
+  // would answer the same
   const missing = emptyIdSets();
-  const keys = recordingKeys(byteOrder, identities, missing);
+  const record: Recorder = (catalog, id) => {
+    if (id !== 0 && !identities.names[catalog].has(id)) {
+      missing[catalog].add(id);
+    }
+  };
+  const keys = recordingKeys(byteOrder, identities, record);
   for (const table of tables) {
-    // 1. The ids of the rows, which the tables hold apart from their trees
+    // 2. The ids of the rows, which the tables hold apart from their trees
     for (const { catalog, id } of rowIds(table)) {
-      if (id !== 0 && !identities.names[catalog].has(id)) {
-        missing[catalog].add(id);
-      }
+      record(catalog, id);
     }
 
-    // 2. The ids of the trees, found by walking each with the recording keys
+    // 3. The ids of the trees, found by walking each with the recording keys
     for (const stored of treesOf(table)) {
       if ('tree' in stored && fields !== undefined) {
         normalizeTree(stored.tree, fields, keys);
@@ -282,6 +283,41 @@ export function missingIds(
     }
   }
   return missing;
+}
+
+/**
+ * Finds every id some stored trees hold, by catalog (as of 2026-12-11), whether or not the
+ * identities name it: the same walk {@link missingIds} makes of a table's trees, every id in a
+ * field of a catalog, every type an attribute number belongs to, and every id inside a constant as
+ * far as the types the identities know let it be read. The id 0, which names nothing, is never
+ * listed; a tree that could not be read, and every tree when there is no table of nodes, holds
+ * none.
+ *
+ * @param trees - The trees to walk; `null` stands for an expression there is none of.
+ * @param fields - The table of nodes of the server's major; `undefined` for none.
+ * @param byteOrder - The byte order the snapshot read.
+ * @param identities - The identities read so far, which a constant's types are read with.
+ * @returns The ids the trees hold, by catalog.
+ */
+export function idsOfTrees(
+  trees: readonly (StoredTree | null)[],
+  fields: NodeFields | undefined,
+  byteOrder: ByteOrder,
+  identities: Identities
+): IdSets {
+  // 1. Every id but 0 recorded
+  const found = emptyIdSets();
+  const keys = recordingKeys(byteOrder, identities, (catalog, id) => {
+    if (id !== 0) found[catalog].add(id);
+  });
+
+  // 2. Each tree that was read whole walked with the recording keys
+  for (const stored of trees) {
+    if (stored !== null && 'tree' in stored && fields !== undefined) {
+      normalizeTree(stored.tree, fields, keys);
+    }
+  }
+  return found;
 }
 
 // A number a row holds or null, as a number or null: pg may type a number as a string
@@ -627,10 +663,10 @@ export interface IdentityClient {
 
 /**
  * Reads the identities of every id a snapshot's tables hold (as of 2026-12-10), in at most
- * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 12 other statements, so
- * 13 in all, 14 when a constant holds ids only its types' facts reveal (an array or a composite
- * of registered objects) and 15 at most; a snapshot read with the display print makes 3 more, so
- * 16, 17 and 18.
+ * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 13 other statements (as
+ * of 2026-12-11, the names of what the printed keys refer to among them), so 14 in all, 15 when a
+ * constant holds ids only its types' facts reveal (an array or a composite of registered objects)
+ * and 16 at most; a snapshot read with the display print makes 3 more, so 17, 18 and 19.
  *
  * 1. The first statement is always sent, even when the tables hold no id (its lists are empty): it
  *    names the ids `missingIds` finds and every type they reach.

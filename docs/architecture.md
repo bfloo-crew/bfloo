@@ -869,7 +869,10 @@ this list: a change that adds, moves or removes a file updates it.
   operator class (`classOptions`), whether a constraint is over a period (`period`), the names of
   a foreign key's referenced columns (`referencedColumns`) and the index behind a primary key,
   unique or exclusion constraint (`backing`, its storage options too), which the comparison across
-  two databases reads and the JSON record never shows; a constraint and an index are compared by
+  two databases reads and the JSON record never shows; and, since 2026-12-11, each index's keys
+  and condition printed under the pinned path with what they refer to (`printed`, `PrintedKeys`
+  and `PrintedReference`, with `PrintedCatalog` and `PrintedIds`), which a later run sends to
+  another database and no comparison reads; a constraint and an index are compared by
   these trees and by what each database names what they refer to, never by their printed
   definitions), the server's `byteOrder` and `server` (its major and its version,
   `SnapshotServer`, which picks the table of nodes a tree is read by and which the refusal's
@@ -894,9 +897,14 @@ this list: a change that adds, moves or removes a file updates it.
   method, `INCLUDE` columns, `NULLS NOT DISTINCT`, operator classes, collations, key options,
   operator class options, storage options, expressions and condition), and whether a constraint
   is over a period (`conperiod`, from PostgreSQL 18, read as `conenforced` is so that one query
-  text runs on 15 to 18, false before), as of 2026-12-10; and two more, `BYTE_ORDER`, the stored
-  rule of the system view `pg_roles`, and `IDENTITIES`, which names every id asked for, by
-  catalog, as of 2026-12-10),
+  text runs on 15 to 18, false before), as of 2026-12-10; for an index and the index behind a
+  constraint, each key expression printed alone (`pg_get_indexdef(index, n, true)`, null for a
+  plain column) and the condition printed (`pg_get_expr`), under the path the read pins, as of
+  2026-12-11; and three more, `BYTE_ORDER`, the stored rule of the system view `pg_roles`,
+  `IDENTITIES`, which names every id asked for, by catalog, as of 2026-12-10, and
+  `PRINTED_REFERENCES`, which names the functions, operators, types and collations an index's
+  printed keys refer to, each by its real schema, its signature and, for a function or an
+  operator, every candidate of its schema and name, as of 2026-12-11),
   `byte-order.ts` (`readByteOrder`: the server's byte order, told from the header of the one
   `text` constant that rule holds, `BYTE_ORDER_PROBE`, `unknown` when it is neither, which no
   constant is then read under) with `byte-order.unit.spec.ts`,
@@ -911,15 +919,24 @@ this list: a change that adds, moves or removes a file updates it.
   `identities.ts` (`readIdentities`: every id the trees, the rows and the constants hold, named
   by `IDENTITIES`: the first statement is always sent, a second only for the ids its answer
   brought to light and a third only for those of the second, `MAX_IDENTITY_READS` (3) at most, so
-  a snapshot makes 13, 14 or 15 statements in all (16, 17 or 18 with the display print, as of
-  2026-12-10), and an id still unnamed after the last is a problem (`not read: …`); an
+  a snapshot makes 14, 15 or 16 statements in all (17, 18 or 19 with the display print, as of
+  2026-12-11), and an id still unnamed after the last is a problem (`not read: …`); an
   extension's member by the extension, its kind and its name, anything else by its kind, schema
   and name, with its argument types for a function and an operator, an array by its element and a multirange by its range, and a type by its kind (base,
   enum, composite, range, domain) and, for a domain, the base type and modifier it is made over
   (`type_base_modifier` in `IDENTITIES`'s first statement), so a domain over `integer` is not one
   over `bigint`, nor an enum of the name; `buildIdentities`, the pure
-  half; `IdentityClient`, the one method of a connection it needs) with
-  `identities.unit.spec.ts`,
+  half; `IdentityClient`, the one method of a connection it needs; `idsOfTrees`, every id some
+  trees hold, named or not) with `identities.unit.spec.ts`,
+  `printed-references.ts` (`readPrintedReferences`, as of 2026-12-11: what each index's printed
+  keys and condition refer to, an index's own and the one behind a primary key, unique or
+  exclusion constraint, `printed` of its trees: the functions, operators, types and collations
+  its trees hold and its key columns' collations (`printedIdsOf`), named in one statement,
+  `PRINTED_REFERENCES`, under the pinned path, each with its real schema, its signature and, for a
+  function or an operator, every candidate of its schema and name (`printedReferencesFrom`, the
+  pure half; `PrintedReferenceClient`); a later run sends the printed keys to another database,
+  and no comparison reads them) with `printed-references.unit.spec.ts` and
+  `printed-references.integration.spec.ts`,
   `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
   byte order and memory layout (8-byte `Datum`, `MAXALIGN` 8), with the ids in it named, which
   `identities.ts` calls for every constant to find the ids it holds; a type whose values are ids
@@ -953,7 +970,8 @@ this list: a change that adds, moves or removes a file updates it.
   is read by rules of their own), `ID_HOLDING_TYPES` (the types whose values are ids or attribute
   numbers a database does not share, which a constant is refused for, each with why),
   `IDENTITY_CATALOGS` (the catalogs an id is named from) and `MAX_IDENTITY_READS` (the most
-  statements that name the ids of one snapshot)),
+  statements that name the ids of one snapshot); and, as of 2026-12-11, `PRINTED_CATALOGS` (the
+  catalogs a printed key's references are from)),
   `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
   the items of `SNAPSHOT_CHECKED` or `SNAPSHOT_NOT_CHECKED` it belongs to, or, for a catalog that
   belongs to none, why; and the letters of `relkind`, `typtype` and `prokind` the same way, as of
@@ -970,11 +988,12 @@ this list: a change that adds, moves or removes a file updates it.
   ones included, as of 2026-11-28; and the references, in `references`.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
   name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
-  snapshot's `byteOrder`, `server` and `identities`: thirteen statements however many tables
-  there are (the eleven of a snapshot without them, the byte order's and the identities' first,
-  which is always sent), and a fourteenth and a fifteenth only when an answer brought more ids to
-  light; with `options.display`, three more, sixteen, seventeen or eighteen in all, as of
-  2026-12-10). Only the gate asks for it: its target's snapshot and the replay's snapshot at the
+  snapshot's `byteOrder`, `server` and `identities`, and since 2026-12-11 each index's printed
+  keys and what they refer to: fourteen statements however many tables there are (the eleven of
+  a snapshot without them, the byte order's, the identities' first and the printed references',
+  both always sent), and a fifteenth and a sixteenth only when an answer brought more ids to
+  light; with `options.display`, three more, seventeen, eighteen or nineteen in all, as of
+  2026-12-11). Only the gate asks for it: its target's snapshot and the replay's snapshot at the
   base, the two it compares across databases, so a gate run makes six statements more than the
   same run without them, and a review none. The cost is honest, not small: the one statement that
   holds the definitions reads every definition of every covered table, a second time (as of

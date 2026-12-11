@@ -35,6 +35,7 @@ import { enumsOf } from './enums.ts';
 import { readIdentities } from './identities.ts';
 import { indexOf, indexTreesOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
+import { readPrintedReferences } from './printed-references.ts';
 import { referencesOf } from './references.ts';
 import {
   partitionTreesOf,
@@ -228,23 +229,28 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * generation expression, a check, an index's expressions and condition, those of the index behind
  * a primary key, unique or exclusion constraint, a partition's bound and a partitioned table's
  * key) once, as the form `bfloo review` compares and as a parsed tree for a
- * comparison across two databases (`trees`, `readExpression`); the server's byte order, from a
- * constant the server stored itself (`byteOrder`, `readByteOrder`); and the names of the ids the
- * trees, the rows and the constants hold (`identities`, `readIdentities`); and the server's major
- * version and encoding (`server`), asked with the first query. Thirteen queries however many tables there
- * are, the columns, constraints, indexes and clones put with their tables here by `oid`: the
- * eleven that ask the transaction what it is, pin the session and read the tables and what they
- * hold (as of 2026-12-10: no form for a comparison across two databases is read apart from the
- * rows, a constraint's and an index's own rows holding what it compares), the byte order's one
- * and the identities' first, which is always sent (with no id held it asks about none). A second
- * identities statement is made only when the first answer brought more ids to light, which a
- * constant that holds an array or a composite of registered objects does, and a third only when
- * the second's did, so the count is fourteen for a second and fifteen at most
- * (`MAX_IDENTITY_READS`); an id the last answer still leaves unnamed is a problem in `identities`,
- * never a guess. With `options.display` it reads three more, the definitions a person is shown
- * where two databases differ, under a path that leaves an extension's objects bare (`display` of
- * each table, `readDisplayPrints`, as of 2026-12-10): sixteen queries, seventeen for a second
- * identities statement and eighteen at most. It writes nothing, and it requires a read-only
+ * comparison across two databases (`trees`, `readExpression`); each index's key expressions and
+ * condition printed alone under the pinned path, and the functions, operators, types and
+ * collations they refer to (`printed` of each index's trees and of the index behind a constraint,
+ * `readPrintedReferences`, as of 2026-12-11), which a later run sends to another database; the
+ * server's byte order, from a constant the server stored itself (`byteOrder`, `readByteOrder`);
+ * and the names of the ids the trees, the rows and the constants hold (`identities`,
+ * `readIdentities`); and the server's major version and encoding (`server`), asked with the first
+ * query. Fourteen queries however many tables there are, the columns, constraints, indexes and
+ * clones put with their tables here by `oid`: the eleven that ask the transaction what it is, pin
+ * the session and read the tables and what they hold (as of 2026-12-11: no form for a comparison
+ * across two databases is read apart from the rows, a constraint's and an index's own rows
+ * holding what it compares and its printed keys), the byte order's one, the identities' first,
+ * which is always sent (with no id held it asks about none), and the printed references' one,
+ * also always sent. A second identities statement is made only when the first answer brought more
+ * ids to light, which a constant that holds an array or a composite of registered objects does,
+ * and a third only when the second's did, so the count is fifteen for a second and sixteen at
+ * most (`MAX_IDENTITY_READS`); an id the last answer still leaves unnamed is a problem in
+ * `identities`, never a guess. With `options.display` it reads three more, the definitions a
+ * person is shown where two databases differ, under a path that leaves an extension's objects
+ * bare (`display` of each table, `readDisplayPrints`, as of 2026-12-10), which puts the pinned
+ * path back before the printed references are named: seventeen queries, eighteen for a second
+ * identities statement and nineteen at most. It writes nothing, and it requires a read-only
  * transaction that sees one moment ({@link readOnly}: repeatable read): it asks the server first, in one query, and reads nothing
  * from a session that could change data or would read each query at a different moment. It pins
  * `search_path` to `pg_catalog, pg_temp` for the transaction, so a type or a default outside
@@ -422,13 +428,17 @@ export async function readSnapshotIn(
   // always sent, and a second and a third only for what the answer before brought to light
   const identities = await readIdentities(client, kept, reader.fields, byteOrder);
 
-  // 13. The references of the kept tables, named by their tables
+  // 13. What each index's printed keys and condition refer to, named in one statement under the
+  // pinned path, which the display print put back
+  const printed = await readPrintedReferences(client, kept, reader.fields, byteOrder, identities);
+
+  // 14. The references of the kept tables, named by their tables
   const references = referencesOf(
     referencing.rows,
     new Map(kept.map((table) => [table.oid, table]))
   );
   return {
-    tables: kept,
+    tables: printed,
     enums: enumsOf(enums.rows),
     leftOut,
     schemas: schemasHad,

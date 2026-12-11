@@ -372,10 +372,89 @@ export interface IndexKeys {
   predicate: StoredTree | null;
 }
 
+/** The catalog an object a printed key or condition refers to is from (as of 2026-12-11). */
+export type PrintedCatalog = 'function' | 'operator' | 'type' | 'collation';
+
+/** The ids of what an index's printed keys and condition refer to, a set for each catalog. */
+export type PrintedIds = Record<PrintedCatalog, Set<number>>;
+
+/**
+ * One object an index's printed keys or condition refer to, named as the snapshot's pinned
+ * `search_path` (`pg_catalog, pg_temp`) prints it, so two databases of one major compare it as
+ * text (as of 2026-12-11). A replay's snapshot keeps it for the target to check that each name
+ * resolves there as it did in the replay.
+ *
+ * | Field        | Holds                                                                                          |
+ * | ------------ | ---------------------------------------------------------------------------------------------- |
+ * | `catalog`    | What it is: `function`, `operator`, `type` or `collation`                                      |
+ * | `schema`     | The schema it lives in (`pg_namespace.nspname`), also for an object an extension owns          |
+ * | `name`       | Its own name (`proname`, `oprname`, `typname`, `collname`), unquoted                           |
+ * | `signature`  | Its name with its schema and, for a function or an operator, its argument types                |
+ * | `candidates` | The `signature` of every function or operator of its schema and name, itself included, sorted  |
+ *
+ * A `signature` is quoted as PostgreSQL quotes it (`quote_ident`, `format_type`): a function is
+ * `public."normalize"(text)`, an operator `public.###(integer,integer)`, `NONE` standing for the
+ * side a prefix operator lacks, a type `public.email_t` and a collation `pg_catalog."default"`.
+ * `candidates` are sorted in byte order and hold every kind of function (`prokind`: a plain
+ * function, an aggregate, a window function and a procedure), as PostgreSQL weighs each of them
+ * when it resolves a call by its name and arguments, before it refuses all but a plain function;
+ * they are `null` for a type and a collation, which a name alone resolves.
+ */
+export interface PrintedReference {
+  /** What the object is. */
+  catalog: PrintedCatalog;
+  /** The schema it lives in, unquoted. */
+  schema: string;
+  /** Its own name, unquoted. */
+  name: string;
+  /** Its name with its schema and, for a function or an operator, its argument types. */
+  signature: string;
+  /**
+   * The `signature` of every function or operator of the same schema and name, itself included,
+   * sorted in byte order; `null` for a type and a collation.
+   */
+  candidates: string[] | null;
+}
+
+/**
+ * An index's keys and condition as PostgreSQL prints them under the snapshot's pinned
+ * `search_path`, and what they refer to (as of 2026-12-11): the form a later run sends to another
+ * database, as the stored trees are only ever compared. Never compared itself, as the text depends
+ * on the path, and never in the JSON record.
+ *
+ * | Field        | Holds                                                                                        |
+ * | ------------ | -------------------------------------------------------------------------------------------- |
+ * | `keys`       | One entry per key column (`indnkeyatts`): an expression's print, `null` for a plain column    |
+ * | `predicate`  | The `WHERE` condition's print; `null` for none                                                |
+ * | `references` | Each function, operator, type and collation the keys and the condition refer to, once        |
+ *
+ * A key prints as `pg_get_indexdef(index, n, true)` prints it (`lower(email)`,
+ * `public."normalize"(code)`, `(n OPERATOR(public.###) 1)`), every object outside `pg_catalog`
+ * with its schema; a key's own collation (`indcollation`) is not in that print. The condition
+ * prints as `pg_get_expr(indpred, indrelid, true)` does.
+ */
+export interface PrintedKeys {
+  /** One entry for each key column, in order: the expression's print, or `null` for a column. */
+  keys: (string | null)[];
+  /** The `WHERE` condition's print; `null` for an index with none. */
+  predicate: string | null;
+  /**
+   * Every function, operator, type and collation the stored trees of the keys and the condition
+   * hold, and the collation of each key column (`indcollation`, which no print shows), each once,
+   * ordered by catalog (function, operator, type, collation) and then by `signature` in byte
+   * order. An id the read could not name is left out: the snapshot's `identities` hold the
+   * problem for it, as they name every id of the trees and the rows. A tree that could not be read
+   * gives none (its `problem` says why).
+   */
+  references: PrintedReference[];
+}
+
 /**
  * The index behind a primary key, a unique or an exclusion constraint, as a comparison across two
  * databases reads it (as of 2026-12-10): what the constraint's own row does not hold. The key
- * columns are the constraint's `columns`; the index's expressions stand where they hold a 0.
+ * columns are the constraint's `columns`; the index's expressions stand where they hold a 0. Its
+ * keys and condition as printed under the pinned path come with it (`printed`, as of 2026-12-11),
+ * which no comparison reads.
  */
 export interface BackingIndexTrees extends IndexKeys {
   /** The access method's name (`pg_am.amname`): `btree`, `gist`, or one an extension adds. */
@@ -389,6 +468,8 @@ export interface BackingIndexTrees extends IndexKeys {
    * byte order, as `SnapshotIndex.options` holds an index's; `null` for none.
    */
   options: string[] | null;
+  /** Its keys and condition as printed under the pinned path, and what they refer to. */
+  printed: PrintedKeys;
 }
 
 /**
@@ -442,11 +523,14 @@ export interface ConstraintTrees {
 /**
  * The trees and the ids of one index, tied to its `SnapshotIndex` by `name`: what the index keeps
  * for each column of its key (`IndexKeys`), the expressions and the condition `null` exactly where
- * `expressionsStored` and `predicateStored` are.
+ * `expressionsStored` and `predicateStored` are; and its keys and condition as printed under the
+ * pinned path (`printed`, as of 2026-12-11), which no comparison reads.
  */
 export interface IndexTrees extends IndexKeys {
   /** The index's name. */
   name: string;
+  /** Its keys and condition as printed under the pinned path, and what they refer to. */
+  printed: PrintedKeys;
 }
 
 /** How a partitioned table is split, from `partstrat`. */
@@ -484,9 +568,11 @@ export interface PartitionTrees {
  * What a table holds for a comparison across two databases beside the printed forms (as of
  * 2026-12-10): each stored expression as a parsed tree, and the ids of the operator classes,
  * collations and operators the rows keep, with the options of the operator classes and, for a
- * constraint, what its backing index and its referenced columns hold. Never shown to a person and
- * never in the JSON record; the ids compare only within one database until `Snapshot.identities`
- * names them.
+ * constraint, what its backing index and its referenced columns hold; and each index's keys and
+ * condition as printed under the pinned path with what they refer to (`PrintedKeys`, as of
+ * 2026-12-11), which a later run sends to another database and no comparison reads. Never shown
+ * to a person and never in the JSON record; the ids compare only within one database until
+ * `Snapshot.identities` names them.
  */
 export interface StoredTrees {
   /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */

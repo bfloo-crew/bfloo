@@ -39,7 +39,8 @@ export function indexOf(
  * An index row's trees and ids as the snapshot holds them for a comparison across two databases
  * (as of 2026-12-10): the expressions' and the condition's trees and the operator class,
  * collation, options and operator class options of each key column, converted explicitly as pg
- * may type them.
+ * may type them; and its keys and condition as printed, with no reference yet:
+ * `readPrintedReferences` puts them in, once the trees of every table are read (as of 2026-12-11).
  *
  * @param row - A row of the indexes query (`INDEXES`).
  * @param expressions - The key's expressions as `readExpression` read them; `null` for an index
@@ -59,6 +60,7 @@ export function indexTreesOf(
     operatorClasses: row.operator_classes.map(Number),
     collations: row.key_collations.map(Number),
     keyOptions: row.key_options.map(Number),
-    classOptions: row.class_options
+    classOptions: row.class_options,
+    printed: { keys: row.printed_keys, predicate: row.printed_predicate, references: [] }
   };
 }
