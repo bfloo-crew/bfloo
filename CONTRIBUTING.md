@@ -133,8 +133,9 @@ you spend time on the code.
    body. Your branch is deleted after the merge.
 
 The title is a conventional commit of at most 75 characters (see Commit messages below), because
-it's what lands on `main` and, later, the changelog line. You can fix a title at any time before
-the merge: the PR policy check runs again on every edit.
+it's what lands on `main`. A pull request that changes what a user sees also adds its line to
+`CHANGELOG.md`, under the next version's undated heading; one with nothing a user sees adds none.
+You can fix a title at any time before the merge: the PR policy check runs again on every edit.
 
 **Trying bfloo by hand.** `bun run playground` builds `bfloo`, starts a PostgreSQL 16 of its own
 in Docker, makes a project for it in `~/bfloo-playground/<n>`, says how to run `bfloo` there, and

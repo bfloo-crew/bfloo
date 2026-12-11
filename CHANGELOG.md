@@ -1,13 +1,41 @@
 # Changelog
 
 What changed in each release of the Bfloo CLI. There is one section for each version, newest first,
-headed `## <version> - <YYYY-MM-DD>`. A section says what the release adds, changes and removes, in
-words a user can read. A name that [the manual says a `0.x` release keeps](manual/cli/versioning.md)
-(an exit code, an input or output of the GitHub Action, a field of the JSON record) is never removed
-or renamed without a line here saying so. A release candidate has no section of its own: it uses
-the section of the version it is a candidate for. The heading gets the release's date before the
-tag: with the last candidate where there is one, as the release is tagged on that candidate's
-commit.
+headed `## <version> - <YYYY-MM-DD>` once released. A section says what the release adds, changes
+and removes, in words a user can read. The next version's section is written as the pull requests
+that change what a user sees are merged, and its heading has no date until the release gives it
+one. A name that [the manual says a `0.x` release keeps](manual/cli/versioning.md) (an exit code,
+an input or output of the GitHub Action, a field of the JSON record) is never removed or renamed
+without a line here saying so. A release candidate has no section of its own: it uses the section
+of the version it is a candidate for. The heading gets the release's date before the tag: with the
+last candidate where there is one, as the release is tagged on that candidate's commit.
+
+## 0.2.0
+
+`bfloo gate` compares production with the replay by what each definition refers to, and says what
+differs.
+
+- `bfloo gate` compares a column, a constraint, an index and a partition's bounds with production
+  by what they refer to, not by how PostgreSQL prints them. An extension installed in another
+  schema on production than on the replay is no drift, and a function, type or operator of your
+  own that prints like an extension's is told apart from it.
+- The gate now reports a sequence default that names another sequence (`nextval('public.s')`
+  against `nextval('app.s')`), where it passed before. That includes a sequence still named after a
+  table's old name, which a project with squashed migrations sees until production matches.
+- The gate now reports a domain over another base type, and an enum and a domain of one name,
+  where it passed before.
+- The gate now reports a partitioned table split by another key, a new kind of change in the JSON,
+  `partition-key-changed`, with a `partition_key` field.
+- `bfloo review` and `bfloo gate` no longer report a default or a check whose only change is how a
+  cast was written (`x::bigint` against `int8(x)`) or where in the SQL it stood.
+- The drift line says what differs, as in
+  `check constraint differs: the constant 0.4 on production, 0.3 expected`. In the JSON, each such
+  change of the gate has `differences`, a list of `{ part, kind, before, after }`. A `0.x` release
+  keeps `differences` and those four fields, though parts and kinds may be added, and the words of
+  `before` and `after` are not kept. The JSON page of the manual says what each one holds.
+- A definition the gate cannot read, or two servers that store numbers in a different byte order
+  (a big-endian one against a little-endian one), stop it with exit code `4`, naming what and
+  where and asking you to report it.
 
 ## 0.1.1 - 2026-12-09
 

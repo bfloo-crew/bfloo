@@ -195,7 +195,10 @@ notes are made from).
   `packages/verify/src/kept-surface-list.ts`, which `kept-surface.integration.spec.ts` holds to the
   code: a name the code adds goes on the list, and a name the list has that the code lacks needs
   the words "removed" or "renamed" with that name in a code span in the newest section of
-  `CHANGELOG.md`, the one file a release's notes are made from.
+  `CHANGELOG.md`, the one file a release's notes are made from. A change a user sees also adds its
+  line to `CHANGELOG.md` in the same commit as its manual page, under the next version's heading,
+  which has no date (`## 0.2.0`) until the release dates it; a change with nothing a user sees adds
+  none.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

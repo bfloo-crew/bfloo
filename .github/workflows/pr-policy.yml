@@ -1,5 +1,5 @@
-# What about a pull request lands on main as written: its title, which becomes the squash commit
-# (and later the changelog line), and its description, that commit's body. Also the branch name,
+# What about a pull request lands on main as written: its title, which becomes the squash commit,
+# and its description, that commit's body. Also the branch name,
 # for the repository's own branches. A separate workflow, so that editing a title or a description
 # re-runs these seconds of checks rather than CI. `PR policy` is a required check on main.
 #
