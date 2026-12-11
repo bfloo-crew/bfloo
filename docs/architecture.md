@@ -945,8 +945,9 @@ this list: a change that adds, moves or removes a file updates it.
   manual with the covers, and the records name; a kind under neither list is not checked either,
   as of 2026-12-04; bfloo's namespace, the migration tools' bookkeeping tables, the schemas no one
   lists (`OWN_SCHEMAS`: the names and the prefix), the kinds of a reference with their words
-  (`REFERENCE_KINDS`), the session settings the read pins, `PRINT_SETTINGS`, and the `search_path`
-  it pins, `PINNED_SEARCH_PATH`; and, as of 2026-12-10, `BYTE_ORDER_PROBE` (the constant a
+  (`REFERENCE_KINDS`), the session settings the read pins, `PRINT_SETTINGS`, the `search_path` it
+  pins, `PINNED_SEARCH_PATH`, and `RUN_SETTING`, JIT compilation off, as of 2026-12-11; and, as
+  of 2026-12-10, `BYTE_ORDER_PROBE` (the constant a
   server's byte order is told from), `REGISTERED_TYPES` (the types whose values are one object's
   id, each with its catalog), `ANONYMOUS_RECORD_TYPE` and `ACL_ITEM_TYPE` (the two types a constant
   is read by rules of their own), `ID_HOLDING_TYPES` (the types whose values are ids or attribute
@@ -963,10 +964,10 @@ this list: a change that adds, moves or removes a file updates it.
   `read.ts` (the snapshot of the schemas it is given, read in a session already open, read-only
   and at one moment, which it checks with the server first and refuses otherwise, with
   `search_path` and the settings of `PRINT_SETTINGS` pinned so the role's, the database's and the
-  server's do not change the text; from settings on a connection opened and ended there; and the
-  schemas the database has, `readSchemasIn`, which the snapshot also records in `schemas`: every
-  one PostgreSQL does not own and bfloo does not, empty ones included, as of 2026-11-28; and the
-  references, in `references`.
+  server's do not change the text, and JIT compilation off (`RUN_SETTING`); from settings on a
+  connection opened and ended there; and the schemas the database has, `readSchemasIn`, which the
+  snapshot also records in `schemas`: every one PostgreSQL does not own and bfloo does not, empty
+  ones included, as of 2026-11-28; and the references, in `references`.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
   name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
   snapshot's `byteOrder`, `server` and `identities`: thirteen statements however many tables

@@ -240,6 +240,15 @@ export const PRINT_SETTINGS: readonly PrintSetting[] = [
   }
 ];
 
+/**
+ * The session setting the snapshot read pins for how its statements run, where `PRINT_SETTINGS`
+ * pin what they print: JIT compilation off (as of 2026-12-11). The planner overestimates the rows
+ * of the recursive part of `IDENTITIES`, so its cost passes `jit_above_cost`, and PostgreSQL then
+ * compiles the statement with LLVM before it runs it, which takes far longer than the run itself;
+ * no statement of the read repays a compile. A server built without LLVM takes the setting too.
+ */
+export const RUN_SETTING = { name: 'jit', value: 'off' } as const;
+
 /** The namespace of bfloo's own tables (managed mode, later); every table in it is left out. */
 export const BFLOO_NAMESPACE = 'bfloo';
 

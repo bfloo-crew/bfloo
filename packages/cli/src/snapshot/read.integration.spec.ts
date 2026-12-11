@@ -2424,6 +2424,18 @@ describePostgres(
         expect(path.rows).toEqual([{ path: PINNED_SEARCH_PATH }]);
       });
 
+      test('turns JIT compilation off for the read, though the session had it on', async () => {
+        const { connection } = await freshDatabase();
+
+        const jit = await inSession(connection, async (session) => {
+          await session.query('SET LOCAL jit = on');
+          await readSnapshotIn(session, PUBLIC_ONLY);
+          return await session.query("SELECT current_setting('jit') AS jit");
+        });
+
+        expect(jit.rows).toEqual([{ jit: 'off' }]);
+      });
+
       test('reads in a session that refuses a write, and changes nothing', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query('CREATE TABLE users (id int)');

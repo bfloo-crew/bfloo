@@ -28,7 +28,7 @@ import {
   type TableRow,
   TABLES
 } from './catalog.ts';
-import { OWN_SCHEMAS, PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
+import { OWN_SCHEMAS, PINNED_SEARCH_PATH, PRINT_SETTINGS, RUN_SETTING } from './constants.ts';
 import { constraintOf, constraintTreesOf } from './constraints.ts';
 import { noPrints, readDisplayPrints } from './display.ts';
 import { enumsOf } from './enums.ts';
@@ -251,7 +251,8 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * `pg_catalog` is written with its schema whatever the session had, and no temporary table of the
  * session stands in for a catalog; and each setting of `PRINT_SETTINGS` (time zone, date style and
  * the rest), so a definition is printed the same whatever the role, the database or the server
- * sets.
+ * sets. It also turns JIT compilation off (`RUN_SETTING`, as of 2026-12-11), as compiling a
+ * statement of the read costs far more than running it.
  *
  * What stays open: "one moment" holds for the catalog rows, not for the printed text. PostgreSQL's
  * own printing functions (`pg_get_expr`, `format_type`, `pg_get_constraintdef`,
@@ -320,10 +321,12 @@ export async function readSnapshotIn(
   await client.query(`SET LOCAL search_path = ${PINNED_SEARCH_PATH}`);
 
   // 3. Each setting that changes how a value, a name or a definition is printed pinned for the
-  // transaction (PRINT_SETTINGS), as a role or a database may set any of them
+  // transaction (PRINT_SETTINGS), as a role or a database may set any of them, and JIT compilation
+  // turned off (RUN_SETTING), in the same statement
+  const pins = [...PRINT_SETTINGS, RUN_SETTING];
   await client.query(
     'SELECT set_config(name, value, true) FROM unnest($1::text[], $2::text[]) AS pin(name, value)',
-    [PRINT_SETTINGS.map((setting) => setting.name), PRINT_SETTINGS.map((setting) => setting.value)]
+    [pins.map((setting) => setting.name), pins.map((setting) => setting.value)]
   );
 
   // 4. The schemas to read: those given but the ones PostgreSQL owns, which are never a team's
