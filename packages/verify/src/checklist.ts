@@ -28,8 +28,8 @@ import {
 } from './test-progress.ts';
 import { workspaceTests } from './workspace-scripts.ts';
 
-// The repository's root, where every script runs and the files checked sit
-const ROOT = join(import.meta.dirname, '..', '..', '..');
+/** The repository's root, where every script runs and the files checked sit. */
+export const ROOT = join(import.meta.dirname, '..', '..', '..');
 
 /** What one check ended with. */
 export interface Outcome {

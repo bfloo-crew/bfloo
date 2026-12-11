@@ -193,7 +193,11 @@ each line after the line written before it, whichever pipe it came on), `trim.ts
 cut to 150 lines, for the checks that run one: types, lint, formatting; the Tests check's report is
 cut by `failure-cut.ts` instead), `count.ts` (how many of something, in words) and
 `report.ts` (the words of a check's line, the verdict, a failure's heading and `-q`'s lines, and
-the run's plain decisions: why a check is not run, the exit code). It reads and draws with
+the run's plain decisions: why a check is not run, the exit code). `verified-trees.ts` holds what a
+whole pass leaves for the pre-push hook: `recordPass` decides, from the working tree looked at as
+the run starts and as it ends, and `recordVerified` appends the tree to `bfloo-verified` in git's
+common folder, one hash a line, the last 20, which `.husky/checks/push-skips-verify.sh` reads
+(as of 2026-12-11). Verify reads and draws with
 `@bfloo/terminal`, and its other files check the lockfile, the manual, the release age of the
 packages and the workflows, and hold the release's platforms: `release-targets.ts` (the table),
 `glibc.ts` (what `objdump -T` says a Linux binary needs of glibc), `glibc-check.ts` (the entry that
@@ -221,7 +225,8 @@ and write nothing otherwise.
 
 `packages/verify` also holds the specs of three scripts of `.husky/checks`, the credential check
 (`no-secrets.integration.spec.ts`), the sign-off check (`sign-off.integration.spec.ts`) and the
-pre-push hook's choice to skip `verify` for deletions and for tags of commits `main` holds
+pre-push hook's choice to skip `verify` for deletions, for tags of commits `main` holds and for
+commits whose tree a whole run of `verify` passed on this machine
 (`push-skips-verify.integration.spec.ts`, which runs the hook itself too, as of 2026-12-09), the
 spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the

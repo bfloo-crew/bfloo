@@ -118,7 +118,9 @@ notes are made from).
   script to a `name` and the harness's `bfloo-test`, then counts the spec files, on every run and
   in every form, and fails when the count could not be made or a package's run announces another
   number than counted (`8,446 passed, count differs`, with a line per package); the rule and the
-  count are in `docs/testing/README.md`. The pre-push hook runs it bare. CI runs it with the
+  count are in `docs/testing/README.md`. The pre-push hook runs it bare, but for a commit a whole
+  run passed here (push with `bun run verify && git push`: `CONTRIBUTING.md`, "What the git hooks
+  do"). CI runs it with the
   checks that need the registry or the pull request's commits:
   `bun audit`, the age of every package version the pull request adds, and the credential and
   sign-off checks (`.github/workflows/ci.yml`). Its files are listed in `docs/architecture.md`.

@@ -1,10 +1,18 @@
 . "$(dirname -- "$0")/common.sh"
 require_bun
 
-# A push that sends no code, or only tags of commits the remote's main holds, isn't held up: git
-# passes the hook its refs on standard input and the remote's name as its first argument, and the
-# check says why it skips (.husky/checks/push-skips-verify.sh)
+# A push that sends no code, or only tags of commits the remote's main holds, or commits whose
+# files `bun run verify` has passed here, isn't held up: git passes the hook its refs on standard
+# input and the remote's name as its first argument, and the check says why it skips
+# (.husky/checks/push-skips-verify.sh)
 sh "$(dirname -- "$0")/checks/push-skips-verify.sh" "$1" && exit 0
+
+# git opened its connection to the remote before this hook and keeps it open while the checks run,
+# which take minutes; GitHub may close a connection idle that long, and then nothing is pushed.
+# Said before the checks start, so the failure is no surprise, in lines of 80 columns at most
+echo '– Running bun run verify now. git holds its connection open meanwhile, and'
+echo '  GitHub may drop it; then push again, which goes at once.'
+echo '  Next time: bun run verify && git push'
 
 # The checks of the code and the lockfile, on the working tree as it is, so a push doesn't wait a
 # CI run to find out. CI runs them again on the pull request, with the credential and sign-off
