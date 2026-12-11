@@ -1,22 +1,15 @@
-// `tableScanSql`, `rowsQuery` and `answerColumn`: the one statement that reads a table for all its
-// questions, the query to copy for NULLs and for every row, the column each answer is read from,
-// and the names written as PostgreSQL's SQL takes them, odd ones quoted
+// `tableScanSql`, `duplicateScanSql`, `rowsQuery` and `answerColumn`: the one statement that reads
+// a table for all its questions of NULLs and rows, the one that groups a table by a key (each
+// column cast to its class's input type and under its collation, the NULL keys apart unless the
+// key counts them as equal), the query to copy for NULLs, for every row and for duplicates, the
+// column each answer is read from, and the names written as PostgreSQL's SQL takes them, odd ones
+// quoted
 
 import { describe, expect, test } from 'bun:test';
 
 import { at } from '../review/review.fixtures.ts';
-import { answerColumn, rowsQuery, tableScanSql } from './sql.ts';
-import type { RowQuestion } from './types.ts';
-
-// A question about the NULLs of a column of a table, for the finding at a place
-function nulls(finding: number, table: RowQuestion['table'], column: string): RowQuestion {
-  return { finding, table, column, counted: 'null', nameInTarget: null };
-}
-
-// A question about every row of a table, for the finding at a place
-function everyRow(finding: number, table: RowQuestion['table']): RowQuestion {
-  return { finding, table, column: null, counted: 'all', nameInTarget: null };
-}
+import { duplicates, everyRow, groupedAs, nulls } from './rows.fixtures.ts';
+import { answerColumn, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
 
 describe('tableScanSql', () => {
   test('reads a table once for the rows it holds and the NULLs of one column', () => {
@@ -86,7 +79,75 @@ describe('tableScanSql', () => {
   });
 });
 
+describe('duplicateScanSql', () => {
+  test('groups the table by the key cast to its class’s type under its collation, the NULL keys apart', () => {
+    const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
+
+    expect(sql).toBe(
+      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+    );
+  });
+
+  test('takes a row with a NULL in any key column as a NULL key', () => {
+    const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['a', 'b'])));
+
+    expect(sql).toContain(
+      '(a IS NOT DISTINCT FROM NULL OR b IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default", (a IS NOT DISTINCT FROM NULL OR b IS NOT DISTINCT FROM NULL)'
+    );
+  });
+
+  test('counts a NULL key as one value like any other under NULLS NOT DISTINCT', () => {
+    const question = duplicates(0, at('orders'), ['a', 'b'], { nullsNotDistinct: true });
+
+    expect(duplicateScanSql(groupedAs(question))).toBe(
+      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1) AS "values", coalesce(sum(n) FILTER (WHERE n > 1), 0) AS count FROM (SELECT count(*) AS n FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default") AS bfloo_groups'
+    );
+  });
+
+  test('writes no cast for a polymorphic class and no collation for a type with none', () => {
+    const question = groupedAs(duplicates(0, at('orders'), ['tags', 'code']), [
+      { column: 'tags', inputType: null, collation: null },
+      { column: 'code', inputType: 'public.citext', collation: 'public.ci' }
+    ]);
+
+    expect(duplicateScanSql(question)).toContain(
+      'GROUP BY tags, code::public.citext COLLATE public.ci,'
+    );
+  });
+
+  test('quotes a name that needs it, and keeps SQL in a name inside it', () => {
+    const table = at('Order Items', 'Sales');
+    const question = groupedAs(duplicates(0, table, ['order', "x'; DELETE FROM t; --"]));
+
+    const sql = duplicateScanSql(question);
+
+    expect(sql).toContain('FROM "Sales"."Order Items" GROUP BY "order"::text');
+    expect(sql).toContain(`"x'; DELETE FROM t; --"::text COLLATE`);
+  });
+});
+
 describe('rowsQuery', () => {
+  test('lists the rows that share a value of a key, grouped together, the NULL keys left out', () => {
+    const question = groupedAs(duplicates(0, at('customers'), ['email', 'region']), [
+      { column: 'email', inputType: 'text', collation: 'public.ci' },
+      { column: 'region', inputType: 'integer', collation: null }
+    ]);
+
+    expect(rowsQuery(question)).toBe(
+      'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE public.ci, region::integer) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL AND region IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY email::text COLLATE public.ci, region::integer LIMIT 100;'
+    );
+  });
+
+  test('keeps the rows with a NULL key for a key that counts NULLs as equal', () => {
+    const question = groupedAs(duplicates(0, at('codes'), ['code'], { nullsNotDistinct: true }), [
+      { column: 'code', inputType: 'text', collation: null }
+    ]);
+
+    expect(rowsQuery(question)).toBe(
+      'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text) AS bfloo_shared FROM public.codes) shared WHERE bfloo_shared > 1 ORDER BY code::text LIMIT 100;'
+    );
+  });
+
   test('lists the rows that hold NULL in the column, a hundred at most', () => {
     expect(rowsQuery(nulls(0, at('orders'), 'shipped'))).toBe(
       'SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;'

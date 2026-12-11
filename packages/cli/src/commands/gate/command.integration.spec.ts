@@ -3971,7 +3971,37 @@ describePostgres("the run's server", () => {
       ]);
     });
 
-    test('counts none of the findings that are no count of NULLs, giving them no rows', async () => {
+    test('counts the values a new unique index would fail on, as a line and the rows of the record, its exit code unchanged', async () => {
+      const { repo, shell, target } = await deployingToFiveUsers(
+        'CREATE UNIQUE INDEX users_nick_key ON users (nick);'
+      );
+      await target.sql.query("INSERT INTO users (id, email, nick) VALUES (6, 'f@x.test', 'bee')");
+
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'duplicate',
+          count: 2,
+          table_rows: 6,
+          values: 1,
+          name_in_target: null,
+          query:
+            'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users_nick_key +1 value is held by 2 rows: the migration fails unless it changes them first/
+      );
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
+    test('counts none of the findings that no count settles, giving them no rows', async () => {
       const { repo, shell } = await deployingToFiveUsers(
         'ALTER TABLE users DROP COLUMN email; ALTER TABLE users ALTER COLUMN nick SET NOT NULL;'
       );

@@ -1,5 +1,6 @@
 // Names and text as PostgreSQL's SQL takes them: an identifier in double quotes where `quote_ident`
-// quotes it, a table or a type with its schema, and a string as a literal
+// quotes it, a table or a type with its schema, and a string as a literal (a plain one, or an escape
+// string that reads the same on every server)
 
 import { QUOTED_KEYWORDS } from './sql-keywords.ts';
 
@@ -40,4 +41,17 @@ export function qualified(name: { namespace: string; name: string }): string {
  */
 export function literal(text: string): string {
   return `'${text.replaceAll("'", "''")}'`;
+}
+
+/**
+ * Writes a name as a string literal the server reads the same whatever its
+ * `standard_conforming_strings`: an escape string (`E'…'`), each backslash and each single quote
+ * inside doubled. A plain literal would read a backslash in a name as an escape where that setting
+ * is off (as of 2026-12-10).
+ *
+ * @param text - The name.
+ * @returns The literal.
+ */
+export function escapedLiteral(text: string): string {
+  return `E'${text.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
 }

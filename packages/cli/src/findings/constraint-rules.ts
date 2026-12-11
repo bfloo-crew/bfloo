@@ -20,6 +20,13 @@ import type { ConstraintFinding, ConstraintFindingCode, FindingFacts } from './t
 // A constraint as the diff holds it, whole, in either snapshot
 type SnapshotConstraint = ConstraintAdded['constraint'];
 
+/**
+ * Tells whether a key the later snapshot holds counts NULLs as equal (`NULLS NOT DISTINCT`), by
+ * its table's later name and its own name, as the snapshot holds it on the index behind the key
+ * (`BackingIndexTrees.nullsNotDistinct`, as of 2026-12-11): the constraint's own row does not.
+ */
+export type NullsEqual = (table: TableName, constraint: string) => boolean;
+
 // The fields of a constraint whose change is a new rule: the rows already there may break it. The
 // others are flags (`deferrable`, `deferred`, `enforced`, `validated`), told by what they do
 const RULE_FIELDS = new Set<ConstraintField>([
@@ -111,7 +118,11 @@ function stateMoveFacts(
 // there, and NULL passes it); for a validated foreign key or unique constraint over only such
 // columns a note, as the rows pass but PostgreSQL still scans the table or builds the index; else
 // a warning that it can fail on the rows and lock the table
-function addedFindings(change: ConstraintAdded, unfilled: Set<string>): ConstraintFinding[] {
+function addedFindings(
+  change: ConstraintAdded,
+  unfilled: Set<string>,
+  nullsEqual: NullsEqual
+): ConstraintFinding[] {
   const { table, constraint } = change;
   const { kind, definition, references } = constraint;
 
@@ -129,14 +140,13 @@ function addedFindings(change: ConstraintAdded, unfilled: Set<string>): Constrai
   // 2. Over only new unfilled columns: every row holds NULL there, which a foreign key and a
   // unique key pass. The exemption assumes the migration does not fill the column before adding
   // the key, which the diff cannot see (as of 2026-11-13)
-  // A key that counts NULLs as equal fails on the rows all the same. The snapshot does not hold
-  // NULLS NOT DISTINCT for a constraint, so it is read from the printed definition: a wrong match
-  // (a column named like those words) only gives a finding that was not needed
-  const nullsEqual = definition.includes('NULLS NOT DISTINCT');
+  // A key that counts NULLs as equal fails on the rows all the same, as the index behind it says
+  // (`nullsEqual`), never its printed definition, which a column's name can read like.
   // A NOT ENFORCED one is not exempt, though a NOT VALID one is: the exemption holds because the
   // rows already there pass, and a NOT VALID key still checks every new row. A NOT ENFORCED key
   // checks none, new rows included, so its note tells a gap the new columns do not close
-  const keyed = kind === 'foreign-key' || (kind === 'unique' && !nullsEqual);
+  const keyed =
+    kind === 'foreign-key' || (kind === 'unique' && !nullsEqual(table, constraint.name));
   if (constraint.enforced && keyed && isOnlyNewColumns(unfilled, table, constraint.columns)) {
     if (!constraint.validated) return [];
     return [
@@ -259,6 +269,8 @@ function changedFindings(change: ConstraintChanged): ConstraintFinding[] {
  * @param change - The change: a constraint added, removed, renamed, made again or changed.
  * @param unfilled - The columns the diff adds with nothing to fill them, from
  *   `newUnfilledColumns`.
+ * @param nullsEqual - Whether a key the later snapshot holds counts NULLs as equal, which keeps a
+ *   unique key over only new unfilled columns a finding.
  * @returns The findings of the change; empty when it is none (a rename, a NOT VALID or NOT
  *   ENFORCED foreign key or check made again, a NOT VALID foreign key over only new unfilled
  *   columns, or a flag the rules do not tell). A change that moves both the constraint's state
@@ -271,11 +283,12 @@ export function constraintFindingsOf(
     | ConstraintRenamed
     | ConstraintMadeAgain
     | ConstraintChanged,
-  unfilled: Set<string>
+  unfilled: Set<string>,
+  nullsEqual: NullsEqual
 ): ConstraintFinding[] {
   switch (change.type) {
     case 'constraint-added':
-      return addedFindings(change, unfilled);
+      return addedFindings(change, unfilled, nullsEqual);
     case 'constraint-removed':
       return [removedFinding(change)];
     case 'constraint-renamed':

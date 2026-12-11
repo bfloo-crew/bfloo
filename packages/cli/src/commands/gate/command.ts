@@ -317,6 +317,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     findings: judged.findings,
     changes: judged.changes,
     deployed: replayed.before.snapshot,
+    head: replayed.after.snapshot,
     drifted: drift.length > 0,
     noRows: options.noRows,
     limitSeconds: options.rowsTimeLimit
@@ -442,8 +443,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (`madeNothingToCompare`), as one that could not be made.
  *
  * **The rows** (as of 2026-12-10): unless `--no-rows` is given, the gate counts on the target the
- * rows its findings name (`countFindings`: the NULLs a `NOT NULL` would fail on, or the rows of a
- * table a new `NOT NULL` column is added to), after the target is read and the findings are
+ * rows its findings name (`countFindings`: the NULLs a `NOT NULL` would fail on, the rows of a
+ * table a new `NOT NULL` column is added to, or the rows that share a value of a new unique key,
+ * as of 2026-12-11), after the target is read and the findings are
  * judged. It counts in read-only transactions that give way to any session that waits on them, in
  * at most `--rows-time-limit` seconds (60 when left out), and counts nothing on a target that has
  * drifted (each count is `drift`). Each finding of the record gets `rows`, the number or the

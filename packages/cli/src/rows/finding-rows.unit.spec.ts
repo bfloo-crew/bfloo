@@ -1,17 +1,19 @@
 // `countedRows`, `notCountedRows` and `allNotCounted`: what a finding's `rows` holds for a count
-// and for each way there is none, the query only for a count above 0, and the names the question
-// gives
+// (the values shared, for duplicates) and for each way there is none, the query only for a count
+// above 0, and the names the question gives
 
 import { describe, expect, test } from 'bun:test';
 
 import { allNotCounted, countedRows, notCountedRows } from './finding-rows.ts';
-import { everyRow, nulls, tableOf } from './rows.fixtures.ts';
+import { duplicates, everyRow, groupedAs, nulls, tableOf } from './rows.fixtures.ts';
+import { rowsQuery } from './sql.ts';
 
 describe('countedRows', () => {
   test('holds the count, the table’s rows and the query to copy for NULLs found', () => {
     const rows = countedRows(nulls(0, tableOf('orders'), 'shipped_at'), {
       count: 12,
-      tableRows: 48_310
+      tableRows: 48_310,
+      values: null
     });
 
     expect(rows).toEqual({
@@ -28,7 +30,8 @@ describe('countedRows', () => {
   test('holds no query when no row was counted, as there is none to look at', () => {
     const rows = countedRows(nulls(0, tableOf('orders'), 'shipped_at'), {
       count: 0,
-      tableRows: 48_310
+      tableRows: 48_310,
+      values: null
     });
 
     expect(rows).toMatchObject({ count: 0, tableRows: 48_310, query: null, notCounted: null });
@@ -37,7 +40,8 @@ describe('countedRows', () => {
   test('holds the query of every row for a count of a table’s rows', () => {
     const rows = countedRows(everyRow(1, tableOf('appointments')), {
       count: 3120,
-      tableRows: 3120
+      tableRows: 3120,
+      values: null
     });
 
     expect(rows).toMatchObject({
@@ -51,10 +55,38 @@ describe('countedRows', () => {
   test('holds the target’s name a question gives for what the change renames', () => {
     const rows = countedRows(nulls(0, tableOf('orders'), 'shipped', 'public.orders.shipped'), {
       count: 1,
-      tableRows: 2
+      tableRows: 2,
+      values: null
     });
 
     expect(rows.nameInTarget).toBe('public.orders.shipped');
+  });
+
+  test('holds the values shared and the query of the rows that share them for duplicates found', () => {
+    const question = groupedAs(
+      duplicates(2, tableOf('orders'), ['number'], { nameInTarget: 'public.bills' })
+    );
+
+    const rows = countedRows(question, { count: 7, tableRows: 48_310, values: 3 });
+
+    expect(rows).toEqual({
+      counted: 'duplicate',
+      count: 7,
+      tableRows: 48_310,
+      values: 3,
+      nameInTarget: 'public.bills',
+      query: rowsQuery(question),
+      notCounted: null
+    });
+  });
+
+  test('holds no query when no value is held by two rows', () => {
+    const question = groupedAs(duplicates(2, tableOf('orders'), ['number']));
+
+    expect(countedRows(question, { count: 0, tableRows: 10, values: 0 })).toMatchObject({
+      values: 0,
+      query: null
+    });
   });
 });
 

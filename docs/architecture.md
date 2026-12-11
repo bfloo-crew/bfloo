@@ -53,9 +53,9 @@ src/
 │                    blocked or passed), the sentence and the link each finding carries in it; it
 │                    draws nothing, and imports no `output`, `report` or `@bfloo/terminal`
 ├── rows/            the rows of the target a gate's findings name, counted (as of
-│                    2026-12-10): the questions under the target's names, what the role may
-│                    read asked first, one scan per table, the smallest first, in a read that
-│                    gives way
+│                    2026-12-11): the questions under the target's names, what the role may
+│                    read and how a key compares asked first, one scan per table and one per
+│                    unique key, the smallest first, in a read that gives way
 ├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
@@ -82,7 +82,8 @@ src/
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── node-tree/   PostgreSQL's stored expressions (`pg_node_tree`) read, each node's fields per
 │   │                major 15 to 18, and a tree walked into a value two databases can compare
-│   ├── sql-names.ts a name as `quote_ident` writes it, a qualified name, a string literal;
+│   ├── sql-names.ts a name as `quote_ident` writes it, a qualified name, a string literal (plain
+│   │                or an escape string);
 │   │                `sql-keywords.ts`, the keywords `quote_ident` quotes
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
 │   └── utils/       english, nearest
@@ -332,11 +333,13 @@ this list: a change that adds, moves or removes a file updates it.
   `@bfloo/database` and `snapshot` in a read-only transaction, with the display print, as of
   2026-12-11: the gate is the one command that asks for it), `steps.ts` (the words of the three
   steps the gate adds to the checklist: the target checked, the target read, its rows counted),
-  `counting.ts` (the step that counts the rows the findings name, as of 2026-12-10: none with
+  `counting.ts` (the step that counts the rows the findings name, as of 2026-12-11: the questions
+  read from the deployed commit's snapshot and the head's, none with
   `--no-rows` or when no finding is one a count settles, every question `drift` without connecting
   when the target has drifted, else `rows`' `countRows` as a line of the checklist),
   `rows-block.ts` (the block of the text under the findings, `Rows in <environment>`: a line for
-  each finding counted, its mark, its name and what was found, or why nothing was counted; the
+  each finding counted, its mark, its name (a key's by its index or constraint alone) and what was
+  found, or why nothing was counted; the
   gate's own, as a review reads no row), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
   lines, the counts, the drift as a tree, the findings, the block of rows counted (`rows-block.ts`),
@@ -1242,7 +1245,9 @@ this list: a change that adds, moves or removes a file updates it.
   what a move from one state to another is: `constraint-validated`, `constraint-not-valid`,
   `constraint-not-enforced` (a note), `constraint-enforced` (a warning, as every row is checked),
   as of 2026-11-26; a change marked `retyped` is a `constraint-retyped` note of its own, not a
-  replaced rule; a rename in place is no finding),
+  replaced rule; a rename in place is no finding; whether a unique key added over only new columns
+  treats NULLs as equal is asked of `findingsOf`'s caller, which reads it from the head's index
+  behind the key, never from the definition's text, as of 2026-12-11),
   `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced (a danger,
   but a warning or a note for a virtual generated column, which stores no data), a NOT NULL added
@@ -1383,22 +1388,29 @@ this list: a change that adds, moves or removes a file updates it.
   bash with stand-ins (`action.integration.spec.ts`); `dependabot.integration.spec.ts` holds that
   Dependabot watches the Docker images the test harness pins and leaves their majors to a
   decision (as of 2026-11-28).
-- **`rows`**: the rows of the target that a gate's findings name, counted (as of 2026-12-10), in
+- **`rows`**: the rows of the target that a gate's findings name, counted (as of 2026-12-11), in
   the order the work flows: `constants.ts` (the rows the query to copy lists, the default time
   limit of all the counts and its range, how long a count waits for a lock, how often the watcher
-  asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names), `questions.ts`
-  (pure: `questionsOf`, a question for each finding a count settles, a rename or move walked back
-  through the diff's `table-renamed`, `table-moved` and `column-renamed` to the deployed commit's
-  names, which are the target's when there is no drift), `sql.ts` (pure: one scan per table for all
-  its questions, and the query a person copies), `rights.ts` (one query of the catalog before any
-  count: the tables and columns the target has, what the role may read, whether row security
-  applies, each table's estimated size), `not-counted.ts` (pure: a read that gave no rows as the
-  reason a count was not made), `finding-rows.ts` (pure: a question's `FindingRows`, counted or
-  not) and `count.ts` (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`,
-  the rights first, then the scans, the smallest table first, inside one time budget; every
+  asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names: the NULLs of a
+  column, every row of a table, or the duplicates of a new unique key over plain columns),
+  `questions.ts` (pure: `questionsOf`, a question for each finding a count settles, a rename or
+  move walked back through the diff's `table-renamed`, `table-moved` and `column-renamed` to the
+  deployed commit's names, which are the target's when there is no drift; a key's columns,
+  operator classes, collations and NULL rule read from the head's snapshot, and the reason a key
+  is not asked: a new column, or what the head's identities could not name), `sql.ts` (pure: one
+  scan per table for all its NULL questions, one per key for its duplicates, and the query a
+  person copies), `rights.ts` (one query of the catalog before any count: the tables and columns
+  the target has, each column a question reads, what the role may read, whether row security
+  applies, each table's estimated size), `same-on-target.ts` (one query of the catalog before a
+  count of duplicates: each key column's operator class and collation found on the target by its
+  identity, the class's input type, and whether its equality is the default btree class's),
+  `not-counted.ts` (pure: a read that gave no rows as the reason a count was not made),
+  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not) and `count.ts`
+  (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`, the rights first, then
+  how each key compares, then the scans, the smallest table first, inside one time budget; every
   failure a value, the server's words for a failed count kept apart from the record). Its specs
-  run the counts on every major (`count.integration.spec.ts`) and through PgBouncer
-  (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
+  run the counts on every major (`count.integration.spec.ts`, the duplicates of a key included)
+  and through PgBouncer (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
@@ -1472,7 +1484,8 @@ this list: a change that adds, moves or removes a file updates it.
   major and read back).
 - **`lib/sql-names.ts`** and **`lib/sql-keywords.ts`** (as of 2026-12-11): a name as PostgreSQL's
   `quote_ident` writes it (`quoteIdent`), a schema-qualified name (`qualified`) and a string
-  literal (`literal`), which `review` and `rows` write SQL with and `diff` tells differences with;
+  literal (`literal`, and `escapedLiteral`, an escape string that reads the same on every server,
+  as of 2026-12-11), which `review` and `rows` write SQL with and `diff` tells differences with;
   the keywords `quote_ident` quotes are a list held against `pg_get_keywords()` on 15 to 18
   (`sql-keywords.integration.spec.ts`).
 - **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as

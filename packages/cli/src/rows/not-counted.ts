@@ -21,8 +21,10 @@ export interface NotCounted {
   reason: NotCountedReason;
   /**
    * The server's own phrase for a read that `failed` (the failure's `what`: it opens with a lower
-   * case letter or a marked name, and has no full stop); left out for every other reason, which
-   * the record's code says whole.
+   * case letter or a marked name, and has no full stop), or the words of a reason of a count of
+   * duplicates, which name the column, the class or the collation (`new_column`, `not_same`,
+   * `operator_class`, as of 2026-12-11); left out for every other reason, which the record's code
+   * says whole.
    */
   problem?: Words;
   /**

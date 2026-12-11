@@ -5,7 +5,11 @@
 // role, the owner, a table that forces it on its owner, a role that bypasses it), a table or column
 // the target lacks, the time limit (the smallest table counted first), a table another session
 // locked, a count that gives way to a schema change, a second connection that can't be opened,
-// a target that can't be reached, and every connection ended on every path
+// a target that can't be reached, and every connection ended on every path; and the duplicates of
+// a key (as of 2026-12-11): found and none, NULL keys with and without NULLS NOT DISTINCT, a
+// nondeterministic collation, text_pattern_ops, a class with another equality, a class or
+// collation the target lacks, a right on one key column only, row security, a lock and a schema
+// change it gives way to
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -22,7 +26,16 @@ import { plain } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import { countRows } from './count.ts';
-import { changeWhileCounting, everyRow, lingeringScans, nulls, tableOf } from './rows.fixtures.ts';
+import {
+  changeWhileCounting,
+  duplicates,
+  everyRow,
+  keyColumn,
+  lingeringScans,
+  namedKeyPart,
+  nulls,
+  tableOf
+} from './rows.fixtures.ts';
 import type { RowQuestion } from './types.ts';
 
 // A role's login, as `testRole` gives it
@@ -48,6 +61,7 @@ async function countAs(
 ) {
   const counted = await countRows({
     settings: settingsOf(connection, undefined, options.login),
+    environment: 'production',
     questions,
     limitSeconds: options.limitSeconds ?? 60,
     ...(options.open === undefined ? {} : { open: options.open })
@@ -646,6 +660,316 @@ describePostgres(
 
         expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
         expect(await columnsOf(sql, 'orders')).toContain('extra');
+      });
+    });
+
+    describe('countRows, the duplicates of a key', () => {
+      // The integer key columns `a` and `b`, of `int4_ops` and no collation
+      const INTEGERS = ['a', 'b'].map((name) =>
+        keyColumn(name, {
+          operatorClass: namedKeyPart('operator-class', 'int4_ops'),
+          collation: null
+        })
+      );
+
+      // A table `pairs` of two integer columns, whose rows are the pairs given
+      async function pairsWith(sql: Client, rows: string): Promise<void> {
+        await sql.query('CREATE TABLE pairs (a integer, b integer)');
+        await sql.query(`INSERT INTO pairs (a, b) VALUES ${rows}`);
+      }
+
+      // A btree class `public.ci_ops` for text whose equality is its own, blind to case, so not the
+      // text type's: its five operators, each a function of the lowered texts, and its comparison
+      async function caseBlindClass(sql: Client): Promise<void> {
+        const operators = [
+          ['lt', '<'],
+          ['le', '<='],
+          ['eq', '='],
+          ['ge', '>='],
+          ['gt', '>']
+        ];
+        for (const [name, operator] of operators) {
+          await sql.query(
+            `CREATE FUNCTION ci_${name}(text, text) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT lower($1) ${operator} lower($2)'`
+          );
+          await sql.query(
+            `CREATE OPERATOR #${operator}# (LEFTARG = text, RIGHTARG = text, FUNCTION = ci_${name})`
+          );
+        }
+        await sql.query(
+          "CREATE FUNCTION ci_cmp(text, text) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT bttextcmp(lower($1), lower($2))'"
+        );
+        await sql.query(
+          'CREATE OPERATOR CLASS ci_ops FOR TYPE text USING btree AS OPERATOR 1 #<#, OPERATOR 2 #<=#, OPERATOR 3 #=#, OPERATOR 4 #>=#, OPERATOR 5 #>#, FUNCTION 1 ci_cmp(text, text)'
+        );
+      }
+
+      test('counts the values held by more than one row, with the rows that hold them and the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (id integer, code text)');
+        await sql.query(
+          "INSERT INTO codes VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'c'), (5, 'c'), (6, 'c'), (7, NULL), (8, NULL)"
+        );
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('codes'), ['code'])]);
+        const listed = await sql.query<{ id: number }>(rowsOf(counted, 0).query ?? '');
+
+        expect(listed.rows.map(({ id }) => id).sort()).toEqual([1, 2, 4, 5, 6]);
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'duplicate',
+          count: 5,
+          tableRows: 8,
+          values: 2,
+          nameInTarget: null,
+          query:
+            'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;',
+          notCounted: null
+        });
+      });
+
+      test('counts none, with no query, when no value is held by two rows, an empty table too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (code text)');
+        await sql.query("INSERT INTO codes VALUES ('a'), ('b'), (NULL), (NULL)");
+        await sql.query('CREATE TABLE empty (code text)');
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('codes'), ['code']),
+          duplicates(1, tableOf('empty'), ['code'])
+        ]);
+
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { count: 0, values: 0, tableRows: 4, query: null, notCounted: null },
+          { count: 0, values: 0, tableRows: 0, query: null, notCounted: null }
+        ]);
+      });
+
+      test('leaves out a row with a NULL in any key column, as a unique key does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, NULL), (1, NULL), (1, 2), (1, 2), (NULL, NULL), (NULL, NULL)');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 6 });
+
+        // The key itself takes the rows once the one value counted is gone
+        await sql.query('DELETE FROM pairs WHERE a = 1 AND b = 2');
+        await sql.query('CREATE UNIQUE INDEX ON pairs (a, b)');
+      });
+
+      test('counts a NULL as one value under NULLS NOT DISTINCT, as the key refuses two', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, NULL), (1, NULL), (1, 2), (1, 2), (NULL, NULL)');
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('pairs'), INTEGERS, { nullsNotDistinct: true })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 2, count: 4, tableRows: 5 });
+        expect(rowsOf(counted, 0).query).not.toContain('WHERE a IS DISTINCT');
+
+        // The query lists exactly the rows the count holds: the two (1, NULL) and the two (1, 2)
+        const listed = await sql.query(rowsOf(counted, 0).query ?? '');
+
+        expect(listed.rowCount).toBe(4);
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON pairs (a, b) NULLS NOT DISTINCT')
+        ).rejects.toThrow('could not create unique index');
+      });
+
+      test('finds the values a nondeterministic collation takes as one, as the key does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          "CREATE COLLATION ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)"
+        );
+        await sql.query('CREATE TABLE people (name text)');
+        await sql.query(
+          "INSERT INTO people VALUES ('Olena'), ('olena'), ('OLENA'), ('Ivan'), ('ivan'), ('Petro')"
+        );
+        const name = keyColumn('name', {
+          collation: namedKeyPart('collation', 'ci', { schema: 'public' })
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('people'), [name])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 2, count: 5, tableRows: 6 });
+        expect(rowsOf(counted, 0).query).toContain('PARTITION BY name::text COLLATE public.ci');
+
+        // The query lists the five rows of the two values, under the same collation
+        const listed = await sql.query<{ name: string }>(rowsOf(counted, 0).query ?? '');
+
+        expect(listed.rows.map(({ name: shared }) => shared.toLowerCase())).toEqual([
+          'ivan',
+          'ivan',
+          'olena',
+          'olena',
+          'olena'
+        ]);
+        await expect(sql.query('CREATE UNIQUE INDEX ON people (name COLLATE ci)')).rejects.toThrow(
+          'could not create unique index'
+        );
+      });
+
+      test('counts a key of text_pattern_ops, whose equality is the text type’s own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (code varchar(10))');
+        await sql.query("INSERT INTO codes VALUES ('a'), ('a'), ('b')");
+        const code = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'text_pattern_ops'),
+          collation: namedKeyPart('collation', 'default')
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('codes'), [code])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, notCounted: null });
+      });
+
+      test('counts a char(n) key by its whole value, never by its first character', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE countries (code char(2))');
+        await sql.query("INSERT INTO countries VALUES ('US'), ('UK'), ('UA'), ('UA')");
+        const code = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'bpchar_ops'),
+          collation: namedKeyPart('collation', 'default')
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('countries'), [code])]);
+        const listed = await sql.query(rowsOf(counted, 0).query ?? '');
+
+        // Only 'UA' is held twice: cast to a bare `character`, which is `char(1)`, all four are 'U'
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 4 });
+        expect(listed.rowCount).toBe(2);
+      });
+
+      test('casts a key of an extension’s type to it by its schema, whatever the session’s path', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE EXTENSION citext');
+        await sql.query('CREATE TABLE people (name citext)');
+        await sql.query("INSERT INTO people VALUES ('Olena'), ('olena'), ('Ivan')");
+        const name = keyColumn('name', {
+          operatorClass: namedKeyPart('operator-class', 'citext_ops', { extension: 'citext' })
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('people'), [name])]);
+
+        // `public` is on the session's path, where the type would print as `citext` unless the read
+        // pinned the path (`SET LOCAL search_path = pg_catalog, pg_temp`)
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 3 });
+        expect(rowsOf(counted, 0).query).toContain('PARTITION BY name::public.citext');
+      });
+
+      test('counts a bit(n) key by its whole value, never by its first bit', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE flags (bits bit(3))');
+        await sql.query("INSERT INTO flags VALUES (B'101'), (B'100'), (B'111'), (B'111')");
+        const bits = keyColumn('bits', {
+          operatorClass: namedKeyPart('operator-class', 'bit_ops'),
+          collation: null
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('flags'), [bits])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 4 });
+      });
+
+      test('says operator_class for a class whose equality is not its type’s own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await caseBlindClass(sql);
+        await sql.query('CREATE TABLE codes (code text)');
+        const code = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'ci_ops', { schema: 'public' })
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('codes'), [code])]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'operator_class']]);
+        expect(counted.said.get(0)).toBe(
+          'code uses public.ci_ops, whose equality the count cannot follow'
+        );
+      });
+
+      test('says not_same for a class or a collation the target lacks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (code text)');
+        const classless = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'gone_ops', { schema: 'public' })
+        });
+        const collationless = keyColumn('code', {
+          collation: namedKeyPart('collation', 'gone', { extension: 'icu_ext' })
+        });
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('codes'), [classless]),
+          duplicates(1, tableOf('codes'), [collationless])
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'not_same'],
+          [1, 'not_same']
+        ]);
+        expect([...counted.said.values()]).toEqual([
+          'production has no public.gone_ops',
+          'production has no gone of the extension icu_ext'
+        ]);
+      });
+
+      test('says no_read_right for a role that may read one column of the key only', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await pairsWith(sql, '(1, 2), (1, 2)');
+        const login = await roleWith(database, 'onekey', 'GRANT SELECT (a) ON pairs TO $role');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)], {
+          login
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+      });
+
+      test('says row_security for a role row security shows only some rows', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await pairsWith(sql, '(1, 2), (1, 2)');
+        await sql.query('ALTER TABLE pairs ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY first_rows ON pairs FOR SELECT USING (a = 1)');
+        const login = await roleWith(database, 'keyed', 'GRANT SELECT ON pairs TO $role');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)], {
+          login
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'row_security']]);
+      });
+
+      test('says locked for a key whose table another session holds a lock on', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, 2), (1, 2)');
+
+        const counted = await whileLocked(
+          connection,
+          'LOCK TABLE pairs IN ACCESS EXCLUSIVE MODE',
+          () => countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)])
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'locked']]);
+      });
+
+      test('gives way to a schema change that arrives during a count of duplicates', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, 2), (1, 2)');
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)], {
+              open: lingeringScans(30)
+            }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE pairs ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(await columnsOf(sql, 'pairs')).toContain('extra');
       });
     });
 

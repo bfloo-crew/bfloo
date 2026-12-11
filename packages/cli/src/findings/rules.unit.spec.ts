@@ -1268,15 +1268,24 @@ describe('findingsOf', () => {
     );
 
     test('a unique constraint that counts NULLs as equal is a finding', () => {
-      const definition = 'UNIQUE NULLS NOT DISTINCT (c2)';
+      const changes = [added(2), constraintAdded({ definition: 'UNIQUE NULLS NOT DISTINCT (c2)' })];
+      const asked: [string, string][] = [];
 
-      expect(codes([added(2), constraintAdded({ definition })])).toEqual(['constraint-added']);
+      const found = findingsOf(changes, (table, name) => {
+        asked.push([table.name, name]);
+        return true;
+      });
+
+      expect(found.map(({ code }) => code)).toEqual(['constraint-added']);
+      expect(asked).toEqual([['users', 'c']]);
     });
 
-    test('a column named like those words only gives a finding it did not need', () => {
+    test('a definition that reads like those words is not read: the index behind the key is', () => {
       const definition = 'UNIQUE ("NULLS NOT DISTINCT")';
 
-      expect(codes([added(2), constraintAdded({ definition })])).toEqual(['constraint-added']);
+      expect(codes([added(2), constraintAdded({ definition })])).toEqual([
+        'constraint-added-on-new-columns'
+      ]);
     });
 
     test('a column added to another table does not exempt the key', () => {

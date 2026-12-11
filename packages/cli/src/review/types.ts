@@ -347,14 +347,15 @@ export type GateOutcome = 'passed' | 'blocked';
 /**
  * What a count of rows is of (as of 2026-12-10), as a finding's `rows.counted` says it.
  *
- * | Value  | The count is of                                              |
- * | ------ | ------------------------------------------------------------ |
- * | `null` | the rows of the finding's table that hold NULL in its column |
- * | `all`  | every row of the finding's table                             |
+ * | Value       | The count is of                                                                |
+ * | ----------- | ------------------------------------------------------------------------------ |
+ * | `null`      | the rows of the finding's table that hold NULL in its column                   |
+ * | `all`       | every row of the finding's table                                               |
+ * | `duplicate` | the rows that share a value of a unique key the change adds (as of 2026-12-11) |
  *
- * Later kinds of count add their own values (duplicates, rows that fail a check, and so on).
+ * Later kinds of count add their own values (rows that fail a check, and so on).
  */
-export type RowsCounted = 'null' | 'all';
+export type RowsCounted = 'null' | 'all' | 'duplicate';
 
 /**
  * Why a finding has no number (as of 2026-12-10), as a finding's `rows.notCounted` says it. Each
@@ -371,11 +372,17 @@ export type RowsCounted = 'null' | 'all';
  * | `locked`           | another session held a lock on the table                         |
  * | `replica_conflict` | the replica cancelled the read to apply changes                  |
  * | `no_watch`         | no second connection could watch the counts, so none ran         |
+ * | `new_column`       | a key column is new in the change, so the target lacks it        |
+ * | `not_same`         | what the key uses is not on the target, or could not be named    |
+ * | `operator_class`   | the key's operator class has an equality the count cannot follow |
  * | `failed`           | the server said something else (its message is in the text only) |
  *
  * Under `drift` a count would be of names the target may not have, as the finding's names come
  * from the deployed commit's migrations; under `row_security` it would be of fewer rows than the
- * table holds, so no number is given rather than a smaller one.
+ * table holds, so no number is given rather than a smaller one. `new_column`, `not_same` and
+ * `operator_class` are of a count of duplicates (as of 2026-12-11), and their words, which name
+ * the column, the class or the collation, are in the text only. Every code is listed for users in
+ * `manual/cli/json.md`.
  */
 export type NotCountedReason =
   | 'drift'
@@ -386,6 +393,9 @@ export type NotCountedReason =
   | 'locked'
   | 'replica_conflict'
   | 'no_watch'
+  | 'new_column'
+  | 'not_same'
+  | 'operator_class'
   | 'failed';
 
 /**
@@ -398,22 +408,23 @@ export interface FindingRows {
   /** What the count is of (`RowsCounted`); set even when `notCounted` says no count was made. */
   counted: RowsCounted;
   /**
-   * The rows counted, as `counted` says: those that hold NULL in the column, or every row of the
-   * table. An exact count, never a cap or a sample; `null` when `notCounted` is set.
+   * The rows counted, as `counted` says: those that hold NULL in the column, every row of the
+   * table, or those that share a value of the key with another row. An exact count, never a cap
+   * or a sample; `null` when `notCounted` is set.
    */
   count: number | null;
   /** The rows the table held when the count was made; `null` when `notCounted` is set. */
   tableRows: number | null;
   /**
-   * How many values are held by more than one row, for the kinds of count that group rows;
-   * always `null` in this version, which has none.
+   * How many values are held by more than one row, for a count of duplicates (as of 2026-12-11);
+   * `null` for any other count, which groups no rows, and when `notCounted` is set.
    */
   values: number | null;
   /**
    * The target's full name of what was counted (`public.orders.shipped` for a column,
-   * `public.orders` for a table), set only when the change renames or moves it: the finding names
-   * it as it is after the change, and the count is of the name the target has. `null` when the
-   * name is the same on both sides.
+   * `public.orders` for a table and for a key's table), set only when the change renames or moves
+   * it: the finding names it as it is after the change, and the count is of the name the target
+   * has. `null` when the name is the same on both sides.
    */
   nameInTarget: string | null;
   /**
