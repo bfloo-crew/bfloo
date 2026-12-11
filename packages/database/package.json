@@ -13,6 +13,7 @@
     "./connection/settings": "./src/connection/settings.ts",
     "./connection/tls": "./src/connection/tls.ts",
     "./connection/url": "./src/connection/url.ts",
+    "./connection/watched": "./src/connection/watched.ts",
     "./lib/postgres": "./src/lib/postgres.ts",
     "./test/postgres.fixtures": "./src/test/postgres.fixtures.ts"
   },

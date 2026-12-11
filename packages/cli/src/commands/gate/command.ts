@@ -34,6 +34,7 @@ import { recordJson, recordText } from '../../review/record-json.ts';
 import { recordReferencesOf } from '../../review/references.ts';
 import { schemasOf } from '../../review/schemas.ts';
 import { VERSION } from '../../version/version.ts';
+import { countFindings } from './counting.ts';
 import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
@@ -213,12 +214,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   });
   if ('outcome' in replayed) return replayed.outcome;
 
-  // 9. The target's structure, read without writing, the last step of the checklist
+  // 9. The target's structure, read without writing. The checklist goes on to the count of the
+  // rows (step 13, as of 2026-12-10), so each end of the run before it finishes the checklist first
   const read = await stepped(shown, readingStep(options.environment), () =>
     readTarget(target.settings, schemas)
   );
-  await shown?.finish();
   if ('problem' in read) {
+    await shown?.finish();
     return refusal(
       'target_failed',
       [targetProblem('read', options.environment, target.database, target.settings, read.problem)],
@@ -244,7 +246,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'gate',
     checklistShown: shown?.shows() === true
   });
-  if (noneListed !== undefined) return noneListed.outcome;
+  if (noneListed !== undefined) {
+    await shown?.finish();
+    return noneListed.outcome;
+  }
 
   // 11. A migrate command that made no table, enum type or schema in the schemas compared is no
   // pass: the run could not be made (exit 4). It is said here, after the target is read and the
@@ -262,7 +267,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'gate',
     checklistShown: shown?.shows() === true
   });
-  if (noTables !== undefined) return noTables.outcome;
+  if (noTables !== undefined) {
+    await shown?.finish();
+    return noTables.outcome;
+  }
 
   // 12. The drift, by name as two databases are told apart, and what the head's migrations do, the
   // dangers the file accepts among them for the target's database; the record's deployed is the
@@ -277,6 +285,26 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {}),
     matching: 'final_type'
   });
+
+  // 13. The rows the findings name, counted on the target as the last line of the checklist, which
+  // is finished after it. `--no-rows` asks nothing, and a target that has drifted is counted not
+  // at all, as the findings name the deployed commit's tables and columns: neither connects. A
+  // count never changes the outcome or the exit code, which the record makes from the findings
+  // and the drift alone (`gateRecordOf`)
+  const counted = await countFindings({
+    shown,
+    environment: options.environment,
+    settings: target.settings,
+    findings: judged.findings,
+    changes: judged.changes,
+    deployed: replayed.before.snapshot,
+    drifted: drift.length > 0,
+    noRows: options.noRows,
+    limitSeconds: options.rowsTimeLimit
+  });
+  await shown?.finish();
+
+  // 14. The gate's record
   const record = gateRecordOf({
     version: VERSION,
     deployed: { ref: options.start, commit: commits.startCommit },
@@ -297,10 +325,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     targetLeftOut: read.snapshot.leftOut,
     drift,
     acceptDanger: options.acceptDanger,
-    environment: options.environment
+    environment: options.environment,
+    rows: counted.rows
   });
 
-  // 13. The record, if asked for, only now that there is something to write
+  // 15. The record, if asked for, only now that there is something to write
   const failures: RunProblem[] = [];
   let written: string | undefined;
   if (options.record !== undefined) {
@@ -312,12 +341,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     }
   }
 
-  // 14. A write that failed ends the run with 4, as a gate that could not be made, and is said
+  // 16. A write that failed ends the run with 4, as a gate that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when it blocked. The report shows the branch's name for a head given as
   // `HEAD`; the record keeps the ref as typed. A `version` the config gives the target's
   // database that differs from the major the target runs is said in one line under the report's
-  // footer: the gate replayed on the target's, as always (as of 2026-11-25)
+  // footer: the gate replayed on the target's, as always (as of 2026-11-25). A run given
+  // `--no-rows` says so in the footer, and the report gets the words of the counts that failed
   const configured = config.databases[target.database]?.version;
   const majorNote =
     configured === undefined || configured === checked.major
@@ -330,8 +360,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
         };
   // The footer says the image only when the config gave it and bfloo started the throwaway from
   // it; when a database was given, no image started, and a note says the config's was not used
-  const imageNotes: FooterNotes =
-    fromConfig === undefined
+  const imageNotes: FooterNotes = {
+    ...(fromConfig === undefined
       ? {}
       : 'start' in throwaway
         ? { image: fromConfig }
@@ -341,7 +371,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
               databases: [target.database],
               variable: DATABASE_VARIABLE
             }
-          };
+          }),
+    ...(options.noRows ? { rowsNotRead: true as const } : {})
+  };
   const unwritten =
     failures.length === 0
       ? undefined
@@ -352,7 +384,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     stdout:
       format === 'json'
         ? json(recordJson(record))
-        : renderGate(record, written, headName, accepting, majorNote, imageNotes),
+        : renderGate(record, written, headName, accepting, majorNote, imageNotes, counted.problems),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -375,7 +407,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * throwaway is started or a migration runs; its structure is read after the replay, in a
  * transaction of its own. On a terminal, each step is a line of a checklist on stderr as it
  * finishes (`Checked production`, the throwaway started, the migrations at each commit,
- * `Read production`). It keeps no history and writes nothing to the target. The throwaway must be
+ * `Read production`, and, when there are rows to count, `Counted rows in production`). It keeps no
+ * history and writes nothing to the target. The throwaway must be
  * another database than the target: a run whose two addresses name the same host, port and
  * database is refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an
  * alias, look different).
@@ -388,6 +421,15 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * target is refused after the target is read, as a problem of the config (exit 4); then a run whose
  * migrate command made no table, enum type or schema in the schemas listed
  * (`madeNothingToCompare`), as one that could not be made.
+ *
+ * **The rows** (as of 2026-12-10): unless `--no-rows` is given, the gate counts on the target the
+ * rows its findings name (`countFindings`: the NULLs a `NOT NULL` would fail on, or the rows of a
+ * table a new `NOT NULL` column is added to), after the target is read and the findings are
+ * judged. It counts in read-only transactions that give way to any session that waits on them, in
+ * at most `--rows-time-limit` seconds (60 when left out), and counts nothing on a target that has
+ * drifted (each count is `drift`). Each finding of the record gets `rows`, the number or the
+ * reason there is none (`NotCountedReason`), and a count that failed has its words in the text
+ * alone. A count never changes the outcome or the exit code.
  *
  * The throwaway bfloo starts is from `--engine-image`, else the `image` the config gives the
  * target's database, else the pinned image of the target's major (as of 2026-11-28). The footer
@@ -433,30 +475,31 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * keys) is told as earlier. Warnings and notes are shown and never block. `--record` writes the
  * gate record's JSON to a file.
  *
- * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted),
- * and for that alone; 2 when `--env`, `--deployed` or `--migrate` is left out, `--base` is given
- * (a gate takes `--deployed`; `misnamed` says so), `--time-limit` is no whole number of minutes
- * from 1 to 35791, `--pass-env` holds an empty list, an empty name, a name that is no variable's
- * or a libpq variable's (as of 2026-11-23), or `--env` names an environment the config doesn't
- * have, or `--pass-env` names a variable the target's connection reads; 4 when the gate could
- * not be made: no project or a config with problems, none of the schemas the target's database
- * lists in any database the run read (the migrations ran), the target not set up here, unusable,
- * unreachable, refused or not PostgreSQL 15 to 18, no git repository, the throwaway database's
- * variable unusable (or naming the target), or unset with Docker not installed or not running or
- * an image that can't be started, a ref that names no commit, a
- * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks
- * a rule (read and checked after the target and before the throwaway database starts or a
- * migration runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that
- * isn't empty, a given database another bfloo run holds the lock of (`no_database`; as of
- * 2026-11-23), a throwaway on a PostgreSQL major other than the target's (read once it answers,
- * before any command runs, and kept in the record as `engine_version`; as of 2026-11-25), a
- * command that failed or timed out, a migrate command that ended with exit code 0 and made no
- * table, enum type or schema in the schemas compared at either commit (`noTablesRefusal`, after
- * the target is read and after the refusal of a run with none of the listed schemas, so a target
- * that holds a listed schema is never drift against a command that did nothing; as of
- * 2026-11-28), or a record that can't be written (after the report is printed; with `--json`, the
- * problem is printed instead of the record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check
- * it (4).
+ * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted), and
+ * for that alone; 2 when `--env`, `--deployed` or `--migrate` is left out, `--base` is given (a
+ * gate takes `--deployed`; `misnamed` says so), `--time-limit` is no whole number of minutes from 1
+ * to 35791, `--rows-time-limit` is no whole number of seconds from 1 to 3600 or is given with
+ * `--no-rows` (as of 2026-12-10), `--pass-env` holds an empty list, an empty name, a name that is
+ * no variable's or a libpq variable's (as of 2026-11-23), or `--env` names an environment the
+ * config doesn't have, or `--pass-env` names a variable the target's connection reads; 4 when the
+ * gate could not be made: no project or a config with problems, none of the schemas the target's
+ * database lists in any database the run read (the migrations ran), the target not set up here,
+ * unusable, unreachable, refused or not PostgreSQL 15 to 18, no git repository, the throwaway
+ * database's variable unusable (or naming the target), or unset with Docker not installed or not
+ * running or an image that can't be started, a ref that names no commit, a
+ * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks a
+ * rule (read and checked after the target and before the throwaway database starts or a migration
+ * runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that isn't
+ * empty, a given database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a
+ * throwaway on a PostgreSQL major other than the target's (read once it answers, before any command
+ * runs, and kept in the record as `engine_version`; as of 2026-11-25), a command that failed or
+ * timed out, a migrate command that ended with exit code 0 and made no table, enum type or schema
+ * in the schemas compared at either commit (`noTablesRefusal`, after the target is read and after
+ * the refusal of a run with none of the listed schemas, so a target that holds a listed schema is
+ * never drift against a command that did nothing; as of 2026-11-28), or a record that can't be
+ * written (after the report is printed; with `--json`, the problem is printed instead of the
+ * record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check it
+ * (4).
  *
  * `--json` prints the gate record as one line of JSON instead of the text, with the same exit
  * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a

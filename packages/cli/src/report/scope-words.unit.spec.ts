@@ -1,9 +1,10 @@
 // `comparedLabel`, `notComparedLabel`, `inNoDatabaseLabel`, `schemaTypoWords`,
 // `gateReferencesWords`, `reviewReferencesWords`, `checkedWords`, `checkedKindsWords`,
-// `notCheckedWords`, `replayedWords`, `submodulesWords`, `imageNotUsedWords` and
-// `gateMajorNoteWords`: the sentences that say what a report checked and what it did not, told
-// from the snapshot's two lists, which PostgreSQL it ran on and where its major came from, that
-// git submodules are not checked out, and that a gate did not follow the config's key
+// `notCheckedWords`, `replayedWords`, `submodulesWords`, `imageNotUsedWords`,
+// `gateMajorNoteWords` and `rowsNotReadWords`: the sentences that say what a report checked and
+// what it did not, told from the snapshot's two lists, which PostgreSQL it ran on and where its
+// major came from, that git submodules are not checked out, that a gate did not follow the
+// config's key, and that a gate was told not to read the rows
 
 import { describe, expect, test } from 'bun:test';
 
@@ -22,6 +23,7 @@ import {
   notComparedLabel,
   replayedWords,
   reviewReferencesWords,
+  rowsNotReadWords,
   schemaTypoWords,
   submodulesWords
 } from './scope-words.ts';
@@ -207,6 +209,16 @@ describe('gateMajorNoteWords', () => {
     expect(words).toContainEqual({ text: 'bfloo/config.yaml', style: 'path' });
     expect(words).toContainEqual({ text: 'analytics', style: 'name' });
     expect(words).toContainEqual({ text: 'staging', style: 'name' });
+  });
+});
+
+describe('rowsNotReadWords', () => {
+  test('says the rows were not read and which option did it, with no mark and no stop', () => {
+    expect(plain(rowsNotReadWords())).toBe('Rows not read: --no-rows');
+  });
+
+  test('marks the option as a command', () => {
+    expect(rowsNotReadWords()).toContainEqual({ text: '--no-rows', style: 'command' });
   });
 });
 

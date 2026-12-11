@@ -129,7 +129,15 @@ says which detail. A detail is not the whole kind, so the name stays here.
 | default privileges             | ALTER DEFAULT PRIVILEGES                                                                                                                    | none                                                                                                                  |
 | roles                          | roles and their memberships                                                                                                                 | none                                                                                                                  |
 | cluster objects                | tablespaces, databases, the settings of the server, a role or a database, replication origins                                               | none                                                                                                                  |
-| rows                           | the data in tables, large objects and planner statistics                                                                                    | none, so the Bfloo CLI cannot tell how large a table is, or whether a column holds nulls                              |
+| rows                           | the data in tables, large objects and planner statistics                                                                                    | none: a snapshot holds no row, but a gate counts the rows some findings are about, apart from it (below)              |
+
+`rows` stays in `Not checked` for a gate too. A snapshot reads no row, so a review cannot tell how
+large a table is, or whether a column holds nulls, and a pass of either speaks for structure alone.
+What `bfloo gate` adds is a count, on the target, of the rows that some of its findings turn on
+(the NULLs a new `NOT NULL` would fail on), shown beside those findings and held in the record's
+`findings[].rows` ([JSON output](json.md#a-findings-rows)). It is not part of the snapshot, it is
+no reading of the whole kind, and it never changes a verdict: what it counts and what it costs the
+target is in [the gate's page](gate.md#rows-it-counts-in-the-target).
 
 A snapshot also leaves out:
 
@@ -277,6 +285,16 @@ Findings and drift are separate. The findings judge what the head's migrations d
 commit's structure. Drift compares the target with the deployed commit's structure, not with the
 head. Because both lean on `--deployed`, it must be the commit the target is at: a wrong one reads
 as drift ([which commit is deployed](gate.md#knowing-which-commit-is-deployed)).
+
+Last, the gate counts rows. Some findings turn on what a table holds: a `NOT NULL` added to a column
+fails if one row holds NULL. A snapshot cannot say, so the gate asks the target, in read-only
+transactions that give way to any session that waits on them, and shows the numbers beside the
+findings. It counts nothing on a target that has drifted, as the findings name the deployed
+commit's tables and columns, and nothing at all with `--no-rows`. A count is a fact next to a
+finding, never a finding: it changes no severity, no verdict and no exit code. The record holds it
+as the finding's `rows` ([JSON output](json.md#a-findings-rows)), and
+[the gate's page](gate.md#rows-it-counts-in-the-target) says what is counted, what the role needs
+and what it costs the target.
 
 ## What the Bfloo CLI never does
 

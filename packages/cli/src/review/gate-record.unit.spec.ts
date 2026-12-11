@@ -1,6 +1,7 @@
 // `gateRecordOf`: a run with nothing to block, drift, danger with and without `--accept-danger`
 // and the file's entries (drift never accepted), what was accepted and by which way, the target's
-// database and left-out tables, and a JSON round trip
+// database and left-out tables, what the run counted of the target for each finding (`rows`), and
+// a JSON round trip
 
 import { describe, expect, test } from 'bun:test';
 
@@ -15,20 +16,47 @@ import {
   recordChangeFor,
   STARTED_RUN
 } from './review.fixtures.ts';
-import type { RecordFinding, RecordRun } from './types.ts';
+import type { FindingRows, GateFinding, RecordRun } from './types.ts';
 
 // The entry of the file that accepts a danger in these specs
 const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true };
 
-// A finding as a record holds it: with its sentence and its link, and how it was accepted (not,
-// unless said)
-function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null): RecordFinding {
+// What a run counted for a finding that has NULLs: 12 of 48,310 rows, under a renamed column's name
+const FOUND: FindingRows = {
+  counted: 'null',
+  count: 12,
+  tableRows: 48_310,
+  values: null,
+  nameInTarget: 'public.orders.shipped',
+  query: 'SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;',
+  notCounted: null
+};
+
+// What a run says of a finding it could not count: no number, and the reason
+const NOT_COUNTED: FindingRows = {
+  counted: 'all',
+  count: null,
+  tableRows: null,
+  values: null,
+  nameInTarget: null,
+  query: null,
+  notCounted: 'gave_way'
+};
+
+// A finding as a gate's record holds it: with its sentence and its link, how it was accepted (not,
+// unless said) and what was counted for it (nothing, unless said)
+function withWords(
+  finding: Finding,
+  accepted: GateFinding['accepted'] = null,
+  rows: GateFinding['rows'] = null
+): GateFinding {
   return {
     ...finding,
     changes: finding.changes.map(recordChangeFor),
     sentence: findingSentence(finding),
     docs: findingDocs(finding.code, '0.0.0-dev'),
-    accepted
+    accepted,
+    rows
   };
 }
 
@@ -351,10 +379,82 @@ describe('gateRecordOf', () => {
     ).toEqual([migrations]);
   });
 
+  test('gives each finding the rows counted for its place, and null to one with none', () => {
+    const findings = [
+      FINDINGS['not-null-added'],
+      FINDINGS['table-renamed'],
+      FINDINGS['not-null-validated']
+    ];
+    const rows = new Map([
+      [0, FOUND],
+      [2, NOT_COUNTED]
+    ]);
+
+    const record = gateRecordWith({ findings, rows });
+
+    expect(record.findings).toEqual([
+      withWords(FINDINGS['not-null-added'], null, FOUND),
+      withWords(FINDINGS['table-renamed']),
+      withWords(FINDINGS['not-null-validated'], null, NOT_COUNTED)
+    ]);
+  });
+
+  test('gives every finding `rows: null` when the run counted nothing', () => {
+    const findings = [FINDINGS['not-null-added'], FINDINGS['column-dropped']];
+
+    const record = gateRecordWith({ findings });
+
+    expect(record.findings.map(({ rows }) => rows)).toEqual([null, null]);
+  });
+
+  test('ignores rows counted for a place that is no finding’s', () => {
+    const record = gateRecordWith({
+      findings: [FINDINGS['not-null-added']],
+      rows: new Map([[3, FOUND]])
+    });
+
+    expect(record.findings.map(({ rows }) => rows)).toEqual([null]);
+  });
+
+  test('keeps `rows` on a finding the flag accepts, and the outcome as without the count', () => {
+    const findings = [FINDINGS['not-null-added']];
+    const rows = new Map([[0, FOUND]]);
+
+    const counted = gateRecordWith({ findings, rows, acceptDanger: true });
+    const uncounted = gateRecordWith({ findings, acceptDanger: true });
+
+    expect(counted.findings).toEqual([
+      withWords(FINDINGS['not-null-added'], { by: 'flag' }, FOUND)
+    ]);
+    expect(counted.outcome).toBe(uncounted.outcome);
+    expect(counted.counts).toEqual(uncounted.counts);
+  });
+
+  test('blocks on a danger whatever was counted for it, even no row holding NULL', () => {
+    const none: FindingRows = { ...FOUND, count: 0, query: null, nameInTarget: null };
+
+    const record = gateRecordWith({
+      findings: [FINDINGS['not-null-added']],
+      rows: new Map([[0, none]])
+    });
+
+    expect(record.outcome).toBe('blocked');
+  });
+
+  test('puts `rows` last on a finding, after how it was accepted', () => {
+    const record = gateRecordWith({
+      findings: [FINDINGS['not-null-added']],
+      rows: new Map([[0, FOUND]])
+    });
+
+    expect(Object.keys(record.findings[0] ?? {}).slice(-2)).toEqual(['accepted', 'rows']);
+  });
+
   test('survives a JSON round trip unchanged', () => {
     const record = gateRecordWith({
       drift: [CHANGES['column-removed']],
-      findings: [FINDINGS['column-dropped']],
+      findings: [FINDINGS['column-dropped'], FINDINGS['not-null-added']],
+      rows: new Map([[1, FOUND]]),
       acceptDanger: true
     });
 

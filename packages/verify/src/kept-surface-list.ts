@@ -110,8 +110,9 @@ const SHARED_FIELDS = [
 // What the review record has in place of the gate's `deployed`: the pull request's base
 const REVIEW_ONLY_FIELDS = ['base', 'base.commit', 'base.ref'];
 
-// What only the gate record has: the commit deployed, the target's environment, the drift, and the
-// entry's own `from` of a danger accepted by its final type, which only the gate does
+// What only the gate record has: the commit deployed, the target's environment, the drift, the
+// entry's own `from` of a danger accepted by its final type, which only the gate does, and what the
+// gate counted of the target for each finding (`rows`, with its seven fields; as of 2026-12-10)
 const GATE_ONLY_FIELDS = [
   'deployed',
   'deployed.commit',
@@ -124,7 +125,15 @@ const GATE_ONLY_FIELDS = [
   'drift[].table.namespace',
   'drift[].type',
   'environment',
-  'findings[].accepted.entry.from'
+  'findings[].accepted.entry.from',
+  'findings[].rows',
+  'findings[].rows.count',
+  'findings[].rows.counted',
+  'findings[].rows.name_in_target',
+  'findings[].rows.not_counted',
+  'findings[].rows.query',
+  'findings[].rows.table_rows',
+  'findings[].rows.values'
 ];
 
 /**

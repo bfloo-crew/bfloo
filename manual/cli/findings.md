@@ -108,7 +108,8 @@ tell a new NOT NULL column that the migration fills from one it does not (see
 written the safe way, and this page tells that way.
 
 It reads the structure of a throwaway database, not the rows of yours. It cannot tell whether a
-row would break a new rule, only that one could.
+row would break a new rule, only that one could. `bfloo gate` reads your target too, and counts the
+rows that a new `NOT NULL` would fail on ([what it counts](gate.md#rows-it-counts-in-the-target)).
 
 ### What the Bfloo CLI does not tell
 
@@ -289,6 +290,11 @@ as for `a + 1` over a NOT NULL column `a`: accept it then with an entry in
 `bfloo/accepted-dangers.yaml`. Safe way: make sure the expression computes a value for every row the
 table holds, for instance by wrapping it in `COALESCE`, before adding the NOT NULL.
 
+`bfloo gate` counts the rows that would fail, on the target, beside this finding: the rows that
+hold NULL in a column that already exists, and every row of a table that gets a new column
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)). A generated column is not
+counted.
+
 ### `not-null-added-not-valid`
 
 - Severity: note
@@ -311,7 +317,9 @@ Validating shows up as [`not-null-validated`](#not-null-validated).
 A column's NOT NULL, which was NOT VALID, is now validated: the migration fails if any row holds
 NULL. The Bfloo CLI cannot tell `VALIDATE CONSTRAINT` from `SET NOT NULL` on the column, which
 validates a NOT NULL that was NOT VALID too: both leave the same structure. Safe way: make sure no
-row holds NULL before the migration, by filling the NULLs first.
+row holds NULL before the migration, by filling the NULLs first. `bfloo gate` counts the rows that
+hold NULL in the column, on the target, beside this finding
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
 
 ### `type-changed`
 

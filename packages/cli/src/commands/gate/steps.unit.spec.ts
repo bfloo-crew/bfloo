@@ -1,9 +1,9 @@
-// `checkingStep` and `readingStep`: the words of the two steps `bfloo gate` adds to the checklist,
-// naming the environment as the config does
+// `checkingStep`, `readingStep` and `countingStep`: the words of the three steps `bfloo gate` adds
+// to the checklist, naming the environment as the config does
 
 import { describe, expect, test } from 'bun:test';
 
-import { checkingStep, readingStep } from './steps.ts';
+import { checkingStep, countingStep, readingStep } from './steps.ts';
 
 describe('checkingStep', () => {
   test('says the target is being checked, then that it was, or could not be', () => {
@@ -30,5 +30,19 @@ describe('readingStep', () => {
 
   test('names the environment as it is given', () => {
     expect(readingStep('staging').running).toBe('Reading staging…');
+  });
+});
+
+describe('countingStep', () => {
+  test('says the rows are being counted, then that they were, or could not be', () => {
+    expect(countingStep('production')).toEqual({
+      running: 'Counting rows in production…',
+      done: 'Counted rows in production',
+      failed: 'Could not count rows in production'
+    });
+  });
+
+  test('names the environment as it is given', () => {
+    expect(countingStep('staging').done).toBe('Counted rows in staging');
   });
 });

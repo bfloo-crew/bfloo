@@ -1,5 +1,6 @@
 // `optionsOf` of `bfloo gate`, read whole: what is needed, every problem at once in the order of
-// the call, the defaults, and the switch
+// the call, the defaults, the switch, and the options that tell whether and for how long the
+// target's rows are counted (`--no-rows`, `--rows-time-limit`)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -58,7 +59,9 @@ describe('optionsOf', () => {
       migrate: 'bun run migrate',
       timeLimit: 600_000,
       passEnv: [],
-      acceptDanger: false
+      acceptDanger: false,
+      noRows: false,
+      rowsTimeLimit: 60
     });
   });
 
@@ -73,6 +76,7 @@ describe('optionsOf', () => {
         'engine-image': 'postgis/postgis:16-3.4',
         'pass-env': 'NPM_TOKEN',
         'accept-danger': true,
+        'rows-time-limit': '120',
         record: 'out/record.json'
       })
     ).toEqual({
@@ -87,6 +91,8 @@ describe('optionsOf', () => {
       engineImage: 'postgis/postgis:16-3.4',
       passEnv: ['NPM_TOKEN'],
       acceptDanger: true,
+      noRows: false,
+      rowsTimeLimit: 120,
       record: 'out/record.json'
     });
   });
@@ -227,5 +233,79 @@ describe('optionsOf, --pass-env', () => {
 
   test('reads a switch given with no text as left out', () => {
     expect(passed(true)).toEqual([]);
+  });
+});
+
+describe('optionsOf, --no-rows and --rows-time-limit', () => {
+  // The two options of a call that has what it needs, as `checked` reads them
+  function rowsOptions(extra: Record<string, string | boolean>) {
+    const options = checked({ ...NEEDED, ...extra });
+    if (Array.isArray(options)) return options;
+    return { noRows: options.noRows, rowsTimeLimit: options.rowsTimeLimit };
+  }
+
+  test('counts the rows for 60 seconds when neither is given', () => {
+    expect(rowsOptions({})).toEqual({ noRows: false, rowsTimeLimit: 60 });
+  });
+
+  test('reads --no-rows as a switch', () => {
+    expect(rowsOptions({ 'no-rows': true })).toEqual({ noRows: true, rowsTimeLimit: 60 });
+  });
+
+  test.each(['1', '45', '3600'])('takes %s seconds, a whole number in the range', (seconds) => {
+    expect(rowsOptions({ 'rows-time-limit': seconds })).toEqual({
+      noRows: false,
+      rowsTimeLimit: Number(seconds)
+    });
+  });
+
+  test.each([
+    ['0', 'zero'],
+    ['3601', 'one over the longest'],
+    ['-5', 'below zero'],
+    ['1.5', 'no whole number'],
+    ['1e3', 'written as a power'],
+    ['abc', 'no number'],
+    ['05', 'one with a leading zero'],
+    [' 30', 'one with a space'],
+    ['', 'empty']
+  ])('refuses %j (%s), saying the range and echoing the value as typed', (typed) => {
+    expect(checked({ ...NEEDED, 'rows-time-limit': typed })).toEqual([
+      `--rows-time-limit must be a whole number of seconds from 1 to 3600, not '${typed}'`
+    ]);
+  });
+
+  test('marks the option as a command in the words of the problem, and echoes the value as typed', () => {
+    expect(firstSummary({ ...NEEDED, 'rows-time-limit': 'abc' })).toEqual([
+      { text: '--rows-time-limit', style: 'command' },
+      " must be a whole number of seconds from 1 to 3600, not 'abc'"
+    ]);
+  });
+
+  test('refuses a time limit given with --no-rows, which counts nothing to limit', () => {
+    expect(checked({ ...NEEDED, 'no-rows': true, 'rows-time-limit': '30' })).toEqual([
+      '--rows-time-limit has nothing to limit with --no-rows, which counts no rows'
+    ]);
+  });
+
+  test('says both problems when the limit is wrong and --no-rows is given', () => {
+    expect(checked({ ...NEEDED, 'no-rows': true, 'rows-time-limit': 'x' })).toEqual([
+      `--rows-time-limit must be a whole number of seconds from 1 to 3600, not 'x'`,
+      '--rows-time-limit has nothing to limit with --no-rows, which counts no rows'
+    ]);
+  });
+
+  test('says its problems beside those of the other options, in the order of the call', () => {
+    expect(
+      checked({ ...NEEDED, 'time-limit': 'x', 'pass-env': '1A', 'rows-time-limit': '0' })
+    ).toEqual([
+      '--time-limit must be a whole number of minutes from 1 to 35791',
+      `--pass-env takes variables' names, and '1A' is not one: a name is letters, digits and underscores, and starts with no digit`,
+      `--rows-time-limit must be a whole number of seconds from 1 to 3600, not '0'`
+    ]);
+  });
+
+  test('reads a limit given as a switch, with no number, as left out', () => {
+    expect(rowsOptions({ 'rows-time-limit': true })).toEqual({ noRows: false, rowsTimeLimit: 60 });
   });
 });
