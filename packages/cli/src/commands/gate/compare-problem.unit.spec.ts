@@ -13,7 +13,7 @@ import { compareProblem } from './compare-problem.ts';
 
 // A snapshot of a server of the version given
 function snapshotOf(version: string): Snapshot {
-  return { ...emptySnapshot(), server: { major: 17, version } };
+  return { ...emptySnapshot(), server: { major: 17, version, encoding: 'UTF8' } };
 }
 
 // The two snapshots of a comparison: the replay's on 17.2 and the target's on 17.12

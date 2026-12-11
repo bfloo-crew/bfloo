@@ -35,7 +35,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
-import { changesAcross } from './across.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table billing.LabelTemplate, where the migration moves LabelTemplate
@@ -1874,9 +1874,9 @@ describePostgres(
         const base = await databaseWith('plain-sql', 'base.sql');
         const migrated = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
-        const changes = changesAcross(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection)
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
         expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));

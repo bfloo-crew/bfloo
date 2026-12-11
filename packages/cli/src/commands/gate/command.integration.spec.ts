@@ -1656,6 +1656,78 @@ describePostgres(
         );
       });
 
+      // A deploy whose base makes a check of `users` over a limit of 3, and a target that holds it
+      // with a limit of 4, so the one constant differs
+      async function checkedAgainstAnotherLimit() {
+        const deployed = await baseWith(
+          'ALTER TABLE users ADD CONSTRAINT users_id_check CHECK (id > 3);'
+        );
+        await deployed.target.sql.query('ALTER TABLE users DROP CONSTRAINT users_id_check');
+        await deployed.target.sql.query(
+          'ALTER TABLE users ADD CONSTRAINT users_id_check CHECK (id > 4)'
+        );
+        return deployed;
+      }
+
+      test('blocks a target whose check holds another constant, naming it and the one expected', async () => {
+        const { repo, shell } = await checkedAgainstAnotherLimit();
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, [
+            'users',
+            '└─ ✗ users_id_check   check constraint differs: the constant 4 on production, 3 expected'
+          ])
+        );
+      });
+
+      test('writes each difference, with its kind and both sides, in the record’s drift', async () => {
+        const { repo, shell } = await checkedAgainstAnotherLimit();
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toEqual([
+          expect.objectContaining({
+            type: 'constraint-changed',
+            table: { namespace: 'public', name: 'users' },
+            fields: ['definition'],
+            differences: [{ part: 'check', kind: 'constant', before: '3', after: '4' }]
+          })
+        ]);
+      });
+
+      test('tells a check of another shape with an extension’s functions bare, whichever schema holds the extension', async () => {
+        // pg_trgm sits in `ext` on the replay, which its migration puts it in, and in `public` on
+        // the target, where the platform put it first; the check differs in its joiner
+        const { repo, shell, target } = await deploy(
+          {
+            'migrations/001.sql': `${USERS}
+              CREATE SCHEMA IF NOT EXISTS ext;
+              CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA ext;
+              SET search_path = "$user", public, ext;
+              ALTER TABLE users ADD CONSTRAINT users_email_check
+                CHECK (similarity(email, 'x') > 0.3 AND email <> '');`
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+          CONFIG,
+          'CREATE EXTENSION pg_trgm SCHEMA public;'
+        );
+        await target.sql.query(`ALTER TABLE users DROP CONSTRAINT users_email_check;
+          ALTER TABLE users ADD CONSTRAINT users_email_check
+            CHECK (similarity(email, 'x') > 0.3 OR email <> '')`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stdout).toContain(
+          "users_email_check   check constraint differs: definition CHECK (((similarity(email, 'x'::text) > (0.3)::double precision) OR (email <> ''::text))) on production, CHECK (((similarity(email, 'x'::text) > (0.3)::double precision) AND (email <> ''::text))) expected"
+        );
+      });
+
       test('blocks a target whose enum type lacks a label the commit makes, telling it', async () => {
         const { repo, shell, target } = await baseWith(
           "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"
@@ -1711,7 +1783,10 @@ describePostgres(
           {
             type: 'partition-key-changed',
             table: { namespace: 'public', name: 'events' },
-            partition_key: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+            partition_key: { before: 'RANGE (created_at)', after: 'LIST (region)' },
+            differences: [
+              { part: 'key', kind: 'shape', before: 'RANGE (created_at)', after: 'LIST (region)' }
+            ]
           }
         ]);
       });
@@ -1977,6 +2052,7 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             column: { name: 'email' },
             fields: { type: { before: 'public.citext', after: 'text' } },
+            differences: [{ part: 'type', kind: 'type', before: 'public.citext', after: 'text' }],
             not_null: true
           }
         ]);
@@ -1996,6 +2072,14 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             column: { name: 'slug' },
             fields: { generated: { before: 'public.norm(name)', after: 'extensions.norm(name)' } },
+            differences: [
+              {
+                part: 'generated',
+                kind: 'calls',
+                before: 'public.norm(text)',
+                after: 'extensions.norm(text)'
+              }
+            ],
             generation: { kind: 'stored', expression: 'extensions.norm(name)', not_null: false }
           }
         ]);
@@ -2032,7 +2116,15 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             before: checkWith("CHECK ((public.fold(name) <> ''::text))"),
             after: checkWith("CHECK ((extensions.fold(name) <> ''::text))"),
-            fields: ['definition']
+            fields: ['definition'],
+            differences: [
+              {
+                part: 'check',
+                kind: 'calls',
+                before: 'public.fold(text)',
+                after: 'extensions.fold(text)'
+              }
+            ]
           }
         ]);
       });
@@ -2072,7 +2164,15 @@ describePostgres(
             after: indexWith(
               'CREATE INDEX users_name_initials ON public.users USING btree (extensions.initials(name))'
             ),
-            fields: ['definition']
+            fields: ['definition'],
+            differences: [
+              {
+                part: 'index',
+                kind: 'calls',
+                before: 'public.initials(text)',
+                after: 'extensions.initials(text)'
+              }
+            ]
           }
         ]);
       });

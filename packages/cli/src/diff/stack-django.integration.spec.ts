@@ -31,7 +31,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
-import { changesAcross } from './across.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.museum_artifact
@@ -1778,9 +1778,9 @@ describePostgres(
         const base = await databaseWith('django', 'base.sql');
         const migrated = await databaseWith('django', 'base.sql', 'migration.sql');
 
-        const changes = changesAcross(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection)
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
         expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));

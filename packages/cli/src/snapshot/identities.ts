@@ -629,7 +629,8 @@ export interface IdentityClient {
  * Reads the identities of every id a snapshot's tables hold (as of 2026-12-10), in at most
  * `MAX_IDENTITY_READS` (3) statements of `IDENTITIES`: a snapshot makes 12 other statements, so
  * 13 in all, 14 when a constant holds ids only its types' facts reveal (an array or a composite
- * of registered objects) and 15 at most.
+ * of registered objects) and 15 at most; a snapshot read with the display print makes 3 more, so
+ * 16, 17 and 18.
  *
  * 1. The first statement is always sent, even when the tables hold no id (its lists are empty): it
  *    names the ids `missingIds` finds and every type they reach.

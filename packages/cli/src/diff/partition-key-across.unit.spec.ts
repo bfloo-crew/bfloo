@@ -26,21 +26,28 @@ const NAMED: Parts = {
     ['operator-class', 11, 'text_ops']
   ],
   collations: [
-    [100, '"C"'],
-    [101, '"POSIX"']
+    [100, 'C'],
+    [101, 'POSIX']
   ],
   types: [[23, 'integer']],
   facts: [[23, INTEGER_FACTS]]
 };
 
-// The table of each snapshot given as `samePartitionKeyAcross` is told them
-function told(before: Parts, after: Parts) {
+// The table of each snapshot given as `samePartitionKeyAcross` is told them; what it answers is
+// held as it is, so a spec says it in plain data
+function told(before: Parts, after: Parts): unknown {
   const one = snapshotOf({ ...NAMED, ...before });
   const other = snapshotOf({ ...NAMED, ...after });
   return samePartitionKeyAcross({
     before: { snapshot: one, table: tableOf(one) },
     after: { snapshot: other, table: tableOf(other) }
   });
+}
+
+// What a key that differs answers when no leaf of it can be named: the one `shape` item, each
+// side's key as it is printed (the earlier snapshot's first)
+function shaped(before: string, after: string) {
+  return { same: false, differences: [{ part: 'key', kind: 'shape', before, after }] };
 }
 
 // The list of one expression that is a constant, as `partexprs` stores it
@@ -57,14 +64,28 @@ describe('samePartitionKeyAcross', () => {
     const range = keyOver('RANGE (a)', [1]);
     const list = keyOver('LIST (a)', [1], { strategy: 'list' });
 
-    expect(told({ partitionKey: range }, { partitionKey: list })).toEqual({ same: false });
+    expect(told({ partitionKey: range }, { partitionKey: list })).toEqual(
+      shaped('RANGE (a)', 'LIST (a)')
+    );
+  });
+
+  test('tells two strategies as two keys by the keys, though their operator classes differ too', () => {
+    // A range over `a` of one class, against a list over `a` of another: the strategy says more
+    const range = keyOver('RANGE (a)', [1], { operatorClasses: [10] });
+    const list = keyOver('LIST (a)', [1], { strategy: 'list', operatorClasses: [11] });
+
+    expect(told({ partitionKey: range }, { partitionKey: list })).toEqual(
+      shaped('RANGE (a)', 'LIST (a)')
+    );
   });
 
   test('tells a key over one column and a key over two as two keys', () => {
     const one = keyOver('RANGE (a)', [1]);
     const two = keyOver('RANGE (a, b)', [1, 2]);
 
-    expect(told({ partitionKey: one }, { partitionKey: two })).toEqual({ same: false });
+    expect(told({ partitionKey: one }, { partitionKey: two })).toEqual(
+      shaped('RANGE (a)', 'RANGE (a, b)')
+    );
   });
 
   test('tells a key over another column as another key', () => {
@@ -73,7 +94,7 @@ describe('samePartitionKeyAcross', () => {
 
     expect(
       told({ partitionKey: over('RANGE (a)', 1) }, { partitionKey: over('RANGE (b)', 2) })
-    ).toEqual({ same: false });
+    ).toEqual(shaped('RANGE (a)', 'RANGE (b)'));
   });
 
   test('tells the same column under another number as the same key', () => {
@@ -94,22 +115,30 @@ describe('samePartitionKeyAcross', () => {
     const ab = keyOver('RANGE (a, b)', [1, 2]);
     const ba = keyOver('RANGE (b, a)', [2, 1]);
 
-    expect(told({ partitionKey: ab }, { partitionKey: ba })).toEqual({ same: false });
+    expect(told({ partitionKey: ab }, { partitionKey: ba })).toEqual(
+      shaped('RANGE (a, b)', 'RANGE (b, a)')
+    );
   });
 
   test('tells the slot of an expression as the same only at the same place', () => {
     const first = keyOver('RANGE ((a), b)', [0, 2], { expressions: READS_A });
     const second = keyOver('RANGE (b, (a))', [2, 0], { expressions: READS_A });
 
-    expect(told({ partitionKey: first }, { partitionKey: second })).toEqual({ same: false });
+    expect(told({ partitionKey: first }, { partitionKey: second })).toEqual(
+      shaped('RANGE ((a), b)', 'RANGE (b, (a))')
+    );
   });
 
   test('tells an operator class by what it is named, never by its id', () => {
     // A key over `a` whose operator class is the one of the id given
     const named = (classId: number) => keyOver('RANGE (a)', [1], { operatorClasses: [classId] });
 
-    // The ids 10 and 11 name two classes, which differ; the id 10 on both sides names one
-    expect(told({ partitionKey: named(10) }, { partitionKey: named(11) })).toEqual({ same: false });
+    // The ids 10 and 11 name two classes, which differ, as a difference of the key's own class
+    // (the owner and the access method both share are left out); the id 10 on both sides names one
+    expect(told({ partitionKey: named(10) }, { partitionKey: named(11) })).toEqual({
+      same: false,
+      differences: [{ part: 'key', kind: 'operator_class', before: 'int4_ops', after: 'text_ops' }]
+    });
     expect(told({ partitionKey: named(10) }, { partitionKey: named(10) })).toEqual({ same: true });
   });
 
@@ -128,10 +157,14 @@ describe('samePartitionKeyAcross', () => {
     const collated = (collation: number) => keyOver('RANGE (a)', [1], { collations: [collation] });
 
     expect(told({ partitionKey: collated(100) }, { partitionKey: collated(101) })).toEqual({
-      same: false
+      same: false,
+      differences: [
+        { part: 'key', kind: 'collation', before: 'public."C"', after: 'public."POSIX"' }
+      ]
     });
     expect(told({ partitionKey: collated(100) }, { partitionKey: collated(0) })).toEqual({
-      same: false
+      same: false,
+      differences: [{ part: 'key', kind: 'collation', before: 'public."C"', after: 'none' }]
     });
     expect(told({ partitionKey: collated(100) }, { partitionKey: collated(100) })).toEqual({
       same: true
@@ -145,9 +178,10 @@ describe('samePartitionKeyAcross', () => {
     expect(told({ partitionKey: over(READS_A) }, { partitionKey: over(READS_A) })).toEqual({
       same: true
     });
-    expect(told({ partitionKey: over(READS_A) }, { partitionKey: over(IS_ONE) })).toEqual({
-      same: false
-    });
+    // A column against a constant: no leaf lines up, so the key is told by its shape
+    expect(told({ partitionKey: over(READS_A) }, { partitionKey: over(IS_ONE) })).toEqual(
+      shaped('RANGE ((x))', 'RANGE ((x))')
+    );
   });
 
   test('is a problem for a snapshot that holds no key for the table, the earlier side said first', () => {
@@ -189,7 +223,9 @@ describe('samePartitionKeyAcross', () => {
       const range = unreadable('RANGE (a, (x))');
       const list = unreadable('LIST (a, (x))', { strategy: 'list' });
 
-      expect(told({ partitionKey: range }, { partitionKey: list })).toEqual({ same: false });
+      expect(told({ partitionKey: range }, { partitionKey: list })).toEqual(
+        shaped('RANGE (a, (x))', 'LIST (a, (x))')
+      );
     });
 
     test('is no problem when the number of parts differs, whatever the expressions hold', () => {
@@ -198,7 +234,9 @@ describe('samePartitionKeyAcross', () => {
         expressions: { problem: 'a node the table lacks' }
       });
 
-      expect(told({ partitionKey: two }, { partitionKey: three })).toEqual({ same: false });
+      expect(told({ partitionKey: two }, { partitionKey: three })).toEqual(
+        shaped('RANGE (a, (x))', 'RANGE (a, b, (x))')
+      );
     });
 
     test('is no problem when a column differs by name, whatever the expressions hold', () => {
@@ -207,21 +245,31 @@ describe('samePartitionKeyAcross', () => {
         expressions: { problem: 'a node the table lacks' }
       });
 
-      expect(told({ partitionKey: first }, { partitionKey: second })).toEqual({ same: false });
+      expect(told({ partitionKey: first }, { partitionKey: second })).toEqual(
+        shaped('RANGE (a, (x))', 'RANGE (b, (x))')
+      );
     });
 
     test('is no problem when an operator class differs, whatever the expressions hold', () => {
       const first = unreadable('RANGE (a, (x))');
       const second = unreadable('RANGE (a, (x))', { operatorClasses: [11, 10] });
 
-      expect(told({ partitionKey: first }, { partitionKey: second })).toEqual({ same: false });
+      expect(told({ partitionKey: first }, { partitionKey: second })).toEqual({
+        same: false,
+        differences: [
+          { part: 'key', kind: 'operator_class', before: 'int4_ops', after: 'text_ops' }
+        ]
+      });
     });
 
     test('is no problem when a collation differs, whatever the expressions hold', () => {
       const first = unreadable('RANGE (a, (x))');
       const second = unreadable('RANGE (a, (x))', { collations: [100, 0] });
 
-      expect(told({ partitionKey: first }, { partitionKey: second })).toEqual({ same: false });
+      expect(told({ partitionKey: first }, { partitionKey: second })).toEqual({
+        same: false,
+        differences: [{ part: 'key', kind: 'collation', before: 'none', after: 'public."C"' }]
+      });
     });
 
     test('is a problem for an operator class no name was read for, before the expressions are read', () => {

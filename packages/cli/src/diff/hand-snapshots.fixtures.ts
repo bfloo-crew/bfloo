@@ -173,6 +173,8 @@ export interface Parts {
   byteOrder?: Snapshot['byteOrder'];
   /** The server's major; 16 unless given. */
   major?: number;
+  /** The server's encoding; `UTF8` unless given. */
+  encoding?: string;
 }
 
 /** A partition key as a hand-made table holds it: as it is printed and as it is stored. */
@@ -283,7 +285,7 @@ export function snapshotOf(parts: Parts = {}): Snapshot {
     references: [],
     ...base,
     byteOrder: parts.byteOrder ?? 'little',
-    server: { major: parts.major ?? 16, version: '16.4' },
+    server: { major: parts.major ?? 16, version: '16.4', encoding: parts.encoding ?? 'UTF8' },
     identities: { names, types: new Map(parts.facts ?? []) }
   };
 }

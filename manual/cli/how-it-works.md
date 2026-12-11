@@ -289,6 +289,20 @@ whichever schema its operator class, an expression or its condition is printed w
 you made keeps its schema, and is never the same as an extension's of the same name: one of yours
 moved to another schema is drift, in a column, in a constraint or in an index that uses it.
 
+When a definition differs, the gate says what differs, one difference for each thing that does. A
+constraint's or an index's parts are checked in order, and the first part that differs is told;
+within that part every difference is listed. Each difference is one of a few kinds (`calls`,
+`uses`, `operator`, `type`, `collation`, `operator_class`, `relation`, `column`, `constant` and
+`shape`) of a part of the table (`type`, `collation`, `default`, `generated`, `check`,
+`constraint`, `index`, `key` or `bound`), with what the target has and what the deployed commit
+makes, written by name: an object of yours with its schema (`public.norm(text)`), an extension's
+with the extension (`similarity(text, text) of pg_trgm`), a constant as its value. Where the gate
+cannot say it with one of those, the difference is a `shape`, and shows both definitions as
+PostgreSQL prints them under a `search_path` of `pg_catalog`, the schemas that hold extensions, the
+schemas compared and `pg_temp`, so an extension's objects and your own are written alike on both
+sides. That print is only shown, never compared. The parts and the kinds are listed in
+[what differs in a change](json.md#what-differs-in-a-change).
+
 Bfloo never guesses about a definition it cannot read. If a column's type, default or generation
 expression, a partition's bound, a partitioned table's key, or a check, a constraint or an index
 both databases hold, holds something Bfloo cannot read in either database (a kind of expression it

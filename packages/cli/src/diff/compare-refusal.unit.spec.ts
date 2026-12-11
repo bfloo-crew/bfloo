@@ -32,7 +32,7 @@ import {
   snapshotOf,
   variable
 } from './hand-snapshots.fixtures.ts';
-import type { AcrossProblem, Change } from './types.ts';
+import type { AcrossProblem, Change, Difference } from './types.ts';
 
 // The problem of the first part a comparison across two databases could not read, or the spec fails
 // with the changes it gave instead
@@ -633,11 +633,17 @@ describe('diffSnapshots across two databases, a partition key a side cannot read
 });
 
 describe('diffSnapshots across two databases, what it does not read of a partition key', () => {
-  // The change of the key of `public.t`, with the keys as they are printed
-  const keyChanged = (before: string, after: string): Change => ({
+  // The change of the key of `public.t`, with the keys as they are printed, and what differs as
+  // told: the keys' whole printed texts (a `shape`) unless the items are given
+  const keyChanged = (
+    before: string,
+    after: string,
+    differences: Difference[] = [{ part: 'key', kind: 'shape', before, after }]
+  ): Change => ({
     type: 'partition-key-changed',
     table: PARTITIONED,
-    partitionKey: { before, after }
+    partitionKey: { before, after },
+    differences
   });
 
   test('does not read the expressions of a key whose strategy differs: its drift is no refusal', () => {
@@ -677,7 +683,11 @@ describe('diffSnapshots across two databases, what it does not read of a partiti
       partitionKey: key
     });
 
-    expect(changesOf(before, after)).toEqual([keyChanged('RANGE (a)', 'RANGE (a)')]);
+    expect(changesOf(before, after)).toEqual([
+      keyChanged('RANGE (a)', 'RANGE (a)', [
+        { part: 'key', kind: 'operator_class', before: 'int4_ops', after: 'int8_ops' }
+      ])
+    ]);
   });
 
   test('tells the same key whose expressions are read as no change', () => {
@@ -749,7 +759,8 @@ describe('diffSnapshots across two databases, what it does not read of a partiti
         {
           type: 'partition-key-changed',
           table: { namespace: 'public', name: 'p' },
-          partitionKey: { before: 'RANGE (a)', after: 'LIST (a)' }
+          partitionKey: { before: 'RANGE (a)', after: 'LIST (a)' },
+          differences: [{ part: 'key', kind: 'shape', before: 'RANGE (a)', after: 'LIST (a)' }]
         }
       ]);
     });

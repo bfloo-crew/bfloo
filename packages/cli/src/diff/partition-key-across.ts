@@ -5,6 +5,7 @@
 import type { StoredPartitionKey } from '../snapshot/types.ts';
 import { type KeyedIndex, sameKeysAcross } from './index-keys-across.ts';
 import type { AcrossTables, Told } from './same-across.ts';
+import { shapeAcross } from './shape-across.ts';
 
 // A table's key as `sameKeysAcross` compares an index: the strategy for the method, the key's
 // columns and what it stores for each, with no `INCLUDE` column, no option and no condition, which
@@ -39,10 +40,13 @@ function keyedOf(key: StoredPartitionKey | null): KeyedIndex | undefined {
  * so another id for one object is no difference, and one name for two objects is. What is not
  * compared is not read: a key whose strategy or column names differ is drift whatever its
  * expressions hold, never a problem. A side with no key, or one that cannot be read, is a problem,
- * never a guess; the earlier side's is said first.
+ * never a guess; the earlier side's is said first. What differs is named as `sameKeysAcross` names
+ * it, the strategy and the columns by the key's `shape`, its whole definition on each side (as of
+ * 2026-12-10).
  *
  * @param tables - The partitioned table in each snapshot with its snapshot.
- * @returns Whether the key is the same; or the problem of the side that could not be read.
+ * @returns Whether the key is the same, and what differs; or the problem of the side that could
+ * not be read.
  */
 export function samePartitionKeyAcross(tables: AcrossTables): Told {
   return sameKeysAcross(
@@ -52,6 +56,7 @@ export function samePartitionKeyAcross(tables: AcrossTables): Told {
       before: keyedOf(tables.before.table.trees.partition.key),
       after: keyedOf(tables.after.table.trees.partition.key)
     },
-    tables
+    tables,
+    () => shapeAcross(tables, { part: 'key' })
   );
 }

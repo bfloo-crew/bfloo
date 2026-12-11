@@ -44,9 +44,17 @@ function storedAcross(before: StoredTree | null | undefined, after: StoredTree |
     {
       before: { snapshot: one, table: tableOf(one) },
       after: { snapshot: other, table: tableOf(other) }
-    }
+    },
+    () => SHAPE
   );
 }
+
+// The whole definition of the part `sameStoredAcross` compares, on each side, which tells a part no
+// leaf can be named for, and the part every item it names is under
+const SHAPE = { part: 'default', kind: 'shape', before: '1', after: '2' } as const;
+
+// What a part that differs and no leaf of it can be named for answers: its shape alone
+const DIFFERS_BY_SHAPE = { same: false, differences: [SHAPE] };
 
 // The sentence a walk of a constant of an id no name was read for ends with, for the type 41
 const UNNAMED_41 =
@@ -94,12 +102,13 @@ describe('sameAcross', () => {
     const facts: [number, TypeFacts][] = [[23, INTEGER_FACTS]];
     const types: [number, string][] = [[23, 'integer']];
 
+    // Not the same, and the two walked trees given back, for what differs to be named
     expect(
       compared(
         { tree: parsed(constant(1)), types, facts },
         { tree: parsed(constant(2)), types, facts }
       )
-    ).toEqual({ same: false });
+    ).toMatchObject({ same: false, before: { tag: 'CONST' }, after: { tag: 'CONST' } });
   });
 
   test('tells a type of another name another tree, though the ids are alike', () => {
@@ -110,7 +119,7 @@ describe('sameAcross', () => {
         { tree: parsed(constant(1)), types: [[23, 'integer']], facts },
         { tree: parsed(constant(1)), types: [[23, 'mood']], facts }
       )
-    ).toEqual({ same: false });
+    ).toMatchObject({ same: false });
   });
 
   test('names a column by its name, whatever its number', () => {
@@ -128,7 +137,7 @@ describe('sameAcross', () => {
     const first = { tree: parsed(variable(1)), columns: [column(1, 'a')], types };
     const second = { tree: parsed(variable(1)), columns: [column(1, 'b')], types };
 
-    expect(compared(first, second)).toEqual({ same: false });
+    expect(compared(first, second)).toMatchObject({ same: false });
   });
 
   test('says the earlier side first when both cannot be read', () => {
@@ -216,7 +225,17 @@ describe('sameStoredAcross', () => {
   });
 
   test('tells two trees of two meanings apart', () => {
-    expect(storedAcross(parsed(constant(1)), parsed(constant(2)))).toEqual({ same: false });
+    // Two constants of a type that is no type of `pg_catalog`: no words for the value, so the
+    // part is told by its shape
+    expect(storedAcross(parsed(constant(1)), parsed(constant(2)))).toEqual(DIFFERS_BY_SHAPE);
+  });
+
+  test('says each leaf that differs under the part the rule compares', () => {
+    // Two variables of the columns a and b, which both snapshots name alike
+    expect(storedAcross(parsed(variable(1)), parsed(variable(2)))).toEqual({
+      same: false,
+      differences: [{ part: 'default', kind: 'column', before: 'a', after: 'b' }]
+    });
   });
 
   test('tells a part that is none on both sides the same, with nothing read', () => {
@@ -229,12 +248,12 @@ describe('sameStoredAcross', () => {
   ] as const)(
     'tells a part that is none on %s side only different, with nothing read',
     (_s, before, after) => {
-      expect(storedAcross(before, after)).toEqual({ same: false });
+      expect(storedAcross(before, after)).toEqual(DIFFERS_BY_SHAPE);
     }
   );
 
   test('does not read the tree of a part that is none on the other side', () => {
-    expect(storedAcross({ problem: 'a node the table lacks' }, null)).toEqual({ same: false });
+    expect(storedAcross({ problem: 'a node the table lacks' }, null)).toEqual(DIFFERS_BY_SHAPE);
   });
 
   test('is a problem of the earlier side when its snapshot holds no entry for the part', () => {

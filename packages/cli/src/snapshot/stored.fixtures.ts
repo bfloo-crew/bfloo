@@ -191,6 +191,6 @@ export function nothingRead(
   return {
     byteOrder: 'little',
     identities: identitiesOfTables(tables),
-    server: { major: 16, version: '16.4' }
+    server: { major: 16, version: '16.4', encoding: 'UTF8' }
   };
 }

@@ -9,7 +9,10 @@ import { decodeDatum } from '../snapshot/datums.ts';
 import { sourceOf } from '../snapshot/identities.ts';
 import { byBytes } from '../snapshot/order.ts';
 import type { IdentityCatalog, Snapshot, SnapshotTable, StoredTree } from '../snapshot/types.ts';
-import type { AcrossProblem, UnreadablePart } from './types.ts';
+import type { ConstantReading } from './constant-words.ts';
+import { type NamedCatalog, sideWords } from './difference-words.ts';
+import { differencesOf, distinct } from './differences-of.ts';
+import type { AcrossProblem, Difference, Said, UnreadablePart } from './types.ts';
 
 /** One table of one snapshot, which a stored tree belongs to (as of 2026-12-10). */
 export interface AcrossTable {
@@ -67,18 +70,55 @@ export function unreadable(
 }
 
 /**
- * Whether a part of a table is the same in two databases, or why a side could not be read (as of
- * 2026-12-10): what the rules that compare a part answer, `same` or the problem that stops the run.
+ * Whether a part of a table is the same in two databases, what differs when it is not, or why a
+ * side could not be read (as of 2026-12-10): what the rules that compare a part answer. A rule
+ * stops at the first part that differs and names that part alone.
+ *
+ * | Form                                 | When                                                    |
+ * | ------------------------------------ | ------------------------------------------------------- |
+ * | `{ same: true }`                     | The part is the same in both databases                  |
+ * | `{ same: false, differences }`       | It differs, and `differences` (at least one) says what  |
+ * | `{ problem }`                        | A side could not be read, which stops the run           |
  */
 export type Told =
   | {
-      /** Whether the part is the same in both databases. */
-      same: boolean;
+      /** The part is the same in both databases. */
+      same: true;
+    }
+  | {
+      /** The part differs. */
+      same: false;
+      /** What differs, at least one item, the earlier database's side as `before`. */
+      differences: Difference[];
     }
   | {
       /** Why a side could not be read. */
       problem: AcrossProblem;
     };
+
+/**
+ * Makes the `shape` difference of the part a rule compares (`shapeAcross`), only when the part
+ * differs: building it reads the printed definitions of both tables (as of 2026-12-11), which a
+ * part that is the same never needs. Its `part` is the part every item the rule names is under.
+ */
+export type Shape = () => Difference;
+
+// The items a walk named, each under the part the rule compares
+function stamped(items: readonly Said[], shape: Shape): Difference[] {
+  const { part } = shape();
+  return items.map((item) => ({ part, ...item }));
+}
+
+/**
+ * Tells a part that differs by its whole definition: what a rule answers for a part it cannot name
+ * what differs in (a method, options, a number of parts).
+ *
+ * @param shape - The part's two definitions (`shapeAcross`), made here.
+ * @returns `same: false` with the shape as its one difference.
+ */
+export function differsAs(shape: Shape): Told {
+  return { same: false, differences: [shape()] };
+}
 
 /**
  * Says what an id stands for outside its database: the identity the snapshot read for it, as plain
@@ -149,8 +189,10 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
 /**
  * Whether two lists of ids name the same objects in two databases (as of 2026-12-10): each id by
  * its identity in its own snapshot (`identityAcross`), the two lists compared in order. Lists of
- * two lengths are two lists, and nothing is read of them; an id a side has no identity for is a
- * problem, the earlier side's said first.
+ * two lengths are two lists, and nothing is read of them (the part is told by its `shape`); an id
+ * a side has no identity for is a problem, the earlier side's said first. Each position that
+ * differs is one difference, of the catalog's kind (`operator-class` as `operator_class`), or the
+ * `shape` when an id cannot be said.
  *
  * @param part - What is compared, for the problem's words.
  * @param name - The name of what holds the ids (a constraint's or an index's); `null` for a
@@ -160,18 +202,22 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
  * @param ids.before - The ids in the earlier snapshot.
  * @param ids.after - The ids in the later snapshot.
  * @param tables - The table in each snapshot with its snapshot.
- * @returns Whether they are the same; or the problem of the side that could not be read.
+ * @param shape - The whole definition of what holds the ids, which tells two lists of two lengths,
+ * and the part every item is under.
+ * @returns Whether they are the same, and what differs; or the problem of the side that could not
+ * be read.
  */
 export function sameIdentitiesAcross(
   part: UnreadablePart,
   name: string | null,
   catalog: IdentityCatalog,
   ids: { before: readonly number[]; after: readonly number[] },
-  tables: AcrossTables
+  tables: AcrossTables,
+  shape: Shape
 ): Told {
   // 1. Two lengths are two lists
   if (ids.before.length !== ids.after.length) {
-    return { same: false };
+    return differsAs(shape);
   }
 
   // 2. Each side's list named, the earlier side first
@@ -192,8 +238,41 @@ export function sameIdentitiesAcross(
   const is = named('after');
   if ('problem' in is) return is;
 
-  // 3. The two lists compared as plain values
-  return { same: sameNormalized(was.found, is.found) };
+  // 3. The two lists compared as plain values, each position that differs said
+  if (sameNormalized(was.found, is.found)) return { same: true };
+  return { same: false, differences: positionsThatDiffer(catalog, was.found, is.found, shape) };
+}
+
+// The catalogs of an id whose difference is said, as `sideWords` names them
+const SAID_CATALOGS = new Map<IdentityCatalog, NamedCatalog>([
+  ['function', 'function'],
+  ['operator', 'operator'],
+  ['type', 'type'],
+  ['collation', 'collation'],
+  ['operator-class', 'operator-class'],
+  ['relation', 'relation']
+]);
+
+// The positions of two lists of identities that differ, each one difference of its catalog's kind
+// (one item where two positions say the same); the one `shape` when the catalog is none that is
+// said or a position cannot be
+function positionsThatDiffer(
+  catalog: IdentityCatalog,
+  before: readonly Normalized[],
+  after: readonly Normalized[],
+  shape: Shape
+): Difference[] {
+  const named = SAID_CATALOGS.get(catalog);
+  if (named === undefined) return [shape()];
+  const items: Said[] = [];
+  for (const [at, was] of before.entries()) {
+    const is = after[at];
+    if (is === undefined || sameNormalized(was, is)) continue;
+    const said = sideWords(named, was, is);
+    if (said === undefined) return [shape()];
+    items.push(said);
+  }
+  return items.length > 0 ? stamped(distinct(items), shape) : [shape()];
 }
 
 // The name of a column by its number, for a comparison of the columns a constraint or an index
@@ -216,6 +295,7 @@ function nameOfNumber(table: SnapshotTable, attnum: number): string | undefined 
  * across two databases). The number 0, the slot of an expression, is the same as another 0 at the
  * same place and as nothing else. Lists of two lengths are two lists, and nothing is read of them;
  * a number that names no column (a column dropped) is a problem, the earlier side's said first.
+ * Columns that differ are told by the `shape` of what holds them.
  *
  * @param part - What is compared, for the problem's words.
  * @param name - The name of what holds the columns (a constraint's or an index's); `null` for a
@@ -225,6 +305,7 @@ function nameOfNumber(table: SnapshotTable, attnum: number): string | undefined 
  * @param attnums.after - The numbers in the later snapshot.
  * @param tables - The table in each snapshot with its snapshot.
  * @param asSet - Whether the order of the columns means nothing.
+ * @param shape - The whole definition of what holds the columns, made when they differ.
  * @returns Whether they are the same; or the problem of the side that could not be read.
  */
 export function sameColumnNamesAcross(
@@ -232,11 +313,12 @@ export function sameColumnNamesAcross(
   name: string | null,
   attnums: { before: readonly number[]; after: readonly number[] },
   tables: AcrossTables,
-  asSet: boolean
+  asSet: boolean,
+  shape: Shape
 ): Told {
   // 1. Two lengths are two lists
   if (attnums.before.length !== attnums.after.length) {
-    return { same: false };
+    return differsAs(shape);
   }
 
   // 2. Each side's numbers named, the earlier side first
@@ -259,7 +341,9 @@ export function sameColumnNamesAcross(
   if ('problem' in is) return is;
 
   // 3. The two lists compared
-  return { same: was.found.every((column, at) => column === is.found[at]) };
+  return was.found.every((column, at) => column === is.found[at])
+    ? { same: true }
+    : differsAs(shape);
 }
 
 // What a walk of the table's trees in this snapshot asks the snapshot: each id its identity, each
@@ -307,12 +391,16 @@ export function normalizeAcross(side: AcrossTree): { normalized: Normalized } | 
  *
  * @param before - The tree in the earlier snapshot, with its table and its snapshot.
  * @param after - The tree in the later snapshot, with its table and its snapshot.
- * @returns `same` when they are one; or the side that could not be read, and why.
+ * @returns `same: true` when they are one; `same: false` with the two walked trees when they are
+ * not, which `differencesOf` tells apart; or the side that could not be read, and why.
  */
 export function sameAcross(
   before: AcrossTree,
   after: AcrossTree
-): { same: boolean } | { problem: string; side: 'before' | 'after' } {
+):
+  | { same: true }
+  | { same: false; before: Normalized; after: Normalized }
+  | { problem: string; side: 'before' | 'after' } {
   // 1. Each side walked with its own names
   const was = normalizeAcross(before);
   if ('problem' in was) {
@@ -324,7 +412,23 @@ export function sameAcross(
   }
 
   // 2. The two values compared
-  return { same: sameNormalized(was.normalized, is.normalized) };
+  return sameNormalized(was.normalized, is.normalized)
+    ? { same: true }
+    : { same: false, before: was.normalized, after: is.normalized };
+}
+
+// How the bytes of a constant are read when the two servers differ: the byte order they share, and
+// the encoding of a text, UTF-8 only when both servers are in it (a byte of 128 or more is another
+// character in another encoding)
+function valuesAcross(tables: AcrossTables): ConstantReading {
+  const { before, after } = tables;
+  return {
+    littleEndian: before.snapshot.byteOrder === 'little' && after.snapshot.byteOrder === 'little',
+    text:
+      before.snapshot.server.encoding === 'UTF8' && after.snapshot.server.encoding === 'UTF8'
+        ? 'utf8'
+        : 'ascii'
+  };
 }
 
 /**
@@ -340,6 +444,9 @@ export function sameAcross(
  *   other and differs from any tree; nothing is read of the tree on the other side.
  * - Two trees are told by `sameAcross`; a side that cannot be read is a problem, never a guess.
  *
+ * What differs is named by `differencesOf` when the two trees line up leaf by leaf, and is the
+ * part's `shape` when they do not or when the part is none on one side.
+ *
  * @param part - What is compared.
  * @param name - The name of what holds the part (a column's); `null` for a partition's bound and
  * a partition key.
@@ -347,14 +454,19 @@ export function sameAcross(
  * @param trees.before - The tree in the earlier snapshot.
  * @param trees.after - The tree in the later snapshot.
  * @param tables - The table in each snapshot with its snapshot.
- * @returns Whether it is the same; or the problem of the side that could not be read.
+ * @param shape - The part's whole definition on each side (`shapeAcross`), made when the part
+ * differs: it tells a part where no leaf can be named, and its `part` is the one every item is
+ * under.
+ * @returns Whether it is the same, and what differs; or the problem of the side that could not be
+ * read.
  */
 export function sameStoredAcross(
   part: UnreadablePart,
   name: string | null,
   trees: { before: StoredTree | null | undefined; after: StoredTree | null | undefined },
-  tables: AcrossTables
-): { same: boolean } | { problem: AcrossProblem } {
+  tables: AcrossTables,
+  shape: Shape
+): Told {
   // 1. A snapshot that holds no entry for the part, the earlier one said first
   if (trees.before === undefined) {
     return unreadable(
@@ -377,7 +489,7 @@ export function sameStoredAcross(
 
   // 2. A part that is none on a side: the same only when it is none on both
   if (trees.before === null || trees.after === null) {
-    return { same: trees.before === trees.after };
+    return trees.before === trees.after ? { same: true } : differsAs(shape);
   }
 
   // 3. The two trees, a side's problem named with the part
@@ -389,5 +501,14 @@ export function sameStoredAcross(
     const where = compared.side === 'before' ? tables.before : tables.after;
     return unreadable(compared.side, part, where.table, name, compared.problem);
   }
-  return compared;
+  if (compared.same) return { same: true };
+
+  // 4. What differs, leaf by leaf by the table of nodes of the server's major, or the part's shape
+  // when the trees do not line up
+  const fields = nodeFieldsOf(tables.before.snapshot.server.major);
+  const named =
+    fields === undefined
+      ? undefined
+      : differencesOf(compared.before, compared.after, fields, valuesAcross(tables));
+  return { same: false, differences: named === undefined ? [shape()] : stamped(named, shape) };
 }

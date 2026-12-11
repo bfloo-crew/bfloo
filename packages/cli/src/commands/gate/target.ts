@@ -279,5 +279,7 @@ export function readTarget(
   settings: Settings,
   schemas: readonly string[]
 ): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
-  return readSnapshot(settings, [...schemas, BFLOO_NAMESPACE]);
+  // The definitions a person is shown where two databases differ are read too (`display`), as the
+  // gate compares this snapshot with the replay's
+  return readSnapshot(settings, [...schemas, BFLOO_NAMESPACE], { display: true });
 }

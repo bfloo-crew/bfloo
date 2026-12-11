@@ -7,7 +7,14 @@ import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { sameConstraintAcross } from './constraint-across.ts';
 import { sameNumbers, sameNumberSet } from './numbers.ts';
 import type { AcrossTables } from './same-across.ts';
-import type { Across, AcrossProblem, Change, ConstraintField, TableName } from './types.ts';
+import type {
+  Across,
+  AcrossProblem,
+  Change,
+  ConstraintField,
+  Difference,
+  TableName
+} from './types.ts';
 
 // A change with the name it sorts at: the constraint's later name, or its earlier one if removed
 interface Placed {
@@ -79,19 +86,19 @@ function fieldsChangedWithin(
 }
 
 // The fields of a constraint that differ between its two snapshots of two databases: `definition`
-// when what it refers to differs (`sameConstraintAcross`, as of 2026-12-10), then the flags; or the
-// problem of a part a side could not read
+// when what it refers to differs (`sameConstraintAcross`, as of 2026-12-10) with what differs
+// named, then the flags; or the problem of a part a side could not read
 function fieldsChangedAcross(
   before: SnapshotConstraint,
   after: SnapshotConstraint,
   across: AcrossTables,
   trees: { before: TreesByName; after: TreesByName }
-): { fields: ConstraintField[] } | { problem: AcrossProblem } {
+): { fields: ConstraintField[]; differences?: Difference[] } | { problem: AcrossProblem } {
   const told = sameConstraintAcross(before, after, across, trees);
   if ('problem' in told) return told;
   const fields: ConstraintField[] = told.same ? [] : ['definition'];
   fields.push(...flagsChanged(before, after));
-  return { fields };
+  return told.same ? { fields } : { fields, differences: told.differences };
 }
 
 // Whether a constraint removed and added again under its name, of one kind, is the same one: equal
@@ -307,14 +314,17 @@ export function diffConstraints(
       };
       placed.push({ name, change: renamed });
     }
-    // Same constraint, other fields: one change listing them
+    // Same constraint, other fields: one change listing them, across two databases with what
+    // differs named
     let fields: ConstraintField[];
+    let differences: Difference[] | undefined;
     if (compared === null) {
       fields = fieldsChangedWithin(old, constraint);
     } else {
       const found = fieldsChangedAcross(old, constraint, compared.tables, compared.trees);
       if ('problem' in found) return found;
       fields = found.fields;
+      differences = found.differences;
     }
     if (fields.length > 0) {
       const changed: Change = {
@@ -322,7 +332,8 @@ export function diffConstraints(
         table,
         before: old,
         after: constraint,
-        fields
+        fields,
+        ...(differences === undefined ? {} : { differences })
       };
       placed.push({ name, change: changed });
     }

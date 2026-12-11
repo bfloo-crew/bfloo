@@ -499,6 +499,46 @@ export interface StoredTrees {
   partition: PartitionTrees;
 }
 
+/** The default and the generation expression of one column, printed for a person to read. */
+export interface DisplayColumn {
+  /** The column's name. */
+  name: string;
+  /** The default, or `null` for a column that has none. */
+  default: string | null;
+  /** The generation expression, or `null` for a column that is not generated. */
+  generated: string | null;
+}
+
+/** The definition of one constraint or index, printed for a person to read. */
+export interface DisplayDefinition {
+  /** The constraint's or the index's name. */
+  name: string;
+  /** Its definition. */
+  definition: string;
+}
+
+/**
+ * The definitions of one table printed for a person to read when two databases differ (as of
+ * 2026-12-10): the same printing functions as the printed fields (`pg_get_expr`,
+ * `pg_get_constraintdef`, `pg_get_indexdef`, `pg_get_partkeydef`), run under a `search_path` of
+ * `pg_catalog`, the schemas that hold extensions, the covered schemas and `pg_temp`, so an object
+ * of an extension or of a covered schema is written without its schema and an extension in
+ * another schema prints alike on both sides. Only a `shape` difference shows them (`Difference`);
+ * they are never compared and never in the JSON record's own fields.
+ */
+export interface DisplayPrints {
+  /** The default and the generation expression of each column that has one, by column name. */
+  columns: DisplayColumn[];
+  /** The definition of each constraint, by name. */
+  constraints: DisplayDefinition[];
+  /** The definition of each index, by name. */
+  indexes: DisplayDefinition[];
+  /** The partitioned table's key; `null` for a table that is not partitioned. */
+  partitionKey: string | null;
+  /** The partition's bounds; `null` for a table that is no partition. */
+  bound: string | null;
+}
+
 /** One table of a snapshot. */
 export interface SnapshotTable {
   /**
@@ -560,6 +600,12 @@ export interface SnapshotTable {
    * never shown to a person and never in the JSON record.
    */
   trees: StoredTrees;
+  /**
+   * The definitions printed for a person where two databases differ (`DisplayPrints`, as of
+   * 2026-12-10); absent unless the read was asked for them (`readSnapshotIn`'s `display`), which
+   * the gate does, as it is the one command that compares two databases.
+   */
+  display?: DisplayPrints;
 }
 
 /** One label of an enum type, with the id that tells a rename of the label from a new one. */
@@ -992,6 +1038,12 @@ export interface SnapshotServer {
   major: number;
   /** Its version as it names it, the first word of `server_version`: `17.12`, `18beta1`. */
   version: string;
+  /**
+   * Its encoding (`server_encoding`: `UTF8`, `LATIN1`), which the bytes of a text constant are
+   * written in; a comparison across two databases reads a text only when both are `UTF8` (as of
+   * 2026-12-11).
+   */
+  encoding: string;
 }
 
 /**

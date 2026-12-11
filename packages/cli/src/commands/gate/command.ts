@@ -210,7 +210,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     throwaway,
     shown,
     format,
-    command: 'gate'
+    command: 'gate',
+    display: true
   });
   if ('outcome' in replayed) return replayed.outcome;
 

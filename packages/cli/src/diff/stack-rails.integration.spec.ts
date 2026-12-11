@@ -31,7 +31,7 @@ import {
   wholeForeignKey,
   wholeIndex
 } from '../test/stacks.fixtures.ts';
-import { changesAcross } from './across.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.authors
@@ -1804,9 +1804,9 @@ describePostgres(
         const base = await databaseWith('rails', 'base.sql');
         const migrated = await databaseWith('rails', 'base.sql', 'migration.sql');
 
-        const changes = changesAcross(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection)
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
         expect<unknown>(parsedForms(changes)).toEqual(

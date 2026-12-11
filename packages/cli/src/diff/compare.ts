@@ -10,6 +10,7 @@ import { diffEnums, pairMadeAgain } from './enums.ts';
 import { diffIndexes } from './indexes.ts';
 import { samePartitionKeyAcross } from './partition-key-across.ts';
 import { type AcrossTables, sameStoredAcross, type Told } from './same-across.ts';
+import { shapeAcross } from './shape-across.ts';
 import type { Across, AcrossProblem, Change, TableName } from './types.ts';
 
 // One table's changes with the place they sort at: its schema, its name, and whether it was
@@ -53,11 +54,14 @@ function sameParent(before: SnapshotParent, after: SnapshotParent, same: boolean
 // Whether a partition's bound is the same in the two databases: the two stored trees walked with
 // each database's own names (`sameStoredAcross`), so a value of an enum, whose id differs between
 // two databases, is told by its type and its label. A partition always has a bound, so a side
-// whose snapshot holds none for it (`null`) is a problem, never the printed bounds standing in
+// whose snapshot holds none for it (`null`) is a problem, never the printed bounds standing in.
+// What differs is the bound's leaves, or its whole definition on each side (`shapeAcross`)
 function sameBoundAcross(across: AcrossTables): Told {
   const bound = (table: SnapshotTable) => table.trees.partition.bound ?? undefined;
   const trees = { before: bound(across.before.table), after: bound(across.after.table) };
-  return sameStoredAcross('bound', null, trees, across);
+  return sameStoredAcross('bound', null, trees, across, () =>
+    shapeAcross(across, { part: 'bound' })
+  );
 }
 
 // Whether a partition's bound is the same across two databases, given what each kept table's
@@ -97,17 +101,18 @@ function partitionChanges(
   // A partition of the same parent on both sides: its bounds, if they changed (a table that is no
   // partition on either side falls through to no changes below)
   if (old !== null && now !== null && sameParent(old, now, across === null)) {
-    const bound =
-      across === null ? { same: old.bound === now.bound } : boundsAcross(now, across, keys);
-    if ('problem' in bound) return bound;
-    if (bound.same) return { changes: [] };
+    // Within one database the printed bounds tell; across two, what differs in them is named
+    const told: Told | null = across === null ? null : boundsAcross(now, across, keys);
+    if (told !== null && 'problem' in told) return told;
+    if (told === null ? old.bound === now.bound : told.same) return { changes: [] };
     return {
       changes: [
         {
           type: 'partition-bound-changed',
           table,
           parent: parentName(now),
-          bound: { before: old.bound, after: now.bound }
+          bound: { before: old.bound, after: now.bound },
+          ...(told === null || told.same ? {} : { differences: told.differences })
         }
       ]
     };
@@ -268,7 +273,8 @@ function keptChanges(
       changes.push({
         type: 'partition-key-changed',
         table: to,
-        partitionKey: { before: printedKey(before), after: printedKey(after) }
+        partitionKey: { before: printedKey(before), after: printedKey(after) },
+        differences: key.differences
       });
     }
   }
@@ -433,6 +439,12 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
  * operator class options, expressions, condition, uniqueness, `NULLS NOT DISTINCT`, `INCLUDE`
  * columns and storage options. A change carries the printed definitions, as it does within one
  * database (`ConstraintChanged`, `IndexChanged`).
+ *
+ * Across two databases a change also carries `differences` (as of 2026-12-11): what differs in the
+ * part, one item for each, each under the part of the table it is in. A partition's bounds and a
+ * partitioned table's key that print alike are told apart by what they refer to, and the change
+ * holds its items though its two printed texts are one (the gate's text then says the print once,
+ * `on both`).
  *
  * A partitioned table's key is compared across two databases only (`samePartitionKeyAcross`), as it
  * is the same table in both and partitioned in both: its strategy, columns by name, operator

@@ -7,9 +7,11 @@ import type { IndexKeys } from '../snapshot/types.ts';
 import { sameNumbers } from './numbers.ts';
 import {
   type AcrossTables,
+  differsAs,
   sameColumnNamesAcross,
   sameIdentitiesAcross,
   sameStoredAcross,
+  type Shape,
   type Told,
   unreadable
 } from './same-across.ts';
@@ -56,6 +58,12 @@ function sameOptionLists(a: string[][], b: string[][]): boolean {
  * answer. A side with no entry, or one that cannot be read, is a problem, never a guess; the
  * earlier side's is said first.
  *
+ * What differs is named (as of 2026-12-10): an operator class or a collation that differs by its
+ * identity, an expression or a condition by the leaves of its tree, and any other part (the method,
+ * the options, the columns, the `INCLUDE` list) by the `shape`. When the plain values of an index
+ * differ and the operator classes do too, the classes are named, as they say more than the method
+ * does; a partition key's strategy is told by the shape, whatever its classes are.
+ *
  * A partitioned table's key is told by the same rule (`samePartitionKeyAcross`): its strategy as
  * the method, its columns and expressions, operator classes and collations as an index's, and
  * nothing of the other parts, which it holds none of.
@@ -68,13 +76,18 @@ function sameOptionLists(a: string[][], b: string[][]): boolean {
  * @param sides.before - The index in the earlier snapshot.
  * @param sides.after - The index in the later snapshot.
  * @param tables - The table in each snapshot with its snapshot.
- * @returns Whether they are the same; or the problem of the side that could not be read.
+ * @param shape - The whole definition of what holds the index (`shapeAcross`), made when the index
+ * differs: it tells a part no leaf can be named for (the method, the options, the columns), and
+ * its `part` is the one every item is under.
+ * @returns Whether they are the same, and what differs; or the problem of the side that could not
+ * be read.
  */
 export function sameKeysAcross(
   part: Extract<UnreadablePart, 'index' | 'constraint' | 'partition key'>,
   name: string | null,
   sides: { before: KeyedIndex | undefined; after: KeyedIndex | undefined },
-  tables: AcrossTables
+  tables: AcrossTables,
+  shape: Shape
 ): Told {
   // 1. A snapshot that holds no entry for the index, the earlier one said first
   const { before, after } = sides;
@@ -106,7 +119,21 @@ export function sameKeysAcross(
     !sameNumbers(before.keys.keyOptions, after.keys.keyOptions) ||
     !sameOptionLists(before.keys.classOptions, after.keys.classOptions)
   ) {
-    return { same: false };
+    // A partition key's strategy is the whole of what it says: its classes follow from it
+    if (part === 'partition key') return differsAs(shape);
+
+    // The operator classes tell what differs better than the method does (a `gin` index against a
+    // `gist` one of the same extension names the class of each): they are looked at first, and a
+    // problem with them, or classes that are the same, leave the part's shape
+    const classes = sameIdentitiesAcross(
+      part,
+      name,
+      'operator-class',
+      { before: before.keys.operatorClasses, after: after.keys.operatorClasses },
+      tables,
+      shape
+    );
+    return 'problem' in classes || classes.same ? differsAs(shape) : classes;
   }
 
   // 3. The columns the key and the INCLUDE list cover, by name
@@ -115,7 +142,8 @@ export function sameKeysAcross(
     name,
     { before: before.columns, after: after.columns },
     tables,
-    false
+    false,
+    shape
   );
   if ('problem' in columns || !columns.same) return columns;
   const includes = sameColumnNamesAcross(
@@ -123,7 +151,8 @@ export function sameKeysAcross(
     name,
     { before: before.includes, after: after.includes },
     tables,
-    false
+    false,
+    shape
   );
   if ('problem' in includes || !includes.same) return includes;
 
@@ -133,7 +162,8 @@ export function sameKeysAcross(
     name,
     'operator-class',
     { before: before.keys.operatorClasses, after: after.keys.operatorClasses },
-    tables
+    tables,
+    shape
   );
   if ('problem' in classes || !classes.same) return classes;
   const collations = sameIdentitiesAcross(
@@ -141,7 +171,8 @@ export function sameKeysAcross(
     name,
     'collation',
     { before: before.keys.collations, after: after.keys.collations },
-    tables
+    tables,
+    shape
   );
   if ('problem' in collations || !collations.same) return collations;
 
@@ -150,13 +181,15 @@ export function sameKeysAcross(
     part,
     name,
     { before: before.keys.expressions, after: after.keys.expressions },
-    tables
+    tables,
+    shape
   );
   if ('problem' in expressions || !expressions.same) return expressions;
   return sameStoredAcross(
     part,
     name,
     { before: before.keys.predicate, after: after.keys.predicate },
-    tables
+    tables,
+    shape
   );
 }

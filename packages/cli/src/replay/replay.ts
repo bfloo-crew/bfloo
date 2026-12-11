@@ -96,7 +96,11 @@ async function replayAt(
   if (stopped(input)) {
     return STOPPED;
   }
-  const read = await readSnapshot(input.settings, readSchemasOf(input));
+  const read = await readSnapshot(
+    input.settings,
+    readSchemasOf(input),
+    at === 'base' && input.display === true ? { display: true } : {}
+  );
   return 'problem' in read
     ? { problem: { found: 'unreadable', why: read.problem.what } }
     : { snapshot: read.snapshot, ...migrated };

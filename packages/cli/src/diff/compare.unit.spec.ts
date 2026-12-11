@@ -862,7 +862,16 @@ describe('diffSnapshots on partitions', () => {
           type: 'partition-bound-changed',
           table: PART,
           parent: P,
-          bound: { before: 'FOR VALUES FROM (1) TO (10)', after: 'FOR VALUES FROM (1) TO (20)' }
+          bound: { before: 'FOR VALUES FROM (1) TO (10)', after: 'FOR VALUES FROM (1) TO (20)' },
+          // What differs, across two databases: bounds no leaf can be named for are told whole
+          differences: [
+            {
+              part: 'bound',
+              kind: 'shape',
+              before: 'FOR VALUES FROM (1) TO (10)',
+              after: 'FOR VALUES FROM (1) TO (20)'
+            }
+          ]
         }
       ]);
     });
@@ -3367,6 +3376,7 @@ describe('diffSnapshots', () => {
           table: users,
           column: { name: 'id' },
           fields: { type: { before: 'integer', after: 'bigint' } },
+          differences: [{ part: 'type', kind: 'type', before: 'integer', after: 'bigint' }],
           notNull: false
         }
       ]);
@@ -3394,7 +3404,10 @@ describe('diffSnapshots', () => {
           {
             type: 'partition-key-changed',
             table: EVENTS,
-            partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+            partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' },
+            differences: [
+              { part: 'key', kind: 'shape', before: 'RANGE (created_at)', after: 'LIST (region)' }
+            ]
           }
         ]);
       });
@@ -3478,7 +3491,10 @@ describe('diffSnapshots', () => {
             {
               type: 'partition-key-changed',
               table: EVENTS,
-              partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+              partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' },
+              differences: [
+                { part: 'key', kind: 'shape', before: 'RANGE (created_at)', after: 'LIST (region)' }
+              ]
             },
             { type: 'partition-attached', table: PART, parent: EVENTS, bound: BOUND }
           ]);
@@ -3492,7 +3508,10 @@ describe('diffSnapshots', () => {
             {
               type: 'partition-key-changed',
               table: EVENTS,
-              partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+              partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' },
+              differences: [
+                { part: 'key', kind: 'shape', before: 'RANGE (created_at)', after: 'LIST (region)' }
+              ]
             },
             { type: 'partition-detached', table: PART, parent: EVENTS }
           ]);
@@ -3508,7 +3527,9 @@ describe('diffSnapshots', () => {
               type: 'partition-bound-changed',
               table: PART,
               parent: EVENTS,
-              bound: { before: BOUND, after: BOUND }
+              bound: { before: BOUND, after: BOUND },
+              // Bounds that print alike differ in their trees: the part says both on its own
+              differences: [{ part: 'bound', kind: 'shape', before: BOUND, after: BOUND }]
             }
           ]);
         });
@@ -3552,6 +3573,7 @@ describe('diffSnapshots', () => {
           table: users,
           column: { name: 'id' },
           fields: { type: { before: 'integer', after: 'bigint' } },
+          differences: [{ part: 'type', kind: 'type', before: 'integer', after: 'bigint' }],
           notNull: false
         }
       ]);
@@ -3580,6 +3602,7 @@ describe('diffSnapshots', () => {
             table: users,
             column: { name: 'c' },
             fields: { type: { before: 'text', after: 'bigint' } },
+            differences: [{ part: 'type', kind: 'type', before: 'text', after: 'bigint' }],
             notNull: false
           }
         ]);
@@ -3624,7 +3647,8 @@ describe('diffSnapshots', () => {
             type: 'column-changed',
             table: users,
             column: { name: 'c' },
-            fields: { default: { before, after } }
+            fields: { default: { before, after } },
+            differences: [{ part: 'default', kind: 'shape', before, after: after ?? 'none' }]
           }
         ];
       }
@@ -3642,6 +3666,7 @@ describe('diffSnapshots', () => {
             table: users,
             column: { name: 'c' },
             fields: { generated: { before, after }, ...kind },
+            differences: [{ part: 'generated', kind: 'shape', before, after: after ?? 'none' }],
             ...generation
           }
         ];
@@ -3716,7 +3741,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: { name: 'id' },
-          fields: { collation: { before: '"C"', after: '"POSIX"' } }
+          fields: { collation: { before: '"C"', after: '"POSIX"' } },
+          differences: [{ part: 'collation', kind: 'collation', before: '"C"', after: '"POSIX"' }]
         }
       ]);
     });
@@ -3733,7 +3759,10 @@ describe('diffSnapshots', () => {
             type: 'column-changed',
             table: users,
             column: { name: 'id' },
-            fields: { default: { before: nextval, after: other } }
+            fields: { default: { before: nextval, after: other } },
+            differences: [
+              { part: 'default', kind: 'shape', before: nextval, after: other ?? 'none' }
+            ]
           }
         ]);
       }
@@ -3758,6 +3787,12 @@ describe('diffSnapshots', () => {
             generatedKind: { before: null, after: 'stored' },
             collation: { before: null, after: '"C"' }
           },
+          // In the order of the fields: the default, the expression, the collation
+          differences: [
+            { part: 'default', kind: 'shape', before: '1', after: '2' },
+            { part: 'generated', kind: 'shape', before: 'none', after: '(a * 2)' },
+            { part: 'collation', kind: 'collation', before: 'default', after: '"C"' }
+          ],
           generation: { kind: 'stored', expression: '(a * 2)', notNull: false }
         }
       ]);
@@ -3852,7 +3887,11 @@ describe('diffSnapshots', () => {
             table: users,
             before: earlier,
             after: later,
-            fields: ['definition']
+            fields: ['definition'],
+            // The columns a key covers are no leaf: the key is told by its whole definition
+            differences: [
+              { part: 'constraint', kind: 'shape', before: 'UNIQUE (1)', after: 'UNIQUE (x)' }
+            ]
           }
         ]);
       });
@@ -4133,7 +4172,15 @@ describe('diffSnapshots', () => {
             table: users,
             before: earlier,
             after: later,
-            fields: ['definition']
+            fields: ['definition'],
+            differences: [
+              {
+                part: 'check',
+                kind: 'shape',
+                before: "CHECK ((code <> ''::citext))",
+                after: "CHECK ((code OPERATOR(public.<>) ''::public.citext))"
+              }
+            ]
           }
         ]);
       });
@@ -4223,7 +4270,15 @@ describe('diffSnapshots', () => {
             table: users,
             before: earlier,
             after: later,
-            fields: ['definition']
+            fields: ['definition'],
+            differences: [
+              {
+                part: 'index',
+                kind: 'shape',
+                before: 'CREATE INDEX i ON public.users USING btree (1)',
+                after: 'CREATE INDEX i ON public.users USING hash (id)'
+              }
+            ]
           }
         ]);
       });
@@ -4321,6 +4376,7 @@ describe('diffSnapshots', () => {
             table: users,
             column: { name: 'c' },
             fields: { type: { before: 'public.mood', after: 'text' } },
+            differences: [{ part: 'type', kind: 'type', before: 'public.mood', after: 'text' }],
             notNull: false
           }
         ]);

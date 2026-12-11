@@ -519,6 +519,96 @@ export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS na
 ${READ_INDEXES}
 ORDER BY i.indrelid, ic.relname COLLATE "C"`;
 
+/**
+ * Sets the `search_path` of the display print (as of 2026-12-11): `pg_catalog`, then the schemas
+ * that hold an extension (`pg_extension.extnamespace`), then the covered schemas not already
+ * listed, and `pg_temp` last, each by `quote_ident`, the extensions' and then the covered ones in
+ * byte order, for the transaction. Under it PostgreSQL writes an object of an extension, and a
+ * person's own object in a covered schema, without its schema: a person's `public.norm(text)` is
+ * `norm(text)` on both sides of a comparison whichever schema an extension was put in, so the
+ * path never makes it differ. It is written with `pg_catalog` names alone, as it runs under the
+ * pinned path of the read.
+ *
+ * Parameter `$1`: the covered schemas, as the other statements of the read are given them
+ * (`text[]`).
+ */
+export const DISPLAY_PATH = `SELECT set_config('search_path',
+  'pg_catalog'
+  || COALESCE((
+    SELECT ', ' || string_agg(quote_ident(listed.name), ', ' ORDER BY listed.rank, listed.name COLLATE "C")
+    FROM (
+      SELECT name, min(rank) AS rank
+      FROM (
+        SELECT n.nspname::text AS name, 1 AS rank
+        FROM pg_namespace n
+        WHERE n.oid IN (SELECT extnamespace FROM pg_extension)
+        UNION ALL
+        SELECT covered.name, 2 AS rank FROM unnest($1::text[]) AS covered(name)
+      ) AS named
+      WHERE name <> 'pg_catalog'
+      GROUP BY name
+    ) AS listed
+  ), '')
+  || ', pg_temp', true)`;
+
+/** One definition as {@link DISPLAY} answers. */
+export interface DisplayRow {
+  /** The `oid` of the definition's table, a number to pg. */
+  table_oid: number;
+  /**
+   * What the definition is of: `default` or `generated` (a column's, by its name), `constraint`
+   * or `index` (by its name), `key` (a partitioned table's) or `bound` (a partition's), the last
+   * two with no name.
+   */
+  kind: string;
+  /** The name of the column, constraint or index; empty for a key and a bound. */
+  name: string;
+  /** The definition as PostgreSQL prints it under the path {@link DISPLAY_PATH} set. */
+  text: string | null;
+}
+
+/**
+ * Every definition of every covered table that a comparison across two databases may show a
+ * person (as of 2026-12-10), printed by the same functions as the printed fields of the other
+ * queries but under the path {@link DISPLAY_PATH} sets, which the caller runs first and puts back
+ * after: a column's default and generation expression (`pg_get_expr`), each constraint
+ * (`pg_get_constraintdef`) and each index (`pg_get_indexdef`) that {@link CONSTRAINTS} and
+ * {@link INDEXES} read (both are selected by one fragment each), a partitioned table's key
+ * (`pg_get_partkeydef`) and a partition's bounds (`pg_get_expr` of `relpartbound`, the partition
+ * counted only while its `DETACH PARTITION ... CONCURRENTLY` is not half done). One statement
+ * whatever the number of tables.
+ */
+export const DISPLAY = `SELECT table_oid, kind, name, text FROM (
+  SELECT a.attrelid AS table_oid,
+    CASE WHEN a.attgenerated = '' THEN 'default' ELSE 'generated' END AS kind,
+    a.attname::text AS name, pg_get_expr(d.adbin, d.adrelid) AS text
+  FROM pg_attribute a
+  JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+  WHERE ${COVERED} AND a.attnum > 0 AND NOT a.attisdropped
+  UNION ALL
+  SELECT k.conrelid, 'constraint', k.conname::text, pg_get_constraintdef(k.oid)
+  FROM pg_constraint k
+  JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  ${READ_CONSTRAINTS}
+  UNION ALL
+  SELECT i.indrelid, 'index', ic.relname::text, pg_get_indexdef(i.indexrelid)
+  ${READ_INDEXES}
+  UNION ALL
+  SELECT c.oid, 'key', '', pg_get_partkeydef(c.oid)
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ${COVERED} AND c.relkind = 'p'
+  UNION ALL
+  SELECT c.oid, 'bound', '', pg_get_expr(c.relpartbound, c.oid)
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_inherits pi ON pi.inhrelid = c.oid AND NOT pi.inhdetachpending
+  WHERE ${COVERED} AND c.relispartition
+) AS printed`;
+
 /** One clone as {@link CLONES} answers. */
 export interface CloneRow {
   /** The `oid` of the clone's table, a number to pg. */

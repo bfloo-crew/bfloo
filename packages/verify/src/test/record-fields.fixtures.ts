@@ -63,9 +63,22 @@ export function builtFieldPaths(): { review: string[]; gate: string[] } {
     ...shared,
     accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
   });
+  // The gate's drift also holds an index that differs with what differs named (`differences`),
+  // which only a comparison across two databases gives
+  const named = {
+    ...CHANGES['index-changed'],
+    differences: [
+      {
+        part: 'index' as const,
+        kind: 'operator_class' as const,
+        before: 'int4_ops',
+        after: 'int8_ops'
+      }
+    ]
+  };
   const gate = gateRecordWith({
     ...shared,
-    drift: changes,
+    drift: [...changes, named],
     acceptDanger: true,
     accepted: [
       {

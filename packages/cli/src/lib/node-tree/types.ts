@@ -151,7 +151,10 @@ export type NodeFields = ReadonlyMap<string, NodeSpec>;
  * which two databases can compare by value. A node is `{ tag, fields }`.
  */
 export type Normalized =
-  string | number | boolean | null | readonly Normalized[] | { readonly [key: string]: Normalized };
+  string | number | boolean | null | readonly Normalized[] | NormalizedRecord;
+
+/** An object of a normalized tree: its keys by name, each a normalized value. */
+export type NormalizedRecord = { readonly [key: string]: Normalized };
 
 /** What a key answers when it named the thing. */
 export interface KeyNormalized {

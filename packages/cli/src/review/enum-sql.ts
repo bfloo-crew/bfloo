@@ -14,9 +14,9 @@ import type {
   EnumRemoved,
   EnumRenamed
 } from '../diff/types.ts';
+import { literal, qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotEnum } from '../snapshot/types.ts';
 import { SQL_PHASES } from './constants.ts';
-import { literal, qualified, quoteIdent } from './sql-names.ts';
 import { cannotWrite, holdsName, laterEnum, nameHeld, step } from './sql-steps.ts';
 import type { SqlContext, SqlStep } from './types.ts';
 

@@ -8,12 +8,14 @@ import type { ConstraintTrees, SnapshotConstraint } from '../snapshot/types.ts';
 import { type KeyedIndex, sameKeysAcross } from './index-keys-across.ts';
 import {
   type AcrossTables,
+  differsAs,
   sameColumnNamesAcross,
   sameIdentitiesAcross,
   sameStoredAcross,
   type Told,
   unreadable
 } from './same-across.ts';
+import { shapeAcross } from './shape-across.ts';
 
 // What a constraint's own row says that is no object of another database: its kind, whether a
 // check is NO INHERIT, and a foreign key's actions and match type. The columns, and the table a
@@ -62,13 +64,20 @@ function backingOf(constraint: SnapshotConstraint, trees: ConstraintTrees): Keye
  * kind never is, so an unreadable one is no problem beside that drift. A part a side cannot read is
  * a problem, the earlier side's said first, never a guess.
  *
+ * What differs is named as far as the rule goes (as of 2026-12-10): an id that differs (a foreign
+ * key's table, an operator, an operator class or collation behind a key) by its identity, a check's
+ * leaves by `differencesOf`, and any other part (the kind, the columns, the actions, whether it is
+ * over a period, the referenced columns, the index's method or options) by the constraint's
+ * `shape`, its whole definition on each side.
+ *
  * @param before - The constraint in the earlier snapshot.
  * @param after - The constraint in the later snapshot.
  * @param tables - The table in each snapshot with its snapshot.
  * @param trees - Each snapshot's trees of the table, by name (`treesByName`).
  * @param trees.before - The earlier table's.
  * @param trees.after - The later table's.
- * @returns Whether it is the same; or the problem of the side that could not be read.
+ * @returns Whether it is the same, and what differs; or the problem of the side that could not be
+ * read.
  */
 export function sameConstraintAcross(
   before: SnapshotConstraint,
@@ -79,19 +88,43 @@ export function sameConstraintAcross(
   const name = after.name;
   // The part the problem is said with: a check's own, or the constraint's
   const part = after.kind === 'check' ? 'check' : 'constraint';
+  // The constraint's whole definition on each side, which tells a part no leaf can be named for,
+  // made only where the constraint differs; a check is a part of its own
+  const shape = () =>
+    shapeAcross(tables, { part: after.kind === 'check' ? 'check' : 'constraint', name });
 
   // 1. The values of the rows, and then the columns by name
   if (!sameOwnValues(before, after)) {
-    return { same: false };
+    return differsAs(shape);
   }
   const columns = sameColumnNamesAcross(
     part,
     name,
     { before: before.columns, after: after.columns },
     tables,
-    after.kind === 'check'
+    after.kind === 'check',
+    shape
   );
-  if ('problem' in columns || !columns.same) return columns;
+  if ('problem' in columns) return columns;
+  if (!columns.same) {
+    // A check whose columns differ differs in its expression, which names them: what differs there
+    // is told. An expression that cannot be read, or that is the same, leaves the columns' own
+    // difference, never a problem behind a difference
+    const told =
+      after.kind === 'check'
+        ? sameStoredAcross(
+            part,
+            name,
+            {
+              before: trees.before.constraints.get(before.name)?.check,
+              after: trees.after.constraints.get(after.name)?.check
+            },
+            tables,
+            shape
+          )
+        : columns;
+    return 'problem' in told || told.same ? columns : told;
+  }
   const deleted = sameColumnNamesAcross(
     part,
     name,
@@ -100,7 +133,8 @@ export function sameConstraintAcross(
       after: after.references?.onDeleteColumns ?? []
     },
     tables,
-    true
+    true,
+    shape
   );
   if ('problem' in deleted || !deleted.same) return deleted;
 
@@ -128,7 +162,7 @@ export function sameConstraintAcross(
 
   // 3. Whether it is over a period (a foreign key with `PERIOD`, a key `WITHOUT OVERLAPS`)
   if (was.period !== is.period) {
-    return { same: false };
+    return differsAs(shape);
   }
 
   // 4. A foreign key's referenced table by identity (an extension's own table is named by the
@@ -142,14 +176,15 @@ export function sameConstraintAcross(
       before: before.references === null ? [] : [before.references.tableOid],
       after: after.references === null ? [] : [after.references.tableOid]
     },
-    tables
+    tables,
+    shape
   );
   if ('problem' in referenced || !referenced.same) return referenced;
-  if (was.referencedColumns.length !== is.referencedColumns.length) {
-    return { same: false };
-  }
-  if (!was.referencedColumns.every((column, at) => column === is.referencedColumns[at])) {
-    return { same: false };
+  if (
+    was.referencedColumns.length !== is.referencedColumns.length ||
+    !was.referencedColumns.every((column, at) => column === is.referencedColumns[at])
+  ) {
+    return differsAs(shape);
   }
 
   // 5. The four lists of operators, each by identity
@@ -165,14 +200,15 @@ export function sameConstraintAcross(
       name,
       'operator',
       { before: earlier ?? [], after: later ?? [] },
-      tables
+      tables,
+      shape
     );
     if ('problem' in operators || !operators.same) return operators;
   }
 
   // 6. A check's expression
   if (after.kind === 'check') {
-    return sameStoredAcross(part, name, { before: was.check, after: is.check }, tables);
+    return sameStoredAcross(part, name, { before: was.check, after: is.check }, tables, shape);
   }
 
   // 7. The index behind a primary key, a unique or an exclusion constraint
@@ -183,6 +219,7 @@ export function sameConstraintAcross(
     'constraint',
     name,
     { before: backingOf(before, was), after: backingOf(after, is) },
-    tables
+    tables,
+    shape
   );
 }

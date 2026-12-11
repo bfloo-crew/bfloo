@@ -68,6 +68,13 @@ export interface ReplayInput {
    * and its result is not used. Left out: the replay is never stopped this way.
    */
   stop?: () => boolean;
+  /**
+   * Whether the snapshot read after the base's run also holds the definitions a person is shown
+   * where two databases differ (`SnapshotTable.display`, as of 2026-12-10): the gate compares
+   * that snapshot with the target's. Left out: no. The head's snapshot never holds them, as it is
+   * compared within one database.
+   */
+  display?: boolean;
 }
 
 /** What one commit's run gave: the database's structure after it, and how the command ended. */

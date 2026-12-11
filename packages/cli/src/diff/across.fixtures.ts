@@ -26,3 +26,20 @@ export function changesAcross(before: Snapshot, after: Snapshot): Change[] {
   }
   return compared.changes;
 }
+
+/**
+ * Gives changes without what differs in each, for a spec of a whole migration that holds the
+ * changes' other fields and leaves what the gate names of each difference to the specs that tell
+ * one part at a time (`compare.integration.spec.ts`, as of 2026-12-10).
+ *
+ * @param changes - The changes `changesAcross` gave.
+ * @returns The same changes, none carrying `differences`.
+ */
+export function withoutDifferences(changes: readonly Change[]): Change[] {
+  return changes.map((change) => {
+    // A change that carries no differences stands as it is
+    if (!('differences' in change)) return change;
+    const { differences: _named, ...rest } = change;
+    return rest;
+  });
+}

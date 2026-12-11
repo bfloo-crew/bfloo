@@ -596,10 +596,67 @@ changes a partitioned table's key drops the table and makes it again, as a `tabl
 `table-added`.
 
 > **Note:** The kinds are named in the record, but the full shape of each change is not a promise
-> yet. A change's fields (the column object above, a constraint's `before` and `after`, the ids
-> from PostgreSQL) may be added to, renamed or removed. Read `type` and the names (`table`,
-> `column`), and treat the rest as detail. Fields that name a record field, such as the `fields` of
-> a changed constraint, are written in snake_case too (`on_delete`).
+> yet, except a gate's [`differences`](#what-differs-in-a-change). A change's fields (the column
+> object above, a constraint's `before` and `after`, the ids from PostgreSQL) may be added to,
+> renamed or removed. Read `type` and the names (`table`, `column`), and treat the rest as detail.
+> Fields that name a record field, such as the `fields` of a changed constraint, are written in
+> snake_case too (`on_delete`).
+
+### What differs in a change
+
+A gate's `drift` entry of the type `column-changed`, `constraint-changed`, `index-changed`,
+`partition-bound-changed` or `partition-key-changed` also has `differences`, a list with one item
+for each thing that differs in the definition: `{ "part", "kind", "before", "after" }`, where
+`part` is the part of the table it is in, `kind` what differs, `before` what the deployed commit's
+migrations make and `after` what the target has, both in words. A side that is `none` has nothing
+there: no collation, no such part. The list is never empty and holds only what the gate found; a
+change may name a field in `fields` whose difference is told by another field (a constraint's state
+is told by `validated` and `enforced`). A review's changes have no `differences`: it compares one
+database, where a change is the migration's own.
+
+| `part`       | The difference is in                                                |
+| ------------ | ------------------------------------------------------------------- |
+| `type`       | A column's type                                                     |
+| `collation`  | A column's collation                                                |
+| `default`    | A column's default                                                  |
+| `generated`  | A column's generation expression                                    |
+| `check`      | A check constraint                                                  |
+| `constraint` | Another constraint: a primary key, unique, exclusion or foreign key |
+| `index`      | An index                                                            |
+| `key`        | The key a partitioned table is split by                             |
+| `bound`      | The bounds of a partition                                           |
+
+| `kind`           | Means                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `calls`          | Another function is called: `public.norm(text)` against `extensions.norm(text)`                                                              |
+| `uses`           | Two functions that print alike are not the same: `similarity(text, text) of pg_trgm` against `similarity(text, text) of your own (public)`   |
+| `operator`       | Another operator                                                                                                                             |
+| `type`           | Another type                                                                                                                                 |
+| `collation`      | Another collation                                                                                                                            |
+| `operator_class` | Another operator class, as `gin_trgm_ops (gin)`                                                                                              |
+| `relation`       | Another table, sequence, index or other relation that a `regclass` constant or a foreign key points at: `public.owners` against `app.owners` |
+| `column`         | Another column of the table                                                                                                                  |
+| `constant`       | Another constant, as the value it holds: `0.3` against `0.4`                                                                                 |
+| `shape`          | Something else differs; both sides are the definition as PostgreSQL prints it                                                                |
+
+An object of yours is written with its schema, `public.norm(text)`, and an extension's with the
+extension, `similarity(text, text) of pg_trgm`. A constant of a type the gate has no words for is a
+`shape`, never its bytes. A constraint's or an index's parts are checked in order, and the first
+part that differs is told; within that part every difference is listed. This is the `drift` of a
+check on `users` whose limit is 4 on the target and 3 in the deployed commit's migrations (the other
+fields of the change are left out):
+
+```json
+{
+  "type": "constraint-changed",
+  "table": { "namespace": "public", "name": "users" },
+  "fields": ["definition"],
+  "differences": [{ "part": "check", "kind": "constant", "before": "3", "after": "4" }]
+}
+```
+
+The kinds, and the `differences` of a change, are named by the [versioning page](versioning.md)
+as kept within `0.x`.
 
 ### The SQL of a change
 
@@ -773,7 +830,8 @@ know. Which fields the `0.x` releases keep is on [the versioning page](versionin
 
 ## What is not promised yet
 
-- The shape of each change beyond its `type` and the names of its table and column.
+- The shape of each change beyond its `type`, the names of its table and column, and a gate's
+  [`differences`](#what-differs-in-a-change).
 - The words of `sql`: the statements are written to be right, and may be written another way later
   (a statement split, or joined).
 - The keys of `facts`, which differ by finding code.

@@ -115,7 +115,9 @@ export default [
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       // `lib/node-tree` for the walk that tells two stored trees the same across two databases
       // (`same-across.ts`, as of 2026-12-10)
-      diff: ['snapshot', 'lib/node-tree'],
+      // `lib/sql-names.ts` for the names and constants the differences are told in, written as
+      // `quote_ident` writes them (as of 2026-12-11)
+      diff: ['snapshot', 'lib/node-tree', 'lib/sql-names.ts'],
       findings: ['diff'],
       // What a review record and a gate record are built from and read as JSON, and the sentence
       // and link each finding carries in it (as of 2026-11-23): it imports nothing that draws
@@ -124,7 +126,8 @@ export default [
       // The version of bfloo is an input, never imported here (`version/version.ts` is not on its
       // row, nor `manual/folder.ts`): a record's links follow the record's own version (as of
       // 2026-12-07); `manual` for `manualPage`, which makes each of them
-      review: ['diff', 'findings', 'snapshot', 'manual'],
+      // `lib/sql-names.ts` for the names the equivalent SQL writes (as of 2026-12-11)
+      review: ['diff', 'findings', 'snapshot', 'manual', 'lib/sql-names.ts'],
       // Where the manual's pages are and the address of each at a version (`manualPage`), imported
       // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
       manual: ['version'],
@@ -184,6 +187,11 @@ export default [
       // major, and the walk that normalizes a tree with the keys its caller gives: it knows
       // nothing of bfloo and imports nothing (as of 2026-12-10)
       'lib/node-tree': [],
+      // A name as PostgreSQL's `quote_ident` writes it, a qualified name and a string literal; it
+      // knows nothing of bfloo (as of 2026-12-11)
+      'lib/sql-names.ts': ['lib/sql-keywords.ts'],
+      // The keywords `quote_ident` quotes, held against the server's own list (as of 2026-12-11)
+      'lib/sql-keywords.ts': [],
       'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],

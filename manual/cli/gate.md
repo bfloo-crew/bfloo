@@ -323,6 +323,10 @@ and one that calls the extension's function in another schema is none, as is a c
 that uses it. A function, a type, a collation, an operator or an operator class of your own keeps
 its schema ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
 
+When a check, an index, a default or another definition differs, its row says what differs, one
+clause for each difference, with the target first and what the deployed commit makes after it
+([an example](#the-target-has-drifted)).
+
 ### References not checked
 
 What the tables of the schemas compared refer to in a schema that is not compared (a foreign key to
@@ -1087,6 +1091,7 @@ here for reading:
 | `deployed`            | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                                                                                                                                                                                                                 |
 | `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                                                                                                                                                                                                      |
 | `drift`               | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                                                                                                                                                                                                     |
+| `drift[].differences` | Of a `column-changed`, `constraint-changed`, `index-changed`, `partition-bound-changed` or `partition-key-changed` in `drift`: what differs, as a list of `{ "part", "kind", "before", "after" }`, `before` as the deployed commit's migrations make it and `after` as the target has it. [The parts and the kinds](json.md#what-differs-in-a-change).                                                                      |
 | `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
 | `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
 | `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                                                                                                                                                                                                  |
@@ -1378,6 +1383,32 @@ a database someone changed. The second is for a wrong `--deployed`: the same rep
 shows when production was never touched but runs another commit than the one you gave, so before
 looking in the database, check that `main` is what runs on production. It names the environment,
 the ref you gave and its short commit, as the line above them does.
+
+When a check, an index, a default or another definition differs, its row says what differs, one
+clause for each difference, with the target first and what the deployed commit makes after it. Here
+three checks and an index of a production database differ:
+
+```text
+  Drift on production
+  users
+  └─ ✗ users_code_check   check constraint differs: calls extensions.norm(text) on production, public.norm(text) expected
+  items
+  ├─ ✗ items_name_check   check constraint differs: uses similarity(text, text) of your own (public) on production, pg_trgm's expected
+  ├─ ✗ items_score_check  check constraint differs: the constant 0.4 on production, 0.3 expected
+  └─ ✗ items_name_idx     index differs: operator class gist_trgm_ops (gist) on production, gin_trgm_ops (gin) expected
+```
+
+The first row calls a function of another schema than the one expected. The second calls a
+function of your own that prints as the extension's does. The third holds another constant,
+written as its value. The fourth is an index on another operator class. A clause begins with one
+of these words: `calls` (another function), `operator`, `type`, `collation`, `operator class`,
+`references` (another table, sequence, index or other relation), `column` (another column),
+`the constant`, `uses` (two functions that print alike and are not the same one) or `definition`,
+which shows both definitions as PostgreSQL prints them when the gate cannot say more, such as
+`definition CHECK (b) on production, CHECK (a) expected`. An object of your own is written with its
+schema, `public.norm(text)`; an extension's with the extension, `similarity(text, text) of pg_trgm`.
+The record's [`drift`](#json-output) holds the same differences, each with its part, its kind and
+both sides.
 
 A difference names one state for each side, never the same fact twice: `NOT ENFORCED on production,
 enforced expected` for a PostgreSQL 18 constraint turned off by hand, `NOT NULL (NOT VALID) on

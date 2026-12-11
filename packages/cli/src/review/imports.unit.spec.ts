@@ -25,8 +25,9 @@ function importedFrom(name: string): string[] {
   );
 }
 
-// What the area may import: its own files, the areas a record is made from and the runtime's
-const ALLOWED = /^(\.\/|\.\.\/(diff|findings|snapshot|manual)\/|node:)/;
+// What the area may import: its own files, the areas a record is made from, `lib/sql-names.ts`
+// (the names the equivalent SQL writes, as of 2026-12-11) and the runtime's
+const ALLOWED = /^(\.\/|\.\.\/(diff|findings|snapshot|manual)\/|\.\.\/lib\/sql-names\.ts$|node:)/;
 
 describe('the review area', () => {
   test('has the files of the record to look at', () => {

@@ -4,10 +4,10 @@
 // adding it again, with a comment line that says so
 
 import type { ColumnAdded, ColumnChanged, ColumnRemoved, ColumnRenamed } from '../diff/types.ts';
+import { qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';
 import { columnDefinition, drawsFromSequence } from './column-definition.ts';
 import { SET_EXPRESSION_MAJOR, SQL_PHASES } from './constants.ts';
-import { qualified, quoteIdent } from './sql-names.ts';
 import {
   cannotWrite,
   earlierTable,

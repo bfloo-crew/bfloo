@@ -14,11 +14,11 @@ import type {
   TableRemoved,
   TableRenamed
 } from '../diff/types.ts';
+import { qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotConstraint, SnapshotTable } from '../snapshot/types.ts';
 import { columnDefinition } from './column-definition.ts';
 import { SQL_PHASES } from './constants.ts';
 import { constraintAddition, indexCreation } from './constraint-sql.ts';
-import { qualified, quoteIdent } from './sql-names.ts';
 import { cannotWrite, holdsName, laterTable, nameHeld, step } from './sql-steps.ts';
 import { createRank, dropRank, inDropCycle } from './table-order.ts';
 import type { SqlContext, SqlStep } from './types.ts';

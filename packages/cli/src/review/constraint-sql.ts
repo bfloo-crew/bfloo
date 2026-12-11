@@ -14,9 +14,9 @@ import type {
   IndexRenamed,
   TableName
 } from '../diff/types.ts';
+import { qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotConstraint, SnapshotIndex, SnapshotTable } from '../snapshot/types.ts';
 import { FOREIGN_KEY_DROP_RANK, KEY_DROP_RANK, SQL_PHASES } from './constants.ts';
-import { qualified, quoteIdent } from './sql-names.ts';
 import {
   cannotWrite,
   earlierTable,

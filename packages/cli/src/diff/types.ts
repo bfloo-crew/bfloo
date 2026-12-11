@@ -34,6 +34,94 @@ export interface Before<T> {
   after: T;
 }
 
+/**
+ * What one difference between two databases names (as of 2026-12-10): the kind of the thing that
+ * differs, as a stable word a script can read.
+ *
+ * | Option           | The part that differs                                                   | Its sides are said as                              |
+ * | ---------------- | ----------------------------------------------------------------------- | -------------------------------------------------- |
+ * | `calls`          | The function a stored expression calls                                  | `public.norm(text)`, `similarity(text, text) of pg_trgm` |
+ * | `uses`           | The same function, said by two owners (a person's and an extension's, or two extensions') | `similarity(text, text) of pg_trgm`, `similarity(text, text) of your own (public)` |
+ * | `operator`       | An operator                                                             | `public.=(text, text)`                             |
+ * | `type`           | A type, in a cast, a constant or a column                               | `public.status`, `integer`                         |
+ * | `collation`      | A collation                                                             | `public.de`, `"C"`                                 |
+ * | `operator_class` | The operator class of a key column                                      | `gin_trgm_ops (gin)`, `public.my_ops (btree)`      |
+ * | `relation`       | A table, sequence, index or other relation that a `regclass` constant or a foreign key points at | `app.owners`                              |
+ * | `column`         | A column a stored expression refers to                                  | `a`                                                |
+ * | `constant`       | The value of a constant of a type that can be printed                   | `0.3`, `'eu'`, `true`                              |
+ * | `shape`          | Anything else: the parts do not line up, or no leaf can be named        | The part's whole definition, as PostgreSQL prints it |
+ */
+export type DifferenceKind =
+  | 'calls'
+  | 'uses'
+  | 'operator'
+  | 'type'
+  | 'collation'
+  | 'operator_class'
+  | 'relation'
+  | 'column'
+  | 'constant'
+  | 'shape';
+
+/**
+ * The part of a table a difference is of (as of 2026-12-11): a word a script can read, the noun a
+ * person is told the difference under.
+ *
+ * | Option       | The difference is in                                                          |
+ * | ------------ | ----------------------------------------------------------------------------- |
+ * | `type`       | A column's type                                                               |
+ * | `collation`  | A column's collation                                                          |
+ * | `default`    | A column's default                                                            |
+ * | `generated`  | A column's generation expression                                              |
+ * | `check`      | A check constraint                                                            |
+ * | `constraint` | A constraint that is no check (a key, a unique, an exclusion, a foreign key)  |
+ * | `index`      | An index                                                                      |
+ * | `key`        | A partitioned table's key                                                     |
+ * | `bound`      | A partition's bounds                                                          |
+ */
+export type DifferencePart =
+  | 'type'
+  | 'collation'
+  | 'default'
+  | 'generated'
+  | 'check'
+  | 'constraint'
+  | 'index'
+  | 'key'
+  | 'bound';
+
+/**
+ * One thing that differs between what the migrations make and what the target holds (as of
+ * 2026-12-11), told in the words a person reads: plain text with no marks. `before` is what the
+ * earlier database holds (the migrations' replay, the base of a drift) and `after` what the later
+ * one holds (the target); a person is told `after` first, as `after` on the target, `before`
+ * expected. A side that is `none` is a side that has nothing there (no collation, no such part).
+ *
+ * For a `shape`, the two sides are the whole definition of the part, printed with the objects of
+ * extensions left bare so an extension in another schema prints alike on both sides (a column's
+ * default, a constraint's or an index's definition, a partition's bounds, a partitioned table's
+ * key), and a part that is none on a side is `none`. For `uses`, both sides say the function with
+ * its owner (`similarity(text, text) of pg_trgm` and `similarity(text, text) of your own
+ * (public)`), so a sentence reads `uses similarity(text, text) of your own (public) on production,
+ * pg_trgm's expected`.
+ */
+export interface Difference {
+  /** The part of the table it is in. */
+  part: DifferencePart;
+  /** What differs. */
+  kind: DifferenceKind;
+  /** What the earlier database holds. */
+  before: string;
+  /** What the later database holds. */
+  after: string;
+}
+
+/**
+ * A difference not yet placed in a part of a table (as of 2026-12-11): what the words of a tree's
+ * leaves say, which the rule that compares the part stamps with its `part`.
+ */
+export type Said = Omit<Difference, 'part'>;
+
 /** A table the later snapshot has and the earlier one lacks. */
 export interface TableAdded {
   /** The change's kind. */
@@ -122,6 +210,12 @@ export interface PartitionKeyChanged {
    * shown and is not what the comparison read.
    */
   partitionKey: Before<string>;
+  /**
+   * What differs in the key, one item for each (as of 2026-12-10); at least one. Present across
+   * two databases, where a key can differ and print alike (`id` of an `integer` column and of a
+   * `bigint` one), and absent otherwise.
+   */
+  differences?: Difference[];
 }
 
 /**
@@ -155,6 +249,12 @@ export interface PartitionBoundChanged {
   parent: TableName;
   /** The bounds, as PostgreSQL prints them, before and after. */
   bound: Before<string>;
+  /**
+   * What differs in the bounds, one item for each (as of 2026-12-10); at least one. Present
+   * across two databases, where bounds that print alike can differ (an enum value of two types of
+   * one name), and absent otherwise.
+   */
+  differences?: Difference[];
 }
 
 /**
@@ -270,6 +370,18 @@ export interface ColumnChanged {
   };
   /** The fields that differ; at least one. */
   fields: ColumnFieldChanges;
+  /**
+   * What differs, one item for each (as of 2026-12-11), present across two databases only (within
+   * one database a field is compared by what PostgreSQL stores, and nothing is named). In the
+   * order of `fields`, each item under its own part: a `type` item (part `type`) when
+   * `fields.type` lists the type, then the items of the default's (part `default`) and of the
+   * generation expression's tree (part `generated`) when they differ (the leaves that differ, or
+   * one `shape` item when the trees do not line up, one side holds none, or the column's type
+   * differs, in which case the printed texts tell), then a `collation` item (part `collation`)
+   * when `fields.collation` lists the collation. Absent when no field has an item (a column that
+   * only went from NOT NULL to nullable).
+   */
+  differences?: Difference[];
   /**
    * Present, and `true`, only when the column's NOT NULL is added NOT VALID (`fields.notNull`
    * goes to true and the later column's NOT NULL is not validated): PostgreSQL 18 sets the flag
@@ -431,6 +543,12 @@ export interface ConstraintChanged {
   /** The fields that differ; at least one. */
   fields: ConstraintField[];
   /**
+   * What differs where `fields` lists `definition` (as of 2026-12-10), one item for each; at least
+   * one. Present across two databases only, where it is the whole of what `definition` stands for:
+   * the flags are their own fields and name no item. Absent within one database.
+   */
+  differences?: Difference[];
+  /**
    * Present, and `true`, only for a check that PostgreSQL made again because its column's type
    * changed and whose only difference is its stored form (`fields` is exactly `['check']`): the
    * check is likely untouched and re-written for the new type, though the diff cannot prove the
@@ -531,6 +649,11 @@ export interface IndexChanged {
   after: SnapshotIndex;
   /** The fields that differ; at least one. */
   fields: IndexField[];
+  /**
+   * What differs where `fields` lists `definition` (as of 2026-12-10), one item for each; at least
+   * one. Present across two databases only; absent within one database.
+   */
+  differences?: Difference[];
 }
 
 /** An enum type as a person names it: its schema and its name. */

@@ -30,6 +30,7 @@ import {
 } from './catalog.ts';
 import { OWN_SCHEMAS, PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
 import { constraintOf, constraintTreesOf } from './constraints.ts';
+import { noPrints, readDisplayPrints } from './display.ts';
 import { enumsOf } from './enums.ts';
 import { readIdentities } from './identities.ts';
 import { indexOf, indexTreesOf } from './indexes.ts';
@@ -230,7 +231,7 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * comparison across two databases (`trees`, `readExpression`); the server's byte order, from a
  * constant the server stored itself (`byteOrder`, `readByteOrder`); and the names of the ids the
  * trees, the rows and the constants hold (`identities`, `readIdentities`); and the server's major
- * and version (`server`), asked with the first query. Thirteen queries however many tables there
+ * version and encoding (`server`), asked with the first query. Thirteen queries however many tables there
  * are, the columns, constraints, indexes and clones put with their tables here by `oid`: the
  * eleven that ask the transaction what it is, pin the session and read the tables and what they
  * hold (as of 2026-12-10: no form for a comparison across two databases is read apart from the
@@ -240,8 +241,11 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * constant that holds an array or a composite of registered objects does, and a third only when
  * the second's did, so the count is fourteen for a second and fifteen at most
  * (`MAX_IDENTITY_READS`); an id the last answer still leaves unnamed is a problem in `identities`,
- * never a guess. It writes nothing, and it requires a read-only transaction that sees one moment
- * ({@link readOnly}: repeatable read): it asks the server first, in one query, and reads nothing
+ * never a guess. With `options.display` it reads three more, the definitions a person is shown
+ * where two databases differ, under a path that leaves an extension's objects bare (`display` of
+ * each table, `readDisplayPrints`, as of 2026-12-10): sixteen queries, seventeen for a second
+ * identities statement and eighteen at most. It writes nothing, and it requires a read-only
+ * transaction that sees one moment ({@link readOnly}: repeatable read): it asks the server first, in one query, and reads nothing
  * from a session that could change data or would read each query at a different moment. It pins
  * `search_path` to `pg_catalog, pg_temp` for the transaction, so a type or a default outside
  * `pg_catalog` is written with its schema whatever the session had, and no temporary table of the
@@ -268,6 +272,9 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * neither does one PostgreSQL owns (`information_schema` and the `pg_` prefix, `OWN_SCHEMAS`), so
  * its catalog tables are never read as a team's. There is no way to read every schema; a caller
  * that wants them all names them (`readSchemasIn`).
+ * @param options - What else to read; left out: nothing more.
+ * @param options.display - Whether to read the definitions a person is shown where two databases
+ * differ (`SnapshotTable.display`): the gate's two snapshots that are compared across databases.
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
  * @throws {Error} When the transaction can change data or reads each query at its own moment, or
  * there is none.
@@ -275,25 +282,28 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  */
 export async function readSnapshotIn(
   client: Client,
-  schemas: readonly string[]
+  schemas: readonly string[],
+  options: { display?: boolean } = {}
 ): Promise<Snapshot> {
   // 1. The transaction asked what it is, before anything else runs: read only is 'on' only inside
   // BEGIN READ ONLY, and one moment is 'repeatable read' or 'serializable', where a plain
   // transaction is 'read committed' and each query would see the database as it is then. The
   // guard runs before the search_path is pinned, so its function is named with its schema: a
   // session's own path can't put another current_setting in its place. The same statement reads
-  // the server's version, whose major picks the table of nodes the stored trees are read with
-  // (as of 2026-12-10)
+  // the server's version, whose major picks the table of nodes the stored trees are read with, and
+  // its encoding, which the bytes of a text constant are read in (as of 2026-12-11)
   const mode = await client.query<{
     read_only: string;
     isolation: string;
     version: string;
     version_text: string;
+    encoding: string;
   }>(
     `SELECT pg_catalog.current_setting('transaction_read_only') AS read_only,
             pg_catalog.current_setting('transaction_isolation') AS isolation,
             pg_catalog.current_setting('server_version_num') AS version,
-            pg_catalog.current_setting('server_version') AS version_text`
+            pg_catalog.current_setting('server_version') AS version_text,
+            pg_catalog.current_setting('server_encoding') AS encoding`
   );
   const asked = mode.rows[0];
   if (asked?.read_only !== 'on') {
@@ -341,13 +351,21 @@ export async function readSnapshotIn(
     OWN_SCHEMAS.prefix
   ]);
 
-  // 8. The server's byte order, which the bytes of a constant depend on, and the table of nodes
+  // 8. The definitions a person is shown where two databases differ, when asked for: read under
+  // the display path, which `readDisplayPrints` puts back after
+  const display = options.display === true ? await readDisplayPrints(client, given) : undefined;
+
+  // 9. The server's byte order, which the bytes of a constant depend on, and the table of nodes
   // of its major, which the stored trees are read with
   const byteOrder = await readByteOrder(client);
   const reader = treeReaderOf(majorOfVersionNumber(Number(asked.version)));
-  const server = { major: reader.major, version: asked.version_text.split(' ', 1).join('') };
+  const server = {
+    major: reader.major,
+    version: asked.version_text.split(' ', 1).join(''),
+    encoding: asked.encoding
+  };
 
-  // 9. The columns, the constraints, the indexes and the clones grouped by their table's oid,
+  // 10. The columns, the constraints, the indexes and the clones grouped by their table's oid,
   // already in attnum order and in name order
   const columnsByTable = groupByTable(columns.rows);
   const constraintsByTable = groupByTable(constraints.rows);
@@ -362,7 +380,7 @@ export async function readSnapshotIn(
     byKind.set(oid, group);
   }
 
-  // 10. Each table kept with its columns, constraints, indexes and clones, and the stored trees of
+  // 11. Each table kept with its columns, constraints, indexes and clones, and the stored trees of
   // each read once, and each table left out with why, in the order the query gave (namespace,
   // then name, in byte order). A table left out has no tree read
   const kept: SnapshotTable[] = [];
@@ -392,15 +410,16 @@ export async function readSnapshotIn(
       indexes: contents.indexes,
       clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
       clonedIndexes: clonedIndexesByTable.get(oid) ?? [],
-      trees: { ...contents.trees, partition: partitionTreesOf(row, reader) }
+      trees: { ...contents.trees, partition: partitionTreesOf(row, reader) },
+      ...(display === undefined ? {} : { display: display.get(oid) ?? noPrints() })
     });
   }
 
-  // 11. The names of the ids the trees, the rows and the constants hold: one statement that is
+  // 12. The names of the ids the trees, the rows and the constants hold: one statement that is
   // always sent, and a second and a third only for what the answer before brought to light
   const identities = await readIdentities(client, kept, reader.fields, byteOrder);
 
-  // 12. The references of the kept tables, named by their tables
+  // 13. The references of the kept tables, named by their tables
   const references = referencesOf(
     referencing.rows,
     new Map(kept.map((table) => [table.oid, table]))
@@ -426,12 +445,16 @@ export async function readSnapshotIn(
  *
  * @param settings - How the database is reached (`connectionSettings`).
  * @param schemas - The schemas to read, by exact name ({@link readSnapshotIn}).
+ * @param options - What else to read ({@link readSnapshotIn}); left out: nothing more.
+ * @param options.display - Whether to read the definitions a person is shown where two databases
+ * differ.
  * @returns The snapshot; or why it couldn't be read, in a person's words (`explain`: a
  * {@link Failure}, which `failureSentence` makes a sentence).
  */
 export async function readSnapshot(
   settings: Settings,
-  schemas: readonly string[]
+  schemas: readonly string[],
+  options: { display?: boolean } = {}
 ): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
   // 1. The connection, or why it couldn't be opened
   const opened = await openConnection(settings);
@@ -445,7 +468,7 @@ export async function readSnapshot(
     return {
       snapshot: await readOnly(
         client,
-        (session) => readSnapshotIn(session, schemas),
+        (session) => readSnapshotIn(session, schemas, options),
         settings.limits.query
       )
     };

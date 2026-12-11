@@ -24,7 +24,7 @@ import { plain } from '@bfloo/words';
 import { changesAcross } from '../diff/across.fixtures.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
-import { CONSTRAINTS } from './catalog.ts';
+import { CONSTRAINTS, DISPLAY_PATH } from './catalog.ts';
 import { PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
 import { emptyIdentities } from './identities.ts';
 import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
@@ -43,12 +43,12 @@ import type {
 const PUBLIC_ONLY = ['public'];
 
 // What a snapshot of a database that holds no table reads besides its tables: the server's byte
-// order (little, on every machine the specs run on), its major and version, and no id to name
+// order (little, on every machine the specs run on), its major, version and encoding, and no id to name
 // (as of 2026-12-10)
 const NOTHING_NAMED = {
   byteOrder: 'little',
   identities: emptyIdentities(),
-  server: { major: expect.any(Number), version: expect.any(String) }
+  server: { major: expect.any(Number), version: expect.any(String), encoding: 'UTF8' }
 } as const;
 
 // The trees of a table whose columns, named here, have no default and no generation expression,
@@ -2446,8 +2446,8 @@ describePostgres(
       // No query per table (no N+1). The queries are counted because the harness has no timing
       // helper yet; this does not rule out slow work inside a query.
       // The statements a read of the public schema asks in a session, with the tables and columns
-      // it found
-      const counted = async (connection: DatabaseConnection) =>
+      // it found, and the display print too when `display` is given
+      const counted = async (connection: DatabaseConnection, display = false) =>
         inSession(connection, async (session) => {
           const asked: string[] = [];
           const original = session.query.bind(session);
@@ -2455,7 +2455,7 @@ describePostgres(
             asked.push(String(args[0]));
             return Reflect.apply(original, session, args);
           };
-          const snapshot = await readSnapshotIn(session, PUBLIC_ONLY);
+          const snapshot = await readSnapshotIn(session, PUBLIC_ONLY, { display });
           return {
             queries: asked.length,
             tables: snapshot.tables.length,
@@ -2527,6 +2527,120 @@ describePostgres(
           { queries: 14, tables: 1, columns: 2 },
           { queries: 14, tables: 30, columns: 60 }
         ]);
+      });
+
+      test('asks three more queries for the display print, however many tables there are', async () => {
+        const small = await freshDatabase();
+        await small.sql.query('CREATE TABLE t1 (a int, b int)');
+        const large = await freshDatabase();
+        await large.sql.query(
+          Array.from(
+            { length: 60 },
+            (_, i) =>
+              `CREATE TABLE t${i} (${Array.from({ length: 10 }, (_, j) => `c${j} int DEFAULT ${j}`).join(', ')});`
+          ).join('\n')
+        );
+
+        // Sixteen: the thirteen, and the display path set, the definitions read and the pinned path
+        // put back (as of 2026-12-10)
+        expect([
+          await counted(small.connection, true),
+          await counted(large.connection, true)
+        ]).toEqual([
+          { queries: 16, tables: 1, columns: 2 },
+          { queries: 16, tables: 60, columns: 600 }
+        ]);
+      });
+
+      test('asks the display print with the second statement of the names, seventeen in all', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE holder AS (kinds regtype[], n int);
+          CREATE TABLE t1 (r regclass[] DEFAULT '{pg_class}', h holder DEFAULT '("{int4,text}",1)')`);
+
+        expect(await counted(connection, true)).toEqual({ queries: 17, tables: 1, columns: 2 });
+      });
+
+      // The snapshot of the public schema read with the display print, in a session
+      const readWithDisplay = async (connection: DatabaseConnection) =>
+        inSession(connection, (session) => readSnapshotIn(session, PUBLIC_ONLY, { display: true }));
+
+      test('prints an extension’s objects without their schema in the display print, and with it in the printed fields', async () => {
+        // pg_trgm in a schema of its own, as a platform keeps its extensions, and a default, a
+        // generation expression, a check and an index that use it
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA ext; CREATE EXTENSION pg_trgm SCHEMA ext;
+          CREATE TABLE items (
+            n text DEFAULT left(ext.show_trgm('a')::text, 1),
+            m boolean GENERATED ALWAYS AS (ext.similarity(n, 'a') > 0.5) STORED,
+            CONSTRAINT items_n_check CHECK (ext.similarity(n, 'a') > 0.3)
+          );
+          CREATE INDEX items_n_idx ON items USING gin (n ext.gin_trgm_ops);`);
+
+        const [items] = (await readWithDisplay(connection)).tables;
+
+        expect({
+          constraint: items?.display?.constraints,
+          index: items?.display?.indexes,
+          columns: items?.display?.columns
+        }).toEqual({
+          constraint: [{ name: 'items_n_check', definition: expect.not.stringContaining('ext.') }],
+          index: [{ name: 'items_n_idx', definition: expect.not.stringContaining('ext.') }],
+          columns: [
+            { name: 'n', default: expect.not.stringContaining('ext.'), generated: null },
+            { name: 'm', default: null, generated: expect.not.stringContaining('ext.') }
+          ]
+        });
+        expect(items?.constraints[0]?.definition).toContain('ext.similarity');
+        expect(items?.indexes[0]?.definition).toContain('ext.gin_trgm_ops');
+        expect(items?.columns[0]?.default).toContain('ext.show_trgm');
+      });
+
+      test('sets the display path to pg_catalog, the extensions’ schemas, the covered ones and pg_temp last', async () => {
+        // pg_trgm in `ext`, a schema that needs quotes, and the schemas of the read: one an
+        // extension holds, one that a person's own objects are in, and `public`
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA ext; CREATE SCHEMA "Mixed"; CREATE SCHEMA app;
+          CREATE EXTENSION pg_trgm SCHEMA ext`);
+
+        const path = await inSession(connection, async (session) => {
+          await session.query(DISPLAY_PATH, [['public', 'app', 'ext', 'Mixed']]);
+          return await session.query("SELECT current_setting('search_path') AS path");
+        });
+
+        // The extensions' schemas first, then the covered ones not yet listed, each in byte order
+        expect(path.rows).toEqual([{ path: 'pg_catalog, ext, "Mixed", app, public, pg_temp' }]);
+      });
+
+      test('prints the key and the bound of a partitioned table in the display print', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE events (at date) PARTITION BY RANGE (at);
+          CREATE TABLE events_2026 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')`);
+
+        const tables = (await readWithDisplay(connection)).tables;
+
+        expect(
+          tables.map(({ name, display }) => [name, display?.partitionKey, display?.bound])
+        ).toEqual([
+          ['events', 'RANGE (at)', null],
+          ['events_2026', null, "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')"]
+        ]);
+      });
+
+      test('leaves the display print out of a read that is not asked for it, and keeps the pinned path for what follows', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA ext; CREATE EXTENSION pg_trgm SCHEMA ext;
+          CREATE TABLE items (n text, CONSTRAINT items_n_check CHECK (ext.similarity(n, 'a') > 0.3))`);
+
+        const plain = await inSession(connection, (session) =>
+          readSnapshotIn(session, PUBLIC_ONLY)
+        );
+        const displayed = await readWithDisplay(connection);
+
+        expect(plain.tables.map(({ display }) => display)).toEqual([undefined]);
+        // The printed fields are the same whether or not the display print was read
+        expect(displayed.tables.map(({ constraints }) => constraints)).toEqual(
+          plain.tables.map(({ constraints }) => constraints)
+        );
       });
 
       // Reads in a session that is not read-only, `begin` saying how it starts (a plain transaction,

@@ -15,11 +15,12 @@ import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { wholeConstraint, wholeForeignKey, wholeIndex } from '../test/stacks.fixtures.ts';
 import { changesAcross } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
-import type { Change } from './types.ts';
+import type { Change, Difference } from './types.ts';
 
-// The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
-async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
-  const read = await readSnapshotOfEverySchema(settingsOf(connection));
+// The snapshot of a test's database, read as the CLI reads it (with the display print of its
+// definitions where `display` is set, as the gate reads a target), or the test fails with why not
+async function snapshotOf(connection: DatabaseConnection, display = false): Promise<Snapshot> {
+  const read = await readSnapshotOfEverySchema(settingsOf(connection), display);
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }
@@ -163,13 +164,17 @@ async function migrate(sql: Client, connection: DatabaseConnection, migration: s
 }
 
 // The diff by name of the snapshots of two databases, the first made with the SQL given, the
-// second with the other; a comparison that gives a problem fails the test with it
-async function across(first: string, second: string) {
+// second with the other; a comparison that gives a problem fails the test with it. With `display`
+// set both snapshots hold the display print, as the gate reads them
+async function across(first: string, second: string, display = false) {
   const one = await freshDatabase();
   const two = await freshDatabase();
   await one.sql.query(first);
   await two.sql.query(second);
-  return changesAcross(await snapshotOf(one.connection), await snapshotOf(two.connection));
+  return changesAcross(
+    await snapshotOf(one.connection, display),
+    await snapshotOf(two.connection, display)
+  );
 }
 
 // The SQL that makes a platform's database: the schema `app`, and the extensions the cases use in
@@ -190,9 +195,17 @@ function platform(extensions: string): string {
 
 // The changes between a replay that keeps the extensions in `public` and a target that keeps them
 // in `extensions`, each made with the SQL given after its platform; the same SQL where one is
-// given
-function acrossPlatforms(replay: string, target = replay) {
-  return across(`${platform('public')} ${replay}`, `${platform('extensions')} ${target}`);
+// given, and with the display print where `display` is set
+function acrossPlatforms(replay: string, target = replay, display = false) {
+  return across(`${platform('public')} ${replay}`, `${platform('extensions')} ${target}`, display);
+}
+
+// What each change of a diff names as differing, the items of each change that holds some; a change
+// that holds none gives nothing, so the test shows only what is named
+function namedDifferences(changes: Change[]): Difference[][] {
+  return changes.flatMap((change) =>
+    'differences' in change && change.differences !== undefined ? [change.differences] : []
+  );
 }
 
 // The constraint changes of a diff, each as its table, its name and its fields; a change of any
@@ -2440,7 +2453,9 @@ describePostgres(
                 type: 'partition-bound-changed',
                 table: P1,
                 parent: P,
-                bound: { before: FROM_1_TO_10, after: FROM_1_TO_20 }
+                bound: { before: FROM_1_TO_10, after: FROM_1_TO_20 },
+                // The bound's constant, the one number that differs
+                differences: [{ part: 'bound', kind: 'constant', before: '10', after: '20' }]
               }
             ]);
           });
@@ -2661,6 +2676,9 @@ describePostgres(
               table: { namespace: 'public', name: 'users' },
               column: { name: 'email' },
               fields: { type: { before: 'extensions.citext', after: 'text' } },
+              differences: [
+                { part: 'type', kind: 'type', before: 'extensions.citext', after: 'text' }
+              ],
               notNull: false
             },
             {
@@ -2668,6 +2686,9 @@ describePostgres(
               table: { namespace: 'public', name: 'users' },
               column: { name: 'tags' },
               fields: { type: { before: 'extensions.citext[]', after: 'text[]' } },
+              differences: [
+                { part: 'type', kind: 'type', before: 'extensions.citext[]', after: 'text[]' }
+              ],
               notNull: false
             }
           ]);
@@ -2687,6 +2708,9 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             column: { name: 'feel' },
             fields: { type: { before: 'extensions.mood', after: 'public.mood' } },
+            differences: [
+              { part: 'type', kind: 'type', before: 'extensions.mood', after: 'public.mood' }
+            ],
             notNull: false
           });
         });
@@ -2745,7 +2769,11 @@ describePostgres(
                   before: "(nextval('app.ids'::regclass))::text",
                   after: "(nextval('public.ids'::regclass))::text"
                 }
-              }
+              },
+              // The sequence the default names, as the relation each database holds
+              differences: [
+                { part: 'default', kind: 'relation', before: 'app.ids', after: 'public.ids' }
+              ]
             }
           ]);
         });
@@ -2764,6 +2792,14 @@ describePostgres(
               fields: {
                 generated: { before: 'extensions.norm(name)', after: 'public.norm(name)' }
               },
+              differences: [
+                {
+                  part: 'generated',
+                  kind: 'calls',
+                  before: 'extensions.norm(text)',
+                  after: 'public.norm(text)'
+                }
+              ],
               generation: { kind: 'stored', expression: 'public.norm(name)', notNull: false }
             }
           ]);
@@ -2877,6 +2913,9 @@ describePostgres(
                 table: users,
                 column: { name: 'code' },
                 fields: { type: { before: 'public.citext', after: 'text' } },
+                differences: [
+                  { part: 'type', kind: 'type', before: 'public.citext', after: 'text' }
+                ],
                 notNull: false
               }
             ]);
@@ -2896,6 +2935,14 @@ describePostgres(
                 fields: {
                   type: { before: 'character varying(20)', after: 'character varying(30)' }
                 },
+                differences: [
+                  {
+                    part: 'type',
+                    kind: 'type',
+                    before: 'character varying(20)',
+                    after: 'character varying(30)'
+                  }
+                ],
                 notNull: false
               }
             ]);
@@ -2922,7 +2969,8 @@ describePostgres(
                 type: 'column-changed',
                 table: users,
                 column: { name: 'v' },
-                fields: { default: { before: "'a'::text", after: "'b'::text" } }
+                fields: { default: { before: "'a'::text", after: "'b'::text" } },
+                differences: [{ part: 'default', kind: 'constant', before: "'a'", after: "'b'" }]
               }
             ]);
           });
@@ -2952,7 +3000,15 @@ describePostgres(
                     before: "nextval('public.a_seq'::regclass)",
                     after: "nextval('public.b_seq'::regclass)"
                   }
-                }
+                },
+                differences: [
+                  {
+                    part: 'default',
+                    kind: 'relation',
+                    before: 'public.a_seq',
+                    after: 'public.b_seq'
+                  }
+                ]
               }
             ]);
           });
@@ -2983,7 +3039,15 @@ describePostgres(
                     before: "nextval('public.users_id_seq'::regclass)",
                     after: "nextval('public.old_users_id_seq'::regclass)"
                   }
-                }
+                },
+                differences: [
+                  {
+                    part: 'default',
+                    kind: 'relation',
+                    before: 'public.users_id_seq',
+                    after: 'public.old_users_id_seq'
+                  }
+                ]
               }
             ]);
           });
@@ -3006,7 +3070,17 @@ describePostgres(
                     before: 'public.uuid_generate_v4()',
                     after: 'public.uuid_generate_v4()'
                   }
-                }
+                },
+                // Both print alike: only whose each is tells them apart, the person's against the
+                // extension's
+                differences: [
+                  {
+                    part: 'default',
+                    kind: 'uses',
+                    before: 'uuid_generate_v4() of uuid-ossp',
+                    after: 'uuid_generate_v4() of your own (public)'
+                  }
+                ]
               }
             ]);
           });
@@ -3109,17 +3183,24 @@ describePostgres(
             `CREATE TABLE p (${columns}) PARTITION BY ${key};
             CREATE TABLE p1 PARTITION OF p ${bound}`;
 
-          // The change of the bounds of `p1`
-          const boundsChanged = (before: string, after: string): Change => ({
+          // The change of the bounds of `p1`, and what differs: the items given, or the bounds
+          // themselves as a `shape`
+          const boundsChanged = (
+            before: string,
+            after: string,
+            differences: Difference[] = [{ part: 'bound', kind: 'shape', before, after }]
+          ): Change => ({
             type: 'partition-bound-changed',
             table: P1,
             parent: P,
-            bound: { before, after }
+            bound: { before, after },
+            differences
           });
 
-          // Each kind of bound: its parent's key and column, and two bounds that differ, written
-          // as PostgreSQL prints them
-          const kinds: [string, string, string, [string, string]][] = [
+          // Each kind of bound: its parent's key and column, two bounds that differ, written as
+          // PostgreSQL prints them, and what differs between them as told (the hash's modulus and
+          // remainder are no constant, so its bounds are told whole)
+          const kinds: [string, string, string, [string, string], Difference[] | undefined][] = [
             [
               'a date range',
               'RANGE (d)',
@@ -3127,13 +3208,15 @@ describePostgres(
               [
                 "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')",
                 "FOR VALUES FROM ('2026-01-01') TO ('2026-03-01')"
-              ]
+              ],
+              [{ part: 'bound', kind: 'constant', before: "'2026-02-01'", after: "'2026-03-01'" }]
             ],
             [
               'a list of text',
               'LIST (t)',
               't text',
-              ["FOR VALUES IN ('a', 'b')", "FOR VALUES IN ('a', 'c')"]
+              ["FOR VALUES IN ('a', 'b')", "FOR VALUES IN ('a', 'c')"],
+              [{ part: 'bound', kind: 'constant', before: "'b'", after: "'c'" }]
             ],
             [
               'a hash',
@@ -3142,11 +3225,12 @@ describePostgres(
               [
                 'FOR VALUES WITH (modulus 4, remainder 0)',
                 'FOR VALUES WITH (modulus 4, remainder 1)'
-              ]
+              ],
+              undefined
             ]
           ];
 
-          describe.each(kinds)('%s', (_name, key, columns, [first, second]) => {
+          describe.each(kinds)('%s', (_name, key, columns, [first, second], told) => {
             test('is the same in both databases', async () => {
               const sql = partitioned(key, columns, first);
 
@@ -3159,7 +3243,7 @@ describePostgres(
                 partitioned(key, columns, second)
               );
 
-              expect(changes).toEqual([boundsChanged(first, second)]);
+              expect(changes).toEqual([boundsChanged(first, second, told)]);
             });
           });
 
@@ -3175,7 +3259,14 @@ describePostgres(
 
             test('differs when the label does', async () => {
               expect(await across(made('a'), made('b'))).toEqual([
-                boundsChanged("FOR VALUES IN ('a')", "FOR VALUES IN ('b')")
+                boundsChanged("FOR VALUES IN ('a')", "FOR VALUES IN ('b')", [
+                  {
+                    part: 'bound',
+                    kind: 'constant',
+                    before: "'a' of public.kind",
+                    after: "'b' of public.kind"
+                  }
+                ])
               ]);
             });
 
@@ -3199,11 +3290,17 @@ describePostgres(
         const split = (columns: string, key: string) =>
           `CREATE TABLE events (${columns}) PARTITION BY ${key}`;
 
-        // The change of the key of `events`, with the keys as PostgreSQL prints them
-        const keyChanged = (before: string, after: string): Change => ({
+        // The change of the key of `events`, with the keys as PostgreSQL prints them and what
+        // differs as told: the keys themselves, as a `shape`, unless the items are given
+        const keyChanged = (
+          before: string,
+          after: string,
+          differences: Difference[] = [{ part: 'key', kind: 'shape', before, after }]
+        ): Change => ({
           type: 'partition-key-changed',
           table: EVENTS,
-          partitionKey: { before, after }
+          partitionKey: { before, after },
+          differences
         });
 
         test('tells a table split by another key as one change, with both keys as printed', async () => {
@@ -3253,7 +3350,11 @@ describePostgres(
             'partition-key-changed',
             'column-changed'
           ]);
-          expect(changes[0]).toEqual(keyChanged('RANGE (id)', 'RANGE (id)'));
+          expect(changes[0]).toEqual(
+            keyChanged('RANGE (id)', 'RANGE (id)', [
+              { part: 'key', kind: 'operator_class', before: 'int4_ops', after: 'int8_ops' }
+            ])
+          );
         });
 
         test('tells nothing for the same key', async () => {
@@ -3282,7 +3383,11 @@ describePostgres(
             split('name text', 'RANGE (upper(name))')
           );
 
-          expect(changes).toEqual([keyChanged('RANGE (lower(name))', 'RANGE (upper(name))')]);
+          expect(changes).toEqual([
+            keyChanged('RANGE (lower(name))', 'RANGE (upper(name))', [
+              { part: 'key', kind: 'calls', before: 'lower(text)', after: 'upper(text)' }
+            ])
+          ]);
         });
 
         test('tells nothing for a key over a citext column when the extension sits in another schema', async () => {
@@ -3305,7 +3410,11 @@ describePostgres(
             split(columns, 'RANGE (name text_pattern_ops)')
           );
 
-          expect(changes).toEqual([keyChanged('RANGE (name)', 'RANGE (name text_pattern_ops)')]);
+          expect(changes).toEqual([
+            keyChanged('RANGE (name)', 'RANGE (name text_pattern_ops)', [
+              { part: 'key', kind: 'operator_class', before: 'text_ops', after: 'text_pattern_ops' }
+            ])
+          ]);
         });
 
         test('tells a collation as another key', async () => {
@@ -3316,7 +3425,11 @@ describePostgres(
             split(columns, 'RANGE (name COLLATE "C")')
           );
 
-          expect(changes).toEqual([keyChanged('RANGE (name)', 'RANGE (name COLLATE "C")')]);
+          expect(changes).toEqual([
+            keyChanged('RANGE (name)', 'RANGE (name COLLATE "C")', [
+              { part: 'key', kind: 'collation', before: '"default"', after: '"C"' }
+            ])
+          ]);
         });
 
         test('tells a collation of a person’s moved to another schema as another key', async () => {
@@ -3524,6 +3637,235 @@ describePostgres(
           );
 
           expect(indexChanges(changes)).toEqual([['items', 'i_method', ['definition']]]);
+        });
+      });
+
+      // What the gate says differs, across two databases (as of 2026-12-10): each leaf of a stored
+      // expression that differs, named as the kind of thing it is, and the whole definition for an
+      // expression no leaf can be named for. The replay keeps its extensions in `public` and the
+      // target in `extensions`
+      describe('what differs, named, across two databases', () => {
+        // A person's `norm(text)` in `public`
+        const norm = `CREATE FUNCTION public.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+          AS $$ SELECT lower($1) $$;`;
+
+        test('names the function a check calls, a person’s moved to another schema (calls)', async () => {
+          const check = `${norm} CREATE TABLE items (code text,
+            CONSTRAINT users_code_check CHECK (norm(code) <> ''))`;
+
+          const changes = await acrossPlatforms(
+            check,
+            `${check}; ALTER FUNCTION public.norm(text) SET SCHEMA extensions`
+          );
+
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'check',
+                kind: 'calls',
+                before: 'public.norm(text)',
+                after: 'extensions.norm(text)'
+              }
+            ]
+          ]);
+        });
+
+        test('names whose function a check calls when both print alike (uses)', async () => {
+          const check = `CREATE TABLE items (name text,
+            CONSTRAINT items_name_check CHECK (similarity(name, 'x') > 0.3))`;
+
+          // The target holds a person's `similarity(text, text)` beside pg_trgm's, which wins
+          const changes = await acrossPlatforms(
+            check,
+            `CREATE FUNCTION public.similarity(text, text) RETURNS real LANGUAGE sql IMMUTABLE
+              AS $$ SELECT 0.5::real $$; ${check}`
+          );
+
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'check',
+                kind: 'uses',
+                before: 'similarity(text, text) of pg_trgm',
+                after: 'similarity(text, text) of your own (public)'
+              }
+            ]
+          ]);
+        });
+
+        test('names the constant a check holds (constant)', async () => {
+          const made = (limit: string) =>
+            `CREATE TABLE items (name text,
+              CONSTRAINT items_score_check CHECK (similarity(name, 'x') > ${limit}))`;
+
+          const changes = await acrossPlatforms(made('0.3'), made('0.4'));
+
+          expect(namedDifferences(changes)).toEqual([
+            [{ part: 'check', kind: 'constant', before: '0.3', after: '0.4' }]
+          ]);
+        });
+
+        test('names the operator class an index holds, a gin one against a gist one', async () => {
+          const made = (method: string) =>
+            `CREATE TABLE items (name text);
+            CREATE INDEX items_name_idx ON items USING ${method} (name ${method}_trgm_ops)`;
+
+          const changes = await acrossPlatforms(made('gin'), made('gist'));
+
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'index',
+                kind: 'operator_class',
+                before: 'gin_trgm_ops (gin)',
+                after: 'gist_trgm_ops (gist)'
+              }
+            ]
+          ]);
+        });
+
+        test('names the function a default calls, a person’s moved to another schema', async () => {
+          const table = `CREATE FUNCTION public.gen_code() RETURNS text LANGUAGE sql
+            AS $$ SELECT 'x' $$;
+            CREATE TABLE items (code text DEFAULT gen_code())`;
+
+          const changes = await acrossPlatforms(
+            table,
+            `${table}; ALTER FUNCTION public.gen_code() SET SCHEMA extensions`
+          );
+
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'default',
+                kind: 'calls',
+                before: 'public.gen_code()',
+                after: 'extensions.gen_code()'
+              }
+            ]
+          ]);
+        });
+
+        test('names the sequence a default takes its value from (relation)', async () => {
+          const made = (sequence: string) =>
+            `CREATE SEQUENCE one_seq; CREATE SEQUENCE two_seq;
+            CREATE TABLE items (id bigint DEFAULT nextval('${sequence}'))`;
+
+          const changes = await acrossPlatforms(made('one_seq'), made('two_seq'));
+
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'default',
+                kind: 'relation',
+                before: 'public.one_seq',
+                after: 'public.two_seq'
+              }
+            ]
+          ]);
+        });
+
+        test('names the column a check reads (column)', async () => {
+          const made = (column: string) =>
+            `CREATE TABLE items (a int, b int, CONSTRAINT items_check CHECK (${column} > 0))`;
+
+          const changes = await acrossPlatforms(made('a'), made('b'));
+
+          expect(namedDifferences(changes)).toEqual([
+            [{ part: 'check', kind: 'column', before: 'a', after: 'b' }]
+          ]);
+        });
+
+        test('names the type of a column, and nothing else of a column whose type alone differs', async () => {
+          const made = (type: string) => `CREATE TABLE items (id ${type})`;
+
+          const changes = await acrossPlatforms(made('int'), made('bigint'));
+
+          expect(namedDifferences(changes)).toEqual([
+            [{ part: 'type', kind: 'type', before: 'integer', after: 'bigint' }]
+          ]);
+        });
+
+        test('names the operator class of a key whose column is another integer (operator_class)', async () => {
+          const changes = await acrossPlatforms(
+            'CREATE TABLE items (id int) PARTITION BY RANGE (id)',
+            'CREATE TABLE items (id bigint) PARTITION BY RANGE (id)'
+          );
+
+          expect(namedDifferences(changes)).toEqual([
+            [{ part: 'key', kind: 'operator_class', before: 'int4_ops', after: 'int8_ops' }],
+            [{ part: 'type', kind: 'type', before: 'integer', after: 'bigint' }]
+          ]);
+        });
+
+        test('tells an expression of another shape by both definitions, an extension printed without its schema', async () => {
+          const made = (joiner: string) =>
+            `CREATE TABLE items (name text, CONSTRAINT items_check
+              CHECK (similarity(name, 'x') > 0.3 ${joiner} name <> ''))`;
+
+          const changes = await acrossPlatforms(made('AND'), made('OR'), true);
+
+          // `similarity` is pg_trgm's, in `public` on one side and `extensions` on the other, and
+          // each print shows it bare: the display print reads with the extensions' schemas on its
+          // path, so the two sides print alike but for what differs
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'check',
+                kind: 'shape',
+                before:
+                  "CHECK (((similarity(name, 'x'::text) > (0.3)::double precision) AND (name <> ''::text)))",
+                after:
+                  "CHECK (((similarity(name, 'x'::text) > (0.3)::double precision) OR (name <> ''::text)))"
+              }
+            ]
+          ]);
+        });
+
+        test('prints a person’s own function bare on both sides, whichever schema holds the extension', async () => {
+          // The same check but for its joiner, over a person's `public.norm(text)`, beside pg_trgm
+          // in `public` on one database and in `ext` on the other
+          const made = (joiner: string) =>
+            `CREATE FUNCTION public.norm(text) RETURNS text LANGUAGE sql IMMUTABLE
+            AS $$ SELECT lower($1) $$;
+          CREATE TABLE items (name text, CONSTRAINT items_check
+            CHECK (norm(name) <> '' ${joiner} similarity(name, 'x') > 0.3))`;
+
+          const changes = await across(
+            `CREATE EXTENSION pg_trgm SCHEMA public; ${made('AND')}`,
+            `CREATE SCHEMA ext; CREATE EXTENSION pg_trgm SCHEMA ext;
+          SET search_path = "$user", public, ext; ${made('OR')}`,
+            true
+          );
+
+          const [[shape]] = namedDifferences(changes);
+
+          expect(shape?.kind).toBe('shape');
+          // `public.norm` is bare on both sides, whichever of the two schemas holds the extension
+          expect(shape?.before).toContain('(norm(name)');
+          expect(shape?.after).toContain('(norm(name)');
+          expect(`${shape?.before} ${shape?.after}`).not.toContain('public.');
+        });
+
+        test('tells a shape by the plain print where the display print was not read', async () => {
+          const made = (joiner: string) =>
+            `CREATE TABLE items (name text, CONSTRAINT items_check
+              CHECK (similarity(name, 'x') > 0.3 ${joiner} name <> ''))`;
+
+          const changes = await acrossPlatforms(made('AND'), made('OR'));
+
+          expect(namedDifferences(changes)).toEqual([
+            [
+              {
+                part: 'check',
+                kind: 'shape',
+                before:
+                  "CHECK (((public.similarity(name, 'x'::text) > (0.3)::double precision) AND (name <> ''::text)))",
+                after:
+                  "CHECK (((extensions.similarity(name, 'x'::text) > (0.3)::double precision) OR (name <> ''::text)))"
+              }
+            ]
+          ]);
         });
       });
 

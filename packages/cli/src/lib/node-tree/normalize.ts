@@ -2,6 +2,7 @@
 // column or a constant is named by the caller's keys, and what means nothing for equality is left
 // out, so two trees that mean the same give the same value
 
+import { isList, isRecord } from './guards.ts';
 import type {
   Catalog,
   DatumPart,
@@ -10,6 +11,7 @@ import type {
   NodeFields,
   NodeValue,
   Normalized,
+  NormalizedRecord,
   NormalizeKeys,
   TreeNode
 } from './types.ts';
@@ -400,11 +402,6 @@ export function normalizeTree(
   return normalizeChild(tree, { fields, keys });
 }
 
-// Whether a normalized value is a list
-function isList(value: Normalized): value is readonly Normalized[] {
-  return Array.isArray(value);
-}
-
 // Whether two lists have the same items in the same order
 function sameList(a: readonly Normalized[], b: Normalized): boolean {
   return (
@@ -418,10 +415,8 @@ function sameList(a: readonly Normalized[], b: Normalized): boolean {
 }
 
 // Whether two objects have the same keys, each with the same value
-function sameObject(a: { readonly [key: string]: Normalized }, b: Normalized): boolean {
-  if (typeof b !== 'object' || b === null || isList(b)) {
-    return false;
-  }
+function sameObject(a: NormalizedRecord, b: Normalized): boolean {
+  if (!isRecord(b)) return false;
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&

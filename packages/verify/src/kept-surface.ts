@@ -35,15 +35,20 @@ export interface ExitCodesRead {
 // a change's shape is not promised (manual/cli/json.md, "What is not promised yet")
 const CHANGE_ROOTS = ['changes[].', 'drift[].', 'findings[].changes[].'];
 
-// What of a change is kept, by its path under a change: its type and the names of its table and
-// column
+// What of a change is kept, by its path under a change: its type, the names of its table and
+// column, and, of a gate's drift, what differs (`differences`, as of 2026-12-11)
 const CHANGE_KEPT = new Set([
   'type',
   'table',
   'table.namespace',
   'table.name',
   'column',
-  'column.name'
+  'column.name',
+  'differences',
+  'differences[].part',
+  'differences[].kind',
+  'differences[].before',
+  'differences[].after'
 ]);
 
 // The paths whose keys are not kept, only the field itself: the keys of a finding's `facts` differ
@@ -184,9 +189,10 @@ function collect(value: unknown, path: string, found: Set<string>): void {
 /**
  * Lists the field paths of JSON documents the manual keeps: every key at every depth, written as
  * a path with dots (`counts.danger`), an array's items marked `[]` (`findings[].code`). A change's
- * shape beyond its `type` and the names of its table and column, and the keys of a finding's
- * `facts`, are left out, as `json.md` does not promise them. A field a document lacks is not in
- * its path list, so give it every document that has one.
+ * shape beyond its `type`, the names of its table and column and what differs (`differences`, each
+ * item's `part`, `kind`, `before` and `after`), and the keys of a finding's `facts`, are left out,
+ * as `json.md` does not promise them. A field a document lacks is not in its path list, so give it
+ * every document that has one.
  *
  * @param documents - Parsed JSON documents, such as a review record in each form it takes.
  * @returns The distinct paths, sorted.

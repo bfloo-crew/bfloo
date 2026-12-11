@@ -9,16 +9,20 @@ import type { SnapshotColumn } from '../snapshot/types.ts';
 import {
   type AcrossTable,
   type AcrossTables,
+  differsAs,
   identityAcross,
   sameStoredAcross,
+  type Told,
   unreadable
 } from './same-across.ts';
+import { shapeAcross } from './shape-across.ts';
 import type {
   Across,
   AcrossProblem,
   Change,
   ColumnChanged,
   ColumnFieldChanges,
+  Difference,
   TableName
 } from './types.ts';
 
@@ -29,16 +33,19 @@ interface Placed {
   change: Change;
 }
 
-// Which of a column's four compared parts differ, the answer within one database and across two
+// Which of a column's four compared parts differ, the answer within one database and across two,
+// and across two what differs in them, in the order of the fields (empty within one database)
 interface Differs {
   type: boolean;
   default: boolean;
   generated: boolean;
   collation: boolean;
+  differences: Difference[];
 }
 
-// Whether a part of a column is the same in two databases, or why a side could not be read
-type Told = { same: boolean } | { problem: AcrossProblem };
+// Whether the type or the collation of a column is the same in two databases, or why a side could
+// not be read; what differs is the printed words of each side
+type NamedTold = { same: boolean } | { problem: AcrossProblem };
 
 // The four parts within one database: a type and a collation differ by what PostgreSQL stores,
 // and a default and a generation expression by both what it stores and the printed text, as the
@@ -57,7 +64,8 @@ function differsWithin(
     default: before.defaultStored !== after.defaultStored && before.default !== after.default,
     generated:
       before.generatedStored !== after.generatedStored && before.generated !== after.generated,
-    collation: before.collationOid !== after.collationOid
+    collation: before.collationOid !== after.collationOid,
+    differences: []
   };
 }
 
@@ -87,7 +95,7 @@ function sameNamedAcross(
   before: SnapshotColumn,
   after: SnapshotColumn,
   across: AcrossTables
-): Told {
+): NamedTold {
   const was = namedAcross('before', part, before, across.before);
   if ('problem' in was) return was;
   const is = namedAcross('after', part, after, across.after);
@@ -112,7 +120,25 @@ function sameTreeAcross(
     return part === 'default' ? stored.default : stored.generated;
   };
   const stored = { before: treeIn(trees.before), after: treeIn(trees.after) };
-  return sameStoredAcross(part, column, stored, across);
+  const shaped = part === 'default' ? 'default' : 'generated';
+  return sameStoredAcross(part, column, stored, across, () =>
+    shapeAcross(across, { part: shaped, column })
+  );
+}
+
+// A column's default or generation expression told by its printed text alone: the same when both
+// sides print alike, else the part's shape
+function printedAcross(
+  part: 'default' | 'generated',
+  before: SnapshotColumn,
+  after: SnapshotColumn,
+  across: AcrossTables
+): Told {
+  const same =
+    part === 'default' ? before.default === after.default : before.generated === after.generated;
+  return same
+    ? { same: true }
+    : differsAs(() => shapeAcross(across, { part, column: before.name }));
 }
 
 // The default and the generation expression across two databases: by their trees when the column's
@@ -128,13 +154,34 @@ function parts(
 ): { defaults: Told; generated: Told } {
   if (!sameType) {
     return {
-      defaults: { same: before.default === after.default },
-      generated: { same: before.generated === after.generated }
+      defaults: printedAcross('default', before, after, across),
+      generated: printedAcross('generated', before, after, across)
     };
   }
   return {
     defaults: sameTreeAcross('default', before.name, trees, across),
     generated: sameTreeAcross('generated expression', before.name, trees, across)
+  };
+}
+
+// What a part that differs says: its differences, none for a part that is the same
+function itemsOf(told: Told): Difference[] {
+  return 'problem' in told || told.same ? [] : told.differences;
+}
+
+// A column's type or collation told in the words each side prints it with, the collation's absence
+// (the type's own) as `default`
+function printedWords(
+  part: 'type' | 'collation',
+  before: SnapshotColumn,
+  after: SnapshotColumn
+): Difference {
+  if (part === 'type') return { part, kind: 'type', before: before.type, after: after.type };
+  return {
+    part,
+    kind: 'collation',
+    before: before.collation ?? 'default',
+    after: after.collation ?? 'default'
   };
 }
 
@@ -158,7 +205,15 @@ function differsAcross(
     type: !type.same,
     default: !defaults.same,
     generated: !generated.same,
-    collation: !collation.same
+    collation: !collation.same,
+    // What differs, in the order of the fields: the type, the default's or the generation
+    // expression's leaves, then the collation
+    differences: [
+      ...(type.same ? [] : [printedWords('type', before, after)]),
+      ...itemsOf(defaults),
+      ...itemsOf(generated),
+      ...(collation.same ? [] : [printedWords('collation', before, after)])
+    ]
   };
 }
 
@@ -289,7 +344,9 @@ export function diffColumns(
         type: 'column-changed',
         table,
         column: { name: column.name },
-        fields
+        fields,
+        // What differs, named, across two databases only
+        ...(differs.differences.length > 0 ? { differences: differs.differences } : {})
       };
       // A NOT NULL added NOT VALID says so, as the change's own fact
       if (fields.notNull?.after === true && !column.notNullValidated) {

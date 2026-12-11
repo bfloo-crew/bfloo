@@ -8,7 +8,7 @@ import { sameIndexAcross } from './index-across.ts';
 import { sameNumbers } from './numbers.ts';
 import type { AcrossTables } from './same-across.ts';
 import { sameStrings } from './strings.ts';
-import type { Across, AcrossProblem, Change, IndexField, TableName } from './types.ts';
+import type { Across, AcrossProblem, Change, Difference, IndexField, TableName } from './types.ts';
 
 // A change with the name it sorts at: the index's later name, or its earlier one if removed
 interface Placed {
@@ -37,19 +37,19 @@ function fieldsChangedWithin(before: SnapshotIndex, after: SnapshotIndex): Index
 }
 
 // The fields of an index that differ between its two snapshots of two databases: `definition` when
-// what it refers to differs (`sameIndexAcross`, as of 2026-12-10), then the validity, which no
-// definition shows; or the problem of a part a side could not read
+// what it refers to differs (`sameIndexAcross`, as of 2026-12-10) with what differs named, then the
+// validity, which no definition shows; or the problem of a part a side could not read
 function fieldsChangedAcross(
   before: SnapshotIndex,
   after: SnapshotIndex,
   across: AcrossTables,
   trees: { before: TreesByName; after: TreesByName }
-): { fields: IndexField[] } | { problem: AcrossProblem } {
+): { fields: IndexField[]; differences?: Difference[] } | { problem: AcrossProblem } {
   const told = sameIndexAcross(before, after, across, trees);
   if ('problem' in told) return told;
   const fields: IndexField[] = told.same ? [] : ['definition'];
   if (before.valid !== after.valid) fields.push('valid');
-  return { fields };
+  return told.same ? { fields } : { fields, differences: told.differences };
 }
 
 // Whether an index removed and added again under its name is the same one: the same printed
@@ -157,17 +157,27 @@ export function diffIndexes(
       };
       placed.push({ name, change: renamed });
     }
-    // Same index, other fields: one change listing them
+    // Same index, other fields: one change listing them, across two databases with what differs
+    // named
     let fields: IndexField[];
+    let differences: Difference[] | undefined;
     if (compared === null) {
       fields = fieldsChangedWithin(old, index);
     } else {
       const found = fieldsChangedAcross(old, index, compared.tables, compared.trees);
       if ('problem' in found) return found;
       fields = found.fields;
+      differences = found.differences;
     }
     if (fields.length > 0) {
-      const changed: Change = { type: 'index-changed', table, before: old, after: index, fields };
+      const changed: Change = {
+        type: 'index-changed',
+        table,
+        before: old,
+        after: index,
+        fields,
+        ...(differences === undefined ? {} : { differences })
+      };
       placed.push({ name, change: changed });
     }
   }
