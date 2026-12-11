@@ -5,7 +5,9 @@
 // with their exit codes, `--json` and `--record`, a target that is only read (its catalog
 // unchanged, a role with read rights alone able to run the gate), what its commands are given (the
 // small environment, `--pass-env`, the address, bfloo's own docker with the whole shell) and what a
-// command that fails says it had, and the addresses kept out of everything printed
+// command that fails says it had, the rows it counts of the target for the findings a count
+// settles (in the `--json` record, never changing the outcome or the exit code) and the addresses
+// kept out of everything printed
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -207,6 +209,35 @@ function droppingAColumn() {
     { 'migrations/001.sql': USERS },
     { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
   );
+}
+
+// The first migration of the projects whose rows are counted: users, whose nick may be NULL
+const NICKED = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL, nick text);';
+
+// Five users for the target to hold, three of them with no nick
+const FIVE_USERS = [
+  'INSERT INTO users (id, email, nick) VALUES',
+  "(1, 'a@x.test', NULL), (2, 'b@x.test', 'bee'), (3, 'c@x.test', NULL),",
+  "(4, 'd@x.test', 'dee'), (5, 'e@x.test', NULL);"
+].join(' ');
+
+// A deploy of the SQL given as the head's migration, from a base that makes `NICKED`, to a target
+// that holds the five users
+async function deployingToFiveUsers(head: string) {
+  const deployed = await deploy({ 'migrations/001.sql': NICKED }, { 'migrations/002.sql': head });
+  await deployed.target.sql.query(FIVE_USERS);
+  return deployed;
+}
+
+// What a gate's record holds of what was counted for each finding, in the findings' order: the
+// record as a gate's `--json` prints it, or as the file `--record` writes it, read as `stdout`
+function countedOf(outcome: { stdout: string }): unknown[] {
+  return JSON.parse(outcome.stdout).findings.map((found: { rows: unknown }) => found.rows);
+}
+
+// A gate's record as the file `--record` wrote it, in the form `countedOf` reads
+function writtenIn(record: string): { stdout: string } {
+  return { stdout: readFileSync(record, 'utf8') };
 }
 
 // `bfloo gate` with its arguments in a folder, with the shell given, as a person reads its outcome,
@@ -3825,6 +3856,269 @@ describePostgres("the run's server", () => {
         '  holds      3 tables in the schemas compared: public.posts, public.schema_migrations, public.users\n'
       );
       expect(second.stderr).not.toContain('auth.users');
+    });
+  });
+
+  describe('bfloo gate, the rows it counts', () => {
+    // The NOT NULL a head's migration puts on a column that holds NULLs on the target
+    const NOT_NULL = 'ALTER TABLE users ALTER COLUMN nick SET NOT NULL;';
+
+    test('counts the rows that hold NULL where the change makes a column NOT NULL, with the query to copy', async () => {
+      const { repo, shell } = await deployingToFiveUsers(NOT_NULL);
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(JSON.parse(outcome.stdout).findings).toMatchObject([
+        {
+          code: 'not-null-added',
+          rows: {
+            counted: 'null',
+            count: 3,
+            table_rows: 5,
+            values: null,
+            name_in_target: null,
+            query: 'SELECT * FROM public.users WHERE nick IS NOT DISTINCT FROM NULL LIMIT 100;',
+            not_counted: null
+          }
+        }
+      ]);
+    });
+
+    test('counts a column the change renames under the name the target has, saying so', async () => {
+      const { repo, shell } = await deployingToFiveUsers(
+        'ALTER TABLE users RENAME COLUMN nick TO handle; ALTER TABLE users ALTER COLUMN handle SET NOT NULL;'
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      // The rename's own finding, a warning, is no count; the NOT NULL after it is
+      expect(
+        JSON.parse(outcome.stdout).findings.map((found: { code: string }) => found.code)
+      ).toEqual(['column-renamed', 'not-null-added']);
+      expect(countedOf(outcome)).toMatchObject([
+        null,
+        {
+          counted: 'null',
+          count: 3,
+          table_rows: 5,
+          name_in_target: 'public.users.nick',
+          query: 'SELECT * FROM public.users WHERE nick IS NOT DISTINCT FROM NULL LIMIT 100;'
+        }
+      ]);
+    });
+
+    test('counts a table the change renames under the name the target has, saying so', async () => {
+      const { repo, shell } = await deployingToFiveUsers(
+        'ALTER TABLE users RENAME TO people; ALTER TABLE people ALTER COLUMN nick SET NOT NULL;'
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      // The rename's own finding, a warning, is no count; the NOT NULL after it is
+      expect(
+        JSON.parse(outcome.stdout).findings.map((found: { code: string }) => found.code)
+      ).toEqual(['table-renamed', 'not-null-added']);
+      expect(countedOf(outcome)).toMatchObject([
+        null,
+        {
+          counted: 'null',
+          count: 3,
+          table_rows: 5,
+          name_in_target: 'public.users.nick',
+          query: 'SELECT * FROM public.users WHERE nick IS NOT DISTINCT FROM NULL LIMIT 100;'
+        }
+      ]);
+    });
+
+    test('counts every row of a table that a NOT NULL column is added to, as none would hold a value', async () => {
+      const { repo, shell } = await deployingToFiveUsers(
+        'ALTER TABLE users ADD COLUMN age integer NOT NULL;'
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(countedOf(outcome)).toEqual([
+        {
+          counted: 'all',
+          count: 5,
+          table_rows: 5,
+          values: null,
+          name_in_target: null,
+          query: 'SELECT * FROM public.users LIMIT 100;',
+          not_counted: null
+        }
+      ]);
+    });
+
+    test('counts none, and gives no query, for an empty table that a NOT NULL column is added to', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': NICKED },
+        { 'migrations/002.sql': 'ALTER TABLE users ADD COLUMN age integer NOT NULL;' }
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(countedOf(outcome)).toEqual([
+        {
+          counted: 'all',
+          count: 0,
+          table_rows: 0,
+          values: null,
+          name_in_target: null,
+          query: null,
+          not_counted: null
+        }
+      ]);
+    });
+
+    test('counts none of the findings that are no count of NULLs, giving them no rows', async () => {
+      const { repo, shell } = await deployingToFiveUsers(
+        'ALTER TABLE users DROP COLUMN email; ALTER TABLE users ALTER COLUMN nick SET NOT NULL;'
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const findings: { code: string; rows: unknown }[] = JSON.parse(outcome.stdout).findings;
+
+      expect(findings.map((found) => [found.code, found.rows === null])).toEqual(
+        expect.arrayContaining([
+          ['column-dropped', true],
+          ['not-null-added', false]
+        ])
+      );
+    });
+
+    test('gives every question drift, counting nothing, when the target has drifted', async () => {
+      const { repo, shell, target } = await deployingToFiveUsers(NOT_NULL);
+      await target.sql.query('ALTER TABLE users ADD COLUMN extra text');
+      const record = join(tempFolder(), 'record.json');
+      const shown = recordedProgress();
+
+      const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(countedOf(writtenIn(record))).toEqual([
+        {
+          counted: 'null',
+          count: null,
+          table_rows: null,
+          values: null,
+          name_in_target: null,
+          query: null,
+          not_counted: 'drift'
+        }
+      ]);
+      // No count is made, so none is on the checklist
+      expect(shown.events.slice(-2)).toEqual(['succeed Read production', 'finish']);
+    });
+
+    test('shows the count on its checklist after reading the target', async () => {
+      const { repo, shell } = await deployingToFiveUsers(NOT_NULL);
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf()], COMMANDS, { cwd: repo, shell, progress: shown.start });
+
+      expect(shown.events.slice(-4)).toEqual([
+        'succeed Read production',
+        'task Counting rows in production…',
+        'succeed Counted rows in production',
+        'finish'
+      ]);
+    });
+
+    test('counts nothing with --no-rows, giving every finding no rows, and shows no count on its checklist', async () => {
+      const { repo, shell } = await deployingToFiveUsers(NOT_NULL);
+      const shown = recordedProgress();
+
+      const outcome = await run(['gate', ...argsOf('--no-rows')], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+      const next = await withEmptyThrowaway(shell);
+      const json = await gate(argsOf('--no-rows', '--json'), repo, next.shell);
+
+      expect(shown.events.slice(-2)).toEqual(['succeed Read production', 'finish']);
+      expect(outcome.exitCode).toBe(1);
+      expect(countedOf(json)).toEqual([null]);
+    });
+
+    test.each([
+      ['blocks a danger', [], 1],
+      ['passes a danger accepted by the flag', ['--accept-danger'], 0]
+    ] as const)('ends as it does without counting when it %s', async (_title, flags, exitCode) => {
+      const { repo, shell } = await deployingToFiveUsers(NOT_NULL);
+      const next = await withEmptyThrowaway(shell);
+
+      const counting = await gate(argsOf('--json', ...flags), repo, shell);
+      const uncounting = await gate(argsOf('--json', '--no-rows', ...flags), repo, next.shell);
+
+      expect(counting.exitCode).toBe(exitCode);
+      expect(uncounting.exitCode).toBe(exitCode);
+      expect(JSON.parse(counting.stdout).outcome).toBe(JSON.parse(uncounting.stdout).outcome);
+    });
+
+    test('counts with a role that has read rights alone', async () => {
+      const { repo, shell, target } = await deployingToFiveUsers(NOT_NULL);
+      const login = await readOnlyRole(target.connection, target.sql);
+
+      const outcome = await gate(argsOf('--json'), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: urlOf(target.connection, login)
+      });
+
+      expect(outcome.stderr).toBe('');
+      expect(countedOf(outcome)).toMatchObject([{ count: 3, table_rows: 5, not_counted: null }]);
+    });
+
+    test('says no_read_right for a role that may not read the table, and fails the count on its checklist', async () => {
+      const { repo, shell, target } = await deployingToFiveUsers(NOT_NULL);
+      const login = await testRole(target.connection, target.sql, 'blind');
+      const as = { ...shell, PRODUCTION_DATABASE_URL: urlOf(target.connection, login) };
+      const record = join(tempFolder(), 'record.json');
+      const shown = recordedProgress();
+
+      const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+        cwd: repo,
+        shell: as,
+        progress: shown.start
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(countedOf(writtenIn(record))).toMatchObject([
+        { count: null, table_rows: null, query: null, not_counted: 'no_read_right' }
+      ]);
+      expect(shown.events.slice(-4)).toEqual([
+        'succeed Read production',
+        'task Counting rows in production…',
+        'fail Could not count rows in production',
+        'finish'
+      ]);
+    });
+
+    test('refuses a --rows-time-limit that is no whole number of seconds, ending with 2', async () => {
+      const outcome = await gate(argsOf('--json', '--rows-time-limit', '0'), tempFolder(), {});
+
+      expect(outcome.exitCode).toBe(2);
+      expect(
+        JSON.parse(outcome.stdout).problems.map((problem: { message: string }) => problem.message)
+      ).toEqual(["--rows-time-limit must be a whole number of seconds from 1 to 3600, not '0'."]);
+    });
+
+    test('refuses a --rows-time-limit given with --no-rows, ending with 2', async () => {
+      const outcome = await gate(
+        argsOf('--json', '--no-rows', '--rows-time-limit', '30'),
+        tempFolder(),
+        {}
+      );
+
+      expect(outcome.exitCode).toBe(2);
+      expect(
+        JSON.parse(outcome.stdout).problems.map((problem: { message: string }) => problem.message)
+      ).toEqual(['--rows-time-limit has nothing to limit with --no-rows, which counts no rows.']);
     });
   });
 

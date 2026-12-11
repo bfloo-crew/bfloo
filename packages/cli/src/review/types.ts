@@ -345,6 +345,98 @@ export interface ReviewInput {
 export type GateOutcome = 'passed' | 'blocked';
 
 /**
+ * What a count of rows is of (as of 2026-12-10), as a finding's `rows.counted` says it.
+ *
+ * | Value  | The count is of                                              |
+ * | ------ | ------------------------------------------------------------ |
+ * | `null` | the rows of the finding's table that hold NULL in its column |
+ * | `all`  | every row of the finding's table                             |
+ *
+ * Later kinds of count add their own values (duplicates, rows that fail a check, and so on).
+ */
+export type RowsCounted = 'null' | 'all';
+
+/**
+ * Why a finding has no number (as of 2026-12-10), as a finding's `rows.notCounted` says it. Each
+ * is a fact of the run, never a failure of it: the gate goes on, and a count never changes the
+ * verdict.
+ *
+ * | Code               | There is no number because                                       |
+ * | ------------------ | ---------------------------------------------------------------- |
+ * | `drift`            | the target differs from what the deployed commit makes           |
+ * | `no_read_right`    | the gate's role may not read the table or the column             |
+ * | `row_security`     | row security shows the role only some of the rows                |
+ * | `time_limit`       | the time all the counts of the run may take was spent            |
+ * | `gave_way`         | another session needed the table, and the count stopped          |
+ * | `locked`           | another session held a lock on the table                         |
+ * | `replica_conflict` | the replica cancelled the read to apply changes                  |
+ * | `no_watch`         | no second connection could watch the counts, so none ran         |
+ * | `failed`           | the server said something else (its message is in the text only) |
+ *
+ * Under `drift` a count would be of names the target may not have, as the finding's names come
+ * from the deployed commit's migrations; under `row_security` it would be of fewer rows than the
+ * table holds, so no number is given rather than a smaller one.
+ */
+export type NotCountedReason =
+  | 'drift'
+  | 'no_read_right'
+  | 'row_security'
+  | 'time_limit'
+  | 'gave_way'
+  | 'locked'
+  | 'replica_conflict'
+  | 'no_watch'
+  | 'failed';
+
+/**
+ * What the gate counted for one finding in the target database (as of 2026-12-10), or why it did
+ * not: numbers and one query to copy, never a row's contents. Exactly one of `count` and
+ * `notCounted` is `null`: a finding with a number has no reason, and one with a reason has no
+ * number.
+ */
+export interface FindingRows {
+  /** What the count is of (`RowsCounted`); set even when `notCounted` says no count was made. */
+  counted: RowsCounted;
+  /**
+   * The rows counted, as `counted` says: those that hold NULL in the column, or every row of the
+   * table. An exact count, never a cap or a sample; `null` when `notCounted` is set.
+   */
+  count: number | null;
+  /** The rows the table held when the count was made; `null` when `notCounted` is set. */
+  tableRows: number | null;
+  /**
+   * How many values are held by more than one row, for the kinds of count that group rows;
+   * always `null` in this version, which has none.
+   */
+  values: number | null;
+  /**
+   * The target's full name of what was counted (`public.orders.shipped` for a column,
+   * `public.orders` for a table), set only when the change renames or moves it: the finding names
+   * it as it is after the change, and the count is of the name the target has. `null` when the
+   * name is the same on both sides.
+   */
+  nameInTarget: string | null;
+  /**
+   * The read-only SQL that lists the rows counted, to run with the reader's own access, under the
+   * target's names and limited to a few rows. Set only when `count` is above 0; `null` otherwise.
+   */
+  query: string | null;
+  /** Why there is no number; `null` when there is one. */
+  notCounted: NotCountedReason | null;
+}
+
+/**
+ * A finding as the gate's record holds it (as of 2026-12-10): the review record's finding, and
+ * `rows`, what the gate counted of the target for it, or `null` when the run did not count it
+ * (`--no-rows`, or a kind of finding the gate does not count yet). The review record's findings
+ * have no `rows`: a review never connects to a database.
+ */
+export type GateFinding = RecordFinding & {
+  /** What was counted for the finding, or why not; `null` when the run did not count it. */
+  rows: FindingRows | null;
+};
+
+/**
  * What `gateRecordOf` is given: a review's input with the commit deployed in place of the base
  * (as of 2026-11-23), plus the drift and whether `--accept-danger` lets through the dangers the
  * file does not accept.
@@ -360,6 +452,12 @@ export interface GateInput extends Omit<ReviewInput, 'base'> {
   targetLeftOut: SnapshotLeftOut[];
   /** The config's environment whose database is the target. */
   environment: string;
+  /**
+   * What the run counted of the target for its findings (as of 2026-12-10), by the finding's
+   * place in `findings`; a finding with no entry was not counted and gets `rows: null`. An entry
+   * whose place is no finding's is ignored.
+   */
+  rows: ReadonlyMap<number, FindingRows>;
 }
 
 /**
@@ -368,9 +466,15 @@ export interface GateInput extends Omit<ReviewInput, 'base'> {
  * findings are those of the deployed commit to the head; as of 2026-11-23), plus the drift of the
  * target and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
  * record, and its JSON has snake_case keys as the review record's. Each finding's `accepted` says
- * whether the file accepts it or `--accept-danger` lets it through (as of 2026-11-23).
+ * whether the file accepts it or `--accept-danger` lets it through (as of 2026-11-23), and its
+ * `rows` what the gate counted of the target for it (as of 2026-12-10).
  */
-export interface GateRecord extends Omit<ReviewRecord, 'outcome' | 'base'> {
+export interface GateRecord extends Omit<ReviewRecord, 'outcome' | 'base' | 'findings'> {
+  /**
+   * The destructive and risky steps of the change from the commit deployed to the head, as a
+   * review record's findings, each with `rows` besides (as of 2026-12-10).
+   */
+  findings: GateFinding[];
   /** The commit deployed to the target now: the ref as given and its full hash. */
   deployed: ReviewRevision;
   /** The config's environment whose database was the target; never its address. */

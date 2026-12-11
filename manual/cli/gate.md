@@ -3,7 +3,9 @@
 `bfloo gate` runs in a deploy pipeline, before your own migrate command runs on a real database.
 It checks two things and blocks the deploy when either fails: the database is what the commit
 deployed now makes (it has not drifted), and the commit about to be deployed does nothing
-dangerous. It reads the database and never writes to it.
+dangerous. It reads the database and never writes to it. Besides the database's structure, it counts
+the rows that some findings are about, and shows the numbers beside the findings
+([Rows it counts in the target](#rows-it-counts-in-the-target)).
 
 ## Usage
 
@@ -162,24 +164,26 @@ From then on the last step of the workflow moves the tag at each deploy.
 
 ## Options
 
-| Option            | Value       | Default                                                         | What it does                                                                                                                                                                                                                                                   |
-| ----------------- | ----------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--env`           | `<name>`    | required                                                        | The environment in the config whose database is the target.                                                                                                                                                                                                    |
-| `--deployed`      | `<ref>`     | required                                                        | The commit deployed to the target now, whose migrations the target should hold. It must be the commit running on the target.                                                                                                                                   |
-| `--head`          | `<ref>`     | `HEAD`                                                          | The commit to deploy.                                                                                                                                                                                                                                          |
-| `--migrate`       | `<command>` | required                                                        | The command that runs your migrations, run in a shell in each checkout.                                                                                                                                                                                        |
-| `--install`       | `<command>` |                                                                 | A command to run first in each checkout, such as `npm ci`.                                                                                                                                                                                                     |
-| `--url-variable`  | `<name>`    | `DATABASE_URL`                                                  | The variable your tool reads the database address from.                                                                                                                                                                                                        |
-| `--time-limit`    | `<minutes>` | `10`                                                            | Minutes each command may run, 1 to 35791.                                                                                                                                                                                                                      |
-| `--engine-image`  | `<image>`   | the config's `image`, else the pinned `postgres:<major>-alpine` | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It wins over the config's `image`, and must run the same major version as your database (PostgreSQL 15, 16, 17 or 18). |
-| `--pass-env`      | `<names>`   |                                                                 | Variables your commands also get, by name, separated by commas. [What your commands are given](#what-your-commands-are-given) says which they get without it.                                                                                                  |
-| `--accept-danger` |             |                                                                 | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.                                                                                                                               |
-| `--record`        | `<file>`    |                                                                 | Writes the gate record's JSON to this file.                                                                                                                                                                                                                    |
-| `--json`          |             |                                                                 | Prints the gate record as JSON, for scripts and agents.                                                                                                                                                                                                        |
-| `-h`, `--help`    |             |                                                                 | Shows the help.                                                                                                                                                                                                                                                |
+| Option              | Value       | Default                                                         | What it does                                                                                                                                                                                                                                                   |
+| ------------------- | ----------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--env`             | `<name>`    | required                                                        | The environment in the config whose database is the target.                                                                                                                                                                                                    |
+| `--deployed`        | `<ref>`     | required                                                        | The commit deployed to the target now, whose migrations the target should hold. It must be the commit running on the target.                                                                                                                                   |
+| `--head`            | `<ref>`     | `HEAD`                                                          | The commit to deploy.                                                                                                                                                                                                                                          |
+| `--migrate`         | `<command>` | required                                                        | The command that runs your migrations, run in a shell in each checkout.                                                                                                                                                                                        |
+| `--install`         | `<command>` |                                                                 | A command to run first in each checkout, such as `npm ci`.                                                                                                                                                                                                     |
+| `--url-variable`    | `<name>`    | `DATABASE_URL`                                                  | The variable your tool reads the database address from.                                                                                                                                                                                                        |
+| `--time-limit`      | `<minutes>` | `10`                                                            | Minutes each command may run, 1 to 35791.                                                                                                                                                                                                                      |
+| `--engine-image`    | `<image>`   | the config's `image`, else the pinned `postgres:<major>-alpine` | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It wins over the config's `image`, and must run the same major version as your database (PostgreSQL 15, 16, 17 or 18). |
+| `--pass-env`        | `<names>`   |                                                                 | Variables your commands also get, by name, separated by commas. [What your commands are given](#what-your-commands-are-given) says which they get without it.                                                                                                  |
+| `--accept-danger`   |             |                                                                 | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.                                                                                                                               |
+| `--no-rows`         |             |                                                                 | Does not count the target's rows that the findings are about ([what the gate counts](#rows-it-counts-in-the-target)).                                                                                                                                          |
+| `--rows-time-limit` | `<seconds>` | `60`                                                            | Seconds all the row counts together may take, 1 to 3600. A call that gives it with `--no-rows` is wrong.                                                                                                                                                       |
+| `--record`          | `<file>`    |                                                                 | Writes the gate record's JSON to this file.                                                                                                                                                                                                                    |
+| `--json`            |             |                                                                 | Prints the gate record as JSON, for scripts and agents.                                                                                                                                                                                                        |
+| `-h`, `--help`      |             |                                                                 | Shows the help.                                                                                                                                                                                                                                                |
 
-An empty text counts as left out for every option except `--time-limit` and `--pass-env`, which
-refuse it.
+An empty text counts as left out for every option except `--time-limit`, `--rows-time-limit` and
+`--pass-env`, which refuse it.
 
 `--base` is the option of [`bfloo review`](review.md), where it names a pull request's base. A gate
 has no such option: given `--base`, it ends with exit code 2 and says
@@ -206,8 +210,9 @@ them, the gate could not be made ([below](#the-gate-could-not-be-made)).
 **It reads the target without writing.** The Bfloo CLI makes the connection as
 [`bfloo ping`](ping.md) does (variables from your shell first, then the `.env` files the
 environment lists), checks that the server runs PostgreSQL 15 to 18, and reads the structure in a
-read-only transaction. It keeps no history and writes nothing to the target, and the address and
-password are never printed.
+read-only transaction. Unless `--no-rows` is given, it then counts the rows of the findings it can
+count, in read-only transactions too ([below](#rows-it-counts-in-the-target)). It keeps no history
+and writes nothing to the target, and the address and password are never printed.
 
 **It replays your migrations on a throwaway database, as `review` does.** It makes temporary
 checkouts of committed files only, runs `--install` (if given) and `--migrate` at `--deployed`,
@@ -271,7 +276,8 @@ under `Checked`, is neither drift nor a finding
 
 The footer's groups are a blank line apart, with no title over any, in this order: the line of the
 PostgreSQL version; the [references not checked](#references-not-checked); the tables left out; the
-two lines of what was checked; the record's file, then the note below.
+two lines of what was checked; the record's file, then the line of `--no-rows` when it was given
+([below](#rows-it-counts-in-the-target)), then the note below.
 
 The gate replays on the PostgreSQL major its target runs, and takes no `--engine-version` (the
 database decides; `bfloo gate --engine-version 17` is refused as an unknown option). A
@@ -354,6 +360,165 @@ A tree for each schema the references point into, each with its count, sorted by
 are [the table in How it works](how-it-works.md#references-into-schemas-not-compared). With no
 reference there is no line. The record lists them in `references`, each with `added` `null`
 ([JSON output](json.md#the-references-into-schemas-not-compared)).
+
+### Rows it counts in the target
+
+Some findings turn on the rows a table holds: a `NOT NULL` added to a column fails if one row holds
+NULL. A review cannot say whether one does, as it never connects to a database. The gate can. Unless
+`--no-rows` is given, it counts those rows on the target itself, and shows the numbers in a block of
+their own under the findings, headed with the environment's name:
+
+```text
+  Rows in production
+    ✗ orders.shipped_at (public.orders.shipped in production)   12 of 48,310 rows hold NULL: the migration fails unless it fills them first
+    ✓ orders.paid_at                                            no row holds NULL (48,310 rows)
+    ✗ appointments.room_id                                      appointments has 3,120 rows: the migration fails unless it fills room_id itself
+    ✓ visits.seat_id                                            visits has no rows: the column can be added
+    – invoices.due_at                                           not counted: another session needed the table
+```
+
+There is a line for each finding that was counted, in the findings' order, named as the tree of the
+findings names it (the table and the column, in bold). `✗` says rows were found that the migration
+fails on, whatever the finding's severity (a `not-null-validated` warning too), `✓` that none was,
+and `–` that the count was not made, with the reason ([below](#when-a-count-is-not-made)). Without
+colour the marks and the words say the same. A gate with nothing it counts has no block. On a
+terminal, the count is the last line of the checklist while it runs (`Counting rows in production…`,
+then `Counted rows in production`, or `Could not count rows in production` when no count at all
+was made).
+
+**What is counted.** The findings below, and no others in this version:
+
+| Finding                                                         | What the gate counts                                                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| [`not-null-added`](findings.md#not-null-added) on a column kept | The rows that hold NULL in the column                                                                   |
+| `not-null-added` on a column the change adds                    | Every row of the table: nothing fills the new column in the rows already there, so each would hold NULL |
+| [`not-null-validated`](findings.md#not-null-validated)          | The rows that hold NULL in the column                                                                   |
+
+The gate sees the structure the migrations leave, not their statements, so it cannot tell that a
+migration fills a new column itself: the line for a new column says so
+(`the migration fails unless it fills room_id itself`). Not counted in this version: every other
+kind of finding, a `NOT NULL` column that is generated (what it computes decides, not the rows),
+and a finding about a table or column the deployed commit's database does not have, such as a table
+the change adds. Such a finding has no line in the block, and its `rows` is `null` in the record.
+
+**What a line names.** When the change renames a table or a column, the target still has the earlier
+name. The gate counts under it, and the line names it as well, after the environment's name:
+`orders.shipped_at (public.orders.shipped in production)`.
+
+**Numbers only.** The text and the record hold counts, never the value of a row, so a deploy job's
+log or an artifact holds nothing of your data. Where rows were found, the record also gives the SQL
+that lists them, `query`, for a person to run with their own access, such as
+`SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`. The Bfloo CLI never runs it. A number
+is the count at the moment the gate counted: rows written after it are not in it, and a migration
+that fills the NULLs itself before it sets `NOT NULL`, which the gate cannot see, does not fail on
+them.
+
+**The verdict is as without the count.** A count never changes a verdict, a finding's severity or
+the exit code. A count of `0` does not clear a danger, and a count above `0` does not make a warning
+a danger: the file of [accepted dangers](accepted-dangers.md) and `--accept-danger` work as they did.
+A count that cannot be made is told on its line and never fails the run.
+
+**When the target has drifted, nothing is counted.** A count rests on the target being what the
+deployed commit makes, and the findings name its tables and columns. Each finding that would be
+counted says `not counted: production differs from the deployed commit` (the environment's name in
+place of `production`).
+
+**`--no-rows`** turns counting off for a run. The gate reads the structure alone, as before: no
+block is drawn, the `rows` of every finding in the record is `null`, and one dim line in the footer
+says so:
+
+```text
+• Rows not read: --no-rows
+```
+
+#### What the gate's role needs
+
+The gate counts with the connection it reads the target with, so with the role its address names.
+Counting needs more of that role than reading the structure did: the `SELECT` right. Before it
+counts, the gate asks PostgreSQL what the role may read, and whether row security applies to it.
+
+- **A column counted for NULLs needs `SELECT` on the column,** which `SELECT` on its table gives. A
+  count of a table's rows needs `SELECT` on the table or on any one of its columns. Either needs
+  `USAGE` on the table's schema. A role without them gets
+  `not counted: the gate's role may not read orders.shipped`, and the run goes on.
+- **Row security may show a role only some rows of a table.** A count of some rows is smaller than
+  the truth, so the gate gives no number: `not counted: row security shows the role only some rows`.
+  A role row security does not apply to sees every row and is counted: a superuser, a role with
+  `BYPASSRLS` and, unless the table forces row security (`FORCE ROW LEVEL SECURITY`), the table's
+  owner.
+
+#### What counting costs the target
+
+A count is exact, never a sample or a cap: a sample cannot say that no row holds NULL, and that is
+what a team wants to know. So counting reads the whole of each table it counts. In plain words:
+
+- **One scan for each table,** however many findings count it, so a table with two findings is read
+  once. The scans run one after the other, the smallest table first (by PostgreSQL's own estimate
+  of its size), so a table too large for the time limit does not keep the others from being counted.
+  A scan of a large table is as heavy as any full scan of it: it reads what is not in memory from
+  the disk, which the target's other work shares.
+- **Each scan is one `SELECT` in a read-only transaction of its own,** and the server refuses a
+  write in it. It takes the shared lock any query takes, and no other. While a scan runs,
+  PostgreSQL keeps the old versions of rows it would otherwise clean up, in every table, as it does
+  for any query that long; the transaction ends with its scan, so this lasts no longer than the
+  scan, and never past the time limit.
+- **Two connections while it counts:** one counts, one watches (below). A server with no connection
+  left for the watcher gets no count at all, as a count that nothing watches could hold up
+  another session ([the table below](#when-a-count-is-not-made) gives the line). Both
+  connections are closed when the counting ends. The watcher needs no right beyond the role's
+  own. Where the role may see other roles' sessions (a superuser, or a member of
+  `pg_read_all_stats`) it reads `pg_stat_activity`; otherwise it reads the table of locks,
+  `pg_locks`, which any role may, so each check is one look at that table, which takes longer the
+  more locks the server holds. It cancels only the count's own transaction, which a role may
+  always do.
+- **It gives way.** While a count reads a table, a schema change that another session asks for on it
+  (an `ALTER TABLE`, say) waits for the count, and every query on the table that arrives after that
+  change waits behind it. So about every half second the gate checks, on the second connection,
+  whether a session waits on its count. When one does, it cancels its own count at once, and the
+  line says `not counted: another session needed the table`. The target's sessions wait for a count
+  for about that long at most, however long the count would have been. The gate cancels its own
+  count only, never another session's work: the cancel names the count's server process and the
+  time its transaction began.
+- **It does not wait for a lock.** A table that another session holds a lock on is given up after a
+  second: `not counted: another session held a lock on the table`.
+- **On a replica,** PostgreSQL may cancel a read to apply the changes it gets from the primary. The
+  count is then not made: `not counted: the replica cancelled the read to apply changes`.
+
+#### The time limit
+
+`--rows-time-limit` is the time all the counts of a run may take together, in seconds: 60 when left
+out, a whole number from 1 to 3600, else a wrong call (exit code `2`). It is how long your deploy
+job may wait for the counts. It starts when counting starts, so opening the two connections and
+asking what the role may read are in it, and it does not include the gate's other work. When it is
+spent, a count that is running is cancelled and the counts not yet started are not made: each says
+`not counted: the time for counting ran out`. A team with large tables raises it. What keeps a count
+from holding up your other sessions is giving way, not the limit. The reads keep to the limit;
+closing the two connections at the end may add a few seconds when the server is slow to answer.
+
+A gate stopped while it counts (Ctrl+C, or a deploy job cancelled) ends without waiting for the
+count. When the server sees the gate's connection end and can check for a client that has gone
+(PostgreSQL's `client_connection_check_interval`, which the gate sets for its own reads when the
+server takes it), it ends the count within about a second. Otherwise, as behind a pooler that may
+keep the server's connection open, the count runs on until its time is spent, and gives way to no
+other session meanwhile.
+
+#### When a count is not made
+
+A count that is not made has a line with `–` and the reason, and a code in the record
+([`not_counted`](json.md#a-findings-rows)). It is a fact about the run, not a failure of it: the
+gate goes on, and the verdict and the exit code are as without the count.
+
+| The line says                                                                      | Because                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `production differs from the deployed commit`                                      | The target has drifted, so nothing is counted                                                                                                                                      |
+| `the gate's role may not read orders.shipped`                                      | The role has no `SELECT` on the column or table                                                                                                                                    |
+| `row security shows the role only some rows`                                       | Row security applies to the role on that table                                                                                                                                     |
+| `the time for counting ran out`                                                    | `--rows-time-limit` was spent before this count was made                                                                                                                           |
+| `another session needed the table`                                                 | A session waited on the count, which gave way                                                                                                                                      |
+| `another session held a lock on the table`                                         | The table was locked, and the count does not wait for a lock                                                                                                                       |
+| `the replica cancelled the read to apply changes`                                  | The target is a replica, and PostgreSQL cancelled the read                                                                                                                         |
+| `no second connection could be opened to watch the counts, so nothing was counted` | The gate could not open the connection that watches, and counts only with it                                                                                                       |
+| Words of their own                                                                 | Another reason: a table or column the target turns out not to have, a connection lost while counting, or a count another session cancelled (`another session cancelled the count`) |
 
 ### A danger the project's file accepts
 
@@ -872,13 +1037,13 @@ every name starting with `PG` and a capital letter), and with the throwaway's ad
 
 ## Exit codes
 
-| Code | When                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`  | The gate was made and passes.                                                                                                                                                                                                                                                                                                                                                        |
-| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                                                                                                                                                                                                                        |
-| `2`  | The call is wrong: `--env`, `--deployed` or `--migrate` is left out, `--base` is given (a gate takes `--deployed`), `--time-limit` is not a whole number of minutes from 1 to 35791, `--pass-env` holds an empty list, an empty name, a name that is no variable's, a libpq variable or one the target's connection reads, or `--env` names an environment the config does not have. |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                         |
-| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                            |
+| Code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The gate was made and passes.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                                                                                                                                                                                                                                                                                                                          |
+| `2`  | The call is wrong: `--env`, `--deployed` or `--migrate` is left out, `--base` is given (a gate takes `--deployed`), `--time-limit` is not a whole number of minutes from 1 to 35791, `--rows-time-limit` is not a whole number of seconds from 1 to 3600 or is given with `--no-rows`, `--pass-env` holds an empty list, an empty name, a name that is no variable's, a libpq variable or one the target's connection reads, or `--env` names an environment the config does not have. |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 The gate could not be made (`4`) when:
 
@@ -946,8 +1111,8 @@ A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that co
 `--json` prints the gate record as one line of JSON, and `--record` writes the same document,
 indented. It is the [`bfloo review`](review.md#json-output) record with its `outcome` changed,
 its `base` named `deployed`, and two more fields, `environment` and `drift`; its `database` is the
-target's, and the `accepted` of each finding also says `--accept-danger` when that let the danger
-through. This is the record of a deploy that adds an index to a target with no drift, formatted
+target's, the `accepted` of each finding also says `--accept-danger` when that let the danger
+through, and each finding has `rows`, what the gate counted for it. This is the record of a deploy that adds an index to a target with no drift, formatted
 here for reading:
 
 ```json
@@ -1036,7 +1201,8 @@ here for reading:
       },
       "sentence": "Index `users_email_idx` on `users` is added: if it is not built CONCURRENTLY, writes to `users` wait until it is done.",
       "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#index-added",
-      "accepted": null
+      "accepted": null,
+      "rows": null
     }
   ],
   "left_out": [
@@ -1094,6 +1260,7 @@ here for reading:
 | `drift[].differences` | Of a `column-changed`, `constraint-changed`, `index-changed`, `partition-bound-changed` or `partition-key-changed` in `drift`: what differs, as a list of `{ "part", "kind", "before", "after" }`, `before` as the deployed commit's migrations make it and `after` as the target has it. [The parts and the kinds](json.md#what-differs-in-a-change).                                                                      |
 | `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
 | `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
+| `findings[].rows`     | What the gate counted on the target for the finding, or `null` when it counted nothing for it (a finding that is not counted, or `--no-rows`): `{ "counted", "count", "table_rows", "values", "name_in_target", "query", "not_counted" }`, every field in [JSON output](json.md#a-findings-rows).                                                                                                                           |
 | `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                                                                                                                                                                                                  |
 | `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                                                                                                                                                                                                       |
 

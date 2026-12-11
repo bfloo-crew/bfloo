@@ -12,8 +12,8 @@ last candidate where there is one, as the release is tagged on that candidate's 
 
 ## 0.2.0
 
-`bfloo gate` compares production with the replay by what each definition refers to, and says what
-differs.
+`bfloo gate` compares production with the replay by what each definition refers to, says what
+differs, and counts the rows its findings are about.
 
 - `bfloo gate` compares a column, a constraint, an index and a partition's bounds with production
   by what they refer to, not by how PostgreSQL prints them. An extension installed in another
@@ -36,6 +36,15 @@ differs.
 - A definition the gate cannot read, or two servers that store numbers in a different byte order
   (a big-endian one against a little-endian one), stop it with exit code `4`, naming what and
   where and asking you to report it.
+- `bfloo gate` counts the rows its findings are about. For a `NOT NULL` added to a column, or
+  validated, it counts on the target the rows that hold NULL (or, for a column the change adds, every
+  row of the table), shows the numbers under the findings in a block headed `Rows in <environment>`,
+  and gives each finding a `rows` in the JSON record (a finding it does not count has `rows` `null`).
+  A count never changes a verdict or an exit code; one that cannot be made says why
+  (`not_counted`). `--no-rows` turns it off, and `--rows-time-limit <seconds>` (60 when left out,
+  1 to 3600) bounds the time all the counts may take. The counts are exact and read-only, and give
+  way to any other session that waits on them
+  ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)).
 
 ## 0.1.1 - 2026-12-09
 

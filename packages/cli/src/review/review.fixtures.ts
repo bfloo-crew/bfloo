@@ -614,6 +614,7 @@ export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
     acceptDanger: false,
     targetLeftOut: [],
     environment: 'production',
+    rows: new Map(),
     ...parts
   });
 }

@@ -11,7 +11,7 @@ import {
   gateRecordWith,
   recordOf
 } from '../../../cli/src/review/review.fixtures.ts';
-import type { AcceptedEntry, RecordReference } from '../../../cli/src/review/types.ts';
+import type { AcceptedEntry, FindingRows, RecordReference } from '../../../cli/src/review/types.ts';
 import type { SnapshotLeftOut } from '../../../cli/src/snapshot/types.ts';
 import { fieldPaths } from '../kept-surface.ts';
 
@@ -38,11 +38,23 @@ const ENTRY: AcceptedEntry = {
   new: true
 };
 
+// What the gate counted of the target for a finding with NULLs, with every field of `rows` present
+// (its `values` is null: no count of this version groups rows; as of 2026-12-10)
+const ROWS: FindingRows = {
+  counted: 'null',
+  count: 12,
+  tableRows: 48_310,
+  values: null,
+  nameInTarget: 'public.orders.shipped',
+  query: 'SELECT * FROM public.orders WHERE shipped IS NULL LIMIT 100;',
+  notCounted: null
+};
+
 /**
  * The field paths of the review record and of the gate record, as the code builds them: every
  * change kind and finding code, a danger accepted by an entry of the file (exactly, and by its
- * final type with the entry's own `from`) and by `--accept-danger`, each kind of table left out and
- * a reference.
+ * final type with the entry's own `from`) and by `--accept-danger`, each kind of table left out, a
+ * reference and, in the gate's, what it counted of the target for a finding (`rows`).
  *
  * @returns The paths of each record, sorted (`fieldPaths`).
  */
@@ -58,7 +70,8 @@ export function builtFieldPaths(): { review: string[]; gate: string[] } {
     database: 'main'
   };
 
-  // 2. A review accepted by the file's entry, and a gate accepted by its final type and by the flag
+  // 2. A review accepted by the file's entry, and a gate accepted by its final type and by the
+  // flag, with what it counted for a finding of NOT NULL added (a review counts nothing)
   const review = recordOf({
     ...shared,
     accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
@@ -86,7 +99,8 @@ export function builtFieldPaths(): { review: string[]; gate: string[] } {
         match: 'final_type',
         entry: { ...ENTRY, from: 'bigint' }
       }
-    ]
+    ],
+    rows: new Map([[findings.indexOf(FINDINGS['not-null-added']), ROWS]])
   });
 
   // 3. Each record as the JSON it is written as, and its paths

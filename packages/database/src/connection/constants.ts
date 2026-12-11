@@ -3,7 +3,10 @@
 // matter, as nothing between can listen in, the neutral words messages fall back on for a
 // setting's parts when a program gives no names, the length from which a secret is hidden
 // wherever it appears, the settings that end an idle transaction, how long a held lock's check
-// waits, how long its release waits, and the largest time limit PostgreSQL takes
+// waits, how long its release waits, the largest time limit PostgreSQL takes, how long a watched
+// read's client waits beyond the server's limit, how long its watcher's own queries may take, and
+// how long closing its session waits for a connection to end, and how often the server checks that
+// the client of a watched read is still there
 
 import type { Names } from './settings.ts';
 
@@ -86,3 +89,43 @@ export const RELEASE_LIMIT_MILLIS = 5000;
  * largest 32-bit whole number (2^31 - 1), about 24.8 days.
  */
 export const MAX_STATEMENT_TIMEOUT = 2_147_483_647;
+
+/**
+ * How long a watched read's client waits for the server's answer beyond the statement's own limit
+ * (`statement_timeout`), 2 seconds (as of 2026-12-10): the server's own cancellation, and its error
+ * crossing the network, must arrive first, so a statement the server cancelled is told as that and
+ * leaves a connection that is still usable; only a server that says nothing at all (a network that
+ * dropped the connection without a word) is waited for by `pg`'s own time limit, and its
+ * connection is then given up, never reused.
+ */
+export const WATCHED_READ_MARGIN_MILLIS = 2000;
+
+/**
+ * How long a watched read's watcher may take over each of its own queries, 5 seconds (as of
+ * 2026-12-10): the check is one cheap catalog query, so one that takes this long is a connection
+ * that no longer answers, which makes the read unwatched, and a read is never left unwatched: it
+ * is given up.
+ */
+export const WATCH_CHECK_LIMIT_MILLIS = 5000;
+
+/**
+ * How long closing a watched session waits for a connection to answer its end, 5 seconds (as of
+ * 2026-12-10): a connection the network dropped without a word never answers, and a program that
+ * is ending must not wait on it; its socket is destroyed instead.
+ */
+export const CLOSE_LIMIT_MILLIS = 5000;
+
+/**
+ * How often the server checks, while a watched read's statement runs, that its client is still
+ * connected (`client_connection_check_interval`), 1 second (as of 2026-12-10). A server never
+ * notices that the client of a running statement has gone, and runs it on, up to its
+ * `statement_timeout`: a program that is killed, or exits at once on a signal, leaves its read
+ * holding the shared lock a schema change queues behind. With the check on, the server ends the
+ * statement of a client whose socket was closed (`FATAL`, `connection to client lost`, `08006`)
+ * within about one interval. Each check is one non-blocking look at the socket, so a second costs
+ * nothing a statement notices, and a statement of a program that is gone ends within seconds. The
+ * setting is made for each read's transaction alone (`SET LOCAL`), and only where the server
+ * accepts it: PostgreSQL 14 and later, on a platform that can tell that a socket was closed
+ * (Linux, the BSDs, macOS; not Windows), which a watched session asks once when it opens.
+ */
+export const CLIENT_CHECK_INTERVAL_MILLIS = 1000;

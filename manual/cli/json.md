@@ -765,8 +765,9 @@ differs, whatever the two printed texts say.
 ## The gate record
 
 [`bfloo gate --json`](gate.md#json-output) prints the gate record, and `--record <file>` writes it.
-It has every field of the review record, and four differences: `deployed` in place of `base`, and
-`environment`, `drift` and `outcome`. This is the tail of a real record, from a gate that found a
+It has every field of the review record, and five differences: `deployed` in place of `base`,
+`environment`, `drift` and `outcome`, and a `rows` in each finding
+([below](#a-findings-rows)). This is the tail of a real record, from a gate that found a
 column on the target that the deployed commit's migrations do not make (the fields
 before `counts` are left out):
 
@@ -820,6 +821,97 @@ config, and a finding's `accepted` says whether the file accepted it (`by` `file
 `--accept-danger` let it through (`by` `flag`), as [described above](#accepted-dangers). Its
 `references` are those of the replayed head, each with `added` `null`
 ([above](#the-references-into-schemas-not-compared)).
+
+### A finding's rows
+
+Every finding of a gate's record has `rows`: what the gate counted for it on the target, or `null`
+when it counted nothing for it. It is `null` for a finding of a kind the gate does not count, for
+every finding when `--no-rows` is given, and for a finding about a table or column the deployed
+commit's database lacks. A review record's findings have no `rows` at all, as a review never
+connects to a database. [What the gate counts, and how](gate.md#rows-it-counts-in-the-target) is on
+its page. The fields of a `rows` that is not `null`:
+
+| Field            | Type           | Holds                                                                                                                                                                                                                                                   |
+| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `counted`        | string         | What the count is of, `"null"` or `"all"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                                              |
+| `count`          | number or null | The rows counted, exactly, never a sample or a cap; `null` when `not_counted` is set                                                                                                                                                                    |
+| `table_rows`     | number or null | The rows the table held, from the same read as `count`; `null` when `not_counted` is set                                                                                                                                                                |
+| `values`         | number or null | Always `null` in this version: it is for kinds of count that group rows, and there are none yet                                                                                                                                                         |
+| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table, when the change renames or moves it; `null` when the name is the same on both sides                                            |
+| `query`          | string or null | A read-only statement that lists the rows counted, to run on the target with your own access, such as `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`; `null` unless `count` is above `0`. The Bfloo CLI never runs it |
+| `not_counted`    | string or null | Why there is no number, one of [the values below](#the-values-of-not_counted); `null` when there is one                                                                                                                                                 |
+
+Exactly one of `count` and `not_counted` is `null`: a finding with a number has no reason, and one
+with a reason has no number. A record holds numbers and one statement to copy, never the value of a
+row.
+
+#### The values of `counted`
+
+| Value    | The count is of                                              | Used for                                                                                                                    |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `"null"` | the rows of the finding's table that hold NULL in its column | [`not-null-added`](findings.md#not-null-added) on a column kept, and [`not-null-validated`](findings.md#not-null-validated) |
+| `"all"`  | every row of the finding's table                             | `not-null-added` on a column the change adds: nothing fills it in the rows the table holds, so each would hold NULL         |
+
+#### The values of `not_counted`
+
+Each is a fact about the run, never a failure of it: the gate goes on, and `outcome` and the exit
+code are as they would be without the count.
+
+| Value              | There is no number because                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `drift`            | the target differs from what the deployed commit makes, so nothing was counted           |
+| `no_read_right`    | the gate's role may not read the table or the column                                     |
+| `row_security`     | row security shows the role only some of the table's rows, so no smaller number is given |
+| `time_limit`       | the time all the counts of the run may take (`--rows-time-limit`) was spent              |
+| `gave_way`         | another session needed the table, so the count stopped                                   |
+| `locked`           | another session held a lock on the table, and the count does not wait for one            |
+| `replica_conflict` | the replica cancelled the read to apply changes                                          |
+| `no_watch`         | no second connection could be opened to watch the counts, so none was made               |
+| `failed`           | another reason, such as a table the target lacks; its words are in the report only       |
+
+A script should take a value it does not know as "not counted, for another reason": a later version
+may add values to both lists.
+
+These are the `rows` of three findings. The first has `12` of `48310` rows holding NULL in a column
+the change renames (`name_in_target` is the column's name on the target, and the `query` lists the
+rows). The second is every row of a table that gets a new `NOT NULL` column, which holds none (so
+there is no `query`). The third is a count that gave way to another session:
+
+```json
+{
+  "counted": "null",
+  "count": 12,
+  "table_rows": 48310,
+  "values": null,
+  "name_in_target": "public.orders.shipped",
+  "query": "SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;",
+  "not_counted": null
+}
+```
+
+```json
+{
+  "counted": "all",
+  "count": 0,
+  "table_rows": 0,
+  "values": null,
+  "name_in_target": null,
+  "query": null,
+  "not_counted": null
+}
+```
+
+```json
+{
+  "counted": "null",
+  "count": null,
+  "table_rows": null,
+  "values": null,
+  "name_in_target": null,
+  "query": null,
+  "not_counted": "gave_way"
+}
+```
 
 ## Format version
 

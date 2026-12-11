@@ -1,9 +1,12 @@
 // `renderGate`'s text, read whole as a person sees it, and `exitCodeOf`: the verdict for each
 // outcome and each sentence, the two direction lines, the counts, the drift as a tree for each kind
-// of difference, the findings and the changes, the headings rule, the cuts, the next step, the
-// footer and the record's file, in a pipe, on a terminal 80 columns wide and in 16 colours
+// of difference, the findings and the changes, the rows counted of the target, the headings rule,
+// the cuts, the next step, the footer and the record's file, in a pipe, on a terminal 80 columns
+// wide and in 16 colours
 
 import { describe, expect, test } from 'bun:test';
+
+import { say } from '@bfloo/words';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
@@ -18,11 +21,13 @@ import {
   constraint,
   enumAt,
   FINDINGS,
+  found,
   foundIndex,
   gateRecordWith,
   indexOf,
   revision
 } from '../../review/review.fixtures.ts';
+import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
 import { SHOWN_DRIFT } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
@@ -70,6 +75,42 @@ const SCHEMAS = ['', '  Schemas', '    ✓ compared (1)   public   (bfloo/config
 
 // The file of accepted dangers as the report names it
 const FILE = 'bfloo/accepted-dangers.yaml';
+
+// A finding of a NOT NULL added to `orders.shipped_at`, which the gate counts
+const NOT_NULL_ADDED = found(
+  'not-null-added',
+  'danger',
+  'shipped_at',
+  { expression: null },
+  at('orders')
+);
+
+// What the gate counted for a finding of NULLs: 12 of 48,310 rows, unless the parts say otherwise
+function nullsFound(parts: Partial<FindingRows> = {}): FindingRows {
+  return {
+    counted: 'null',
+    count: 12,
+    tableRows: 48_310,
+    values: null,
+    nameInTarget: null,
+    query: 'SELECT * FROM public.orders WHERE shipped_at IS NOT DISTINCT FROM NULL LIMIT 100;',
+    notCounted: null,
+    ...parts
+  };
+}
+
+// What the gate holds for a finding it did not count: no number, and the reason
+function notCounted(reason: NotCountedReason): FindingRows {
+  return {
+    counted: 'null',
+    count: null,
+    tableRows: null,
+    values: null,
+    nameInTarget: null,
+    query: null,
+    notCounted: reason
+  };
+}
 
 // The text of a gate as a pipe gets it
 function shown(
@@ -921,6 +962,144 @@ describe('renderGate: the findings and the changes', () => {
   });
 });
 
+describe('renderGate: the rows counted of the target', () => {
+  test('puts the block under the findings, a blank line between, and the link of the findings after it', () => {
+    const record = gateRecordWith({
+      findings: [
+        NOT_NULL_ADDED,
+        found('not-null-validated', 'warning', 'due_at', {}, at('invoices'))
+      ],
+      acceptDanger: true,
+      rows: new Map([
+        [0, nullsFound({ nameInTarget: 'public.orders.shipped' })],
+        [1, notCounted('gave_way')]
+      ])
+    });
+    const lines = linesOf(record);
+    const heading = lines.indexOf('  Rows in production');
+
+    expect(lines.slice(heading - 2, heading + 5)).toEqual([
+      '  └─ ⚠ due_at   has its NOT NULL validated: the migration fails if any row holds NULL  not-null-validated',
+      '',
+      '  Rows in production',
+      '    ✗ orders.shipped_at (public.orders.shipped in production)   12 of 48,310 rows hold NULL: the migration fails unless it fills them first',
+      '    – invoices.due_at                                           not counted: another session needed the table',
+      '',
+      DOCS_LINE
+    ]);
+  });
+
+  test('puts the block before the next step of a gate that is blocked, as the findings’ tree is above it', () => {
+    const record = gateRecordWith({
+      findings: [NOT_NULL_ADDED],
+      rows: new Map([[0, nullsFound()]])
+    });
+    const lines = linesOf(record);
+    const heading = lines.indexOf('  Rows in production');
+
+    expect(lines[0]).toBe('bfloo gate · blocked · 1 danger is not accepted');
+    expect(lines.findIndex((line) => line.startsWith('  └─ ✗ shipped_at'))).toBeLessThan(heading);
+    expect(lines[heading - 1]).toBe('');
+    expect(lines[heading + 2]).toBe('');
+    expect(lines[heading + 3]).toStartWith('  Next: fix the danger');
+  });
+
+  test('says the sentence of a count that failed, by the finding’s place', () => {
+    const record = gateRecordWith({
+      findings: [NOT_NULL_ADDED, found('not-null-added', 'danger', 'paid_at', {}, at('orders'))],
+      acceptDanger: true,
+      rows: new Map([
+        [0, notCounted('failed')],
+        [1, notCounted('failed')]
+      ])
+    });
+
+    const text = render(
+      renderGate(
+        record,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {},
+        new Map([[1, say`relation "public.orders" does not exist`]])
+      ),
+      0
+    );
+
+    expect(text).toContain(
+      [
+        '  Rows in production',
+        '    – orders.shipped_at   not counted: the count could not be made',
+        '    – orders.paid_at      not counted: relation "public.orders" does not exist',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says production differs when the gate counted nothing for the drift, under the drift and the findings', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      findings: [NOT_NULL_ADDED],
+      rows: new Map([[0, notCounted('drift')]])
+    });
+    const lines = linesOf(record);
+
+    expect(lines.indexOf('  Rows in production')).toBeGreaterThan(lines.indexOf('  Findings'));
+    expect(lines).toContain(
+      '    – orders.shipped_at   not counted: production differs from the deployed commit'
+    );
+  });
+
+  test('names the environment of the run in the heading and in a line', () => {
+    const record = gateRecordWith({
+      environment: 'staging',
+      findings: [NOT_NULL_ADDED],
+      rows: new Map([[0, notCounted('drift')]])
+    });
+
+    expect(linesOf(record)).toEqual(
+      expect.arrayContaining([
+        '  Rows in staging',
+        '    – orders.shipped_at   not counted: staging differs from the deployed commit'
+      ])
+    );
+  });
+
+  test('shows no block when no finding was counted: with --no-rows, or for a kind not counted', () => {
+    const none = gateRecordWith({ findings: [NOT_NULL_ADDED, FINDINGS['column-dropped']] });
+
+    expect(shown(none)).not.toContain('Rows in');
+    expect(shown(gateRecordWith())).not.toContain('Rows in');
+  });
+
+  test('leaves the verdict and the exit code as they are whatever was counted', () => {
+    const findings = [NOT_NULL_ADDED];
+    const without = gateRecordWith({ findings });
+    const withNone = gateRecordWith({ findings, rows: new Map([[0, nullsFound({ count: 0 })]]) });
+    const withSome = gateRecordWith({ findings, rows: new Map([[0, nullsFound()]]) });
+
+    expect([without, withNone, withSome].map((record) => linesOf(record)[0])).toEqual([
+      'bfloo gate · blocked · 1 danger is not accepted',
+      'bfloo gate · blocked · 1 danger is not accepted',
+      'bfloo gate · blocked · 1 danger is not accepted'
+    ]);
+    expect([without, withNone, withSome].map(exitCodeOf)).toEqual([1, 1, 1]);
+  });
+
+  test('paints the heading bold, as the drift’s, and each mark in its colour, in colour', () => {
+    const record = gateRecordWith({
+      findings: [NOT_NULL_ADDED],
+      acceptDanger: true,
+      rows: new Map([[0, nullsFound()]])
+    });
+
+    const text = render(renderGate(record), 16);
+
+    expect(text).toContain('\x1b[1mRows in production\x1b[22m\n    \x1b[31m✗\x1b[39m ');
+  });
+});
+
 describe('renderGate: what to do next and the links', () => {
   test('says to put the target right when there is drift, and that nothing lets drift through', () => {
     const record = gateRecordWith({ drift: [CHANGES['table-removed']] });
@@ -1210,6 +1389,33 @@ describe('renderGate: the footer', () => {
         ''
       ].join('\n')
     );
+  });
+
+  test('says the rows were not read in a note line under the record’s file, before the config’s note', () => {
+    const text = render(
+      renderGate(
+        gateRecordWith(),
+        'out/record.json',
+        undefined,
+        undefined,
+        { configured: 17, running: 16, database: 'main', environment: 'production' },
+        { rowsNotRead: true }
+      ),
+      0
+    );
+
+    expect(text).toEndWith(
+      [
+        '  Wrote the record to out/record.json.',
+        '  • Rows not read: --no-rows',
+        `  • bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says nothing of rows not read when the gate was not told to skip them', () => {
+    expect(shown(gateRecordWith())).not.toContain('Rows not read');
   });
 
   test('says the image the config gave after the version', () => {

@@ -16,6 +16,7 @@ import {
   type ImageNotUsedNote,
   notCheckedWords,
   replayedWords,
+  rowsNotReadWords,
   submodulesWords
 } from './scope-words.ts';
 
@@ -51,6 +52,19 @@ export interface FooterNotes {
    * 2026-11-30); left out: the words say `the database given` alone.
    */
   variable?: string;
+  /**
+   * Set when a gate was told not to count the rows of its target (`--no-rows`, as of 2026-12-10):
+   * the footer says so in one dim note line, `• Rows not read: --no-rows`, with the option as a
+   * command, after the files written and before the lines the command ends with; left out: no
+   * line. The record holds nothing of it, as a finding's `rows` is `null` either way.
+   */
+  rowsNotRead?: true;
+}
+
+// The note of a gate that read no rows: a note mark and its words, which the footer dims but for
+// the option, which is marked as a command
+function rowsNotReadLine(): Line {
+  return [mark('note'), ' ', ...rowsNotReadWords()];
 }
 
 /**
@@ -64,10 +78,12 @@ export interface FooterNotes {
  *    `reviewReferencesLines`): a dim heading and the trees under it, outside the dim;
  * 3. a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest counted);
  * 4. the two lines that say what was checked and what was not;
- * 5. a line for each file written, then the lines the command ends the footer with, then the note
- *    of an image the run did not use.
+ * 5. a line for each file written, then the note of a gate that read no rows (`rowsNotRead`, as of
+ *    2026-12-10), then the lines the command ends the footer with, then the note of an image the
+ *    run did not use.
  *
- * All is dim but the marks of the warnings and the note, and the references' trees.
+ * All is dim but the marks of the warnings and the note, the option the rows note names, and the
+ * references' trees.
  *
  * @param leftOut - The tables a record left out, with why.
  * @param files - What was written, as `Wrote the record to <path>.` lines.
@@ -104,11 +120,12 @@ export function reportFooter(
   const more = leftOut.length - SHOWN_LEFT_OUT;
   if (more > 0) lines.push([`and ${more} more`]);
 
-  // 3. What was checked and what was not, then the files written, what the command ends
-  // the footer with and last the note of an image the run did not use
+  // 3. What was checked and what was not, then the files written, the note of rows not read, what
+  // the command ends the footer with and last the note of an image the run did not use
   const scope = [checkedWords(), notCheckedWords()];
   const ending = [
     ...files,
+    ...(notes.rowsNotRead === true ? [rowsNotReadLine()] : []),
     ...(notes.after ?? []),
     ...(notes.imageNotUsed === undefined ? [] : [imageNotUsedLine(notes.imageNotUsed, version)])
   ];

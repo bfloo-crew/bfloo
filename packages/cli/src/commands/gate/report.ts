@@ -1,11 +1,12 @@
 // What `bfloo gate` shows, pure: the verdict, which way the gate looked (the target against the
 // deployed commit, and the deployed commit against the head), the counts, the drift as a tree by
-// table, the findings (or, with none, the changes) as a tree by table, what to do next, and the
-// tables left out and the file written, each part under the verdict as the design draws it. The
-// pieces it shares with `bfloo review` are in `report/`. The unit spec checks it whole
+// table, the findings (or, with none, the changes) as a tree by table, the rows the gate counted of
+// the target for them, what to do next, and the tables left out and the file written, each part
+// under the verdict as the design draws it. The pieces it shares with `bfloo review` are in
+// `report/`. The unit spec checks it whole
 
 import type { Label } from '@bfloo/terminal';
-import { asCommand, asPath, say } from '@bfloo/words';
+import { asCommand, asPath, say, type Words } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { commitWords, shortCommit } from '../../lib/git.ts';
@@ -31,6 +32,7 @@ import type { GateMajorNote } from '../../report/scope-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { GateRecord } from '../../review/types.ts';
 import { SHOWN_DRIFT } from './constants.ts';
+import { rowsLines } from './rows-block.ts';
 
 // How many danger findings neither the file nor `--accept-danger` let through
 function refusedDangers(record: GateRecord): number {
@@ -180,6 +182,10 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   (the deployed commit as `commitWords` names it), one on `to` as a review's; with no
  *   findings, the changes as a tree by table. Under a heading, `Findings` or `Changes`, only
  *   when the drift is shown too;
+ * - the rows the gate counted of the target for the findings it counted, under the heading `Rows
+ *   in production` (the environment's name), a line for each in the findings' order, with the
+ *   number found or why none was counted (`rowsLines`, as of 2026-12-10); nothing when no finding
+ *   was counted, as with `--no-rows`;
  * - a danger no entry accepts that an entry for another database names, on every key the run
  *   compares, has a note under its row saying which entry, for which database, and which
  *   database the gate checks (as of 2026-11-23);
@@ -199,10 +205,11 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   git submodules when the repository has any (as of 2026-11-23) and which PostgreSQL the replay
  *   ran on; the references not checked, every reference of the replayed head with the total in the
  *   heading (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
- *   review's, as of 2026-11-23); and where the record was written, then the note of a key not
- *   followed, then the note of an image the config names that a given database made unused (as
- *   of 2026-11-28). The line that says which PostgreSQL the replay ran on says the image too when
- *   the config gave it.
+ *   review's, as of 2026-11-23); and where the record was written, then, when `--no-rows` kept
+ *   the gate from counting (`FooterNotes.rowsNotRead`, as of 2026-12-10), `• Rows not read:
+ *   --no-rows`, then the note of a key not followed, then the note of an image the config names
+ *   that a given database made unused (as of 2026-11-28). The line that says which PostgreSQL the
+ *   replay ran on says the image too when the config gave it.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
  * difference's `driftParts`'s.
@@ -220,6 +227,10 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * @param notes - What the run adds to the footer beyond the record (as of 2026-11-28): the image
  * the config gave, after the version, or the lines of a note to end with, which come after
  * `note`'s ({@link FooterNotes}); left out: none.
+ * @param rowsProblems - The sentence of each count that failed (as of 2026-12-10), by the finding's
+ * place among the record's findings, as the server said it: the rows block shows it after `not
+ * counted:` for a finding whose `rows.notCounted` is `failed`; left out: none, and such a line says
+ * that the count could not be made.
  * @returns The lines to print.
  */
 export function renderGate(
@@ -228,7 +239,8 @@ export function renderGate(
   headName: string = record.head.ref,
   accepting: Accepting = NO_ACCEPTING,
   note?: GateMajorNote,
-  notes: FooterNotes = {}
+  notes: FooterNotes = {},
+  rowsProblems: ReadonlyMap<number, Words> = new Map()
 ): Text {
   // 1. The verdict
   const verdict = verdictLine('gate', verdictLabel(record), verdictSentence(record));
@@ -241,6 +253,7 @@ export function renderGate(
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),
+    rowsLines(record, rowsProblems),
     uncommittedNote(accepting, 'gate', headName, record.head.commit),
     advice(record, accepting),
     reportFooter(
