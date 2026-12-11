@@ -38,14 +38,18 @@ const STRATEGIES = new Map<string, PartitionStrategy>([
   ['h', 'hash']
 ]);
 
-// What a walk within one database keeps of each thing: every id, attribute number and byte as the
-// database stores it, as ids and numbers mean the same inside it. A key never answers a problem,
-// so the walk stops only where the table of nodes does not know a node or a field
+// What a walk within one database keeps of each thing: every id, attribute number, byte and
+// argument of a row as the database stores it, as ids and numbers mean the same inside it. A stored
+// row does not change when an attribute of its type is dropped (its places stay as stored), so the
+// two snapshots `bfloo review` compares hold the same places, and every place is kept (as of
+// 2026-12-11). A key never answers a problem, so the walk stops only where the table of nodes does
+// not know a node or a field
 const REVIEW_KEYS: NormalizeKeys = {
   id: (_catalog, oid) => ({ normalized: oid }),
   column: (attnum) => ({ normalized: attnum }),
   datum: (datum) => ({ normalized: datum.bytes }),
-  fieldNumber: (compositeType, number) => ({ normalized: [compositeType, number] })
+  fieldNumber: (compositeType, number) => ({ normalized: [compositeType, number] }),
+  rowArguments: () => ({ all: true })
 };
 
 /**

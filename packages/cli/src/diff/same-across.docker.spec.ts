@@ -388,6 +388,26 @@ describePostgres('a default across two fresh clusters', () => {
   });
 
   test(
+    'a typed row of a type that one cluster dropped an attribute of is none',
+    async () => {
+      // The first cluster made `pair` whole, as a replay does; the second made it with a third
+      // attribute and dropped it, as production may have, so its row holds a place for it
+      const made = (type: string) => ({
+        sql: `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`,
+        oid: "SELECT 'pair'::regtype::oid::int"
+      });
+
+      const { changes } = await between(
+        made('CREATE TYPE pair AS (a int, b text);'),
+        made('CREATE TYPE pair AS (zz int, a int, b text); ALTER TYPE pair DROP ATTRIBUTE zz;')
+      );
+
+      expect(changes).toEqual([]);
+    },
+    START
+  );
+
+  test(
     'an enum default whose type has another oid in each is none',
     async () => {
       const made = "CREATE TYPE mood AS ENUM ('ok', 'sad'); CREATE TABLE t (m mood DEFAULT 'ok')";

@@ -4548,6 +4548,271 @@ describePostgres(
         });
       });
     });
+
+    // A typed `ROW(…)` holds one argument for each attribute of its type as the database stores
+    // it, the place of a dropped attribute too, so production, which dropped one, and a replay,
+    // which never made it, store the same row with another number of arguments (as of 2026-12-11)
+    describe('a typed row of a type with a dropped attribute, across two databases', () => {
+      // The type `pair` made with the attribute `zz` and then without it, as production may have
+      // it, or made without it, as the replay does
+      const pairType = (dropped: boolean) =>
+        dropped
+          ? `CREATE TYPE pair AS (zz int, a int, b text); ALTER TYPE pair DROP ATTRIBUTE zz;`
+          : `CREATE TYPE pair AS (a int, b text);`;
+
+      // A function of a `pair` that a default or an index can call with a row, and so hold it
+      // without a column of the type
+      const OK_OF_PAIR = `CREATE FUNCTION ok(p pair) RETURNS boolean LANGUAGE sql IMMUTABLE
+        AS 'SELECT true';`;
+
+      // What each table holds, as the SQL that makes it from the type's SQL: a row of `pair` in
+      // each place a row is stored, and two controls that hold none (an anonymous row and a
+      // constant of the type), which must be the same however the type was made
+      const places: [string, (type: string) => string][] = [
+        [
+          'a column default',
+          (type) => `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`
+        ],
+        [
+          'a CHECK that compares a column with it',
+          (type) => `${type} CREATE TABLE t (p pair, CONSTRAINT chk CHECK (p = ROW(1, 'x')::pair))`
+        ],
+        [
+          'an index expression',
+          (type) =>
+            `${type} ${OK_OF_PAIR}
+            CREATE TABLE t (id int); CREATE INDEX ix ON t ((ok(ROW(id, 'x')::pair)))`
+        ],
+        [
+          'an array of rows',
+          (type) => `${type} CREATE TABLE t (id int, ps pair[] DEFAULT ARRAY[ROW(1, 'x')::pair])`
+        ],
+        [
+          'a row cast to a domain over the composite',
+          (type) =>
+            `${type} CREATE DOMAIN dpair AS pair;
+            CREATE TABLE t (id int, p dpair DEFAULT ROW(1, 'x')::dpair)`
+        ],
+        [
+          'a row inside a function call',
+          (type) =>
+            `${type} ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair))`
+        ],
+        [
+          'an anonymous row, which names no type',
+          (type) =>
+            `${type} CREATE TABLE t (id int, r boolean DEFAULT (ROW(1, NULL, 'x') IS NOT NULL))`
+        ],
+        [
+          'a constant of the type',
+          (type) => `${type} CREATE TABLE t (id int, p pair DEFAULT '(1,x)'::pair)`
+        ]
+      ];
+
+      // The columns each change of a diff names with their changed fields, a change of any other
+      // kind its type alone
+      const columnsChanged = (changes: Change[]) =>
+        changes.map((change) =>
+          change.type === 'column-changed'
+            ? [change.table.name, change.column.name, Object.keys(change.fields)]
+            : [change.type]
+        );
+
+      test.each(places)(
+        'tells %s the same, the attribute dropped on production or on the replay',
+        async (_place, made) => {
+          const dropped = made(pairType(true));
+          const plain = made(pairType(false));
+
+          expect(await across(dropped, plain)).toEqual([]);
+          expect(await across(plain, dropped)).toEqual([]);
+        }
+      );
+
+      test('tells the row of the table’s own type the same after a column was dropped', async () => {
+        const made = (columns: string, drop: string) => `CREATE TABLE w (${columns}); ${drop}
+          CREATE TABLE t (id int, x w DEFAULT ROW(1, 'x')::w,
+            CONSTRAINT chk CHECK (x = ROW(1, 'x')::w))`;
+        const dropped = made('zzz int, a int, b text', 'ALTER TABLE w DROP COLUMN zzz;');
+        const plain = made('a int, b text', '');
+
+        expect(await across(dropped, plain)).toEqual([]);
+        expect(await across(plain, dropped)).toEqual([]);
+      });
+
+      test('tells a row of an attribute dropped and added again with its name the same', async () => {
+        const again = `CREATE TYPE pair AS (a int, b text);
+          ALTER TYPE pair DROP ATTRIBUTE b; ALTER TYPE pair ADD ATTRIBUTE b text;`;
+        const made = (type: string) =>
+          `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`;
+
+        expect(await across(made(again), made(pairType(false)))).toEqual([]);
+        expect(await across(made(pairType(false)), made(again))).toEqual([]);
+      });
+
+      test('tells a default stored before an attribute was added the same as the NULL written', async () => {
+        // Production stored `ROW(1, 'x')` and later gained the attribute `c`, which PostgreSQL
+        // runs as NULL; the replay makes the type whole and writes the NULL
+        const stored = `CREATE TYPE pair AS (a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair));
+          ALTER TYPE pair ADD ATTRIBUTE c int`;
+        const written = `CREATE TYPE pair AS (a int, b text, c int); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x', NULL)::pair))`;
+
+        expect(await across(stored, written)).toEqual([]);
+        expect(await across(written, stored)).toEqual([]);
+      });
+
+      test('tells a row with another argument another row, though a place was dropped', async () => {
+        const made = (type: string, args: string) =>
+          `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(${args})::pair)`;
+
+        const changes = await across(
+          made(pairType(true), `2, 'x'`),
+          made(pairType(false), `1, 'x'`)
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a NULL argument from a value, though a place was dropped', async () => {
+        const made = (type: string, args: string) =>
+          `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(${args})::pair)`;
+
+        const changes = await across(
+          made(pairType(true), `1, NULL`),
+          made(pairType(false), `1, 'x'`)
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a row of a type with an attribute on one side only another row', async () => {
+        const changes = await across(
+          `CREATE TYPE pair AS (a int, b text);
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`,
+          `CREATE TYPE pair AS (a int, b text, c int);
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x', NULL)::pair)`
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a row of the attributes in another order another row', async () => {
+        const changes = await across(
+          `CREATE TYPE pair AS (a int, b text);
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`,
+          `CREATE TYPE pair AS (b text, a int);
+          CREATE TABLE t (id int, p pair DEFAULT ROW('x', 1)::pair)`
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      // The types of an attribute added after a row was stored, whose NULL the replay writes inside
+      // a coercion (a length, a precision, a domain) or as a bare constant (the last)
+      const addedAttributes = ['varchar(5)', 'numeric(10,2)', 'timestamp(3)', 'dom', 'bigint'];
+
+      test.each(addedAttributes)(
+        'tells a default stored before an attribute of type %s was added the same as the NULL written',
+        async (attribute) => {
+          const domain = `CREATE DOMAIN dom AS int;`;
+          const stored = `${domain} CREATE TYPE pair AS (a int, b text); ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair));
+            ALTER TYPE pair ADD ATTRIBUTE c ${attribute}`;
+          const written = `${domain} CREATE TYPE pair AS (a int, b text, c ${attribute});
+            ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x', NULL)::pair))`;
+
+          expect(await across(stored, written)).toEqual([]);
+          expect(await across(written, stored)).toEqual([]);
+        }
+      );
+
+      test('tells a row of a type whose attribute has another type another row, both holding NULL', async () => {
+        const made = (attribute: string) =>
+          `CREATE TYPE pair AS (a int, ${attribute});
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, NULL)::pair)`;
+
+        const changes = await across(made('b int'), made('b bigint'));
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a default stored before an attribute was added another row when its type differs from the NULL written', async () => {
+        const stored = `CREATE TYPE pair AS (a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair));
+          ALTER TYPE pair ADD ATTRIBUTE c int`;
+        const written = `CREATE TYPE pair AS (a int, b text, c bigint); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x', NULL)::pair))`;
+
+        const changes = await across(stored, written);
+
+        expect(columnsChanged(changes)).toEqual([['t', 'fine', ['default']]]);
+      });
+
+      test('tells a row stored before an attribute was dropped the same, its dropped place still holding a value', async () => {
+        // The default keeps the argument it was written with in the place of `zz`, which no longer
+        // exists; the replay never made `zz`
+        const stored = `CREATE TYPE pair AS (zz text, a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW('gone', 1, 'x')::pair));
+          ALTER TYPE pair DROP ATTRIBUTE zz`;
+        const replayed = `${pairType(false)} ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair))`;
+
+        expect(await across(stored, replayed)).toEqual([]);
+        expect(await across(replayed, stored)).toEqual([]);
+      });
+
+      describe('a type that dropped an attribute and gained another', () => {
+        // Production made `pair` with `zz`, stored a row, dropped `zz` and added `c`; the replay
+        // made `pair` with `a`, `b` and `c`, and writes the row it holds
+        const stored = `CREATE TYPE pair AS (zz int, a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(7, 1, 'x')::pair));
+          ALTER TYPE pair DROP ATTRIBUTE zz; ALTER TYPE pair ADD ATTRIBUTE c int`;
+        const replayed = (args: string) => `CREATE TYPE pair AS (a int, b text, c int);
+          ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(${args})::pair))`;
+
+        test('is the same as the row the replay writes', async () => {
+          expect(await across(stored, replayed(`1, 'x', NULL`))).toEqual([]);
+          expect(await across(replayed(`1, 'x', NULL`), stored)).toEqual([]);
+        });
+
+        test('is another row when an argument differs', async () => {
+          const changes = await across(stored, replayed(`1, 'y', NULL`));
+
+          expect(columnsChanged(changes)).toEqual([['t', 'fine', ['default']]]);
+        });
+      });
+
+      // A composite type or a table that never had an attribute, and one that had and lost its
+      // only one, each as the SQL that makes it
+      const withoutAttributes: [string, string, string][] = [
+        [
+          'a type',
+          'CREATE TYPE pair AS ();',
+          'CREATE TYPE pair AS (z1 int); ALTER TYPE pair DROP ATTRIBUTE z1;'
+        ],
+        [
+          'a table',
+          'CREATE TABLE pair ();',
+          'CREATE TABLE pair (z1 int); ALTER TABLE pair DROP COLUMN z1;'
+        ]
+      ];
+
+      test.each(withoutAttributes)(
+        'tells a row of %s with no attributes the same whether it ever had one',
+        async (_what, never, lost) => {
+          const made = (composite: string) => `${composite} ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW()::pair))`;
+
+          expect(await across(made(never), made(lost))).toEqual([]);
+          expect(await across(made(lost), made(never))).toEqual([]);
+        }
+      );
+    });
   },
   { versions: 'every' }
 );

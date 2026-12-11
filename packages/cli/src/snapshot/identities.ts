@@ -154,7 +154,9 @@ function recordingKeys(
     }
   };
 
-  // 2. The four keys: each records, and answers with nothing
+  // 2. The five keys: four record what they are asked and answer with nothing, and the fifth, a
+  // row's arguments, keeps every place without recording, as the row's type is the id field of its
+  // node, which the `id` key records
   const nothing: KeyResult = { normalized: null };
   return {
     id: (catalog, oid) => {
@@ -174,7 +176,8 @@ function recordingKeys(
     fieldNumber: (compositeType) => {
       record('type', compositeType);
       return nothing;
-    }
+    },
+    rowArguments: () => ({ all: true })
   };
 }
 

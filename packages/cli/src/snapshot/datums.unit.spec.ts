@@ -825,7 +825,8 @@ describe('a constant in a tree', () => {
       id: (catalog, oid) => ({ normalized: `${catalog}:${oid}` }),
       column: (attnum) => ({ normalized: attnum }),
       datum: (part) => decodeDatum(part, datumSourceOf('little')),
-      fieldNumber: (type, number) => ({ normalized: [type, number] })
+      fieldNumber: (type, number) => ({ normalized: [type, number] }),
+      rowArguments: () => ({ all: true })
     });
   }
 

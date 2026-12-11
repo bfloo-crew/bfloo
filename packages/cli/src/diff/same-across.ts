@@ -1,10 +1,18 @@
 // The one rule that tells whether two stored expressions mean the same in two databases: each tree
 // walked with its own database's names for every id, column, constant and attribute number it
-// holds, then the two compared as plain values (as of 2026-12-10)
+// holds, and its own type's live attributes for the places of a row's arguments, then the two
+// compared as plain values (as of 2026-12-10)
 
 import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import { normalizeTree, sameNormalized } from '../lib/node-tree/normalize.ts';
-import type { Catalog, KeyResult, Normalized, NormalizeKeys } from '../lib/node-tree/types.ts';
+import type {
+  Catalog,
+  KeyResult,
+  Normalized,
+  NormalizeKeys,
+  RowArgumentsResult
+} from '../lib/node-tree/types.ts';
+import { ANONYMOUS_RECORD_TYPE } from '../snapshot/constants.ts';
 import { decodeDatum } from '../snapshot/datums.ts';
 import { sourceOf } from '../snapshot/identities.ts';
 import { byBytes } from '../snapshot/order.ts';
@@ -186,6 +194,41 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
   return { normalized: attribute.name };
 }
 
+// The places of a row's `count` arguments that mean something across two databases. A typed row
+// holds an argument for each attribute of its type as the database stores it, the place of a
+// dropped attribute too, and the two databases need not have dropped the same attributes:
+// production may have dropped one that the replay never made. So only the places of live
+// attributes are kept, and `live` gives the type of each live attribute, for the walk to fill the
+// places a row stored before an attribute was added lacks. The anonymous `record` names no
+// attributes: every argument stays. A type with no attributes read, or with fewer than the row holds
+// arguments, is a problem, never a silent cut
+function rowArgumentsAcross(snapshot: Snapshot, type: number, count: number): RowArgumentsResult {
+  // 1. The anonymous record keeps every argument
+  if (type === ANONYMOUS_RECORD_TYPE) {
+    return { all: true };
+  }
+
+  // 2. The type's attributes, dropped ones included, in the order the row's places follow: a
+  // type the snapshot has no facts for, or one that is no composite, has none to read
+  const attributes = snapshot.identities.types.get(type)?.attributes;
+  if (attributes === undefined || attributes === null) {
+    return { problem: `the type (id ${type}) has no attributes to name` };
+  }
+
+  // 3. A row cannot hold more arguments than its type has places, the dropped ones counted
+  if (count > attributes.length) {
+    return {
+      problem: `the type (id ${type}) has ${attributes.length} attributes, and the row holds ${count} arguments`
+    };
+  }
+
+  // 4. A place stays where its attribute is live, and each live attribute gives its type
+  return {
+    keep: attributes.slice(0, count).map((attribute) => !attribute.dropped),
+    live: attributes.filter((attribute) => !attribute.dropped).map((attribute) => attribute.type)
+  };
+}
+
 /**
  * Whether two lists of ids name the same objects in two databases (as of 2026-12-10): each id by
  * its identity in its own snapshot (`identityAcross`), the two lists compared in order. Lists of
@@ -347,14 +390,16 @@ export function sameColumnNamesAcross(
 }
 
 // What a walk of the table's trees in this snapshot asks the snapshot: each id its identity, each
-// column its name, each constant its value with the ids in it named, each attribute its name
+// column its name, each constant its value with the ids in it named, each attribute its name, and
+// each row which of its places are live attributes
 function keysOf({ snapshot, table }: AcrossTable): NormalizeKeys {
   const source = sourceOf(snapshot.byteOrder, snapshot.identities);
   return {
     id: (catalog: Catalog, oid) => identityAcross(snapshot, catalog, oid),
     column: (attnum) => columnAcross(table, attnum),
     datum: (datum) => decodeDatum(datum, source),
-    fieldNumber: (type, number) => attributeAcross(snapshot, type, number)
+    fieldNumber: (type, number) => attributeAcross(snapshot, type, number),
+    rowArguments: (type, count) => rowArgumentsAcross(snapshot, type, count)
   };
 }
 

@@ -337,6 +337,12 @@ describe('buildIdentities', () => {
       ]);
     });
 
+    test('keeps an empty list of attributes for a composite type that has none', () => {
+      const empty = typeRow(9101, 'empty', { type_kind: 'c', type_attributes: [] });
+
+      expect(buildIdentities([empty], emptyIdSets()).types.get(9101)?.attributes).toEqual([]);
+    });
+
     test('keeps the base type of a domain, the subtype of a range and the range of a multirange', () => {
       const rows = [
         typeRow(1, 'positive', { type_kind: 'd', type_base: 23 }),

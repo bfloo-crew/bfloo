@@ -7,7 +7,15 @@ import { MAX_TREE_DEPTH } from './constants.ts';
 import { nodeFieldsOf } from './fields.ts';
 import { normalizeTree, sameNormalized } from './normalize.ts';
 import { parseNodeTree } from './parse.ts';
-import type { Catalog, DatumPart, KeyResult, NodeFields, NormalizeKeys } from './types.ts';
+import type {
+  Catalog,
+  DatumPart,
+  KeyResult,
+  NodeFields,
+  NodeSpec,
+  NormalizeKeys,
+  RowArgumentsResult
+} from './types.ts';
 
 // PostgreSQL 16's table, which most of the texts below are written for. It is there
 // (`fields.unit.spec.ts` holds it), asserted once here so no test needs a fallback
@@ -19,6 +27,24 @@ const FIELDS_16: NodeFields = (() => {
   return table;
 })();
 
+// PostgreSQL 16's node of a row, asserted like the table it comes from
+const ROW_NODE: NodeSpec = (() => {
+  const spec = FIELDS_16.get('ROWEXPR');
+  if (spec === undefined) {
+    throw new Error('PostgreSQL 16 has no node ROWEXPR');
+  }
+  return spec;
+})();
+
+// The table of PostgreSQL 16 whose row names its type in `row_format`, not in `row_typeid`
+const ROW_TYPE_IN_FORMAT: NodeFields = new Map(FIELDS_16).set('ROWEXPR', {
+  ...ROW_NODE,
+  resultType: 'row_format'
+});
+
+// The table of PostgreSQL 16 whose row names no field for its type
+const ROW_TYPE_UNNAMED: NodeFields = new Map(FIELDS_16).set('ROWEXPR', { fields: ROW_NODE.fields });
+
 // A variable of the first column, as PostgreSQL 16 writes it
 const VAR =
   '{VAR :varno 1 :varattno 3 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) ' +
@@ -29,7 +55,16 @@ const CONST =
   '{CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ' +
   ':constisnull false :location -1 :constvalue 4 [ 1 0 0 0 0 0 0 0 ]}';
 
-// Keys that name each thing by its catalog or kind and its number, and record what they are asked
+// A NULL constant of type integer, as PostgreSQL 16 writes the placeholder of a dropped attribute
+const NULL_CONST =
+  '{CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ' +
+  ':constisnull true :location -1 :constvalue <>}';
+
+// What the key of a row's arguments answers where every one is kept as written
+const KEEP_ALL: RowArgumentsResult = { all: true };
+
+// Keys that name each thing by its catalog or kind and its number, and record what they are asked;
+// a row keeps every argument
 function recordingKeys() {
   return {
     id: mock((catalog: Catalog, oid: number): KeyResult => ({ normalized: `${catalog}:${oid}` })),
@@ -37,8 +72,46 @@ function recordingKeys() {
     datum: mock((part: DatumPart): KeyResult => ({ normalized: `datum:${part.type}` })),
     fieldNumber: mock((type: number, number: number): KeyResult => ({
       normalized: `field:${type}.${number}`
-    }))
+    })),
+    rowArguments: mock((_type: number, _count: number): RowArgumentsResult => KEEP_ALL)
   };
+}
+
+// Keys that answer the arguments of a row as given, and record what they are asked
+function rowKeys(answer: RowArgumentsResult) {
+  return {
+    ...recordingKeys(),
+    rowArguments: mock((_type: number, _count: number): RowArgumentsResult => answer)
+  };
+}
+
+// A typed row of the type 16388 holding the given arguments, as PostgreSQL 16 writes it
+function row(args: readonly string[], colnames = '<>'): string {
+  return (
+    `{ROWEXPR :args ${args.length === 0 ? '<>' : `(${args.join(' ')})`} :row_typeid 16388 ` +
+    `:row_format 1 :colnames ${colnames} :location -1}`
+  );
+}
+
+// What `recordingKeys` makes of a constant of the given type, as one argument of a row
+function normalizedConstant(type: number, isNull: boolean) {
+  return {
+    tag: 'CONST',
+    fields: {
+      consttype: `type:${type}`,
+      consttypmod: '-1',
+      constcollid: 'collation:0',
+      constlen: '4',
+      constvalue: `datum:${type}`,
+      constisnull: String(isNull),
+      constbyval: 'true'
+    }
+  };
+}
+
+// What a walk answers for a row whose fields include these, whatever its other fields are
+function rowWith(fields: Record<string, unknown>) {
+  return { normalized: expect.objectContaining({ fields: expect.objectContaining(fields) }) };
 }
 
 // Reads a text and walks it with a table and keys: the walk's answer, or the reader's problem
@@ -290,6 +363,238 @@ describe('normalizeTree', () => {
       walk(text, keys);
 
       expect(keys.fieldNumber.mock.calls).toEqual([[16400, 1]]);
+    });
+  });
+
+  describe('the arguments of a row', () => {
+    // The same constant of the type 25, which `recordingKeys` tells from the integer by its type
+    const TEXT_CONST = CONST.replace(':consttype 23', ':consttype 25');
+
+    // A call written as a cast (the format 2) of the result type given over the arguments given,
+    // as PostgreSQL 16 stores a length coercion
+    const cast = (format: number, resultType: number, args: readonly string[]) =>
+      `{FUNCEXPR :funcid 669 :funcresulttype ${resultType} :funcretset false :funcvariadic false ` +
+      `:funcformat ${format} :funccollid 0 :inputcollid 0 :args (${args.join(' ')}) :location -1}`;
+
+    // A domain's checks over an argument, whose result is the type 16390
+    const checked = (input: string) =>
+      `{COERCETODOMAIN :arg ${input} :resulttype 16390 :resulttypmod -1 :resultcollid 0 ` +
+      ':coercionformat 2 :location -1}';
+
+    // Whether the walks of two rows gave one value
+    const alike = (one: ReturnType<typeof walk>, other: ReturnType<typeof walk>) =>
+      'normalized' in one &&
+      'normalized' in other &&
+      sameNormalized(one.normalized, other.normalized);
+
+    test('asks which places to keep with the row’s type and its number of arguments', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 25] });
+
+      walk(row([CONST, TEXT_CONST], '("a" "b")'), keys);
+
+      expect(keys.rowArguments.mock.calls).toEqual([[16388, 2]]);
+    });
+
+    test('reads the row’s type from the field its table names', () => {
+      const keys = rowKeys(KEEP_ALL);
+
+      walk(row([CONST]), keys, ROW_TYPE_IN_FORMAT);
+
+      expect(keys.rowArguments.mock.calls).toEqual([[1, 1]]);
+    });
+
+    test('refuses a row whose table names no field for its type', () => {
+      expect(walk(row([CONST]), recordingKeys(), ROW_TYPE_UNNAMED)).toEqual({
+        problem: "the field 'args' of the node 'ROWEXPR' holds no type of its result"
+      });
+    });
+
+    test('leaves out the place of a dropped attribute without walking it', () => {
+      const keys = rowKeys({ keep: [false, true, true], live: [23, 25] });
+
+      const result = walk(row(['{AGGREF :aggfnoid 1}', CONST, TEXT_CONST]), keys);
+
+      expect(result).toEqual(
+        rowWith({ args: [normalizedConstant(23, false), normalizedConstant(25, false)] })
+      );
+    });
+
+    test('fills each live place the row lacks with a NULL of the attribute’s type', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 25, 23, 25] });
+
+      const result = walk(row([CONST, TEXT_CONST]), keys);
+
+      expect(result).toEqual(
+        rowWith({
+          args: [
+            normalizedConstant(23, false),
+            normalizedConstant(25, false),
+            { nullOf: 'type:23' },
+            { nullOf: 'type:25' }
+          ]
+        })
+      );
+    });
+
+    test('takes a NULL constant at a kept place for the same record, of its own type', () => {
+      const keys = rowKeys({ keep: [true, true, true], live: [23, 25, 23] });
+
+      const written = walk(row([CONST, TEXT_CONST, NULL_CONST]), keys);
+      const filled = walk(
+        row([CONST, TEXT_CONST]),
+        rowKeys({ keep: [true, true], live: [23, 25, 23] })
+      );
+
+      expect(written).toEqual(
+        rowWith({
+          args: [
+            normalizedConstant(23, false),
+            normalizedConstant(25, false),
+            { nullOf: 'type:23' }
+          ]
+        })
+      );
+      expect(alike(written, filled)).toBe(true);
+    });
+
+    test('takes a NULL of another type for another record', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 25] });
+
+      const integer = walk(row([CONST, NULL_CONST]), keys);
+      const text = walk(row([CONST, NULL_CONST.replace(':consttype 23', ':consttype 25')]), keys);
+
+      expect(alike(integer, text)).toBe(false);
+    });
+
+    test('takes a NULL inside casts for the record of the outermost type', () => {
+      const chain = checked(cast(2, 25, [NULL_CONST]));
+      const written = walk(row([CONST, chain]), rowKeys({ keep: [true, true], live: [23, 16390] }));
+      const filled = walk(row([CONST]), rowKeys({ keep: [true], live: [23, 16390] }));
+
+      expect(written).toEqual(
+        rowWith({ args: [normalizedConstant(23, false), { nullOf: 'type:16390' }] })
+      );
+      expect(alike(written, filled)).toBe(true);
+    });
+
+    test('takes a NULL inside a relabel and a conversion through the text form as one', () => {
+      const relabel = `{RELABELTYPE :arg ${NULL_CONST} :resulttype 25 :resulttypmod -1 :resultcollid 0 :relabelformat 2 :location -1}`;
+      const conversion = `{COERCEVIAIO :arg ${NULL_CONST} :resulttype 20 :resultcollid 0 :coerceformat 2 :location -1}`;
+
+      const written = walk(
+        row([CONST, relabel, conversion]),
+        rowKeys({ keep: [true, true, true], live: [23, 25, 20] })
+      );
+      const filled = walk(row([CONST]), rowKeys({ keep: [true], live: [23, 25, 20] }));
+
+      expect(alike(written, filled)).toBe(true);
+    });
+
+    test('keeps a coercion of a value as the value, never as a NULL', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 25] });
+
+      const result = walk(row([CONST, cast(2, 25, [CONST, CONST])]), keys);
+
+      expect(result).toEqual(
+        rowWith({
+          args: [normalizedConstant(23, false), expect.objectContaining({ tag: 'FUNCEXPR' })]
+        })
+      );
+    });
+
+    test('keeps a call that is no cast of a NULL as a call, as it may give a value', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 25] });
+
+      const result = walk(row([CONST, cast(0, 25, [NULL_CONST])]), keys);
+
+      expect(result).toEqual(
+        rowWith({
+          args: [normalizedConstant(23, false), expect.objectContaining({ tag: 'FUNCEXPR' })]
+        })
+      );
+    });
+
+    test('keeps a cast that holds more than constants beside its input as a call', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 25] });
+
+      const result = walk(row([CONST, cast(2, 25, [NULL_CONST, VAR])]), keys);
+
+      expect(result).toEqual(
+        rowWith({
+          args: [normalizedConstant(23, false), expect.objectContaining({ tag: 'FUNCEXPR' })]
+        })
+      );
+    });
+
+    test('tells a NULL at one place from a value at the same place', () => {
+      const keys = rowKeys({ keep: [true, true], live: [23, 23] });
+
+      const withNull = walk(row([CONST, NULL_CONST]), keys);
+      const withValue = walk(row([CONST, CONST]), keys);
+
+      expect(alike(withNull, withValue)).toBe(false);
+    });
+
+    test('fills a row that holds no argument at all, which the type makes of live places', () => {
+      const keys = rowKeys({ keep: [], live: [23, 25] });
+
+      const result = walk(row([]), keys);
+
+      expect(result).toEqual(rowWith({ args: [{ nullOf: 'type:23' }, { nullOf: 'type:25' }] }));
+    });
+
+    test('keeps every argument as written, a NULL constant too, where the key keeps all', () => {
+      const result = walk(row([NULL_CONST, CONST]), rowKeys(KEEP_ALL));
+
+      expect(result).toEqual(
+        rowWith({ args: [normalizedConstant(23, true), normalizedConstant(23, false)] })
+      );
+    });
+
+    test('keeps the column names of a row as written, whatever places are left out', () => {
+      const keys = rowKeys({ keep: [false, true, true], live: [23, 25] });
+
+      const result = walk(row([NULL_CONST, CONST, TEXT_CONST], '("zz" "a" "b")'), keys);
+
+      expect(result).toEqual(
+        rowWith({ colnames: [{ quoted: 'zz' }, { quoted: 'a' }, { quoted: 'b' }] })
+      );
+    });
+
+    test('refuses what the key refuses, naming the field of the row', () => {
+      const keys = rowKeys({ problem: 'the type (id 16388) has 2 attributes, and the row 3' });
+
+      expect(walk(row([CONST, CONST, CONST]), keys)).toEqual({
+        problem:
+          "the field 'args' of the node 'ROWEXPR' cannot be read: the type (id 16388) has 2 attributes, and the row 3"
+      });
+    });
+
+    test('refuses a key that kept places for another number of arguments', () => {
+      const keys = rowKeys({ keep: [true], live: [23] });
+
+      expect(walk(row([CONST, CONST]), keys)).toEqual({
+        problem:
+          "the field 'args' of the node 'ROWEXPR' cannot be read: the key kept 1 places for 2 arguments"
+      });
+    });
+
+    test('refuses arguments that are no list', () => {
+      const text = `{ROWEXPR :args ${CONST} :row_typeid 16388 :row_format 1 :colnames <> :location -1}`;
+
+      expect(walk(text, recordingKeys())).toEqual({
+        problem:
+          "the field 'args' of the node 'ROWEXPR' holds the node 'CONST' where a list of arguments was expected"
+      });
+    });
+
+    test('refuses a row whose type is no whole number', () => {
+      const text = row([CONST]).replace(':row_typeid 16388', ':row_typeid x');
+
+      expect(walk(text, recordingKeys())).toEqual({
+        problem:
+          "the field 'args' of the node 'ROWEXPR' needs a whole number in its 'row_typeid', and has none"
+      });
     });
   });
 

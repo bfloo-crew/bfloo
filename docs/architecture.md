@@ -902,7 +902,8 @@ this list: a change that adds, moves or removes a file updates it.
   constant is then read under) with `byte-order.unit.spec.ts`,
   `trees.ts` (`readExpression`: a stored expression's text parsed once and walked once with
   `lib/node-tree`, into the tree for a comparison across two databases and the string
-  `bfloo review` compares within one, which keeps every id, attribute number and byte; a text that
+  `bfloo review` compares within one, which keeps every id, attribute number, byte and argument of
+  a row; a text that
   cannot be read is compared as it is with its `:location` fields removed; `partitionTreesOf`)
   with `trees.unit.spec.ts` and `trees.integration.spec.ts` (which pin the form of each kind of
   node by hand), `trees-by-name.ts` (`treesByName`: a table's trees found by the name of the
@@ -917,7 +918,8 @@ this list: a change that adds, moves or removes a file updates it.
   and name, with its argument types for a function and an operator, an array by its element and a multirange by its range, and a type by its kind (base,
   enum, composite, range, domain) and, for a domain, the base type and modifier it is made over
   (`type_base_modifier` in `IDENTITIES`'s first statement), so a domain over `integer` is not one
-  over `bigint`, nor an enum of the name; `buildIdentities`, the pure
+  over `bigint`, nor an enum of the name, and a composite's attributes as an empty list when it
+  has none; `buildIdentities`, the pure
   half; `IdentityClient`, the one method of a connection it needs) with
   `identities.unit.spec.ts`,
   `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
@@ -1057,9 +1059,12 @@ this list: a change that adds, moves or removes a file updates it.
   `after` (the target) in words, `Said` being an item not yet placed in a part),
   `same-across.ts` (as of 2026-12-11, the one rule that tells two stored trees the same in two
   databases: `sameAcross` walks each with its own snapshot's names, `identityAcross` for an id,
-  a column's name for an attribute number, a decoded constant, and compares the two plain values;
-  a tree that cannot be read, an id no name was read for, a number of a dropped column or a
-  constant `decodeDatum` refuses is a problem, never a guess; `sameStoredAcross` is the one place
+  a column's name for an attribute number, a decoded constant, and for the arguments of a typed
+  row the places of the type's live attributes (the place of a dropped attribute is left out,
+  whatever it holds, and a live place the row lacks is a NULL of the attribute's type), and
+  compares the two plain values; a tree that cannot be read, an id no name was read for, a number
+  of a dropped column, a row with more arguments than its type has attributes, a row of a type
+  with no attributes read (not one with none) or a constant `decodeDatum` refuses is a problem, never a guess; `sameStoredAcross` is the one place
   that compares the stored tree of a part on both sides, treating a part one side lacks as
   different without reading the other, and makes the problem of the side that cannot be read into
   the `Unreadable` a comparison ends with, naming the part, the column or none, the table and the
@@ -1077,18 +1082,21 @@ this list: a change that adds, moves or removes a file updates it.
   of a partition key whose strategy or columns differ, the bounds of the partitions of a table
   whose key differs), and two servers of two byte orders, one unknown, or two majors),
   `hand-snapshots.fixtures.ts` (test only: the one-table snapshots those specs build, with the
-  parent of a partition and the key of a partitioned table when a spec asks) and
+  parent of a partition and the key of a partitioned table when a spec asks, the facts of a
+  composite type with a dropped attribute (`compositeFacts`) and a typed row (`rowOf`)) and
   `same-across.docker.spec.ts`
   (two fresh clusters of one major, whose first objects have one oid in both, which the spec
   holds equal first: a default, a check, a foreign key, an index or a partition key that refers
   to another object is drift; and whose oids it holds apart: a serial column, an enum default and
-  a check, a foreign key, an index or a partition key that refers to one object are none),
+  a check, a foreign key, an index or a partition key that refers to one object are none; and a
+  typed row of a type one cluster dropped an attribute of, which is none),
   `across.fixtures.ts` (test only: `changesAcross`, the changes across two databases for a spec
   that expects the comparison to be made, and `withoutDifferences`, which leaves each change's
   `differences` out for the specs that hold what a stack's migrations change, not how it is told),
   `differences-of.ts` (as of 2026-12-11, `differencesOf`: two stored trees that `sameAcross` told
   different, walked again by the table of nodes (`nodeFieldsOf`) to the leaves that differ, one
-  `Said` for each (`distinct` drops a repeat), and each position of an id list that differs; a
+  `Said` for each (`distinct` drops a repeat), each position of an id list that differs and each
+  argument of a row that differs, as the places a row keeps line up; a
   tree with another tag, or a part it cannot place, gives none, and the part is one `shape` item
   whose sides are the display print) with `differences-of.unit.spec.ts` (hand-built trees),
   `difference-words.ts` (`sideWords`, `columnSides`: how an object is said in a difference: a
@@ -1431,16 +1439,21 @@ this list: a change that adds, moves or removes a file updates it.
   `indpred`, `pg_class.relpartbound`, `pg_partitioned_table.partexprs`), and knows nothing of
   bfloo; the snapshot reads each stored expression with it (`snapshot/trees.ts`). In the order the work flows: `constants.ts` (the depths it reads),
   `types.ts` (a parsed tree, the kind of each field, the table, what a normalized tree is made
-  of, and the keys a caller gives), `parse.ts` (`parseNodeTree`: the text read as `outfuncs.c`
+  of, the keys a caller gives, and what the key of a row's arguments answers: every place, or the
+  live ones with the type of each live attribute), `parse.ts` (`parseNodeTree`: the text read as `outfuncs.c`
   writes it and `pg_strtok` cuts it, bytes taken modulo 256 so an x86 server's `-1` and an ARM
   server's `255` read alike, a problem and never a throw for a text that is no tree),
   `fields.ts` (`nodeFieldsOf`: for each of PostgreSQL 15, 16, 17 and 18 every node a stored
   expression can hold, each field with its kind: a plain value, ignored, a child, a column, a
-  constant's bytes, a field number, an id of a catalog or a list of ids; written from that major's
+  constant's bytes, a field number, the arguments of a typed row (read with the row's type), an id
+  of a catalog or a list of ids; written from that major's
   `primnodes.h` and `parsenodes.h`, with `leftOutOf` listing the nodes of those headers it leaves
   out and why, and `NODE_TREE_MAJORS`, the one list of the majors), `normalize.ts`
-  (`normalizeTree`: the walk, which asks the caller's keys what an id, a column, a constant and a
-  field number mean, drops what is ignored and refuses a node or field the table lacks;
+  (`normalizeTree`: the walk, which asks the caller's keys what an id, a column, a constant, a
+  field number and the places of a row's arguments mean, drops what is ignored, leaves out the
+  places of a row the key says are dropped attributes, fills the live places a row lacks and
+  reads a NULL written for a live place (a NULL constant, or one inside casts) as the same record,
+  `{ nullOf }` the attribute's type, and refuses a node or field the table lacks;
   `sameNormalized`), `guards.ts` (`isList` and `isRecord`: what a normalized value is, told at run
   time, as of 2026-12-11, for the walk and for the comparison across two databases that reads
   what it made). Test only: `header-fields.fixtures.ts` (the fields and C types of every

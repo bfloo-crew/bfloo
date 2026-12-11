@@ -162,7 +162,8 @@ function metIn(stored: StoredTree | null, major: PostgresMajor): Met {
       met.constants.push(part);
       return nothing;
     },
-    fieldNumber: () => nothing
+    fieldNumber: () => nothing,
+    rowArguments: () => ({ all: true })
   });
   if ('problem' in walked) {
     throw new Error(walked.problem);

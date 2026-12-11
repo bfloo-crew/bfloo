@@ -2208,6 +2208,48 @@ describePostgres(
         ]);
       });
     });
+
+    // Production once dropped an attribute of a composite type that the migrations never made
+    // (as of 2026-12-11): a typed `ROW(…)` in its column default holds a place for it
+    describe('bfloo gate, a row of a type that production dropped an attribute of', () => {
+      // The base's first migration: the type `pair`, whole, and a table whose column defaults to a
+      // row of it
+      const PAIR_MIGRATION = `CREATE TYPE pair AS (a int, b text);
+        CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair);`;
+
+      // A deploy whose target made `pair` with the attribute `zz` and dropped it, and whose table
+      // defaults to the row given, as production's history made them
+      async function deployToADroppedAttribute(row: string) {
+        const deployed = await deploy(
+          { 'migrations/001.sql': PAIR_MIGRATION },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        await deployed.target.sql.query(`DROP TABLE t; DROP TYPE pair;
+          CREATE TYPE pair AS (zz int, a int, b text); ALTER TYPE pair DROP ATTRIBUTE zz;
+          CREATE TABLE t (id int, p pair DEFAULT ${row})`);
+        return deployed;
+      }
+
+      test('passes a target whose row holds a place for the dropped attribute', async () => {
+        const { repo, shell } = await deployToADroppedAttribute(`ROW(1, 'x')::pair`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+        expect(outcome.stdout).toContain('✓ no drift');
+      });
+
+      test('blocks the same target when its row holds another argument', async () => {
+        const { repo, shell } = await deployToADroppedAttribute(`ROW(2, 'x')::pair`);
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          { type: 'column-changed', table: { name: 't' }, column: { name: 'p' } }
+        ]);
+      });
+    });
   },
   { versions: 'every' }
 );
