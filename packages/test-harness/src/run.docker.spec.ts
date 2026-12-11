@@ -500,7 +500,9 @@ const serverlessSpec =
   '});\n';
 
 // What ran.log of a nested run says ran, as `<kind> <major>`, in order, and the ports of the
-// servers it ran against; nothing ran when the run wrote no ran.log
+// servers it ran against; nothing ran when the run wrote no ran.log. A suite that ran against no
+// server writes the port 0, which is left out: Docker's `publish=0` filter matches containers
+// that publish other ports, such as another project's
 function ranIn(folder: string): { ran: string[]; ports: string[] } {
   if (!existsSync(join(folder, 'ran.log'))) {
     return { ran: [], ports: [] };
@@ -508,7 +510,7 @@ function ranIn(folder: string): { ran: string[]; ports: string[] } {
   const lines = readFileSync(join(folder, 'ran.log'), 'utf8').split('\n').filter(Boolean);
   return {
     ran: lines.map((line) => line.split(' ').slice(0, 2).join(' ')),
-    ports: lines.map((line) => line.split(' ')[2] ?? '')
+    ports: lines.map((line) => line.split(' ')[2] ?? '').filter((port) => port !== '0')
   };
 }
 
