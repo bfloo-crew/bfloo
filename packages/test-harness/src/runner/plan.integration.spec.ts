@@ -1,4 +1,4 @@
-// What the test script's plan finds on disk: the spec files, the binary specs and the PostgreSQL
+// What the test script's plan finds on disk: the spec files and the PostgreSQL
 // specs of a project, and the PostgreSQL images its Dockerfile pins
 
 import { describe, expect, test } from 'bun:test';
@@ -6,29 +6,7 @@ import { readFileSync } from 'node:fs';
 
 import { imagesFrom } from '../harness-env.ts';
 import { project } from '../test/project.fixtures.ts';
-import {
-  findBinarySpecs,
-  findPostgresSpecs,
-  findSpecFiles,
-  FLAGS_WITH_VALUE,
-  POSTGRES_DOCKERFILE
-} from './plan.ts';
-
-describe('findBinarySpecs', () => {
-  test('lists the binary specs under src/, in order, and nothing else', () => {
-    const folder = project({
-      'src/z.binary.spec.ts': '',
-      'src/commands/a.binary.spec.ts': '',
-      'src/a.unit.spec.ts': '',
-      'scripts/b.binary.spec.ts': ''
-    });
-
-    expect(findBinarySpecs(folder)).toEqual([
-      'src/commands/a.binary.spec.ts',
-      'src/z.binary.spec.ts'
-    ]);
-  });
-});
+import { findPostgresSpecs, findSpecFiles, FLAGS_WITH_VALUE, POSTGRES_DOCKERFILE } from './plan.ts';
 
 // A drift check: a Dependabot update, or a hand, could leave the tag alone and the digest out, or
 // put a digest under another version's stage

@@ -1,12 +1,14 @@
-// Test only: which PostgreSQL majors a run of the test script (run.ts) takes, and what each pass
-// over a major runs: the primary major's pass takes every selected spec file, every other major's
-// takes only the files that hold a suite declared `versions: 'every'` and, in them, only the tests
-// of its version, all worked out before the script builds or starts anything
+// Test only: which PostgreSQL majors and which lane a run of the test script (run.ts) takes, and
+// what each pass over a major runs: the primary major's pass takes every selected spec file of the
+// lane, every other major's takes only the files that hold a suite declared `versions: 'every'`
+// and, in them, only the tests of its version, all worked out before the script builds or starts
+// anything
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  LANE_VARIABLE,
   POSTGRES_MAJORS,
   type PostgresMajor,
   postgresMajorOf,
@@ -81,6 +83,59 @@ export function versionsOf(
         problem: `${VERSIONS_VARIABLE} must be ${[ALL, ...POSTGRES_MAJORS].join(', ')}: it holds ${JSON.stringify(value)}.`
       }
     : { majors: [major], defaulted: false };
+}
+
+/** The lanes a run takes: one of the two, or `both`, as a run with no say of its own does. */
+export type LaneChoice = 'quick' | 'container' | 'both';
+
+// The values the variable takes, besides leaving it out
+const LANE_VALUES = ['quick', 'container'] as const;
+
+/**
+ * Chooses the lane a run takes, from {@link LANE_VARIABLE}. An empty value is read as unset, as a
+ * shell user who writes `VAR=` means it; the values are read as written (`Quick` is refused).
+ *
+ * @param value - What {@link LANE_VARIABLE} holds, or `undefined` when it is unset (an empty text
+ * counts as unset).
+ * @returns The `lane`, `both` when the variable is unset or empty, or the `problem` in words when
+ * it holds anything but `quick` or `container`, which refuses the run before anything starts.
+ */
+export function laneOf(value: string | undefined): { lane: LaneChoice } | { problem: string } {
+  // 1. Unset, or empty: both lanes
+  if (value === undefined || value === '') {
+    return { lane: 'both' };
+  }
+
+  // 2. Set: one lane's name, or a refusal that quotes what was found
+  const lane = LANE_VALUES.find((name) => name === value);
+  return lane === undefined
+    ? {
+        problem: `${LANE_VARIABLE} must be ${LANE_VALUES.join(' or ')}: it holds ${JSON.stringify(value)}.`
+      }
+    : { lane };
+}
+
+/**
+ * Words why a run has no pass, which the script says before it ends with exit code 0: a part of
+ * the run that has nothing to run is no failure.
+ *
+ * @param majors - The majors the run takes, as {@link versionsOf} gives them.
+ * @param lane - The lane the run takes, as {@link laneOf} gives it.
+ * @returns One line, which names the variables that made the part empty.
+ */
+export function nothingToRunNote(majors: readonly PostgresMajor[], lane: LaneChoice): string {
+  // 1. The primary major's pass takes every file of the lane, so a lane with no file is why
+  if (lane !== 'both' && majors.includes(PRIMARY_MAJOR)) {
+    return `Nothing to run here: no spec file runs in the ${lane} lane (${LANE_VARIABLE}=${lane}).`;
+  }
+
+  // 2. Another major runs no container lane file
+  if (lane === 'container') {
+    return `Nothing to run here: only PostgreSQL ${PRIMARY_MAJOR} runs the container lane, and the run takes PostgreSQL ${majors.join(', ')} (${LANE_VARIABLE}=container, ${VERSIONS_VARIABLE}).`;
+  }
+
+  // 3. Another major runs the files that hold a suite for every major, and there are none
+  return `No spec file holds a suite for every PostgreSQL major, so PostgreSQL ${majors.join(', ')} has nothing to run here.`;
 }
 
 /**
@@ -210,33 +265,44 @@ export function waitingReport(lines: readonly string[]): string {
  * Works out the passes of a run: for each major, the spec files it runs. The primary major's pass
  * takes every selected file, in both lanes, as a run on one server always did. Every other
  * major's takes only the quick-lane files that hold a suite for every major (and, there, only the
- * tests of its version: {@link flagsOfPass}). A pass with no file is left out, so the script
- * starts nothing for it.
+ * tests of its version: {@link flagsOfPass}). A run that takes one lane ({@link laneOf}) has the
+ * other's files left out of every pass. A pass with no file is left out, so the script starts
+ * nothing for it.
  *
  * @param majors - The majors the run takes, as {@link versionsOf} gives them.
  * @param selected - The spec files the person's filters select, by lane.
  * @param every - The spec files that hold a suite for every major, as {@link findEverySpecs} gives
  * them.
+ * @param lane - The lane the run takes, as {@link laneOf} gives it.
  * @returns The passes: the primary major's first, when the run takes it, then the others in the
  * order of `majors`.
  */
 export function planPasses(
   majors: readonly PostgresMajor[],
   selected: Lanes,
-  every: readonly string[]
+  every: readonly string[],
+  lane: LaneChoice
 ): Pass[] {
-  // The primary major first, as its pass is the one that runs everything, then the rest in order
+  // 1. The files of the lane the run takes
+  const taken: Lanes = {
+    quick: lane === 'container' ? [] : selected.quick,
+    container: lane === 'quick' ? [] : selected.container
+  };
+
+  // 2. The primary major first, as its pass is the one that runs everything, then the rest in order
   const ordered = [
     ...majors.filter((major) => major === PRIMARY_MAJOR),
     ...majors.filter((major) => major !== PRIMARY_MAJOR)
   ];
+
+  // 3. Each pass's files, and the passes with none left out
   return ordered
     .map((major) => ({
       major,
       files:
         major === PRIMARY_MAJOR
-          ? { quick: selected.quick, container: selected.container }
-          : { quick: selected.quick.filter((file) => every.includes(file)), container: [] }
+          ? taken
+          : { quick: taken.quick.filter((file) => every.includes(file)), container: [] }
     }))
     .filter(({ files }) => files.quick.length + files.container.length > 0);
 }

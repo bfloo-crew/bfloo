@@ -101,6 +101,13 @@ export const OPT_IN_LOG_VARIABLE = 'BFLOO_TEST_OPT_IN_LOG';
 export const VERSIONS_VARIABLE = 'BFLOO_TEST_POSTGRES_VERSIONS';
 
 /**
+ * The variable that sets which lane the run takes: `quick` or `container`. Left out or empty, the
+ * run takes both lanes. Any other value ends the run with exit code 1. CI sets it to run the lanes
+ * as parts of one test script, each in a job of its own (as of 2026-12-11).
+ */
+export const LANE_VARIABLE = 'BFLOO_TEST_LANE';
+
+/**
  * The variable holding the file where the test script adds a line about the run that `verify`
  * shows on its Tests line, such as the PostgreSQL suites it skipped. `verify` sets it.
  */

@@ -317,13 +317,20 @@ export function workerCount(
 }
 
 /**
- * Lists a package's binary specs, which need the compiled binary.
- *
- * @param folder - The package's folder.
- * @returns Their paths under `src/`, relative to the folder, in order.
+ * What ends the name of a spec file that runs the compiled binary: `x.binary.spec.ts`. It runs in
+ * the quick lane.
  */
-export function findBinarySpecs(folder: string): string[] {
-  return [...new Glob('src/**/*.binary.spec.ts').scanSync({ cwd: folder })].sort();
+export const BINARY_SPEC_SUFFIX = '.binary.spec.ts';
+
+/**
+ * Says whether any of a run's planned spec files is a binary spec, which needs the compiled
+ * binary: the script builds the binary only for a run that will run one.
+ *
+ * @param files - The spec files the run's passes run, relative to the package's folder.
+ * @returns `true` when one is a binary spec.
+ */
+export function holdsBinarySpec(files: readonly string[]): boolean {
+  return files.some((file) => file.endsWith(BINARY_SPEC_SUFFIX));
 }
 
 // A line that imports `describePostgres`, in one statement or across several lines. The names are

@@ -192,10 +192,13 @@ Two checks must pass before a merge. A maintainer can turn on auto-merge to have
 merged as soon as they do.
 
 - **Checks** (`.github/workflows/ci.yml`) runs on every push once the pull request is out of draft
-  (a draft shows it as skipped): it installs exactly what `bun.lock` says, fails on a known high or
-  critical vulnerability in a dependency or on a package version the pull request adds that is
-  younger than seven days, checks every line the pull request adds for credentials and every
-  commit for a sign-off, and runs `bun run verify`.
+  (a draft shows it as skipped), and passes only when every other job of the workflow did. Those
+  run at the same time, each installing exactly what `bun.lock` says. **Code** fails on a known
+  high or critical vulnerability in a dependency or on a package version the pull request adds
+  that is younger than seven days, checks every line the pull request adds for credentials and
+  every commit for a sign-off, and runs `bun run verify` but its tests. **Tests** runs the tests
+  in five parts, a job each: PostgreSQL 16's quick lane, its container lane, and the suites that
+  run on every major on 15, 17 and 18. A local `bun run verify` runs all of it in one run.
 - **PR policy** (`.github/workflows/pr-policy.yml`) runs on every push and every edit of the title
   or description: the title is a conventional commit of at most 75 characters, a branch in this
   repository is named `<type>/<topic>`, a `hotfix/` branch has a `hotfix(scope): …` title, and the

@@ -2,7 +2,9 @@
 // and for a run that fails with no test's name, never for a passing run, its path the script's last
 // line and in verify's progress file, the whole output of the failed lane in it, the folder pruned,
 // two runs never overwriting each other; a lane a test ended with exit code 0, which fails; and
-// the count only run (BFLOO_TEST_COUNT_ONLY), which announces its files and ends; and the JUnit
+// the count only run (BFLOO_TEST_COUNT_ONLY), which announces its files and ends; one lane alone
+// (BFLOO_TEST_LANE: refused values, its files announced, the binary built only for a binary spec in
+// the lane) and a part with nothing to run, which announces 0 files; and the JUnit
 // report each lane is asked for, its flags refused and its folder removed; and what the log says of
 // each lane's result (runner/lane-result.ts): failed tests, files that failed to load, files with
 // no tests, a lane with no report and one with a refused report; and the JSON of the run's failures
@@ -924,6 +926,159 @@ describe('the test script, only counting its files', () => {
       expect(asked.length).toBeGreaterThan(0);
       expect(asked.every((call) => call.startsWith('info '))).toBe(true);
       expect(announcementsIn(progress)).toEqual(['@bfloo/fixture\tfiles\t2']);
+    },
+    SLOW
+  );
+});
+
+// The package of the parts' specs: a quick spec, a spec of the container lane and a binary spec,
+// none of which starts a container, and a build that records itself and fails
+const PARTS = {
+  'package.json':
+    '{ "name": "fixture", "private": true, "scripts": { "build": "touch built; exit 3" } }\n',
+  'src/a.unit.spec.ts': PASSING_SPEC,
+  'src/b.docker.spec.ts': PASSING_SPEC,
+  'src/c.binary.spec.ts': PASSING_SPEC
+};
+
+describe('the test script, given one lane or one major of a package', () => {
+  test.each([{ value: 'Quick' }, { value: 'both' }, { value: 'quick,container' }])(
+    'refuses the value $value of BFLOO_TEST_LANE before any build, with exit code 1',
+    async ({ value }) => {
+      const folder = project(PARTS);
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], {
+        BFLOO_TEST_LANE: value,
+        BFLOO_TEST_PROGRESS: progress
+      });
+
+      expect({
+        exitCode: run.exitCode,
+        stdout: run.stdout,
+        stderr: run.stderr,
+        built: existsSync(join(folder, 'built')),
+        progress: existsSync(progress)
+      }).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: `BFLOO_TEST_LANE must be quick or container: it holds ${JSON.stringify(value)}.\n`,
+        built: false,
+        progress: false
+      });
+    },
+    SLOW
+  );
+
+  test.each([
+    { lane: 'quick', files: 2 },
+    { lane: 'container', files: 1 },
+    { lane: '', files: 3 }
+  ])(
+    'announces $files files for BFLOO_TEST_LANE=$lane in a count only run',
+    async ({ lane, files }) => {
+      const folder = project(PARTS);
+      const counted = join(tempFolder(), 'counted.txt');
+
+      const count = await testScript(folder, [], {
+        BFLOO_TEST_COUNT_ONLY: '1',
+        BFLOO_TEST_LANE: lane,
+        BFLOO_TEST_PROGRESS: counted
+      });
+
+      expect(count.exitCode).toBe(0);
+      expect(announcementsIn(counted)).toEqual([`fixture\tfiles\t${files}`]);
+    },
+    SLOW
+  );
+
+  test(
+    'builds only when a binary spec is in the lane: the container lane builds nothing, the quick lane does',
+    async () => {
+      const folder = project(PARTS);
+
+      const container = await testScript(folder, [], { BFLOO_TEST_LANE: 'container' });
+      const builtByContainer = existsSync(join(folder, 'built'));
+      const quick = await testScript(folder, [], { BFLOO_TEST_LANE: 'quick' });
+
+      expect({
+        container: container.exitCode,
+        builtByContainer,
+        quick: quick.exitCode,
+        builtByQuick: existsSync(join(folder, 'built'))
+      }).toEqual({ container: 0, builtByContainer: false, quick: 1, builtByQuick: true });
+    },
+    SLOW * 2
+  );
+
+  // The parts with nothing to run: what asks for the part, and the spec files of a package with no
+  // PostgreSQL spec, so no docker call
+  const EMPTY_PARTS: { given: string; env: Record<string, string>; files: string[] }[] = [
+    {
+      given: 'a lane with no file',
+      env: { BFLOO_TEST_LANE: 'container' },
+      files: ['src/a.unit.spec.ts']
+    },
+    {
+      given: 'a major other than the primary and no suite for every major',
+      env: { BFLOO_TEST_POSTGRES_VERSIONS: '17' },
+      files: ['src/a.unit.spec.ts']
+    },
+    {
+      given: 'a lane and a major that has none of it',
+      env: { BFLOO_TEST_LANE: 'container', BFLOO_TEST_POSTGRES_VERSIONS: '15' },
+      files: ['src/a.unit.spec.ts', 'src/b.docker.spec.ts']
+    }
+  ];
+
+  test.each(EMPTY_PARTS)(
+    'says why a part has nothing to run, announces 0 files and exits 0, given $given',
+    async ({ env, files }) => {
+      const folder = project({
+        'package.json': '{ "name": "fixture", "private": true }\n',
+        ...Object.fromEntries(files.map((file) => [file, PASSING_SPEC]))
+      });
+      const counted = join(tempFolder(), 'counted.txt');
+      const real = join(tempFolder(), 'real.txt');
+
+      const count = await testScript(folder, [], {
+        ...env,
+        BFLOO_TEST_COUNT_ONLY: '1',
+        BFLOO_TEST_PROGRESS: counted
+      });
+      const run = await testScript(folder, [], { ...env, BFLOO_TEST_PROGRESS: real });
+
+      expect({
+        count: [count.exitCode, count.stderr],
+        run: [run.exitCode, run.stderr],
+        said:
+          run.stdout.startsWith('Nothing to run here') ||
+          run.stdout.startsWith('No spec file holds'),
+        countedSame: count.stdout === run.stdout,
+        counted: readFileSync(counted, 'utf8'),
+        real: readFileSync(real, 'utf8'),
+        logs: logsOf(folder)
+      }).toEqual({
+        count: [0, ''],
+        run: [0, ''],
+        said: true,
+        countedSame: true,
+        counted: 'fixture\tfiles\t0\n',
+        real: 'fixture\tfiles\t0\n',
+        logs: []
+      });
+    },
+    SLOW * 2
+  );
+
+  test(
+    'ends with no match for a path as before, with exit code 1, whatever the lane',
+    async () => {
+      const folder = project(PARTS);
+
+      const run = await testScript(folder, ['src/nowhere'], { BFLOO_TEST_LANE: 'quick' });
+
+      expect([run.exitCode, run.stderr]).toEqual([1, "No spec file matches 'src/nowhere'.\n"]);
     },
     SLOW
   );

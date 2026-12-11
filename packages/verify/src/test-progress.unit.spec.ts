@@ -83,6 +83,12 @@ describe('announcedByPackage', () => {
     expect(announcedByPackage(`${text}@bfloo/x\tfiles\t9`)).toEqual(counted({ cli: 3 }));
   });
 
+  test('keeps a package that announced 0 files, a part with nothing to run, apart from one that announced nothing', () => {
+    expect(announcedByPackage(`${announced('words', 0)}${announced('cli', 3)}`)).toEqual(
+      counted({ words: 0, cli: 3 })
+    );
+  });
+
   test('says none for an empty file', () => {
     expect(announcedByPackage('')).toEqual(new Map());
   });
