@@ -96,7 +96,7 @@ describe('runBfloo', () => {
 
     await expect(run).rejects.toThrow(
       new Error(
-        'runBfloo() has no binary: the test script builds one only for a package with a *.binary.spec.ts.'
+        'runBfloo() has no binary: the test script builds one only for a run that runs a *.binary.spec.ts.'
       )
     );
   });
@@ -107,7 +107,7 @@ describe('bflooBinary', () => {
   test('fails in a package with no binary specs, saying why', () => {
     expect(() => bflooBinary()).toThrow(
       new Error(
-        'bflooBinary() has no binary: the test script builds one only for a package with a *.binary.spec.ts.'
+        'bflooBinary() has no binary: the test script builds one only for a run that runs a *.binary.spec.ts.'
       )
     );
   });

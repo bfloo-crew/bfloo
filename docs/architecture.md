@@ -214,7 +214,9 @@ its specs read), and the release's page: `release-tag.ts` (what a release tag is
 own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
 and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), with
 `workflow-parts.ts` (the readers of a parsed workflow's jobs and steps they share with
-`tap-workflow.ts`, the safety rules of `.github/workflows/tap.yml`), described below;
+`tap-workflow.ts`, the safety rules of `.github/workflows/tap.yml`, and `ci-workflow.ts`, the
+rules of the pull request's checks, `.github/workflows/ci.yml`, with `ci-workflow.unit.spec.ts`
+and `ci-workflow.integration.spec.ts`), described below;
 the Homebrew formula: `homebrew-formula.ts` (the formula of a release, written from its tag,
 `SHA256SUMS` and `LICENSE`) and `homebrew-formula-write.ts` (the entry the tap workflow runs),
 described below; and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
@@ -235,7 +237,9 @@ commits whose tree a whole run of `verify` passed on this machine
 spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
 Action), the release workflow's own rules (`release-workflow.ts`, below), the tap workflow's
-(`tap-workflow.ts`, below), and
+(`tap-workflow.ts`, below), the rules of the pull request's checks (`ci-workflow.ts`: the required
+job `Checks` needs every other job of `.github/workflows/ci.yml`, runs however they ended and
+passes only when each succeeded, and every job is skipped on a draft), and
 `comment-images.integration.spec.ts` (as of 2026-11-30), which holds the files of `assets/comment/`
 to the CLI's table of the comment's images (`COMMENT_IMAGES` of `report`): every row a file, every
 file a row, each file's size the row's, and each file an image whose title is the row's title and
@@ -2035,7 +2039,7 @@ lanes inside one package's script run one at a time.
 script runs, what its specs share (docs/testing/), and the development scripts that try the CLI by
 hand, the playground and bfloo-dev. Its files, the script's first, in the order the work flows:
 
-- **The script**: `run.ts` (builds the binary where binary specs need it, works out the passes
+- **The script**: `run.ts` (builds the binary where a binary spec will run, works out the passes
   over the PostgreSQL majors, starts the package's PostgreSQL container for each pass in turn, runs
   the spec files in two lanes, removes the container; its overview lists the steps and the exit
   codes), `runner/plan.ts` (what it decides from facts: the spec files
@@ -2043,8 +2047,9 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   commands, the number of workers, the PostgreSQL specs found by their import of
   `describePostgres`, the path of the Dockerfile that pins the images, the skip report, the
   report of the opt-in suites skipped),
-  `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
-  the passes and the files of each, the flags of each pass, the list of waiting suites),
+  `runner/versions.ts` (which majors and which lane a run takes, the files that hold a suite for
+  every major, the passes and the files of each, the flags of each pass, the list of waiting
+  suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
   `runner/environment.ts` (the environment the build and the tests get, with no `PG*`,
   `GITHUB_ACTIONS` or `GIT_` variable, and the one the script's own git calls get, with no `GIT_`

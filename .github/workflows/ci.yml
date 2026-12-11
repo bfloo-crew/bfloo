@@ -1,12 +1,14 @@
 # Checks a pull request on every push, and on demand from the Actions tab. `Checks` is a required
 # check on main, and a required check must report on each new commit, or the pull request waits
-# for it forever. The tests pull a PostgreSQL image into the runner's Docker and start it (the
-# primary major's, 16, one of the four that packages/test-harness/postgres.Dockerfile pins). The
-# PostgreSQL specs need that Docker, and their TLS specs the runner's own openssl: without either,
-# the run fails rather than skip them.
+# for it forever. The tests pull a PostgreSQL image into the runner's Docker and start it (one of
+# the four majors that packages/test-harness/postgres.Dockerfile pins). The PostgreSQL specs need
+# that Docker, and their TLS specs the runner's own openssl: without either, the run fails rather
+# than skip them.
 #
-# One job on purpose: each job starts its own runner and repeats the setup, so one job keeps the
-# run short.
+# Several jobs at the same time, gathered by `Checks`: `Code` checks the code and the pull
+# request's commits, and `Tests` runs each part of the tests on a runner of its own, so the run
+# takes as long as its longest part, not as the parts one after another. Each job repeats only
+# its setup. A local `bun run verify` runs every part in one run; so does a release (release.yml).
 name: CI
 
 on:
@@ -22,17 +24,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
-    name: Checks
-    # A draft isn't ready to be checked; it is once it leaves draft (ready_for_review). The job
-    # skipped on a draft counts as passed, and a draft can't merge anyway
+  code:
+    name: Code
+    # A draft isn't ready to be checked; it is once it leaves draft (ready_for_review)
     if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    # The limit stops a run that hangs. It leaves room for the PostgreSQL specs whose result
-    # depends on the server's version, which run on four majors, 15 to 18, each on a server of its
-    # own, one after the other, on a runner with fewer cores than a laptop: verify took 19 minutes
-    # and then more than 20 as those specs grew (as of 2026-12-11)
-    timeout-minutes: 40
+    # The limit stops a run that hangs: none of these checks starts a server
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -89,6 +87,90 @@ jobs:
           !(github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'dependabot/')) }}
         run: sh .husky/checks/sign-off.sh "$BASE" "$HEAD"
 
-      - name: Verify
+      # Every check of verify but the tests, which the Tests jobs run (the Bun version is always
+      # checked first)
+      - name: Verify the code
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run verify
+        run: bun run verify lockfile formatting types lint
+
+  tests:
+    name: Tests (${{ matrix.part }})
+    # A draft isn't ready to be checked; it is once it leaves draft (ready_for_review)
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    # The limit stops a run that hangs. It leaves room for a part to grow: the PostgreSQL specs
+    # whose result depends on the server's version grow with each count the gate makes, and the
+    # runner has fewer cores than a laptop
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      # Every part answers, so one run shows every failure
+      fail-fast: false
+      # The parts, by the test harness's two variables: the major whose pass runs (16 is the
+      # primary major, whose pass runs every spec file; another major's runs the files that hold a
+      # suite for every major) and, for the primary major, its lane. Together they run every spec
+      # file once and every suite for every major on each major
+      matrix:
+        include:
+          - part: PostgreSQL 16, quick lane
+            versions: '16'
+            lane: quick
+          - part: PostgreSQL 16, container lane
+            versions: '16'
+            lane: container
+          - part: PostgreSQL 15
+            versions: '15'
+          - part: PostgreSQL 17
+            versions: '17'
+          - part: PostgreSQL 18
+            versions: '18'
+    env:
+      BFLOO_TEST_POSTGRES_VERSIONS: ${{ matrix.versions }}
+      BFLOO_TEST_LANE: ${{ matrix.lane }} # empty, both lanes, for another major's pass
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Exactly the version package.json's packageManager names; verify checks it again. The
+      # tests run on Bun alone, so no Node is set up
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: Install exactly what bun.lock says
+        env:
+          HUSKY: '0' # no git hooks on a runner
+        run: bun ci
+
+      # The Bun version, then the tests of this part, counted first as every run of the tests is
+      - name: Verify the tests
+        run: bun run verify tests
+
+  checks:
+    name: Checks
+    # Every other job: a job left out here would not stop a merge
+    # (packages/verify, ci-workflow.ts)
+    needs: [code, tests]
+    # Runs however the jobs before it ended, even cancelled: a job skipped counts as passed, so
+    # `Checks` skipped after a failure would let the pull request merge. A draft skips it, as it
+    # skips the jobs before it, and a draft can't merge anyway
+    if: >-
+      ${{ always() && (github.event_name == 'workflow_dispatch' ||
+      !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    # The limit stops a run that hangs: the job only reads how the others ended
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::A job of the checks ended as $result: its own log says why."
+              exit 1
+            fi
+          done

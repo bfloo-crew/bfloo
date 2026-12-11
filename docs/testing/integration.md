@@ -66,6 +66,12 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   the other kind). `tap-workflow.unit.spec.ts` breaks each rule once, on a small sound workflow.
   Nothing runs the workflow but the release's call of it, and its first run is the next release's:
   the proof of what the specs cannot see (Homebrew on the runners, the App's token, the tap's API).
+- **The pull request's checks** (`.github/workflows/ci.yml`, as of 2026-12-11): `packages/verify`'s
+  `ci-workflow.integration.spec.ts` parses the real file and holds it to the rules of
+  `ci-workflow.ts` (the required job `Checks` needs every other job, runs however they ended and
+  fails on any result but success, and every job skips a draft) and its Tests jobs to the five
+  parts. `ci-workflow.unit.spec.ts` breaks each rule once, on a small sound workflow. Nothing runs
+  the workflow but a pull request, and each run is the proof of what the specs cannot see.
 - **The WSL workflow** (`.github/workflows/wsl.yml`, as of 2026-11-30): `packages/verify`'s
   `wsl-workflow.integration.spec.ts` parses the real file and holds the parts of its shape that
   make it a proof: it runs for a pull request that touches the install route and by hand only, has
@@ -426,7 +432,8 @@ and each is real and cheap:
 
 The CLI tested whole, as it ships.
 
-- **The binary, built once per run.** In a package with binary specs, the test script builds
+- **The binary, built once per run.** In a run that will run a binary spec (so not in the part of
+  a run that takes another lane or another PostgreSQL major), the test script builds
   `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, as a release is but
   with no version stamped, runs it once with `--version` (the first launch of a fresh binary is the
   slow one, so no test pays for it; a binary that doesn't start ends the run), and gives the specs

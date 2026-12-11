@@ -1,5 +1,6 @@
-// What the test script decides about PostgreSQL majors from facts: which majors a run takes (a
-// whole run, a path, a test name pattern, the variable's values, a wrong one), whether a file's
+// What the test script decides about PostgreSQL majors and lanes from facts: which majors a run
+// takes (a whole run, a path, a test name pattern, the variable's values, a wrong one), which lane it
+// takes (BFLOO_TEST_LANE, a wrong one, and what a part with nothing to run says), whether a file's
 // text declares a suite for every major, the passes and the files each runs, the count of files,
 // the flags of a pass (a version's test name pattern, joined to the person's), and the words of the
 // lines the script prints
@@ -13,6 +14,8 @@ import {
   everyOutsideProblem,
   flagsOfPass,
   holdsEverySuite,
+  laneOf,
+  nothingToRunNote,
   planPasses,
   primaryOnlyNote,
   versionsOf,
@@ -206,7 +209,7 @@ describe('planPasses', () => {
   const onlyB = { quick: ['src/b.integration.spec.ts'], container: [] };
 
   test('gives the primary pass every file, first, and each other major a pass over the files with such a suite', () => {
-    expect(planPasses(ALL, selected, ['src/b.integration.spec.ts'])).toEqual([
+    expect(planPasses(ALL, selected, ['src/b.integration.spec.ts'], 'both')).toEqual([
       { major: 16, files: selected },
       { major: 15, files: onlyB },
       { major: 17, files: onlyB },
@@ -215,18 +218,18 @@ describe('planPasses', () => {
   });
 
   test('leaves out the passes with no file, so a run with no such suite has the primary pass alone', () => {
-    expect(planPasses(ALL, selected, [])).toEqual([{ major: 16, files: selected }]);
+    expect(planPasses(ALL, selected, [], 'both')).toEqual([{ major: 16, files: selected }]);
   });
 
   test('never gives another major the container lane, even when a docker spec holds such a suite', () => {
     expect(
-      planPasses([17], selected, ['src/d.docker.spec.ts', 'src/c.integration.spec.ts'])
+      planPasses([17], selected, ['src/d.docker.spec.ts', 'src/c.integration.spec.ts'], 'both')
     ).toEqual([{ major: 17, files: { quick: ['src/c.integration.spec.ts'], container: [] } }]);
   });
 
   test('takes only the files with such a suite for a run without the primary major', () => {
     expect(
-      planPasses([18], selected, ['src/b.integration.spec.ts', 'src/c.integration.spec.ts'])
+      planPasses([18], selected, ['src/b.integration.spec.ts', 'src/c.integration.spec.ts'], 'both')
     ).toEqual([
       {
         major: 18,
@@ -236,16 +239,110 @@ describe('planPasses', () => {
   });
 
   test('plans nothing for a run without the primary major and no such suite', () => {
-    expect(planPasses([15], selected, [])).toEqual([]);
+    expect(planPasses([15], selected, [], 'both')).toEqual([]);
   });
 
   test('runs a file the filters left out nowhere, though it holds such a suite', () => {
     const filtered = { quick: ['src/a.unit.spec.ts'], container: [] };
 
-    expect(planPasses(ALL, filtered, ['src/b.integration.spec.ts'])).toEqual([
+    expect(planPasses(ALL, filtered, ['src/b.integration.spec.ts'], 'both')).toEqual([
       { major: 16, files: filtered }
     ]);
   });
+
+  test('takes the quick lane alone: no pass holds a container file, whatever the majors', () => {
+    const every = ['src/b.integration.spec.ts', 'src/d.docker.spec.ts'];
+    const quickOnly = { quick: selected.quick, container: [] };
+
+    expect(planPasses(ALL, selected, every, 'quick')).toEqual([
+      { major: 16, files: quickOnly },
+      { major: 15, files: onlyB },
+      { major: 17, files: onlyB },
+      { major: 18, files: onlyB }
+    ]);
+    expect(planPasses([16], selected, [], 'quick')).toEqual([{ major: 16, files: quickOnly }]);
+  });
+
+  test('takes the container lane alone: the primary pass has no quick file, the others no pass', () => {
+    expect(planPasses(ALL, selected, ['src/b.integration.spec.ts'], 'container')).toEqual([
+      { major: 16, files: { quick: [], container: selected.container } }
+    ]);
+    expect(planPasses([16], selected, [], 'container')).toEqual([
+      { major: 16, files: { quick: [], container: selected.container } }
+    ]);
+  });
+
+  test('plans nothing for the container lane on a major other than the primary', () => {
+    expect(planPasses([15], selected, ['src/b.integration.spec.ts'], 'container')).toEqual([]);
+  });
+
+  test('plans nothing for a lane that has no file, even for the primary major', () => {
+    const quickFiles = { quick: selected.quick, container: [] };
+    const containerFiles = { quick: [], container: selected.container };
+
+    expect(planPasses(ALL, quickFiles, [], 'container')).toEqual([]);
+    expect(planPasses(ALL, containerFiles, [], 'quick')).toEqual([]);
+  });
+});
+
+describe('laneOf', () => {
+  test.each([{ value: undefined }, { value: '' }])(
+    'takes both lanes when the variable is $value',
+    ({ value }) => {
+      expect(laneOf(value)).toEqual({ lane: 'both' });
+    }
+  );
+
+  test.each([{ value: 'quick' as const }, { value: 'container' as const }])(
+    'takes the lane the variable names: $value',
+    ({ value }) => {
+      expect(laneOf(value)).toEqual({ lane: value });
+    }
+  );
+
+  // `both` is what a run with no say takes, never a value a person writes
+  test.each([
+    { value: 'Quick' },
+    { value: 'QUICK' },
+    { value: 'both' },
+    { value: 'all' },
+    { value: 'docker' },
+    { value: 'quick,container' },
+    { value: ' quick' }
+  ])(
+    'refuses the value $value, which is read as written, naming the values it takes',
+    ({ value }) => {
+      expect(laneOf(value)).toEqual({
+        problem: `BFLOO_TEST_LANE must be quick or container: it holds ${JSON.stringify(value)}.`
+      });
+    }
+  );
+});
+
+describe('nothingToRunNote', () => {
+  test('says no spec file runs in the lane, when the run takes the primary major and one lane', () => {
+    expect(nothingToRunNote(ALL, 'container')).toBe(
+      'Nothing to run here: no spec file runs in the container lane (BFLOO_TEST_LANE=container).'
+    );
+    expect(nothingToRunNote([16], 'quick')).toBe(
+      'Nothing to run here: no spec file runs in the quick lane (BFLOO_TEST_LANE=quick).'
+    );
+  });
+
+  test('says only the primary major runs the container lane, for another major and that lane', () => {
+    expect(nothingToRunNote([15], 'container')).toBe(
+      'Nothing to run here: only PostgreSQL 16 runs the container lane, and the run takes PostgreSQL 15 (BFLOO_TEST_LANE=container, BFLOO_TEST_POSTGRES_VERSIONS).'
+    );
+  });
+
+  test.each([{ lane: 'both' as const }, { lane: 'quick' as const }])(
+    'says no spec file holds a suite for every major, for another major and the lane $lane',
+    ({ lane }) => {
+      expect(nothingToRunNote([17, 18], lane)).toBe(
+        'No spec file holds a suite for every PostgreSQL major, so PostgreSQL 17, 18 has nothing to run here.'
+      );
+    }
+  );
 });
 
 describe('countFiles', () => {
@@ -256,10 +353,23 @@ describe('countFiles', () => {
         quick: ['src/a.unit.spec.ts', 'src/b.integration.spec.ts'],
         container: ['src/c.docker.spec.ts']
       },
-      ['src/b.integration.spec.ts']
+      ['src/b.integration.spec.ts'],
+      'both'
     );
 
     expect(countFiles(passes)).toBe(3 + 3);
+  });
+
+  test('counts a part: the files of one lane, in the passes that take it', () => {
+    const selected = {
+      quick: ['src/a.unit.spec.ts', 'src/b.integration.spec.ts'],
+      container: ['src/c.docker.spec.ts']
+    };
+    const every = ['src/b.integration.spec.ts'];
+
+    expect(countFiles(planPasses(ALL, selected, every, 'quick'))).toBe(2 + 3);
+    expect(countFiles(planPasses(ALL, selected, every, 'container'))).toBe(1);
+    expect(countFiles(planPasses([15], selected, every, 'container'))).toBe(0);
   });
 
   test('counts nothing for no pass', () => {

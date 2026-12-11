@@ -164,7 +164,7 @@ function builtBinary(helper: string): string {
   const binary = process.env[BINARY_VARIABLE];
   if (binary === undefined) {
     throw new Error(
-      `${helper}() has no binary: the test script builds one only for a package with a *.binary.spec.ts.`
+      `${helper}() has no binary: the test script builds one only for a run that runs a *.binary.spec.ts.`
     );
   }
   return binary;

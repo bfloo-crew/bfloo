@@ -1,12 +1,14 @@
 // What the test script decides from facts: its `bun test` commands, the lanes the spec files run
-// in, the path filters and flags a person passes, the number of workers, where the binary is,
-// whether it runs in CI, a run's name, the leftovers to sweep, and the skip report
+// in, the path filters and flags a person passes, the number of workers, where the binary is and
+// whether the planned files need it, whether it runs in CI, a run's name, the leftovers to sweep,
+// and the skip report
 
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 import {
   binaryPath,
+  holdsBinarySpec,
   inCi,
   lanesOf,
   leftovers,
@@ -168,6 +170,19 @@ describe('lanesOf', () => {
       quick: ['src/a.unit.spec.ts'],
       container: []
     });
+  });
+});
+
+describe('holdsBinarySpec', () => {
+  test('finds a binary spec among the planned files', () => {
+    expect(holdsBinarySpec(FILES)).toBe(true);
+    expect(holdsBinarySpec(['src/a.unit.spec.ts', 'src/commands/b.binary.spec.ts'])).toBe(true);
+  });
+
+  test('finds none among files that are no binary spec, nor in no file', () => {
+    expect(holdsBinarySpec(['src/a.unit.spec.ts', 'src/b.docker.spec.ts'])).toBe(false);
+    expect(holdsBinarySpec(['src/binary.spec.ts', 'src/x.binary.ts'])).toBe(false);
+    expect(holdsBinarySpec([])).toBe(false);
   });
 });
 
