@@ -1,10 +1,12 @@
-// `indexOf` on hand-built catalog rows: the numbers pg may type as strings turned into numbers, the
-// empty lists, and every other field carried over
+// `indexOf` and `indexTreesOf` on hand-built catalog rows: the numbers pg may type as strings turned
+// into numbers, the empty lists, every other field carried over, and the trees and the ids of each
+// key column a row gives (as of 2026-12-10)
 
 import { describe, expect, test } from 'bun:test';
 
 import type { IndexRow } from './catalog.ts';
-import { indexOf } from './indexes.ts';
+import { indexOf, indexTreesOf } from './indexes.ts';
+import { readExpression, type StoredExpression, treeReaderOf } from './trees.ts';
 
 // A row of a plain btree index with the fields a test doesn't care about at their plain values,
 // unless the test sets them
@@ -18,26 +20,54 @@ function row(rest: Partial<IndexRow> = {}): IndexRow {
     is_unique: false,
     columns: [1],
     includes: [],
-    expressions_stored: null,
-    predicate_stored: null,
+    expressions_tree: null,
+    predicate_tree: null,
     nulls_not_distinct: false,
     valid: true,
     options: null,
+    operator_classes: [10_010],
+    key_collations: [0],
+    key_options: [0],
+    class_options: [[]],
     ...rest
   };
 }
 
+// The index of a row whose expressions and condition, if it has any, were read with no tree
+function indexWithoutTrees(indexRow: IndexRow) {
+  return indexOf(indexRow, null, null);
+}
+
+// The expression a snapshot reads from the text PostgreSQL 16 stores for the constant of the
+// integer given, or the test fails because the text is none
+function constantExpression(value: number): StoredExpression {
+  const read = readExpression(
+    '{CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ' +
+      `:constisnull false :location -1 :constvalue 4 [ ${value} 0 0 0 0 0 0 0 ]}`,
+    treeReaderOf(16)
+  );
+  if (read === null) {
+    throw new Error('the expression is none');
+  }
+  return read;
+}
+
 describe('indexOf', () => {
   test('carries every field of the row over, under the snapshot’s names', () => {
+    const expressions = constantExpression(5);
+    const predicate = constantExpression(6);
+
     const found = indexOf(
       row({
         is_unique: true,
         method: 'hash',
-        expressions_stored: '{E}',
-        predicate_stored: '{P}',
+        expressions_tree: '{E}',
+        predicate_tree: '{P}',
         nulls_not_distinct: true,
         valid: false
-      })
+      }),
+      expressions,
+      predicate
     );
 
     expect(found).toEqual({
@@ -48,8 +78,8 @@ describe('indexOf', () => {
       unique: true,
       columns: [1],
       includes: [],
-      expressionsStored: '{E}',
-      predicateStored: '{P}',
+      expressionsStored: expressions.review,
+      predicateStored: predicate.review,
       nullsNotDistinct: true,
       valid: false,
       options: null
@@ -59,27 +89,70 @@ describe('indexOf', () => {
   // The interface types the numbers as numbers, which pg may not give; the assignment is how a
   // test hands over strings without a cast
   test('turns an oid pg typed as a string into a number', () => {
-    const found = indexOf(Object.assign(row(), { oid: '7' }));
+    const found = indexWithoutTrees(Object.assign(row(), { oid: '7' }));
 
     expect(found.oid).toBe(7);
   });
 
   test('turns the key and INCLUDE attnums pg typed as strings into numbers', () => {
-    const found = indexOf(Object.assign(row(), { columns: ['2', '0'], includes: ['3'] }));
+    const found = indexWithoutTrees(Object.assign(row(), { columns: ['2', '0'], includes: ['3'] }));
 
     expect([found.columns, found.includes]).toEqual([[2, 0], [3]]);
   });
 
   test('carries the storage options over, and null for none', () => {
     expect([
-      indexOf(row({ options: ['fillfactor=50'] })).options,
-      indexOf(row({ options: null })).options
+      indexWithoutTrees(row({ options: ['fillfactor=50'] })).options,
+      indexWithoutTrees(row({ options: null })).options
     ]).toEqual([['fillfactor=50'], null]);
   });
 
   test('keeps a 0 in the key for an expression', () => {
-    const found = indexOf(row({ columns: [1, 0, 0] }));
+    const found = indexWithoutTrees(row({ columns: [1, 0, 0] }));
 
     expect(found.columns).toEqual([1, 0, 0]);
+  });
+});
+
+describe('indexTreesOf', () => {
+  test('carries the name, the trees, the ids and the operator class options of each key column', () => {
+    const expressions = constantExpression(5);
+
+    const found = indexTreesOf(
+      row({
+        operator_classes: [10_010, 10_020],
+        key_collations: [0, 100],
+        key_options: [0, 3],
+        class_options: [['siglen=64'], []]
+      }),
+      expressions,
+      null
+    );
+
+    expect(found).toEqual({
+      name: 'i',
+      expressions: expressions.tree,
+      predicate: null,
+      operatorClasses: [10_010, 10_020],
+      collations: [0, 100],
+      keyOptions: [0, 3],
+      classOptions: [['siglen=64'], []]
+    });
+  });
+
+  test('converts the ids pg typed as strings into numbers', () => {
+    const typedAsStrings = Object.assign(row(), {
+      operator_classes: ['10010'],
+      key_collations: ['100'],
+      key_options: ['3']
+    });
+
+    const found = indexTreesOf(typedAsStrings, null, null);
+
+    expect([found.operatorClasses, found.collations, found.keyOptions]).toEqual([
+      [10_010],
+      [100],
+      [3]
+    ]);
   });
 });

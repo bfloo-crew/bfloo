@@ -5,10 +5,13 @@
 import type {
   ColumnChanged,
   ConstraintChanged,
+  Difference,
+  DifferenceKind,
   IndexChanged,
   PartitionAttached,
   PartitionBoundChanged,
-  PartitionDetached
+  PartitionDetached,
+  PartitionKeyChanged
 } from '../diff/types.ts';
 import { constraintState, STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
@@ -21,6 +24,86 @@ const CONSTRAINT_FLAGS = new Set(['deferrable', 'deferred', 'enforced', 'validat
 
 // The fields of an index that are flags, told like a constraint's
 const INDEX_FLAGS = new Set(['valid']);
+
+// The words that begin the clause of each kind of difference but `shape` and `uses`, which have
+// clauses of their own (as of 2026-12-11), as the table of `differenceClause`'s doc lists them
+const KIND_WORDS: Readonly<Record<Exclude<DifferenceKind, 'shape' | 'uses'>, string>> = {
+  calls: 'calls',
+  operator: 'operator',
+  type: 'type',
+  collation: 'collation',
+  operator_class: 'operator class',
+  relation: 'references',
+  column: 'column',
+  constant: 'the constant'
+};
+
+// The owner of a function a `uses` expects, from its `before` (`similarity(text, text) of pg_trgm`):
+// the words after the last ` of `, in the possessive for an extension and for PostgreSQL
+// (`pg_trgm's`), as they are for a person's own schema (`your own (public)`)
+function expectedOwner(owner: string): string {
+  return owner.startsWith('your own (') ? owner : `${owner}'s`;
+}
+
+// A `uses` told as the target's function with its owner, then whose it is expected to be. Both
+// sides say the function (`similarity(text, text) of your own (public)`); the expected side is then
+// only its owner. A `before` that does not say the same function as `after` is told whole
+function usesClause(difference: Difference, target: string, marks: Marks): string {
+  const { before, after } = difference;
+  const at = before.lastIndexOf(' of ');
+  const same = at >= 0 && after.startsWith(`${before.slice(0, at)} of `);
+  const expected = same ? expectedOwner(before.slice(at + ' of '.length)) : before;
+  return `uses ${marks.text(after)} on ${target}, ${marks.text(expected)} expected`;
+}
+
+/**
+ * Tells one difference between the target and what the base makes as a clause (as of 2026-12-11):
+ * the part's noun first, then what the target holds, `on <target>`, and what is expected. The
+ * difference's `before` is what the base makes (expected) and its `after` what the target holds.
+ *
+ * | Kind             | The clause                                                                       |
+ * | ---------------- | -------------------------------------------------------------------------------- |
+ * | `calls`          | `calls extensions.norm(text) on production, public.norm(text) expected`          |
+ * | `uses`           | `uses similarity(text, text) of your own (public) on production, pg_trgm's expected` (the expected side is the owner of `before` in the possessive: `pg_trgm's`, `PostgreSQL's`, `your own (public)`; `before` whole when it names another function) |
+ * | `operator`       | `operator public.=(text, text) on production, =(text, text) expected`            |
+ * | `type`           | `type bigint on production, integer expected`                                    |
+ * | `collation`      | `collation public.de on production, "C" expected`                                |
+ * | `operator_class` | `operator class gist_trgm_ops (gist) on production, gin_trgm_ops (gin) expected` |
+ * | `relation`       | `references app.owners on production, public.owners expected`                    |
+ * | `column`         | `column b on production, a expected`                                             |
+ * | `constant`       | `the constant 0.4 on production, 0.3 expected`                                   |
+ * | `shape`          | `definition <the target's> on production, <the base's> expected`, each shown as a definition |
+ *
+ * @param difference - The difference, from the base's side (`before`) to the target's (`after`).
+ * @param target - What the target is called: the environment's name, such as `production`.
+ * @param marks - How the sides are shown: in a code span, or as text; a `shape` as a definition.
+ * @returns The clause, with no closing stop.
+ */
+export function differenceClause(difference: Difference, target: string, marks: Marks): string {
+  const { kind, before, after } = difference;
+  if (kind === 'shape') {
+    return `definition ${marks.definition(after)} on ${target}, ${marks.definition(before)} expected`;
+  }
+  if (kind === 'uses') return usesClause(difference, target, marks);
+  return `${KIND_WORDS[kind]} ${marks.text(after)} on ${target}, ${marks.text(before)} expected`;
+}
+
+// A column's tree items told under the noun of their part: a `shape` item as today's clause of the
+// part's field (its printed values, `none` for a side without one), any other as the noun then
+// the difference's words
+function treeClauses(
+  noun: string,
+  items: readonly Difference[],
+  printed: { before: string | null; after: string | null },
+  target: string,
+  marks: Marks
+): string[] {
+  return items.map((item) =>
+    item.kind === 'shape'
+      ? optionalClause(noun, printed.before, printed.after, target, marks)
+      : `${noun} ${differenceClause(item, target, marks)}`
+  );
+}
 
 // A field that can be absent, told on the target and as expected: `default x on production, none
 // expected`, `no default on production, x expected`, or both values when they differ. The expected
@@ -39,7 +122,10 @@ function optionalClause(
 
 /**
  * The clauses of a column that differs, one per differing field, in the fields' order. The
- * change's `before` is what the base makes (expected) and its `after` what the target holds.
+ * change's `before` is what the base makes (expected) and its `after` what the target holds. A
+ * default or an expression whose trees differ gets one clause for each difference named across
+ * two databases (`differenceClause` under the noun `default` or `expression`), a `shape` one told
+ * as the field's printed values.
  *
  * @param change - The column's change, from the base's column (`before`) to the target's
  * (`after`); its differing fields are told.
@@ -50,6 +136,11 @@ function optionalClause(
 export function columnClauses(change: ColumnChanged, target: string, marks: Marks): string[] {
   const { fields } = change;
   const parts: string[] = [];
+  // What differs in the default's and the generation expression's trees, across two databases:
+  // the change's items of each part
+  const named = change.differences ?? [];
+  const defaultItems = named.filter(({ part }) => part === 'default');
+  const generatedItems = named.filter(({ part }) => part === 'generated');
   // Each differing field, in the order a column's keys are written
   if (fields.type !== undefined) {
     const { before, after } = fields.type;
@@ -73,7 +164,11 @@ export function columnClauses(change: ColumnChanged, target: string, marks: Mark
   }
   if (fields.default !== undefined) {
     const { before, after } = fields.default;
-    parts.push(optionalClause('default', before, after, target, marks));
+    parts.push(
+      ...(defaultItems.length > 0
+        ? treeClauses('default', defaultItems, { before, after }, target, marks)
+        : [optionalClause('default', before, after, target, marks)])
+    );
   }
   if (fields.identity !== undefined) {
     const { before, after } = fields.identity;
@@ -84,7 +179,11 @@ export function columnClauses(change: ColumnChanged, target: string, marks: Mark
     const { before, after } = fields.generated;
     // An expression the target lacks or alone holds names how it is held; one that differs does not
     const noun = before === null || after === null ? expressionNoun(kinds) : 'expression';
-    parts.push(optionalClause(noun, before, after, target, marks));
+    parts.push(
+      ...(generatedItems.length > 0
+        ? treeClauses(noun, generatedItems, { before, after }, target, marks)
+        : [optionalClause(noun, before, after, target, marks)])
+    );
   }
   // A column that is generated on both sides and holds its value the other way
   if (kinds !== undefined && kinds.before !== null && kinds.after !== null) {
@@ -106,10 +205,11 @@ function definitionClause(expected: string, held: string, target: string, marks:
 }
 
 /**
- * Tells how a constraint on the target differs from the one the base makes: the definition on the
- * target and as expected where it differs and a field that is no flag differs, and each flag that
- * differs, in the way it stands on the target. With nothing printed to show, the cause of each
- * stored field that differs, or the bare words.
+ * Tells how a constraint on the target differs from the one the base makes: where a field that is
+ * no flag differs, each difference named across two databases (`differenceClause`, as of
+ * 2026-12-10) or, with none named, the definition on the target and as expected where it differs;
+ * and each flag that differs, in the way it stands on the target. With nothing printed to show,
+ * the cause of each stored field that differs, or the bare words.
  *
  * @param change - The change, from the base's constraint (`before`) to the target's (`after`).
  * @param target - What the target is called: the environment's name, such as `production`.
@@ -118,8 +218,11 @@ function definitionClause(expected: string, held: string, target: string, marks:
  */
 export function constraintClauses(change: ConstraintChanged, target: string, marks: Marks): string {
   const { before, after } = change;
+  // What differs in it: across two databases, each difference named; within one, the definition
+  // where it differs
   const parts = change.fields.some((field) => !CONSTRAINT_FLAGS.has(field))
-    ? definitionClause(before.definition, after.definition, target, marks)
+    ? (change.differences?.map((item) => differenceClause(item, target, marks)) ??
+      definitionClause(before.definition, after.definition, target, marks))
     : [];
   // Each flag that differs, in the order a constraint is written
   if (change.fields.includes('deferrable')) {
@@ -154,9 +257,10 @@ export function constraintClauses(change: ConstraintChanged, target: string, mar
 }
 
 /**
- * Tells how an index on the target differs from the one the base makes: the definition on the
- * target and as expected where it differs and a field that is no flag differs, and its validity as
- * it stands on the target.
+ * Tells how an index on the target differs from the one the base makes: where a field that is no
+ * flag differs, each difference named across two databases (`differenceClause`) or, with none
+ * named, the definition on the target and as expected where it differs; and its validity as it
+ * stands on the target.
  *
  * @param change - The change, from the base's index (`before`) to the target's (`after`).
  * @param target - What the target is called: the environment's name, such as `production`.
@@ -166,7 +270,8 @@ export function constraintClauses(change: ConstraintChanged, target: string, mar
 export function indexClauses(change: IndexChanged, target: string, marks: Marks): string {
   const { before, after } = change;
   const parts = change.fields.some((field) => !INDEX_FLAGS.has(field))
-    ? definitionClause(before.definition, after.definition, target, marks)
+    ? (change.differences?.map((item) => differenceClause(item, target, marks)) ??
+      definitionClause(before.definition, after.definition, target, marks))
     : [];
   if (change.fields.includes('valid')) {
     parts.push(
@@ -174,6 +279,30 @@ export function indexClauses(change: IndexChanged, target: string, marks: Marks)
     );
   }
   return parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+}
+
+/**
+ * Tells how a partitioned table on the target is split by another key than the base's, as the
+ * other clauses do, without the `differs:` its row begins with. Keys that print alike (the same
+ * columns of another type) say the key once, `on both`, and then each difference named
+ * (`differenceClause`).
+ *
+ * @param change - The change, from the base's key (`before`) to the target's (`after`), each as
+ * PostgreSQL prints it.
+ * @param target - What the target is called: the environment's name, such as `production`.
+ * @param marks - How the keys are shown: in a code span, or as text.
+ * @returns The clause, such as `split by LIST (region) on production, RANGE (created_at)
+ * expected`.
+ */
+export function keyClause(change: PartitionKeyChanged, target: string, marks: Marks): string {
+  const { before, after } = change.partitionKey;
+  // Keys that print alike differ in what they refer to: the key on both sides, then each
+  // difference named (as of 2026-12-10)
+  if (before === after && change.differences !== undefined) {
+    const named = change.differences.map((item) => differenceClause(item, target, marks));
+    return `split by ${marks.definition(after)} on both, ${named.join('; ')}`;
+  }
+  return `split by ${marks.definition(after)} on ${target}, ${marks.definition(before)} expected`;
 }
 
 /**
@@ -204,7 +333,9 @@ export function detachedClause(change: PartitionDetached, target: string, marks:
 }
 
 /**
- * Tells how a partition on the target covers other bounds than the base's.
+ * Tells how a partition on the target covers other bounds than the base's. Bounds that print alike
+ * (a value of another enum type of one name) say the bounds once, `on both`, and then each
+ * difference named (`differenceClause`).
  *
  * @param change - The change, from the base's bounds (`before`) to the target's (`after`).
  * @param target - What the target is called: the environment's name, such as `production`.
@@ -214,5 +345,12 @@ export function detachedClause(change: PartitionDetached, target: string, marks:
  */
 export function boundClause(change: PartitionBoundChanged, target: string, marks: Marks): string {
   const { before, after } = change.bound;
-  return `a partition of ${marks.table(change.parent)} with bounds ${marks.definition(after)} on ${target}, ${marks.definition(before)} expected`;
+  const parent = `a partition of ${marks.table(change.parent)} with bounds ${marks.definition(after)}`;
+  // Bounds that print alike differ in what they refer to: the bounds on both sides, then each
+  // difference named (as of 2026-12-10)
+  if (before === after && change.differences !== undefined) {
+    const named = change.differences.map((item) => differenceClause(item, target, marks));
+    return `${parent} on both, ${named.join('; ')}`;
+  }
+  return `${parent} on ${target}, ${marks.definition(before)} expected`;
 }

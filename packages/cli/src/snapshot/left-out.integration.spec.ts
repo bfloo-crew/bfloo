@@ -234,7 +234,9 @@ describePostgres(
         ]);
       });
 
-      test('gives a plain JSON-able snapshot', async () => {
+      // The trees of the tables, the byte order and the identities are kept off the JSON: they are
+      // parsed trees and maps, which no record holds (as of 2026-12-10)
+      test('gives a plain JSON-able snapshot, apart from the trees and the identities', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE EXTENSION pg_trgm;
         CREATE TABLE users (id int);
@@ -243,8 +245,17 @@ describePostgres(
         ALTER EXTENSION pg_trgm ADD TABLE public.owned`);
 
         const snapshot = await snapshotOf(connection);
+        // What a record can hold of it: each table without its trees, and no byte order or
+        // identity
+        const plain = {
+          tables: snapshot.tables.map(({ trees: _trees, ...table }) => table),
+          enums: snapshot.enums,
+          leftOut: snapshot.leftOut,
+          schemas: snapshot.schemas,
+          references: snapshot.references
+        };
 
-        expect(JSON.parse(JSON.stringify(snapshot))).toStrictEqual(snapshot);
+        expect(JSON.parse(JSON.stringify(plain))).toStrictEqual(plain);
       });
     });
   },

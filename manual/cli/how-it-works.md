@@ -80,12 +80,13 @@ Anything that is not under `Checked` is not checked, whether a name lists it or 
 | indexes     | the indexes of tables, not those of materialized views                  |
 | enum types  | the labels and their order                                              |
 
-A snapshot also reads a partition's parent and bound. For a column it reads whether PostgreSQL has
-checked what is already there (a `NOT NULL` added `NOT VALID`, PostgreSQL 18 and later) and whether
-the column is stored or virtual (PostgreSQL 18 and later). For a constraint it reads whether
-PostgreSQL enforces it (`NOT ENFORCED`, PostgreSQL 18 and later) and whether it has checked what
-is already there (`NOT VALID`). A `NOT NULL` is a property of its column, not a constraint of its
-own.
+A snapshot also reads a partition's parent and bound, and the key a partitioned table is split by
+(its strategy, columns, operator classes, collations and expressions). For a column it reads
+whether PostgreSQL has checked what is already there (a `NOT NULL` added `NOT VALID`, PostgreSQL 18
+and later) and whether the column is stored or virtual (PostgreSQL 18 and later). For a constraint
+it reads whether PostgreSQL enforces it (`NOT ENFORCED`, PostgreSQL 18 and later) and whether it
+has checked what is already there (`NOT VALID`). A `NOT NULL` is a property of its column, not a
+constraint of its own.
 
 It reads these in the schemas the config lists for the database ([`schemas`](config.md#databases))
 and in no others.
@@ -99,37 +100,37 @@ review compares the base and the head on one database, so it can use them.
 A snapshot reads a few of these in part, as a detail of something it checks, and the last column
 says which detail. A detail is not the whole kind, so the name stays here.
 
-| Name                           | What it covers                                                                                                                              | Read in part today                                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| views                          | views and materialized views, and the indexes of a materialized view                                                                        | none                                                                                                                  |
-| functions                      | functions, procedures and aggregates                                                                                                        | named only as the target of a reference into a schema not compared                                                    |
-| triggers                       | triggers and event triggers                                                                                                                 | none                                                                                                                  |
-| rules                          | rewrite rules (CREATE RULE)                                                                                                                 | none                                                                                                                  |
-| sequences                      | a sequence's definition, also of the one behind an identity column, and its current value                                                   | a column's identity kind, and a `nextval` default as text                                                             |
-| domains                        | a domain's base type, default, NOT NULL and checks                                                                                          | followed only to name what a column's type refers to                                                                  |
-| composite types                | the attributes of a composite type                                                                                                          | none                                                                                                                  |
-| range types                    | range types and multirange types                                                                                                            | none                                                                                                                  |
-| base types                     | types made in C with CREATE TYPE, and shell types                                                                                           | none                                                                                                                  |
-| casts and operators            | casts, operators, operator classes and operator families                                                                                    | operators, operator classes and operator families, named only as the target of a reference into a schema not compared |
-| collations and conversions     | collations themselves, and encoding conversions                                                                                             | the name of a column's collation                                                                                      |
-| text search                    | configurations, dictionaries, parsers and templates                                                                                         | none                                                                                                                  |
-| languages and access methods   | procedural languages, transforms, and access methods themselves                                                                             | an index's access method, as the index's method                                                                       |
-| statistics objects             | extended statistics (CREATE STATISTICS)                                                                                                     | none                                                                                                                  |
-| foreign data                   | foreign-data wrappers, foreign servers, user mappings and foreign tables                                                                    | none                                                                                                                  |
-| publications and subscriptions | what logical replication publishes and subscribes to                                                                                        | none                                                                                                                  |
-| extensions                     | the extension itself, its version and its schema                                                                                            | found only to leave out the tables and enum types an extension made                                                   |
-| schemas                        | a schema itself: that it is made, renamed or dropped, its owner and its privileges                                                          | the names, to say which schemas were compared                                                                         |
-| table options                  | a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index | the storage parameters and access method of an index                                                                  |
-| column options                 | storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint                        | none                                                                                                                  |
-| inheritance                    | INHERITS parents and typed tables                                                                                                           | a partition's parent and bound; an INHERITS parent or a table's type, only as a reference into a schema not compared  |
-| comments and security labels   | COMMENT ON and SECURITY LABEL                                                                                                               | none                                                                                                                  |
-| row security                   | a table's two row-level security flags (enabled and forced) and its policies                                                                | none                                                                                                                  |
-| owners                         | who owns a table, a type or another object                                                                                                  | none                                                                                                                  |
-| grants                         | privileges given by GRANT and taken by REVOKE                                                                                               | none                                                                                                                  |
-| default privileges             | ALTER DEFAULT PRIVILEGES                                                                                                                    | none                                                                                                                  |
-| roles                          | roles and their memberships                                                                                                                 | none                                                                                                                  |
-| cluster objects                | tablespaces, databases, the settings of the server, a role or a database, replication origins                                               | none                                                                                                                  |
-| rows                           | the data in tables, large objects and planner statistics                                                                                    | none: a snapshot holds no row, but a gate counts the rows some findings are about, apart from it (below)              |
+| Name                           | What it covers                                                                                                                              | Read in part today                                                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| views                          | views and materialized views, and the indexes of a materialized view                                                                        | none                                                                                                                                                                        |
+| functions                      | functions, procedures and aggregates                                                                                                        | named only where a default, a check, an index or a partition key calls one, and as the target of a reference into a schema not compared                                     |
+| triggers                       | triggers and event triggers                                                                                                                 | none                                                                                                                                                                        |
+| rules                          | rewrite rules (CREATE RULE)                                                                                                                 | none                                                                                                                                                                        |
+| sequences                      | a sequence's definition, also of the one behind an identity column, and its current value                                                   | a column's identity kind; a `nextval` default is compared by the sequence's schema and name, not as text                                                                    |
+| domains                        | a domain's base type, default, NOT NULL and checks                                                                                          | followed only to name what a column's type refers to                                                                                                                        |
+| composite types                | the attributes of a composite type                                                                                                          | none                                                                                                                                                                        |
+| range types                    | range types and multirange types                                                                                                            | none                                                                                                                                                                        |
+| base types                     | types made in C with CREATE TYPE, and shell types                                                                                           | none                                                                                                                                                                        |
+| casts and operators            | casts, operators, operator classes and operator families                                                                                    | operators and operator classes, named where a check, a constraint, an index or a partition key uses one; operator families as a reference target into a schema not compared |
+| collations and conversions     | collations themselves, and encoding conversions                                                                                             | the name of a collation a column, a constraint, an index or a partition key uses                                                                                            |
+| text search                    | configurations, dictionaries, parsers and templates                                                                                         | none                                                                                                                                                                        |
+| languages and access methods   | procedural languages, transforms, and access methods themselves                                                                             | an index's access method, as the index's method                                                                                                                             |
+| statistics objects             | extended statistics (CREATE STATISTICS)                                                                                                     | none                                                                                                                                                                        |
+| foreign data                   | foreign-data wrappers, foreign servers, user mappings and foreign tables                                                                    | none                                                                                                                                                                        |
+| publications and subscriptions | what logical replication publishes and subscribes to                                                                                        | none                                                                                                                                                                        |
+| extensions                     | the extension itself, its version and its schema                                                                                            | found only to leave out the tables and enum types an extension made                                                                                                         |
+| schemas                        | a schema itself: that it is made, renamed or dropped, its owner and its privileges                                                          | the names, to say which schemas were compared                                                                                                                               |
+| table options                  | a table's storage parameters, access method, replica identity and CLUSTER ON, unlogged or logged, and the tablespace of a table or an index | the storage parameters and access method of an index, and the storage parameters of the index behind a key, compared across two databases                                   |
+| column options                 | storage, compression, statistics target (an index's too), per-column settings, and the name of a NOT NULL constraint                        | the options of an index key's operator class (`siglen=64`), compared across two databases                                                                                   |
+| inheritance                    | INHERITS parents and typed tables                                                                                                           | a partition's parent and bound, a partitioned table's key; an INHERITS parent or a table's type, only as a reference into a schema not compared                             |
+| comments and security labels   | COMMENT ON and SECURITY LABEL                                                                                                               | none                                                                                                                                                                        |
+| row security                   | a table's two row-level security flags (enabled and forced) and its policies                                                                | none                                                                                                                                                                        |
+| owners                         | who owns a table, a type or another object                                                                                                  | none                                                                                                                                                                        |
+| grants                         | privileges given by GRANT and taken by REVOKE                                                                                               | none                                                                                                                                                                        |
+| default privileges             | ALTER DEFAULT PRIVILEGES                                                                                                                    | none                                                                                                                                                                        |
+| roles                          | roles and their memberships                                                                                                                 | none                                                                                                                                                                        |
+| cluster objects                | tablespaces, databases, the settings of the server, a role or a database, replication origins                                               | none                                                                                                                                                                        |
+| rows                           | the data in tables, large objects and planner statistics                                                                                    | none: a snapshot holds no row, but a gate counts the rows some findings are about, apart from it (below)                                                                    |
 
 `rows` stays in `Not checked` for a gate too. A snapshot reads no row, so a review cannot tell how
 large a table is, or whether a column holds nulls, and a pass of either speaks for structure alone.
@@ -266,20 +267,58 @@ Across two databases the ids mean nothing, so objects are matched by name, and a
 the target shows as one table missing and one table that exists only on the target. Drift always
 blocks the deploy: `--accept-danger` does not let it through.
 
-A column's type, default and generation expression, a table's constraints (checks, primary keys,
-unique and exclusion constraints, foreign keys) and its indexes are compared without the schema of
-the extension that made what they use. A platform may install an extension in a schema of its own
-(Supabase's `extensions`), where your migration's `CREATE EXTENSION IF NOT EXISTS citext` then
+A column's type, default and generation expression, a partition's bound, the key a partitioned
+table is split by, and a table's constraints (checks, primary keys, unique and exclusion
+constraints, foreign keys) and indexes, are compared by what they refer to, not by how PostgreSQL
+prints them: Bfloo reads each from the definition PostgreSQL stores, and a type, a function, a
+collation, a sequence, an operator, an operator class, a table, a column or an enum label in it
+counts as what it is (its schema and name, or the extension that made it), never as the number each
+database gave it. Two columns are the same when their definitions refer to the same things, and
+differ when a name stands for another thing: a default that calls the sequence `a_seq` is not one
+that calls `b_seq`, and `nextval('public.s')` is not `nextval('app.s')`. A serial column made the
+same way on both is the same, whatever the numbers of its sequences. A constraint or an index is
+matched by its name, and is the same when its kind, its columns, its actions and flags, whether it
+is over a period (PostgreSQL 18), what it refers to (the table and columns a foreign key points at,
+the objects a check calls), and, for a key, an exclusion constraint or an index, its access method,
+storage options (`fillfactor=70`), operator classes, collations, sort options, operator class
+options (`siglen=64`), `NULLS NOT DISTINCT`, `INCLUDE` columns, expressions and condition, all say
+the same. A partitioned table's key is the same when its strategy (`RANGE`, `LIST` or `HASH`), its
+number of parts, each part's column (or that it is an expression, at the same place), operator
+class and collation, and each expression say the same; a table split by another key is one change,
+and no change of its partitions' bounds is told then, as the key already says it (a partition
+attached to it or detached from it still is). A platform may install an extension in a schema of its
+own (Supabase's `extensions`), where your migration's `CREATE EXTENSION IF NOT EXISTS citext` then
 does nothing on the target but installs it in `public` in the replay: `extensions.citext` on the
 target and `public.citext` in the replay are one type, as the extension `citext` made both,
-`extensions.uuid_generate_v4()` and `public.uuid_generate_v4()` are one default, a check on a
-citext column is one check whichever schema its operator is printed with, and a trigram index is
-one index whichever schema its operator class, an expression or its condition is printed with. A
-function, a type, a collation, an operator or an operator class you made keeps its schema, and is
-never the same as an extension's of the same name: one of yours moved to another schema is drift,
-in a column, in a constraint or in an index that uses it. One case shows as drift where nothing
-changed: a function, a type, a collation, an operator or an operator class of yours kept in a
-schema that holds extensions on one database and none on the other.
+`extensions.uuid_generate_v4()` and `public.uuid_generate_v4()` are one default, a check on a citext
+column is one check whichever schema its operator is printed with, and a trigram index is one index
+whichever schema its operator class, an expression or its condition is printed with, but
+`siglen=64` is not `siglen=32`. A function, a type, a collation, an operator or an operator class
+you made keeps its schema, and is never the same as an extension's of the same name: one of yours
+moved to another schema is drift, in a column, in a constraint or in an index that uses it.
+
+When a definition differs, the gate says what differs, one difference for each thing that does. A
+constraint's or an index's parts are checked in order, and the first part that differs is told;
+within that part every difference is listed. Each difference is one of a few kinds (`calls`,
+`uses`, `operator`, `type`, `collation`, `operator_class`, `relation`, `column`, `constant` and
+`shape`) of a part of the table (`type`, `collation`, `default`, `generated`, `check`,
+`constraint`, `index`, `key` or `bound`), with what the target has and what the deployed commit
+makes, written by name: an object of yours with its schema (`public.norm(text)`), an extension's
+with the extension (`similarity(text, text) of pg_trgm`), a constant as its value. Where the gate
+cannot say it with one of those, the difference is a `shape`, and shows both definitions as
+PostgreSQL prints them under a `search_path` of `pg_catalog`, the schemas that hold extensions, the
+schemas compared and `pg_temp`, so an extension's objects and your own are written alike on both
+sides. That print is only shown, never compared. The parts and the kinds are listed in
+[what differs in a change](json.md#what-differs-in-a-change).
+
+Bfloo never guesses about a definition it cannot read. If a column's type, default or generation
+expression, a partition's bound, a partitioned table's key, or a check, a constraint or an index
+both databases hold, holds something Bfloo cannot read in either database (a kind of expression it
+does not know, a constant of a type it cannot decode), or the two servers store numbers in a
+different order (a big-endian server against a little-endian one; ARM and x86 are both
+little-endian), or Bfloo cannot tell the order a server stores them in, the gate stops with exit
+code `4` and says which definition, in which database and why, with a next step to report it. It is
+never shown as drift, and never as no drift.
 
 Findings and drift are separate. The findings judge what the head's migrations do to the deployed
 commit's structure. Drift compares the target with the deployed commit's structure, not with the

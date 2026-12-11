@@ -1,6 +1,9 @@
 // The shape of a snapshot: a database's structure as PostgreSQL holds it, with the ids that tell a
-// rename from a drop, and the tables it leaves out. Plain data only (numbers, strings, booleans,
-// null and arrays), as a snapshot goes into a review record
+// rename from a drop, and the tables it leaves out. Plain data (numbers, strings, booleans, null,
+// arrays and, in the parsed trees and the identities a comparison across two databases reads, maps
+// that no record holds: a review record keeps neither snapshot, as of 2026-12-10)
+
+import type { NodeValue } from '../lib/node-tree/types.ts';
 
 /** Whether a table is a plain one (`relkind` `r`) or a partitioned one (`p`). */
 export type TableKind = 'table' | 'partitioned';
@@ -14,21 +17,6 @@ export type IdentityKind = 'always' | 'by default';
  * column that is not generated.
  */
 export type GeneratedKind = 'stored' | 'virtual';
-
-/**
- * A type an extension made, as a table's portable forms name it: what a comparison across two
- * databases uses, as the extension may sit in another schema in each.
- */
-export interface ExtensionType {
-  /** The extension's name (`citext`, `vector`). */
-  extension: string;
-  /**
-   * The type as `format_type` prints it, without the schema the extension sits in: `citext` for
-   * `extensions.citext`, `citext[]` for `public.citext[]`, `vector(3)` for `extensions.vector(3)`.
-   * A type in `pg_catalog` is printed without one already.
-   */
-  type: string;
-}
 
 /**
  * One column of a table, as PostgreSQL holds it. The printed fields (`type`, `default`,
@@ -97,10 +85,16 @@ export interface SnapshotColumn {
    */
   collationOid: number;
   /**
-   * The default as PostgreSQL stores it (`pg_attrdef.adbin` as text, its `:location` fields
-   * removed): names are oids and attnums there, so it stays when a column or a sequence is
-   * renamed, while the printed `default` follows. `null` for none and for a generated column.
-   * Compares only within one database.
+   * The default as PostgreSQL stores it (`pg_attrdef.adbin`), as the form `bfloo review`
+   * compares (`readExpression`, as of 2026-12-10): the stored tree walked with every id, attribute
+   * number and constant byte kept as it is, and written as one string. What the tree holds for no
+   * meaning of its own is left out (a position in the SQL, how a cast was written, a derived
+   * id), so `x::bigint` and `int8(x)` give the same string, and so do two spellings of one
+   * expression. Names are oids and attnums there, so it stays when a column or a sequence is
+   * renamed, while the printed `default` follows. A tree that cannot be read (a node the server's
+   * major has no table for) is the stored text with every `:location` removed, so it is still
+   * compared as it stands; that form never equals a read one. `null` for none and for a generated
+   * column. Compares only within one database.
    */
   defaultStored: string | null;
   /**
@@ -192,9 +186,9 @@ export interface SnapshotConstraint {
   /** The table a foreign key points at; `null` for any other kind. */
   references: ConstraintReference | null;
   /**
-   * A check's expression as PostgreSQL stores it (`conbin` as text, its `:location` fields
-   * removed): it names columns by attnum, so it stays when a column is renamed. `null` for any
-   * other kind. Compares only within one database.
+   * A check's expression as PostgreSQL stores it (`conbin`), in the form of
+   * `SnapshotColumn.defaultStored`: it names columns by attnum, so it stays when a column is
+   * renamed. `null` for any other kind. Compares only within one database.
    */
   checkStored: string | null;
   /**
@@ -248,9 +242,9 @@ export interface SnapshotIndex {
   /** The attnums of the columns it carries in `INCLUDE`, in order; empty for none. */
   includes: number[];
   /**
-   * The expressions of its key as PostgreSQL stores them (`indexprs` as text, its `:location`
-   * fields removed): it names columns by attnum, so it stays when a column is renamed. `null` for
-   * an index over columns only. Compares only within one database.
+   * The expressions of its key as PostgreSQL stores them (`indexprs`, a list of them), in the form
+   * of `SnapshotColumn.defaultStored`: it names columns by attnum, so it stays when a column is
+   * renamed. `null` for an index over columns only. Compares only within one database.
    */
   expressionsStored: string | null;
   /**
@@ -308,108 +302,241 @@ export interface SnapshotClone {
 }
 
 /**
- * One column's forms for a comparison across two databases, read with the schemas of extensions on
- * the `search_path` (`PORTABLE_COLUMNS`): never shown to a person and never in the JSON record
- * (as of 2026-12-09).
+ * How the server writes a number in memory, which a constant's bytes depend on (as of
+ * 2026-12-10): `little` or `big` as read from a constant the server stored itself
+ * (`readByteOrder`), `unknown` when that constant was not found or reads as neither.
  */
-export interface PortableColumn {
-  /** The column's name, which ties this entry to its `SnapshotColumn`. */
-  name: string;
+export type ByteOrder = 'little' | 'big' | 'unknown';
+
+/** A stored expression that was read whole (as of 2026-12-10). */
+export interface TreeFound {
+  /** The parsed tree, every node and field of which the server's table of nodes knows. */
+  tree: NodeValue;
+}
+
+/** A stored expression that cannot be read (as of 2026-12-10). */
+export interface TreeProblem {
   /**
-   * The extension that made the column's type, and the type without its schema, for a type an
-   * extension made, or an array or a multirange of one (`citext[]`); `null` for any other, a domain
-   * over an extension's type included, as a person made the domain.
+   * Why: the node and the field the table lacks, that the text did not parse, or that the
+   * server's major has no table.
    */
-  extensionType: ExtensionType | null;
-  /**
-   * The default expression printed under the portable path, so an extension's objects and the
-   * objects of the schemas compared come without their schema; `null` exactly where
-   * `SnapshotColumn.default` is.
-   */
-  default: string | null;
-  /**
-   * The generation expression printed under the portable path; `null` exactly where
-   * `SnapshotColumn.generated` is.
-   */
-  generated: string | null;
-  /**
-   * The objects the default or the generation expression depends on, each named by what it is and
-   * where it is, in byte order and without duplicates: `extension "uuid-ossp" function
-   * uuid_generate_v4()` for an extension's object (its schema left out), `function
-   * public.norm(text)` for any other, schema included. The printed text alone would pass a
-   * person's own function moved to another schema; this tells it apart. A whole relation (a
-   * sequence a `nextval` names, the table a `regclass` literal names) is named by its schema alone,
-   * `relation public`, its name left out so the entry stays the same when a sequence keeps its old
-   * name after a rename, or by the extension and its name if one owns it. The table's own columns
-   * are left out.
-   */
-  uses: string[];
+  problem: string;
 }
 
 /**
- * One constraint's forms for a comparison across two databases, read with the schemas of
- * extensions on the `search_path` (`PORTABLE_CONSTRAINTS`): never shown to a person and never in
- * the JSON record (as of 2026-12-10).
+ * One stored expression as a comparison across two databases reads it: the parsed tree, or why it
+ * cannot be read (as of 2026-12-10). A tree is one the server's table of nodes knows whole, so a
+ * walk of it with other keys only meets what those keys answer.
+ *
+ * | Form                | When                                                                    |
+ * | ------------------- | ----------------------------------------------------------------------- |
+ * | {@link TreeFound}   | The text parsed, and every node and field in it is in the major's table |
+ * | {@link TreeProblem} | The text did not parse, or the table lacks a node or a field of it      |
  */
-export interface PortableConstraint {
-  /** The constraint's name, which ties this entry to its `SnapshotConstraint`. */
+export type StoredTree = TreeFound | TreeProblem;
+
+/** The trees of one column, tied to its `SnapshotColumn` by `name`. */
+export interface ColumnTrees {
+  /** The column's name. */
   name: string;
+  /** The default's stored tree (`pg_attrdef.adbin`); `null` exactly where `defaultStored` is. */
+  default: StoredTree | null;
   /**
-   * `pg_get_constraintdef` printed under the portable path, so an extension's objects and the
-   * objects of the schemas compared come without their schema.
+   * The generation expression's stored tree; `null` exactly where `generatedStored` is.
    */
-  definition: string;
-  /**
-   * The objects the constraint depends on, each named as `PortableColumn.uses` names them, in byte
-   * order and without duplicates: a check's functions, operators and types; a foreign key's
-   * equality operator and the index of the key it references (a whole relation, named by its
-   * schema alone, `relation public`, or by the extension and the table when the index belongs to a
-   * table an extension owns, `extension postgis relation spatial_ref_sys`); for a primary key, a
-   * unique or an exclusion constraint, the operator classes and a person's collation of the index
-   * that backs it (its link to a partitioned parent's index is no use of an object); and a
-   * constraint's operators from `conexclop`: an exclusion's, and, on PostgreSQL 18, those of a
-   * key `WITHOUT OVERLAPS`. The printed text alone would pass a person's own object moved to
-   * another schema; this tells it apart. The constraint's own table and its columns are left out.
-   */
-  uses: string[];
+  generated: StoredTree | null;
 }
 
 /**
- * One index's forms for a comparison across two databases, read with the schemas of extensions on
- * the `search_path` (`PORTABLE_INDEXES`): never shown to a person and never in the JSON record
- * (as of 2026-12-10).
+ * What an index stores for each of its key columns beside its expressions and its condition (as of
+ * 2026-12-10), as `pg_index` and the index's own `pg_attribute` rows keep it: one entry for each
+ * key column (`indnkeyatts` of them), never for an `INCLUDE` column. An index of a table and the
+ * index behind a primary key, a unique or an exclusion constraint hold it alike.
  */
-export interface PortableIndex {
-  /** The index's name, which ties this entry to its `SnapshotIndex`. */
-  name: string;
+export interface IndexKeys {
+  /** The operator class of each key column (`indclass`). */
+  operatorClasses: number[];
+  /** The collation of each key column (`indcollation`). */
+  collations: number[];
+  /** The options of each key column (`indoption`): the flag bits for descending and nulls first. */
+  keyOptions: number[];
   /**
-   * `pg_get_indexdef` printed under the portable path, so an extension's objects and the objects
-   * of the schemas compared come without their schema.
+   * The options of each key column's operator class (`pg_attribute.attoptions` of the index's own
+   * column, such as `siglen=64` for `gist_trgm_ops`), each column's sorted in byte order and `[]`
+   * for a column whose operator class has none. They are the only place PostgreSQL keeps them.
    */
-  definition: string;
-  /**
-   * The objects the index depends on, each named as `PortableColumn.uses` names them, in byte
-   * order and without duplicates: the operator classes of its keys (an extension's default one
-   * too), a collation that is not the column's default, and the functions, operators and types of
-   * its expressions and its `WHERE` condition. The printed text alone would pass a person's own
-   * object moved to another schema; this tells it apart. The index's columns and its table are
-   * left out.
-   */
-  uses: string[];
+  classOptions: string[][];
+  /** The key's expressions as a stored list (`indexprs`); `null` for a key of columns only. */
+  expressions: StoredTree | null;
+  /** The `WHERE` condition's stored tree (`indpred`); `null` for none. */
+  predicate: StoredTree | null;
 }
 
 /**
- * What a comparison across two databases reads beside the printed forms, as an extension may sit
- * in another schema in each (as of 2026-12-10): the columns' (`PortableColumn`), the constraints'
- * (`PortableConstraint`) and the indexes' (`PortableIndex`).
+ * The index behind a primary key, a unique or an exclusion constraint, as a comparison across two
+ * databases reads it (as of 2026-12-10): what the constraint's own row does not hold. The key
+ * columns are the constraint's `columns`; the index's expressions stand where they hold a 0.
  */
-export interface PortableForms {
+export interface BackingIndexTrees extends IndexKeys {
+  /** The access method's name (`pg_am.amname`): `btree`, `gist`, or one an extension adds. */
+  method: string;
+  /** The attnums of the `INCLUDE` columns of `indkey`, in order; empty for none. */
+  includes: number[];
+  /** Whether it counts nulls as equal (`indnullsnotdistinct`). */
+  nullsNotDistinct: boolean;
+  /**
+   * Its storage options (`pg_class.reloptions` of the index, such as `fillfactor=70`), sorted in
+   * byte order, as `SnapshotIndex.options` holds an index's; `null` for none.
+   */
+  options: string[] | null;
+}
+
+/**
+ * The trees and the ids of one constraint, tied to its `SnapshotConstraint` by `name`. The four
+ * lists of operators are `pg_constraint`'s own columns, each as the ids of the operators in order:
+ * empty for a constraint that has none.
+ */
+export interface ConstraintTrees {
+  /** The constraint's name. */
+  name: string;
+  /**
+   * Whether it is over a period (`conperiod`, PostgreSQL 18 and later): a foreign key with `PERIOD`
+   * or a primary key or unique constraint `WITHOUT OVERLAPS`; false on 15 to 17, where the column
+   * does not exist, and for any other constraint (as of 2026-12-10).
+   */
+  period: boolean;
+  /** A check's stored tree (`conbin`); `null` exactly where `checkStored` is. */
+  check: StoredTree | null;
+  /**
+   * The names of the columns a foreign key points at (`confkey` read through the referenced
+   * table's columns), in the key's order; empty for any other constraint. A name, as the numbers
+   * are the referenced table's own in each database, and the table may be one the snapshot does
+   * not hold.
+   */
+  referencedColumns: string[];
+  /**
+   * The index behind a primary key, a unique or an exclusion constraint (`conindid`); `null` for
+   * any other constraint.
+   */
+  backing: BackingIndexTrees | null;
+  /**
+   * The operators that compare a foreign key's referenced column with its referencing column
+   * (`conpfeqop`), one for each column of the key.
+   */
+  primaryForeignEquality: number[];
+  /**
+   * The operators that compare two values of a foreign key's referenced column (`conppeqop`).
+   */
+  primaryEquality: number[];
+  /**
+   * The operators that compare two values of a foreign key's referencing column (`conffeqop`).
+   */
+  foreignEquality: number[];
+  /**
+   * The operators of an exclusion constraint (`conexclop`), or of a key `WITHOUT OVERLAPS` on
+   * PostgreSQL 18, one for each column.
+   */
+  exclusion: number[];
+}
+
+/**
+ * The trees and the ids of one index, tied to its `SnapshotIndex` by `name`: what the index keeps
+ * for each column of its key (`IndexKeys`), the expressions and the condition `null` exactly where
+ * `expressionsStored` and `predicateStored` are.
+ */
+export interface IndexTrees extends IndexKeys {
+  /** The index's name. */
+  name: string;
+}
+
+/** How a partitioned table is split, from `partstrat`. */
+export type PartitionStrategy = 'list' | 'range' | 'hash';
+
+/**
+ * A partitioned table's key as `pg_partitioned_table` stores it: the strategy, the columns, the
+ * operator class and collation of each part, and the expressions' stored tree.
+ */
+export interface StoredPartitionKey {
+  /** How the table is split (`partstrat`). */
+  strategy: PartitionStrategy;
+  /** The attribute number of each key column (`partattrs`); 0 stands for an expression. */
+  columns: number[];
+  /** The operator class of each key column (`partclass`). */
+  operatorClasses: number[];
+  /** The collation of each key column (`partcollation`). */
+  collations: number[];
+  /** The key's expressions as a stored list (`partexprs`); `null` for a key of columns only. */
+  expressions: StoredTree | null;
+}
+
+/** What a table's partitioning stores: a partition's bound and a partitioned table's key. */
+export interface PartitionTrees {
+  /**
+   * The partition's bound as a stored tree (`relpartbound`); `null` for a table that is no
+   * partition, as `SnapshotTable.partitionOf` is.
+   */
+  bound: StoredTree | null;
+  /** The partitioned table's key; `null` for a table that is not partitioned. */
+  key: StoredPartitionKey | null;
+}
+
+/**
+ * What a table holds for a comparison across two databases beside the printed forms (as of
+ * 2026-12-10): each stored expression as a parsed tree, and the ids of the operator classes,
+ * collations and operators the rows keep, with the options of the operator classes and, for a
+ * constraint, what its backing index and its referenced columns hold. Never shown to a person and
+ * never in the JSON record; the ids compare only within one database until `Snapshot.identities`
+ * names them.
+ */
+export interface StoredTrees {
   /** One entry for each column of the table, in `attnum` order, as `columns` holds them. */
-  columns: PortableColumn[];
+  columns: ColumnTrees[];
   /** One entry for each constraint of the table, in the order `constraints` holds them. */
-  constraints: PortableConstraint[];
+  constraints: ConstraintTrees[];
   /** One entry for each index of the table, in the order `indexes` holds them. */
-  indexes: PortableIndex[];
+  indexes: IndexTrees[];
+  /** The table's partition bound and partition key. */
+  partition: PartitionTrees;
+}
+
+/** The default and the generation expression of one column, printed for a person to read. */
+export interface DisplayColumn {
+  /** The column's name. */
+  name: string;
+  /** The default, or `null` for a column that has none. */
+  default: string | null;
+  /** The generation expression, or `null` for a column that is not generated. */
+  generated: string | null;
+}
+
+/** The definition of one constraint or index, printed for a person to read. */
+export interface DisplayDefinition {
+  /** The constraint's or the index's name. */
+  name: string;
+  /** Its definition. */
+  definition: string;
+}
+
+/**
+ * The definitions of one table printed for a person to read when two databases differ (as of
+ * 2026-12-10): the same printing functions as the printed fields (`pg_get_expr`,
+ * `pg_get_constraintdef`, `pg_get_indexdef`, `pg_get_partkeydef`), run under a `search_path` of
+ * `pg_catalog`, the schemas that hold extensions, the covered schemas and `pg_temp`, so an object
+ * of an extension or of a covered schema is written without its schema and an extension in
+ * another schema prints alike on both sides. Only a `shape` difference shows them (`Difference`);
+ * they are never compared and never in the JSON record's own fields.
+ */
+export interface DisplayPrints {
+  /** The default and the generation expression of each column that has one, by column name. */
+  columns: DisplayColumn[];
+  /** The definition of each constraint, by name. */
+  constraints: DisplayDefinition[];
+  /** The definition of each index, by name. */
+  indexes: DisplayDefinition[];
+  /** The partitioned table's key; `null` for a table that is not partitioned. */
+  partitionKey: string | null;
+  /** The partition's bounds; `null` for a table that is no partition. */
+  bound: string | null;
 }
 
 /** One table of a snapshot. */
@@ -469,10 +596,16 @@ export interface SnapshotTable {
    */
   clonedIndexes: SnapshotClone[];
   /**
-   * The forms a comparison across two databases reads beside the printed ones; never shown to a
-   * person and never in the JSON record (as of 2026-12-09).
+   * The stored trees and the ids a comparison across two databases reads (as of 2026-12-10);
+   * never shown to a person and never in the JSON record.
    */
-  portable: PortableForms;
+  trees: StoredTrees;
+  /**
+   * The definitions printed for a person where two databases differ (`DisplayPrints`, as of
+   * 2026-12-10); absent unless the read was asked for them (`readSnapshotIn`'s `display`), which
+   * the gate does, as it is the one command that compares two databases.
+   */
+  display?: DisplayPrints;
 }
 
 /** One label of an enum type, with the id that tells a rename of the label from a new one. */
@@ -662,6 +795,258 @@ export interface SnapshotReference {
 }
 
 /**
+ * The catalogs an id can be from, as a comparison across two databases names it (as of
+ * 2026-12-10): the five of a stored tree's fields (`Catalog` of the node-tree area) and the others
+ * a constant or a row names.
+ *
+ * | Catalog                     | An id of          | Named from                                     |
+ * | --------------------------- | ----------------- | ---------------------------------------------- |
+ * | `type`                      | `pg_type`         | a node's type, a constant's type               |
+ * | `function`                  | `pg_proc`         | a node's function, a `regproc` constant        |
+ * | `operator`                  | `pg_operator`     | a node's operator, a `regoper` constant, `conexclop` |
+ * | `operator-class`            | `pg_opclass`      | `indclass`, `partclass`                        |
+ * | `operator-family`           | `pg_opfamily`     | a node's families                              |
+ * | `collation`                 | `pg_collation`    | a node's collation, `indcollation`, `partcollation` |
+ * | `relation`                  | `pg_class`        | a `regclass` constant, a foreign key's table   |
+ * | `schema`                    | `pg_namespace`    | a `regnamespace` constant                      |
+ * | `role`                      | `pg_authid`       | a `regrole` constant                           |
+ * | `enum-label`                | `pg_enum`         | an enum constant                               |
+ * | `text-search-configuration` | `pg_ts_config`    | a `regconfig` constant                         |
+ * | `text-search-dictionary`    | `pg_ts_dict`      | a `regdictionary` constant                     |
+ */
+export type IdentityCatalog =
+  | 'type'
+  | 'function'
+  | 'operator'
+  | 'operator-class'
+  | 'operator-family'
+  | 'collation'
+  | 'relation'
+  | 'schema'
+  | 'role'
+  | 'enum-label'
+  | 'text-search-configuration'
+  | 'text-search-dictionary';
+
+/** A set of ids for each catalog: the ids to ask the database about. */
+export type IdSets = Record<IdentityCatalog, Set<number>>;
+
+/**
+ * What holds an object's name outside its database (as of 2026-12-10): the extension that owns
+ * it, or else its schema. A member of an extension carries the extension alone, as the extension
+ * may sit in another schema in each database; a built-in one is in the schema `pg_catalog`.
+ */
+export type IdentityOwner =
+  | {
+      /** The extension's name (`pg_trgm`). */
+      extension: string;
+    }
+  | {
+      /** The schema's name (`public`, `pg_catalog`). */
+      schema: string;
+    };
+
+/**
+ * An object that has an owner and a name (as of 2026-12-10). Its `arguments` are the identities of
+ * what tells two of one name apart: a function's argument types in order, an operator's left and
+ * right types (`null` for the side a prefix or postfix operator lacks); `null` for any other
+ * kind. An operator class and an operator family say their access method, as two of one name in
+ * one schema may exist for two methods; `null` for any other kind.
+ */
+export type NamedIdentity = {
+  /** What the object is. */
+  kind:
+    | 'function'
+    | 'operator'
+    | 'operator-class'
+    | 'operator-family'
+    | 'collation'
+    | 'relation'
+    | 'text-search-configuration'
+    | 'text-search-dictionary';
+  /** Whose the object is. */
+  owner: IdentityOwner;
+  /** The object's name. */
+  name: string;
+  /** The identities of the argument types, in order; `null` for a kind that has none. */
+  arguments: readonly (Identity | null)[] | null;
+  /** The name of the access method of an operator class or an operator family; else `null`. */
+  accessMethod: string | null;
+};
+
+/**
+ * A type that is neither an array nor a multirange, named by its owner and its name and told from
+ * another of that name by what kind of type it is (as of 2026-12-10): an enum type and a domain
+ * of one name are two types, and a domain is told by the type it restricts.
+ */
+export type TypeIdentity = {
+  /** Always `type`. */
+  kind: 'type';
+  /** Whose the type is. */
+  owner: IdentityOwner;
+  /** The type's name. */
+  name: string;
+  /** What kind of type it is (`typtype`). */
+  typeKind: TypeKind;
+  /** The type a domain restricts, with the modifier it gives it (`typtypmod`); else `null`. */
+  base: DomainBase | null;
+};
+
+/** The type a domain restricts and the modifier the domain gives it (as of 2026-12-10). */
+export type DomainBase = {
+  /** The base type's identity; a domain over a domain carries its own base. */
+  type: Identity;
+  /** The base type's modifier (`typtypmod`), `-1` for none: `varchar(5)` is `5 + 4`. */
+  modifier: number;
+};
+
+/**
+ * An array type or a multirange type, named through the type it is made of (as of 2026-12-10): an
+ * array through its element, a multirange through its range, never through its own row, as
+ * PostgreSQL 15 and 16 record an extension's array types as members of the extension and 17 and 18
+ * do not.
+ */
+export type ElementIdentity = {
+  /** `array` for an array type, `multirange` for a multirange type. */
+  kind: 'array' | 'multirange';
+  /** The element type's identity, or the range type's. */
+  of: Identity;
+};
+
+/** An enum label, named by its type and its text (as of 2026-12-10). */
+export type LabelIdentity = {
+  /** Always `enum-label`. */
+  kind: 'enum-label';
+  /** The enum type's identity. */
+  type: Identity;
+  /** The label's text. */
+  label: string;
+};
+
+/** A schema or a role, named by its name alone, which is unique in a cluster (as of 2026-12-10). */
+export type TopLevelIdentity = {
+  /** What the object is. */
+  kind: 'schema' | 'role';
+  /** The object's name. */
+  name: string;
+};
+
+/**
+ * What names an object the same in two databases, though its id differs (as of 2026-12-10): plain
+ * data a comparison reads as it is.
+ *
+ * | Form                | For                                                                  |
+ * | ------------------- | -------------------------------------------------------------------- |
+ * | Form                     | For                                                                                                                  |
+ * | ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+ * | {@link NamedIdentity}    | A function, operator, operator class, operator family, collation, relation, text search configuration or dictionary |
+ * | {@link TypeIdentity}     | A type that is no array and no multirange, with its kind and, for a domain, its base                                 |
+ * | {@link ElementIdentity}  | An array type or a multirange type, through what it is made of                                                       |
+ * | {@link LabelIdentity}    | An enum label                                                                                                        |
+ * | {@link TopLevelIdentity} | A schema or a role                                                                                                   |
+ */
+export type Identity =
+  NamedIdentity | TypeIdentity | ElementIdentity | LabelIdentity | TopLevelIdentity;
+
+/** An id that was named (as of 2026-12-10). */
+export interface IdentityFound {
+  /** What names the object outside its database. */
+  identity: Identity;
+}
+
+/** An id that could not be named (as of 2026-12-10). */
+export interface IdentityProblem {
+  /** Why: the database does not hold the id, or it names something no identity covers. */
+  problem: string;
+}
+
+/**
+ * What an id was read as (as of 2026-12-10): its identity, or why it has none. An id the database
+ * does not hold (dropped while the snapshot was read) is a problem, never a guess.
+ */
+export type IdentityResult = IdentityFound | IdentityProblem;
+
+/** What kind of type a row of `pg_type` is, from `typtype`. */
+export type TypeKind = 'base' | 'composite' | 'domain' | 'enum' | 'pseudo' | 'range' | 'multirange';
+
+/** One attribute of a composite type, as `pg_attribute` holds it. */
+export interface CompositeAttribute {
+  /** The attribute's number (`attnum`), which a dropped attribute keeps. */
+  number: number;
+  /** The attribute's name. */
+  name: string;
+  /** Its type's id (`atttypid`); 0 for a dropped attribute. */
+  type: number;
+  /** Whether the attribute was dropped (`attisdropped`): it holds no value but keeps its place. */
+  dropped: boolean;
+  /** Its length in bytes (`attlen`): -1 for a variable one, -2 for a C string. A dropped attribute keeps it. */
+  length: number;
+  /** Its alignment in bytes (`attalign`): 1, 2, 4 or 8. A dropped attribute keeps it. */
+  alignment: number;
+}
+
+/**
+ * What a constant of a type needs to be read from its bytes (as of 2026-12-10), from the type's
+ * `pg_type` row: its size and alignment, what it is made of, and the attributes of a composite.
+ */
+export interface TypeFacts {
+  /** What kind of type it is (`typtype`). */
+  kind: TypeKind;
+  /** The type's length in bytes (`typlen`): -1 for a variable one, -2 for a C string. */
+  length: number;
+  /** Whether a value is passed by value (`typbyval`). */
+  byValue: boolean;
+  /** The alignment of a value in bytes (`typalign`): 1, 2, 4 or 8. */
+  alignment: number;
+  /**
+   * The element's type id when this is an array type (`typelem`, only where the element's own
+   * array type is this one, which tells an array from `name` or `int2vector`); else `null`.
+   */
+  element: number | null;
+  /** The base type's id of a domain (`typbasetype`); else `null`. */
+  baseType: number | null;
+  /** The subtype's id of a range type (`rngsubtype`); else `null`. */
+  subtype: number | null;
+  /** The range type's id of a multirange type (`rngtypid`); else `null`. */
+  rangeType: number | null;
+  /**
+   * The attributes of a composite type in `attnum` order, the dropped ones too; else `null`.
+   */
+  attributes: readonly CompositeAttribute[] | null;
+}
+
+/**
+ * The names of the ids a snapshot's trees, rows and constants hold, read from the database in at
+ * most three statements, the first always sent (`MAX_IDENTITY_READS`, as of 2026-12-10), so a
+ * comparison across two databases reads every id as what it is named. Plain data a record never
+ * holds.
+ */
+export interface Identities {
+  /**
+   * What each id was read as, by catalog: an entry for every id the trees, the rows and the
+   * constants hold and a statement was asked about, and a problem (`not read: …`) for one that
+   * came to light after the last statement. An id absent here was never found.
+   */
+  names: Record<IdentityCatalog, ReadonlyMap<number, IdentityResult>>;
+  /** What a constant of each type read needs, by the type's id. */
+  types: ReadonlyMap<number, TypeFacts>;
+}
+
+/** The PostgreSQL server a snapshot was read from (as of 2026-12-10). */
+export interface SnapshotServer {
+  /** Its major version (`17`), which picks the table of nodes its stored trees are read with. */
+  major: number;
+  /** Its version as it names it, the first word of `server_version`: `17.12`, `18beta1`. */
+  version: string;
+  /**
+   * Its encoding (`server_encoding`: `UTF8`, `LATIN1`), which the bytes of a text constant are
+   * written in; a comparison across two databases reads a text only when both are `UTF8` (as of
+   * 2026-12-11).
+   */
+  encoding: string;
+}
+
+/**
  * A database's tables, columns, constraints, indexes and enum types at one moment, in the schemas
  * the read was given, without what every comparison leaves out (as of 2026-11-12): bfloo's own
  * namespace, the tables and enum types extensions created and the migration tools' bookkeeping
@@ -690,4 +1075,20 @@ export interface Snapshot {
    * in byte order, so the same database gives the same list every time (as of 2026-11-28).
    */
   references: SnapshotReference[];
+  /**
+   * How the server writes a number in memory (as of 2026-12-10), which a constant's bytes depend
+   * on: read once, from the stored rule of a system view (`readByteOrder`).
+   */
+  byteOrder: ByteOrder;
+  /**
+   * The names of the ids the tables' stored trees, operator classes, collations and operators
+   * hold, and of the ids inside their constants (as of 2026-12-10); never in the JSON record.
+   */
+  identities: Identities;
+  /**
+   * The server the snapshot was read from (as of 2026-12-10): its major picks the table of nodes
+   * a comparison across two databases walks the stored trees with, and its version is what a
+   * problem with a tree says the tree was stored by. Never in the JSON record.
+   */
+  server: SnapshotServer;
 }

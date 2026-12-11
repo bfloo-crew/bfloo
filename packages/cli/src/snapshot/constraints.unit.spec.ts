@@ -1,11 +1,13 @@
-// `constraintOf` on hand-built catalog rows: every code PostgreSQL writes turned into its word,
-// the numbers pg may type as strings turned into numbers, the empty lists, and a code it does not
-// write refused
+// `constraintOf` and `constraintTreesOf` on hand-built catalog rows: every code PostgreSQL writes
+// turned into its word, the numbers pg may type as strings turned into numbers, the empty lists,
+// a code it does not write refused, and the trees and the operator ids a row gives (as of
+// 2026-12-10)
 
 import { describe, expect, test } from 'bun:test';
 
 import type { ConstraintRow } from './catalog.ts';
-import { constraintOf } from './constraints.ts';
+import { constraintOf, constraintTreesOf } from './constraints.ts';
+import { readExpression, type StoredExpression, treeReaderOf } from './trees.ts';
 
 // A row of a unique constraint with the fields a test doesn't care about at their plain values,
 // unless the test sets them
@@ -29,11 +31,49 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     on_delete: null,
     on_delete_columns: null,
     match_type: null,
-    check_stored: null,
+    check_tree: null,
     no_inherit: false,
     backing_index_oid: 9,
+    primary_foreign_equality: null,
+    primary_equality: null,
+    foreign_equality: null,
+    exclusion: null,
+    ref_column_names: null,
+    backing_method: null,
+    backing_includes: null,
+    backing_expressions_tree: null,
+    backing_predicate_tree: null,
+    backing_operator_classes: null,
+    backing_collations: null,
+    backing_key_options: null,
+    backing_class_options: null,
+    backing_nulls_not_distinct: null,
+    backing_options: null,
+    period: false,
     ...rest
   };
+}
+
+// The constraint of a row whose check, if it is one, was read with no tree
+function constraintWithoutTree(constraintRow: ConstraintRow) {
+  return constraintOf(constraintRow, null);
+}
+
+// The check `a > 5` over the first column as a snapshot reads it from the text PostgreSQL 16
+// stores, or the test fails because the text is none
+function checkExpression(): StoredExpression {
+  const read = readExpression(
+    '{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 ' +
+      ':args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 ' +
+      ':varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 :location -1} ' +
+      '{CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ' +
+      ':constisnull false :location -1 :constvalue 4 [ 5 0 0 0 0 0 0 0 ]}) :location -1}',
+    treeReaderOf(16)
+  );
+  if (read === null) {
+    throw new Error('the expression is none');
+  }
+  return read;
 }
 
 // A foreign key row to `other.parent`, with PostgreSQL's default actions unless the test sets
@@ -56,7 +96,7 @@ describe('constraintOf', () => {
   test('turns each constraint type letter into its kind', () => {
     const letters = ['p', 'u', 'f', 'c', 'x'];
 
-    const kinds = letters.map((contype) => constraintOf(foreignKeyRow({ contype })).kind);
+    const kinds = letters.map((contype) => constraintWithoutTree(foreignKeyRow({ contype })).kind);
 
     expect(kinds).toEqual(['primary-key', 'unique', 'foreign-key', 'check', 'exclusion']);
   });
@@ -65,7 +105,8 @@ describe('constraintOf', () => {
     const letters = ['a', 'r', 'c', 'n', 'd'];
 
     const read = letters.map(
-      (letter) => constraintOf(foreignKeyRow({ on_update: letter, on_delete: letter })).references
+      (letter) =>
+        constraintWithoutTree(foreignKeyRow({ on_update: letter, on_delete: letter })).references
     );
 
     expect(read.map((reference) => [reference?.onUpdate, reference?.onDelete])).toEqual([
@@ -78,7 +119,9 @@ describe('constraintOf', () => {
   });
 
   test('keeps the update and the delete action apart', () => {
-    const read = constraintOf(foreignKeyRow({ on_update: 'c', on_delete: 'n' })).references;
+    const read = constraintWithoutTree(
+      foreignKeyRow({ on_update: 'c', on_delete: 'n' })
+    ).references;
 
     expect([read?.onUpdate, read?.onDelete]).toEqual(['cascade', 'set null']);
   });
@@ -87,14 +130,14 @@ describe('constraintOf', () => {
     const letters = ['s', 'f', 'p'];
 
     const read = letters.map(
-      (match_type) => constraintOf(foreignKeyRow({ match_type })).references?.match
+      (match_type) => constraintWithoutTree(foreignKeyRow({ match_type })).references?.match
     );
 
     expect(read).toEqual(['simple', 'full', 'partial']);
   });
 
   test('gives a foreign key its reference, the columns in the order PostgreSQL gives them', () => {
-    const read = constraintOf(foreignKeyRow({ columns: [2, 1], ref_columns: [4, 3] }));
+    const read = constraintWithoutTree(foreignKeyRow({ columns: [2, 1], ref_columns: [4, 3] }));
 
     expect({ columns: read.columns, references: read.references }).toEqual({
       columns: [2, 1],
@@ -112,8 +155,8 @@ describe('constraintOf', () => {
   });
 
   test('gives a foreign key the columns of its ON DELETE action, in order, or none', () => {
-    const named = constraintOf(foreignKeyRow({ on_delete_columns: [3, 2] }));
-    const unnamed = constraintOf(foreignKeyRow({ on_delete_columns: null }));
+    const named = constraintWithoutTree(foreignKeyRow({ on_delete_columns: [3, 2] }));
+    const unnamed = constraintWithoutTree(foreignKeyRow({ on_delete_columns: null }));
 
     expect([named.references?.onDeleteColumns, unnamed.references?.onDeleteColumns]).toEqual([
       [3, 2],
@@ -122,25 +165,25 @@ describe('constraintOf', () => {
   });
 
   test('gives no reference to a row of another type, even with the reference fields filled', () => {
-    const read = constraintOf(foreignKeyRow({ contype: 'u' }));
+    const read = constraintWithoutTree(foreignKeyRow({ contype: 'u' }));
 
     expect(read.references).toBeNull();
   });
 
   test('gives no reference to a foreign key row with no table named', () => {
-    const read = constraintOf(foreignKeyRow({ ref_namespace: null }));
+    const read = constraintWithoutTree(foreignKeyRow({ ref_namespace: null }));
 
     expect(read.references).toBeNull();
   });
 
   test('gives no columns for a check over no column', () => {
-    const read = constraintOf(row({ contype: 'c', columns: null }));
+    const read = constraintWithoutTree(row({ contype: 'c', columns: null }));
 
     expect(read.columns).toEqual([]);
   });
 
   test('gives no columns for a foreign key row with no referenced columns', () => {
-    const read = constraintOf(foreignKeyRow({ ref_columns: null }));
+    const read = constraintWithoutTree(foreignKeyRow({ ref_columns: null }));
 
     expect(read.references?.columns).toEqual([]);
   });
@@ -154,7 +197,7 @@ describe('constraintOf', () => {
       ref_oid: '50',
       ref_columns: ['3', '4']
     });
-    const read = constraintOf(typedAsStrings);
+    const read = constraintWithoutTree(typedAsStrings);
 
     expect([read.oid, read.columns, read.references?.tableOid, read.references?.columns]).toEqual([
       7,
@@ -164,7 +207,9 @@ describe('constraintOf', () => {
     ]);
   });
 
-  test('carries the name, the printed definition, the flags, a check’s stored form and NO INHERIT', () => {
+  test('carries the name, the printed definition, the flags, a check’s review form and NO INHERIT', () => {
+    const check = checkExpression();
+
     const read = constraintOf(
       row({
         name: 'ck',
@@ -173,10 +218,11 @@ describe('constraintOf', () => {
         deferrable: true,
         deferred: true,
         validated: false,
-        check_stored: '{OPEXPR}',
+        check_tree: '{OPEXPR}',
         no_inherit: true,
         backing_index_oid: null
-      })
+      }),
+      check
     );
 
     expect(read).toEqual({
@@ -190,20 +236,20 @@ describe('constraintOf', () => {
       validated: false,
       enforced: true,
       references: null,
-      checkStored: '{OPEXPR}',
+      checkStored: check.review,
       noInherit: true,
       backingIndexOid: null
     });
   });
 
   test('carries whether the constraint is enforced beside whether it is validated', () => {
-    const notEnforced = constraintOf(row({ enforced: false, validated: false }));
-    const notValid = constraintOf(row({ enforced: true, validated: false }));
+    const notEnforced = constraintWithoutTree(row({ enforced: false, validated: false }));
+    const notValid = constraintWithoutTree(row({ enforced: true, validated: false }));
 
     expect([
       [notEnforced.enforced, notEnforced.validated],
       [notValid.enforced, notValid.validated],
-      [constraintOf(row()).enforced, constraintOf(row()).validated]
+      [constraintWithoutTree(row()).enforced, constraintWithoutTree(row()).validated]
     ]).toEqual([
       [false, false],
       [true, false],
@@ -215,26 +261,158 @@ describe('constraintOf', () => {
     const typedAsString = Object.assign(row(), { backing_index_oid: '12' });
 
     expect([
-      constraintOf(row()).backingIndexOid,
-      constraintOf(typedAsString).backingIndexOid
+      constraintWithoutTree(row()).backingIndexOid,
+      constraintWithoutTree(typedAsString).backingIndexOid
     ]).toEqual([9, 12]);
   });
 
   test('throws, naming the field, for a constraint type PostgreSQL does not write', () => {
-    expect(() => constraintOf(row({ contype: 'z' }))).toThrow('constraint type: z');
+    expect(() => constraintWithoutTree(row({ contype: 'z' }))).toThrow('constraint type: z');
   });
 
   test('throws, naming the field, for an ON UPDATE action PostgreSQL does not write', () => {
-    expect(() => constraintOf(foreignKeyRow({ on_update: 'q' }))).toThrow('ON UPDATE action: q');
+    expect(() => constraintWithoutTree(foreignKeyRow({ on_update: 'q' }))).toThrow(
+      'ON UPDATE action: q'
+    );
   });
 
   test('throws, naming the field, for a foreign key with no ON DELETE action', () => {
-    expect(() => constraintOf(foreignKeyRow({ on_delete: null }))).toThrow(
+    expect(() => constraintWithoutTree(foreignKeyRow({ on_delete: null }))).toThrow(
       'ON DELETE action: null'
     );
   });
 
   test('throws, naming the field, for a match type PostgreSQL does not write', () => {
-    expect(() => constraintOf(foreignKeyRow({ match_type: 'x' }))).toThrow('match type: x');
+    expect(() => constraintWithoutTree(foreignKeyRow({ match_type: 'x' }))).toThrow(
+      'match type: x'
+    );
+  });
+});
+
+describe('constraintTreesOf', () => {
+  test('carries the name and the check’s tree, and none for a constraint that is no check', () => {
+    const expression = checkExpression();
+
+    const check = constraintTreesOf(row({ name: 'ck', contype: 'c' }), expression, null, null);
+    const unique = constraintTreesOf(row(), null, null, null);
+
+    expect([check.name, check.check, unique.name, unique.check]).toEqual([
+      'ck',
+      expression.tree,
+      'u',
+      null
+    ]);
+  });
+
+  test('gives the operators of a foreign key and of an exclusion constraint, in order', () => {
+    const read = constraintTreesOf(
+      row({
+        primary_foreign_equality: [96, 97],
+        primary_equality: [98],
+        foreign_equality: [99, 100],
+        exclusion: [1752]
+      }),
+      null,
+      null,
+      null
+    );
+
+    expect([
+      read.primaryForeignEquality,
+      read.primaryEquality,
+      read.foreignEquality,
+      read.exclusion
+    ]).toEqual([[96, 97], [98], [99, 100], [1752]]);
+  });
+
+  test('gives no operator for a row that has none, and converts what pg types as strings', () => {
+    const typedAsStrings = Object.assign(row(), { exclusion: ['1752'] });
+
+    expect([
+      constraintTreesOf(row(), null, null, null).primaryForeignEquality,
+      constraintTreesOf(typedAsStrings, null, null, null).exclusion
+    ]).toEqual([[], [1752]]);
+  });
+
+  test('gives the names of the referenced columns in order, and none for any other constraint', () => {
+    const foreign = constraintTreesOf(
+      foreignKeyRow({ ref_column_names: ['b', 'a'] }),
+      null,
+      null,
+      null
+    );
+
+    expect([
+      foreign.referencedColumns,
+      constraintTreesOf(row(), null, null, null).referencedColumns
+    ]).toEqual([['b', 'a'], []]);
+  });
+
+  test('gives the index behind a key as the snapshot holds it, and none for a constraint with no index', () => {
+    const expressions = checkExpression();
+    const backed = row({
+      backing_method: 'gist',
+      backing_includes: [3],
+      backing_expressions_tree: '{E}',
+      backing_predicate_tree: null,
+      backing_operator_classes: [10_010, 10_020],
+      backing_collations: [0, 100],
+      backing_key_options: [0, 3],
+      backing_class_options: [['siglen=64'], []],
+      backing_nulls_not_distinct: true,
+      backing_options: ['fillfactor=70']
+    });
+
+    const read = constraintTreesOf(backed, null, expressions, null);
+
+    expect([read.backing, constraintTreesOf(row(), null, null, null).backing]).toEqual([
+      {
+        method: 'gist',
+        includes: [3],
+        nullsNotDistinct: true,
+        operatorClasses: [10_010, 10_020],
+        collations: [0, 100],
+        keyOptions: [0, 3],
+        classOptions: [['siglen=64'], []],
+        options: ['fillfactor=70'],
+        expressions: expressions.tree,
+        predicate: null
+      },
+      null
+    ]);
+  });
+
+  test('gives no storage options for a backing index that has none', () => {
+    const plain = row({ backing_method: 'btree', backing_options: null });
+
+    expect(constraintTreesOf(plain, null, null, null).backing?.options).toBeNull();
+  });
+
+  test('says whether the constraint is over a period, false where the row says so', () => {
+    expect([
+      constraintTreesOf(row({ period: true }), null, null, null).period,
+      constraintTreesOf(row({ period: false }), null, null, null).period
+    ]).toEqual([true, false]);
+  });
+
+  test('converts the ids of the backing index that pg types as strings', () => {
+    const typedAsStrings = Object.assign(
+      row({ backing_method: 'btree', backing_includes: [], backing_nulls_not_distinct: false }),
+      {
+        backing_operator_classes: ['10010'],
+        backing_collations: ['100'],
+        backing_key_options: ['3'],
+        backing_includes: ['4']
+      }
+    );
+
+    const read = constraintTreesOf(typedAsStrings, null, null, null).backing;
+
+    expect([read?.operatorClasses, read?.collations, read?.keyOptions, read?.includes]).toEqual([
+      [10_010],
+      [100],
+      [3],
+      [4]
+    ]);
   });
 });

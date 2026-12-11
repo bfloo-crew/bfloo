@@ -110,9 +110,15 @@ export default [
         'output',
         'lib/utils'
       ],
-      snapshot: [],
+      // `lib/node-tree` for the stored expressions it reads once, each kept as a parsed tree and as
+      // the string `bfloo review` compares (as of 2026-12-10)
+      snapshot: ['lib/node-tree'],
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
-      diff: ['snapshot'],
+      // `lib/node-tree` for the walk that tells two stored trees the same across two databases
+      // (`same-across.ts`, as of 2026-12-10)
+      // `lib/sql-names.ts` for the names and constants the differences are told in, written as
+      // `quote_ident` writes them (as of 2026-12-11)
+      diff: ['snapshot', 'lib/node-tree', 'lib/sql-names.ts'],
       findings: ['diff'],
       // What a review record and a gate record are built from and read as JSON, and the sentence
       // and link each finding carries in it (as of 2026-11-23): it imports nothing that draws
@@ -121,13 +127,14 @@ export default [
       // The version of bfloo is an input, never imported here (`version/version.ts` is not on its
       // row, nor `manual/folder.ts`): a record's links follow the record's own version (as of
       // 2026-12-07); `manual` for `manualPage`, which makes each of them
-      review: ['diff', 'findings', 'snapshot', 'manual'],
+      // `lib/sql-names.ts` for the names the equivalent SQL writes (as of 2026-12-11)
+      review: ['diff', 'findings', 'snapshot', 'manual', 'lib/sql-names.ts'],
       // The rows of the target that a finding names, counted (as of 2026-12-10): the questions the
       // findings and the diff's changes give, under the target's names, and the SQL that asks them;
-      // `review` for the writing of names (`quoteIdent`, `qualified`) and the record's `rows`;
-      // `snapshot` for the deployed commit's tables, which the walk back to the target's names is
-      // checked against
-      rows: ['findings', 'diff', 'snapshot', 'review'],
+      // `review` for the record's `rows`; `lib/sql-names.ts` for the writing of names (`quoteIdent`,
+      // `qualified`, as of 2026-12-11); `snapshot` for the deployed commit's tables, which the walk
+      // back to the target's names is checked against
+      rows: ['findings', 'diff', 'snapshot', 'review', 'lib/sql-names.ts'],
       // Where the manual's pages are and the address of each at a version (`manualPage`), imported
       // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
       manual: ['version'],
@@ -183,6 +190,15 @@ export default [
       ],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
+      // A stored expression's text form (`pg_node_tree`) read, each node's fields per PostgreSQL
+      // major, and the walk that normalizes a tree with the keys its caller gives: it knows
+      // nothing of bfloo and imports nothing (as of 2026-12-10)
+      'lib/node-tree': [],
+      // A name as PostgreSQL's `quote_ident` writes it, a qualified name and a string literal; it
+      // knows nothing of bfloo (as of 2026-12-11)
+      'lib/sql-names.ts': ['lib/sql-keywords.ts'],
+      // The keywords `quote_ident` quotes, held against the server's own list (as of 2026-12-11)
+      'lib/sql-keywords.ts': [],
       'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],

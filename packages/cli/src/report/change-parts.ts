@@ -139,6 +139,16 @@ export function changeParts(change: Change, marks: Marks = PLAIN_MARKS): ChangeP
         `changes from a ${kindPhrase(before)} to a ${kindPhrase(after)}`
       );
     }
+    case 'partition-key-changed':
+      // Never in a review, which compares one database by ids: a migration that changes a
+      // partitioned table's key drops the table and makes it again (a table removed and one
+      // added). The words are for a change told from two databases
+      return inTable(
+        change.table,
+        '~',
+        null,
+        `partition key changes from ${marks.definition(change.partitionKey.before)} to ${marks.definition(change.partitionKey.after)}`
+      );
     case 'partition-attached':
       return inTable(
         change.table,

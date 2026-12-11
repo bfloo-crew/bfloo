@@ -4,7 +4,7 @@
 // (as of 2026-12-10)
 
 import type { TableName } from '../diff/types.ts';
-import { qualified, quoteIdent } from '../review/sql-names.ts';
+import { qualified, quoteIdent } from '../lib/sql-names.ts';
 import { QUERY_ROW_LIMIT, TABLE_ROWS_COLUMN } from './constants.ts';
 import type { RowQuestion } from './types.ts';
 

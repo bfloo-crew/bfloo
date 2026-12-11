@@ -18,10 +18,13 @@ import type { Snapshot } from '../snapshot/types.ts';
  * transaction as the snapshot, so the two see one moment.
  *
  * @param settings - How the database is reached.
+ * @param display - Whether to read the display print of each table's definitions too, as the gate
+ * reads a target (`readSnapshot`'s `display`); `false` by default.
  * @returns The snapshot; or why it couldn't be read, in a person's words.
  */
 export async function readSnapshotOfEverySchema(
-  settings: Settings
+  settings: Settings,
+  display = false
 ): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
   // 1. The connection, or why it couldn't be opened
   const opened = await openConnection(settings);
@@ -36,7 +39,7 @@ export async function readSnapshotOfEverySchema(
       client,
       async (session) => {
         const schemas = await readSchemasIn(session);
-        return readSnapshotIn(session, [...schemas, BFLOO_NAMESPACE]);
+        return readSnapshotIn(session, [...schemas, BFLOO_NAMESPACE], display ? { display } : {});
       },
       settings.limits.query
     );

@@ -35,6 +35,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table billing.LabelTemplate, where the migration moves LabelTemplate
@@ -857,6 +858,20 @@ const MIGRATION_BY_NAME = [
     table: AUDIT_ENTRIES,
     tableKind: { before: 'table', after: 'partitioned' }
   },
+  // The migration makes the table again and renames it, so its `id` default calls the sequence
+  // of the table's first name: another sequence than the base's, which is drift by name (as of
+  // 2026-12-10)
+  {
+    type: 'column-changed',
+    table: AUDIT_ENTRIES,
+    column: { name: 'id' },
+    fields: {
+      default: {
+        before: "nextval('public.audit_entries_id_seq'::regclass)",
+        after: "nextval('public.audit_entries_new_id_seq'::regclass)"
+      }
+    }
+  },
   {
     type: 'constraint-changed',
     table: AUDIT_ENTRIES,
@@ -1203,7 +1218,7 @@ const MIGRATION_BY_NAME = [
       deferrable: true,
       deferred: true
     }),
-    fields: ['definition', 'deferrable', 'deferred']
+    fields: ['deferrable', 'deferred']
   },
   {
     type: 'index-added',
@@ -1833,10 +1848,9 @@ describePostgres(
         const one = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
         const other = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(one.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         expect(changes).toEqual([]);
@@ -1860,10 +1874,9 @@ describePostgres(
         const base = await databaseWith('plain-sql', 'base.sql');
         const migrated = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection),
-          { sameDatabase: false }
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
         expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));

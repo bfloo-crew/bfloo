@@ -14,6 +14,7 @@ import type {
   IndexField,
   TableName
 } from '../diff/types.ts';
+import { NO_TREES, nothingRead } from '../snapshot/stored.fixtures.ts';
 import type {
   ConstraintReference,
   GeneratedKind,
@@ -1729,13 +1730,14 @@ describe('findingsOf', () => {
             indexes: [],
             clonedConstraints: [],
             clonedIndexes: [],
-            portable: { columns: [], constraints: [], indexes: [] }
+            trees: NO_TREES
           }
         ],
         enums: [],
         leftOut: [],
         schemas: [],
-        references: []
+        references: [],
+        ...nothingRead()
       });
 
       const changes = diffSnapshots(snapshotWith(7, 'fk_old'), snapshotWith(8, 'fk_new'), {

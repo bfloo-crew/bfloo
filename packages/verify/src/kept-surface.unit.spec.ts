@@ -177,6 +177,24 @@ describe('fieldPaths', () => {
     ]);
   });
 
+  test('keeps what differs in a change, each item’s part, kind and both sides', () => {
+    const change = {
+      type: 'index-changed',
+      differences: [{ part: 'check', kind: 'calls', before: 'a', after: 'b', other: 1 }],
+      other: 1
+    };
+
+    expect(fieldPaths([{ drift: [change] }])).toEqual([
+      'drift',
+      'drift[].differences',
+      'drift[].differences[].after',
+      'drift[].differences[].before',
+      'drift[].differences[].kind',
+      'drift[].differences[].part',
+      'drift[].type'
+    ]);
+  });
+
   test('keeps a finding’s facts as a field and none of its keys', () => {
     expect(fieldPaths([{ findings: [{ code: 'x', facts: { type: 'text' } }] }])).toEqual([
       'findings',

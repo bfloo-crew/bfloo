@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { describePostgres } from '@bfloo/test-harness';
 
 import type { SnapshotTable } from '../snapshot/types.ts';
-import { onServer } from '../test/node-trees.fixtures.ts';
+import { onServer, parsedForms } from '../test/node-trees.fixtures.ts';
 import {
   catalogListing,
   columnFact,
@@ -31,6 +31,7 @@ import {
   wholeForeignKey,
   wholeIndex
 } from '../test/stacks.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.authors
@@ -109,31 +110,70 @@ const ISBN_PRESENT_STORED =
 const ISBN_NOT_EMPTY_STORED =
   '{BOOLEXPR :boolop and :args ({NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false } {OPEXPR :opno 531 :opfuncid 157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 } {CONST :consttype 25 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 4 [ 16 0 0 0 ]}) }) }';
 
-// The stored form of the check `amount < 1000` (NOT VALID) on public.fines, as
-// storedConstraintFact says it: the constant 1000 holds the byte 232, which PostgreSQL prints
-// signed on x86-64 and unsigned on arm64, so a byte may carry a minus sign
-const AMOUNT_LIMIT_CHECK_STORED = expect.stringMatching(
-  /^\{OPEXPR :opno 1754 :opfuncid 1722 .* :constvalue 4 \[( -?\d+)+ \]\}\) \}\) \} \| none$/
-);
+// The stored forms below are structures, as `parsedForms` makes them of the strings the snapshot
+// keeps, and each matcher stands for what a run's database decides or what only the shape is
+// pinned of: the id of an object the stack made, or the node of a column's variable. The snapshot
+// reads each byte modulo 256, as PostgreSQL prints it signed on x86-64 and unsigned on arm64 (as
+// of 2026-12-10)
 
-// The same stored form of that check, as a constraint holds it in `checkStored`: without the
-// ` | none` that storedConstraintFact adds, and on the same terms
-const AMOUNT_LIMIT_EXPRESSION_STORED = expect.stringMatching(
-  /^\{OPEXPR :opno 1754 :opfuncid 1722 .* :constvalue 4 \[( -?\d+)+ \]\}\) \}\) \}$/
-);
+// The variable of a column, whichever column and major
+const COLUMN_VARIABLE = expect.objectContaining({ tag: 'VAR' });
 
-// The stored form of the default nextval of a bigserial id, as storedColumnFact says it: it holds
-// the sequence's oid, which differs from one run's database to the next, and a byte may carry a
-// minus sign
-const SERIAL_DEFAULT_STORED = expect.stringMatching(
-  /^\{FUNCEXPR :funcid 1574 .* :constvalue 4 \[( -?\d+)+ \]\}\) \} \| null$/
-);
+// The integer constant 1000 as a constant of the type 23 holds it: the byte 232 and the byte 3,
+// then the six that fill the datum
+const THOUSAND = expect.objectContaining({
+  tag: 'CONST',
+  fields: expect.objectContaining({
+    consttype: 23,
+    constvalue: [232, 3, 0, 0, 0, 0, 0, 0]
+  })
+});
 
-// The stored form of the default of an enum column, as storedColumnFact says it: a constant
-// holding the label's oid, on the same terms
-const ENUM_DEFAULT_STORED = expect.stringMatching(
-  /^\{CONST :consttype \d+ :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false {2}:constvalue 4 \[( -?\d+)+ \]\} \| null$/
-);
+// The stored form of the check `amount < 1000` (NOT VALID) on public.fines: numeric's `<` (the
+// operator 1754) over the column and the constant 1000 made a numeric by the function 1740
+const AMOUNT_LIMIT_EXPRESSION_STORED = expect.objectContaining({
+  tag: 'OPEXPR',
+  fields: expect.objectContaining({
+    opno: 1754,
+    args: [
+      COLUMN_VARIABLE,
+      expect.objectContaining({
+        tag: 'FUNCEXPR',
+        fields: expect.objectContaining({ funcid: 1740, args: [THOUSAND] })
+      })
+    ]
+  })
+});
+
+// The stored form of the default nextval of a bigserial id (the function 1574) on the sequence's
+// oid as a regclass constant (the type 2205), which differs from one run's database to the next
+const SERIAL_DEFAULT_STORED = expect.objectContaining({
+  tag: 'FUNCEXPR',
+  fields: expect.objectContaining({
+    funcid: 1574,
+    args: [
+      expect.objectContaining({
+        tag: 'CONST',
+        fields: expect.objectContaining({ consttype: 2205, constvalue: expect.any(Array) })
+      })
+    ]
+  })
+});
+
+// The stored form of the default of an enum column: a constant of the enum type that holds the
+// label's oid, both of which differ from one run's database to the next
+const ENUM_DEFAULT_STORED = expect.objectContaining({
+  tag: 'CONST',
+  fields: {
+    consttype: expect.any(Number),
+    consttypmod: '-1',
+    constcollid: 0,
+    constlen: '4',
+    constvalue: expect.any(Array),
+    constisnull: 'false',
+    constbyval: 'true'
+  }
+});
 
 /**
  * Says a column's stored default and stored generation expression, for `factsOf`: what
@@ -1252,7 +1292,7 @@ const MIGRATION_BY_NAME = [
       onUpdate: 'no action',
       onDelete: 'no action'
     }),
-    fields: ['definition', 'deferrable', 'deferred']
+    fields: ['deferrable', 'deferred']
   },
   {
     type: 'constraint-removed',
@@ -1388,19 +1428,23 @@ describePostgres(
 
         const facts = factsOf(await snapshotOf(connection), names, storedColumnFact);
 
-        // Each as the default | the generation expression, both stored; null for none
-        expect<unknown>(facts).toEqual(
-          onServer(connection, {
-            'public.members.id': SERIAL_DEFAULT_STORED,
-            'public.members.verified':
-              '{CONST :consttype 16 :consttypmod -1 :constcollid 0 :constlen 1 :constbyval true :constisnull false  :constvalue 1 [ 0 0 0 0 0 0 0 0 ]} | null',
-            'public.members.interests':
-              '{CONST :consttype 1015 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 16 [ 64 0 0 0 0 0 0 0 0 0 0 0 19 4 0 0 ]} | null',
-            'public.copies.condition': ENUM_DEFAULT_STORED,
-            'public.books.title_lower':
-              'null | {RELABELTYPE :arg {FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) } :resulttype 1043 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }',
-            'public.books.pages': 'null | null'
-          })
+        // Each as the default | the generation expression, both stored; null for none. The forms
+        // of both sides are parsed, so a string joined by a bar is the array of its parts and a
+        // form that holds an oid is matched by its structure
+        expect<unknown>(parsedForms(facts)).toEqual(
+          parsedForms(
+            onServer(connection, {
+              'public.members.id': [SERIAL_DEFAULT_STORED, 'null'],
+              'public.members.verified':
+                '{CONST :consttype 16 :consttypmod -1 :constcollid 0 :constlen 1 :constbyval true :constisnull false  :constvalue 1 [ 0 0 0 0 0 0 0 0 ]} | null',
+              'public.members.interests':
+                '{CONST :consttype 1015 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 16 [ 64 0 0 0 0 0 0 0 0 0 0 0 19 4 0 0 ]} | null',
+              'public.copies.condition': [ENUM_DEFAULT_STORED, 'null'],
+              'public.books.title_lower':
+                'null | {RELABELTYPE :arg {FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) } :resulttype 1043 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }',
+              'public.books.pages': 'null | null'
+            })
+          )
         );
       });
 
@@ -1653,17 +1697,20 @@ describePostgres(
 
         const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
 
-        // Each as the check's stored expression | whether the constraint has an index behind it
-        expect<unknown>(facts).toEqual(
-          onServer(connection, {
-            'public.loans.chk_rails_b1c4e8f2a0': `${RENEWALS_CHECK_STORED} | none`,
-            'public.fines.fines_amount_nonnegative': `${AMOUNT_CHECK_STORED} | none`,
-            'public.fines.chk_rails_5d7b1c9e02': AMOUNT_LIMIT_CHECK_STORED,
-            'public.holds.uniq_rails_7a4d1e9c33': 'null | an index',
-            'public.events.events_no_overlap': 'null | an index',
-            'public.members.members_pkey': 'null | an index',
-            'public.loans.fk_rails_3d0c2a9f1b': 'null | none'
-          })
+        // Each as the check's stored expression | whether the constraint has an index behind it;
+        // the forms of both sides are parsed, as for the stored defaults above
+        expect<unknown>(parsedForms(facts)).toEqual(
+          parsedForms(
+            onServer(connection, {
+              'public.loans.chk_rails_b1c4e8f2a0': `${RENEWALS_CHECK_STORED} | none`,
+              'public.fines.fines_amount_nonnegative': `${AMOUNT_CHECK_STORED} | none`,
+              'public.fines.chk_rails_5d7b1c9e02': [AMOUNT_LIMIT_EXPRESSION_STORED, 'none'],
+              'public.holds.uniq_rails_7a4d1e9c33': 'null | an index',
+              'public.events.events_no_overlap': 'null | an index',
+              'public.members.members_pkey': 'null | an index',
+              'public.loans.fk_rails_3d0c2a9f1b': 'null | none'
+            })
+          )
         );
       });
 
@@ -1705,8 +1752,8 @@ describePostgres(
           'archive.notices.id': `bigint | true | nextval('archive.notices_id_seq'::regclass) | null | null | null`,
           'public.holds.state': `public.hold_state | true | 'pending'::public.hold_state | null | null | null`
         });
-        expect(stored).toEqual({
-          'public.reservations.status': ENUM_DEFAULT_STORED
+        expect<unknown>(parsedForms(stored)).toEqual({
+          'public.reservations.status': [ENUM_DEFAULT_STORED, 'null']
         });
       });
     });
@@ -1727,10 +1774,9 @@ describePostgres(
         const one = await databaseWith('rails', 'base.sql', 'migration.sql');
         const other = await databaseWith('rails', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(one.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         expect(changes).toEqual([]);
@@ -1746,8 +1792,11 @@ describePostgres(
 
         const changes = diffSnapshots(before, after, { sameDatabase: true });
 
-        // Typed as unknown so the expected list may hold matchers where a field is an oid
-        expect<unknown>(changes).toEqual(onServer(connection, MIGRATION_BY_IDS));
+        // Typed as unknown so the expected list may hold matchers where a field is an oid; the
+        // stored forms of both are parsed, so a form that holds an oid is matched by its structure
+        expect<unknown>(parsedForms(changes)).toEqual(
+          parsedForms(onServer(connection, MIGRATION_BY_IDS))
+        );
         expect(changes).toHaveLength(52);
       });
 
@@ -1755,13 +1804,14 @@ describePostgres(
         const base = await databaseWith('rails', 'base.sql');
         const migrated = await databaseWith('rails', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection),
-          { sameDatabase: false }
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
-        expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
+        expect<unknown>(parsedForms(changes)).toEqual(
+          parsedForms(onServer(base.connection, MIGRATION_BY_NAME))
+        );
         expect(changes).toHaveLength(54);
       });
     });

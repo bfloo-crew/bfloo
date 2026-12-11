@@ -19,7 +19,11 @@ Within `0.x`, these keep working as they do now:
   two fields `checked` and `not_checked` are kept, and so is the meaning of each name inside
   them. The names inside them move: a name goes from `not_checked` to `checked` when the Bfloo
   CLI starts to read the whole kind, and a new name may be added to either list. A program that
-  wants to know what a pass speaks for reads `checked`.
+  wants to know what a pass speaks for reads `checked`. A gate's `drift` entries that name a
+  definition's difference keep `differences` and the fields of each item, `part`, `kind`,
+  `before` and `after` ([what differs in a change](json.md#what-differs-in-a-change)); the parts
+  and the kinds may grow, so a script ignores a part or a kind it does not know, and the words of
+  `before` and `after` are not kept.
 
 A field, an input, an output or an exit code may be added. None is removed or renamed without a
 note in the release's changelog section, so a script that reads the fields it needs and ignores the

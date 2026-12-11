@@ -1,10 +1,13 @@
-// A constraint row of the catalog made into the snapshot's constraint: PostgreSQL's one-letter
-// codes turned into words, its numbers into numbers
+// A constraint row of the catalog made into the snapshot's constraint and its trees: PostgreSQL's
+// one-letter codes turned into words, its numbers into numbers
 
 import type { ConstraintRow } from './catalog.ts';
+import type { StoredExpression } from './trees.ts';
 import type {
+  BackingIndexTrees,
   ConstraintKind,
   ConstraintReference,
+  ConstraintTrees,
   MatchType,
   ReferentialAction,
   SnapshotConstraint
@@ -66,10 +69,15 @@ function referenceOf(row: ConstraintRow): ConstraintReference | null {
  * A constraint row as the snapshot holds it, its numbers converted explicitly as pg may type them.
  *
  * @param row - A row of the constraints query (`CONSTRAINTS`).
+ * @param check - The check's expression as `readExpression` read it; `null` for a constraint
+ * that is no check.
  * @returns The constraint.
  * @throws {Error} When the row holds a code PostgreSQL does not write.
  */
-export function constraintOf(row: ConstraintRow): SnapshotConstraint {
+export function constraintOf(
+  row: ConstraintRow,
+  check: StoredExpression | null
+): SnapshotConstraint {
   return {
     oid: Number(row.oid),
     name: row.name,
@@ -81,9 +89,67 @@ export function constraintOf(row: ConstraintRow): SnapshotConstraint {
     validated: row.validated,
     enforced: row.enforced,
     references: referenceOf(row),
-    checkStored: row.check_stored,
+    checkStored: check?.review ?? null,
     noInherit: row.no_inherit,
     // Converted only when there is one: pg may type the oid as a string
     backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid)
+  };
+}
+
+// The backing index of a primary key, unique or exclusion constraint as the snapshot holds it for a
+// comparison across two databases, or null for any other constraint
+function backingOf(
+  row: ConstraintRow,
+  expressions: StoredExpression | null,
+  predicate: StoredExpression | null
+): BackingIndexTrees | null {
+  if (row.backing_method === null) {
+    return null;
+  }
+  return {
+    method: row.backing_method,
+    includes: (row.backing_includes ?? []).map(Number),
+    nullsNotDistinct: row.backing_nulls_not_distinct === true,
+    operatorClasses: (row.backing_operator_classes ?? []).map(Number),
+    collations: (row.backing_collations ?? []).map(Number),
+    keyOptions: (row.backing_key_options ?? []).map(Number),
+    classOptions: row.backing_class_options ?? [],
+    options: row.backing_options,
+    expressions: expressions?.tree ?? null,
+    predicate: predicate?.tree ?? null
+  };
+}
+
+/**
+ * A constraint row's trees and ids as the snapshot holds them for a comparison across two
+ * databases (as of 2026-12-10): whether it is over a period, the check's tree, the lists of
+ * operators, the referenced columns' names and the backing index's, converted explicitly as pg
+ * may type them.
+ *
+ * @param row - A row of the constraints query (`CONSTRAINTS`).
+ * @param check - The check's expression as `readExpression` read it; `null` for a constraint
+ * that is no check.
+ * @param backingExpressions - The backing index's expressions as `readExpression` read them;
+ * `null` for a constraint with none.
+ * @param backingPredicate - The backing index's `WHERE` condition as `readExpression` read it;
+ * `null` for none.
+ * @returns The constraint's trees.
+ */
+export function constraintTreesOf(
+  row: ConstraintRow,
+  check: StoredExpression | null,
+  backingExpressions: StoredExpression | null,
+  backingPredicate: StoredExpression | null
+): ConstraintTrees {
+  return {
+    name: row.name,
+    period: row.period,
+    check: check?.tree ?? null,
+    referencedColumns: row.ref_column_names ?? [],
+    backing: backingOf(row, backingExpressions, backingPredicate),
+    primaryForeignEquality: (row.primary_foreign_equality ?? []).map(Number),
+    primaryEquality: (row.primary_equality ?? []).map(Number),
+    foreignEquality: (row.foreign_equality ?? []).map(Number),
+    exclusion: (row.exclusion ?? []).map(Number)
   };
 }

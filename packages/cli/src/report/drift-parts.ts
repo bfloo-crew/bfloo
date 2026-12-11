@@ -13,7 +13,8 @@ import {
   columnClauses,
   constraintClauses,
   detachedClause,
-  indexClauses
+  indexClauses,
+  keyClause
 } from './drift-clauses.ts';
 import type { FindingGroup } from './finding-parts.ts';
 import { PLAIN_MARKS } from './plain-marks.ts';
@@ -64,6 +65,8 @@ export function driftParts(change: Change, target: string): DriftParts {
         `differs: a ${kindPhrase(after)} on ${target}, a ${kindPhrase(before)} expected`
       );
     }
+    case 'partition-key-changed':
+      return inTable(change.table, null, `differs: ${keyClause(change, target, PLAIN_MARKS)}`);
     case 'partition-attached':
       return inTable(change.table, null, `differs: ${attachedClause(change, target, PLAIN_MARKS)}`);
     case 'partition-detached':

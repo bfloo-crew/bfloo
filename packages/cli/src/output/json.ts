@@ -30,6 +30,7 @@ import type { Text } from './types.ts';
  * | `unknown_ref`         | `bfloo review` or `bfloo gate` where `--base`, `--deployed` or `--head` names no commit |
  * | `replay_failed`       | The replay of `bfloo review` or `bfloo gate` stopped: a database that isn't empty, a command failed, or a migrate command made no tables (as of 2026-11-23) |
  * | `target_failed`       | `bfloo gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than bfloo works with |
+ * | `compare_failed`      | `bfloo gate` read its target and replayed the migrations but couldn't compare them: a definition it can't read, or two servers that store numbers differently (as of 2026-12-10) |
  *
  * A `config` or `invalid_acceptances` problem carries its place and, when it has one, its fix
  * (`fileProblemsJson`); `project_exists` and `inside_project` the config's `file`; the others, the
@@ -53,7 +54,8 @@ export interface JsonProblem {
     | 'no_database'
     | 'unknown_ref'
     | 'replay_failed'
-    | 'target_failed';
+    | 'target_failed'
+    | 'compare_failed';
   /**
    * What is wrong and what to do about it, as the text output says it. For a `review` or `gate`
    * that could not be made, the whole error in one string (`pipeline/refusal.ts`): the summary,

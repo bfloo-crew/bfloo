@@ -16,6 +16,7 @@ import {
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
+import { changesAcross } from '../diff/across.fixtures.ts';
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Change } from '../diff/types.ts';
 import type { Snapshot } from '../snapshot/types.ts';
@@ -79,7 +80,9 @@ async function proves(input: Case): Promise<Proof> {
   const after = await snapshotOf(second.connection);
 
   // 2. The changes, and the script written for them
-  const changes = diffSnapshots(before, after, { sameDatabase: input.sameDatabase });
+  const changes = input.sameDatabase
+    ? diffSnapshots(before, after, { sameDatabase: true })
+    : changesAcross(before, after);
   const script = sqlScript(changes, { before, after, major: first.connection.major });
 
   // 3. The script run on a copy of the base, a statement at a time (the comment lines left
@@ -95,7 +98,7 @@ async function proves(input: Case): Promise<Proof> {
   return {
     kinds: [...new Set(changes.map((change) => change.type))].sort(),
     unwritten: script.filter((line) => line.startsWith(CANNOT_WRITE)),
-    differences: diffSnapshots(made, after, { sameDatabase: false }),
+    differences: changesAcross(made, after),
     sameSplits: JSON.stringify(splitsOf(made)) === JSON.stringify(splitsOf(after))
   };
 }
@@ -508,12 +511,33 @@ describePostgres(
       const before = await snapshotOf(first.connection);
       const after = await snapshotOf(second.connection);
 
-      const changes = diffSnapshots(before, after, { sameDatabase: false });
+      const changes = changesAcross(before, after);
       const script = sqlScript(changes, { before, after, major: first.connection.major });
 
       expect(changes.map((change) => change.type)).toEqual(['table-kind-changed']);
       expect(script).toEqual([
         `${CANNOT_WRITE}PostgreSQL cannot make the table candles partitioned in place`
+      ]);
+    });
+
+    test('cannot change the key of a partitioned table in place and says so in a comment', async () => {
+      const first = await freshDatabase();
+      await first.sql.query(
+        'CREATE TABLE candles (id integer, ts timestamptz NOT NULL) PARTITION BY RANGE (ts)'
+      );
+      const second = await freshDatabase();
+      await second.sql.query(
+        'CREATE TABLE candles (id integer, ts timestamptz NOT NULL) PARTITION BY LIST (id)'
+      );
+      const before = await snapshotOf(first.connection);
+      const after = await snapshotOf(second.connection);
+
+      const changes = changesAcross(before, after);
+      const script = sqlScript(changes, { before, after, major: first.connection.major });
+
+      expect(changes.map((change) => change.type)).toEqual(['partition-key-changed']);
+      expect(script).toEqual([
+        `${CANNOT_WRITE}PostgreSQL cannot change the key of the table candles to LIST (id) in place`
       ]);
     });
   },

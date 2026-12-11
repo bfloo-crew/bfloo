@@ -124,6 +124,7 @@ Every `kind`:
 | `no_database`         | `review` or `gate` where the throwaway database's address is unusable, in use by another run or can't be locked (`the throwaway database could not be locked`), or unset and Docker can't start one, or the throwaway runs another PostgreSQL major than the database's (`gate`) or the one a review replays on (`review`)                                    |
 | `unknown_ref`         | `review` or `gate` where `--base`, `--deployed` or `--head` names no commit                                                                                                                                                                                                                                                                                   |
 | `replay_failed`       | The replay stopped: a database that holds a table in the schemas compared, a command that failed (its next step may say a pooler needs a direct address), a migrate command that made no tables, a throwaway database that could not be read, or the throwaway database's lock lost during a run (`the throwaway database's lock was lost`, no verdict given) |
+| `compare_failed`      | `gate` could not compare the target with the replay: a definition it cannot read, or two servers that store numbers in a different order                                                                                                                                                                                                                      |
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                                                                                                                         |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
@@ -553,6 +554,7 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 | `table-renamed`           | A table kept under another name in the same schema                                     |
 | `table-moved`             | A table kept in another schema, maybe renamed too                                      |
 | `table-kind-changed`      | A table plain on one side and partitioned on the other                                 |
+| `partition-key-changed`   | A partitioned table split by another key; in a gate's `drift` only                     |
 | `partition-attached`      | A table that became a partition of another                                             |
 | `partition-bound-changed` | A partition kept, with another bound                                                   |
 | `partition-detached`      | A partition that is a table of its own now                                             |
@@ -583,11 +585,78 @@ belongs to, as `{ "namespace": "public", "name": "ticks" }`: by its name in the 
 added and in the base for a table removed. A table that is no partition has no `parent` field. The
 comment names such a change a partition (``Partition **`ticks_2026_11`** of `ticks` added.``).
 
+A `partition-key-changed` has the `table` and `partition_key`, an object of `before` and `after`:
+the key as PostgreSQL prints it, `before` as the deployed commit's migrations make it and `after`
+as the target has it, such as `{ "before": "RANGE (created_at)", "after": "LIST (region)" }`. The
+printed keys are shown and are not what the gate compared (it compares what each part of the key
+refers to). A table whose key is told has no `partition-bound-changed` for its partitions, as the
+key says it; a partition attached to it or detached from it still has its change. Only a gate's
+`drift` has a `partition-key-changed`: a review compares one database, where a migration that
+changes a partitioned table's key drops the table and makes it again, as a `table-removed` and a
+`table-added`.
+
 > **Note:** The kinds are named in the record, but the full shape of each change is not a promise
-> yet. A change's fields (the column object above, a constraint's `before` and `after`, the ids
-> from PostgreSQL) may be added to, renamed or removed. Read `type` and the names (`table`,
-> `column`), and treat the rest as detail. Fields that name a record field, such as the `fields` of
-> a changed constraint, are written in snake_case too (`on_delete`).
+> yet, except a gate's [`differences`](#what-differs-in-a-change). A change's fields (the column
+> object above, a constraint's `before` and `after`, the ids from PostgreSQL) may be added to,
+> renamed or removed. Read `type` and the names (`table`, `column`), and treat the rest as detail.
+> Fields that name a record field, such as the `fields` of a changed constraint, are written in
+> snake_case too (`on_delete`).
+
+### What differs in a change
+
+A gate's `drift` entry of the type `column-changed`, `constraint-changed`, `index-changed`,
+`partition-bound-changed` or `partition-key-changed` also has `differences`, a list with one item
+for each thing that differs in the definition: `{ "part", "kind", "before", "after" }`, where
+`part` is the part of the table it is in, `kind` what differs, `before` what the deployed commit's
+migrations make and `after` what the target has, both in words. A side that is `none` has nothing
+there: no collation, no such part. The list is never empty and holds only what the gate found; a
+change may name a field in `fields` whose difference is told by another field (a constraint's state
+is told by `validated` and `enforced`). A review's changes have no `differences`: it compares one
+database, where a change is the migration's own.
+
+| `part`       | The difference is in                                                |
+| ------------ | ------------------------------------------------------------------- |
+| `type`       | A column's type                                                     |
+| `collation`  | A column's collation                                                |
+| `default`    | A column's default                                                  |
+| `generated`  | A column's generation expression                                    |
+| `check`      | A check constraint                                                  |
+| `constraint` | Another constraint: a primary key, unique, exclusion or foreign key |
+| `index`      | An index                                                            |
+| `key`        | The key a partitioned table is split by                             |
+| `bound`      | The bounds of a partition                                           |
+
+| `kind`           | Means                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `calls`          | Another function is called: `public.norm(text)` against `extensions.norm(text)`                                                              |
+| `uses`           | Two functions that print alike are not the same: `similarity(text, text) of pg_trgm` against `similarity(text, text) of your own (public)`   |
+| `operator`       | Another operator                                                                                                                             |
+| `type`           | Another type                                                                                                                                 |
+| `collation`      | Another collation                                                                                                                            |
+| `operator_class` | Another operator class, as `gin_trgm_ops (gin)`                                                                                              |
+| `relation`       | Another table, sequence, index or other relation that a `regclass` constant or a foreign key points at: `public.owners` against `app.owners` |
+| `column`         | Another column of the table                                                                                                                  |
+| `constant`       | Another constant, as the value it holds: `0.3` against `0.4`                                                                                 |
+| `shape`          | Something else differs; both sides are the definition as PostgreSQL prints it                                                                |
+
+An object of yours is written with its schema, `public.norm(text)`, and an extension's with the
+extension, `similarity(text, text) of pg_trgm`. A constant of a type the gate has no words for is a
+`shape`, never its bytes. A constraint's or an index's parts are checked in order, and the first
+part that differs is told; within that part every difference is listed. This is the `drift` of a
+check on `users` whose limit is 4 on the target and 3 in the deployed commit's migrations (the other
+fields of the change are left out):
+
+```json
+{
+  "type": "constraint-changed",
+  "table": { "namespace": "public", "name": "users" },
+  "fields": ["definition"],
+  "differences": [{ "part": "check", "kind": "constant", "before": "3", "after": "4" }]
+}
+```
+
+The kinds, and the `differences` of a change, are named by the [versioning page](versioning.md)
+as kept within `0.x`.
 
 ### The SQL of a change
 
@@ -687,7 +756,11 @@ added or dropped carries its validity in `not_null_not_valid`, not as a second f
 A constraint's state is told once. Its `definition` is as PostgreSQL prints it, and PostgreSQL ends
 it with `NOT VALID` or `NOT ENFORCED` when the constraint is in that state; between two databases
 that state is told by `validated` and `enforced`, and `definition` is listed in `fields` only when
-the rule itself differs (another column, another check), beside the state if that differs too.
+the rule itself differs (another column, another check), beside the state if that differs too. On
+the gate, the printed `definition` is shown and is not what the gate compares: it compares what the
+rule refers to, so two databases that print one rule differently are the same, and two that print
+it alike are not when what it refers to is another. `definition` in `fields` says that the rule
+differs, whatever the two printed texts say.
 
 ## The gate record
 
@@ -849,7 +922,8 @@ know. Which fields the `0.x` releases keep is on [the versioning page](versionin
 
 ## What is not promised yet
 
-- The shape of each change beyond its `type` and the names of its table and column.
+- The shape of each change beyond its `type`, the names of its table and column, and a gate's
+  [`differences`](#what-differs-in-a-change).
 - The words of `sql`: the statements are written to be right, and may be written another way later
   (a statement split, or joined).
 - The keys of `facts`, which differ by finding code.

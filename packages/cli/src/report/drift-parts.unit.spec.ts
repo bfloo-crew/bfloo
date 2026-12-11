@@ -4,8 +4,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { diffSnapshots } from '../diff/compare.ts';
-import type { Change, ColumnFieldChanges, ConstraintField } from '../diff/types.ts';
+import { changesAcross } from '../diff/across.fixtures.ts';
+import type { Change, ColumnFieldChanges, ConstraintField, Difference } from '../diff/types.ts';
 import { at, CHANGES, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
 import { changeParts } from './change-parts.ts';
 import { driftParts } from './drift-parts.ts';
@@ -21,6 +21,12 @@ const ROWS: [Change['type'], string, string | null, string][] = [
     'events',
     null,
     'differs: a partitioned table on production, a plain table expected'
+  ],
+  [
+    'partition-key-changed',
+    'events',
+    null,
+    'differs: split by LIST (region) on production, RANGE (created_at) expected'
   ],
   [
     'partition-attached',
@@ -243,9 +249,7 @@ describe('driftParts', () => {
       validated: false,
       definition: 'FOREIGN KEY (team_id) REFERENCES public.teams(id) NOT ENFORCED'
     };
-    const drift = diffSnapshots(withConstraints(key), withConstraints(keyOff), {
-      sameDatabase: false
-    });
+    const drift = changesAcross(withConstraints(key), withConstraints(keyOff));
 
     expect(drift.map((change) => driftParts(change, 'production').text)).toEqual([
       'foreign key differs: NOT ENFORCED on production, enforced expected'
@@ -425,10 +429,9 @@ describe('driftParts', () => {
       definition: `${base.definition} NOT ENFORCED`
     };
     const notValid = { ...base, validated: false, definition: `${base.definition} NOT VALID` };
-    const apart = { sameDatabase: false };
     // The drift texts of the changes between two databases that hold `before` and `after`
     const toldBetween = (before: typeof base, after: typeof base) =>
-      diffSnapshots(withConstraints(before), withConstraints(after), apart).map(
+      changesAcross(withConstraints(before), withConstraints(after)).map(
         (change) => driftParts(change, 'production').text
       );
 
@@ -438,6 +441,354 @@ describe('driftParts', () => {
     expect(toldBetween(base, notValid)).toEqual([
       'check constraint differs: NOT VALID on production, validated expected'
     ]);
+  });
+
+  describe('names what differs', () => {
+    // The row of a check of `items` whose stored definition differs by the items given, as the
+    // gate shows it with the target called `production`
+    const checkTold = (name: string, differences: Difference[]) =>
+      driftParts(
+        {
+          type: 'constraint-changed',
+          table: at('items'),
+          before: constraint(name, 'CHECK (a)', { kind: 'check' }),
+          after: constraint(name, 'CHECK (b)', { kind: 'check' }),
+          fields: ['definition'],
+          differences
+        },
+        'production'
+      );
+
+    // The row of the index `items_name_idx` of `items` whose definition differs by the items given
+    const indexTold = (differences: Difference[]) =>
+      driftParts(
+        {
+          type: 'index-changed',
+          table: at('items'),
+          before: indexOf('items_name_idx', 'CREATE INDEX a'),
+          after: indexOf('items_name_idx', 'CREATE INDEX b'),
+          fields: ['definition'],
+          differences
+        },
+        'production'
+      );
+
+    test('tells the four rows of the gate’s drift as the mockup shows them', () => {
+      const rows = [
+        checkTold('users_code_check', [
+          {
+            part: 'check',
+            kind: 'calls',
+            before: 'public.norm(text)',
+            after: 'extensions.norm(text)'
+          }
+        ]),
+        checkTold('items_name_check', [
+          {
+            part: 'check',
+            kind: 'uses',
+            before: 'similarity(text, text) of pg_trgm',
+            after: 'similarity(text, text) of your own (public)'
+          }
+        ]),
+        checkTold('items_score_check', [
+          { part: 'check', kind: 'constant', before: '0.3', after: '0.4' }
+        ]),
+        indexTold([
+          {
+            part: 'index',
+            kind: 'operator_class',
+            before: 'gin_trgm_ops (gin)',
+            after: 'gist_trgm_ops (gist)'
+          }
+        ])
+      ].map((parts) => `${parts.object ?? ''}   ${parts.text}`);
+
+      expect(rows).toEqual([
+        'users_code_check   check constraint differs: calls extensions.norm(text) on production, public.norm(text) expected',
+        "items_name_check   check constraint differs: uses similarity(text, text) of your own (public) on production, pg_trgm's expected",
+        'items_score_check   check constraint differs: the constant 0.4 on production, 0.3 expected',
+        'items_name_idx   index differs: operator class gist_trgm_ops (gist) on production, gin_trgm_ops (gin) expected'
+      ]);
+    });
+
+    // Each kind of difference and the clause it is told as, after the part's noun
+    const clauses: [Difference, string][] = [
+      [
+        {
+          part: 'check',
+          kind: 'calls',
+          before: 'public.norm(text)',
+          after: 'extensions.norm(text)'
+        },
+        'calls extensions.norm(text) on production, public.norm(text) expected'
+      ],
+      [
+        {
+          part: 'check',
+          kind: 'uses',
+          before: 'similarity(text, text) of pg_trgm',
+          after: 'similarity(text, text) of your own (public)'
+        },
+        "uses similarity(text, text) of your own (public) on production, pg_trgm's expected"
+      ],
+      [
+        { part: 'check', kind: 'operator', before: '=(text, text)', after: 'public.=(text, text)' },
+        'operator public.=(text, text) on production, =(text, text) expected'
+      ],
+      [
+        { part: 'check', kind: 'type', before: 'integer', after: 'bigint' },
+        'type bigint on production, integer expected'
+      ],
+      [
+        { part: 'check', kind: 'collation', before: '"C"', after: 'public.de' },
+        'collation public.de on production, "C" expected'
+      ],
+      [
+        {
+          part: 'check',
+          kind: 'operator_class',
+          before: 'gin_trgm_ops (gin)',
+          after: 'gist_trgm_ops (gist)'
+        },
+        'operator class gist_trgm_ops (gist) on production, gin_trgm_ops (gin) expected'
+      ],
+      [
+        { part: 'check', kind: 'relation', before: 'public.owners', after: 'app.owners' },
+        'references app.owners on production, public.owners expected'
+      ],
+      [
+        { part: 'check', kind: 'column', before: 'a', after: 'b' },
+        'column b on production, a expected'
+      ],
+      [
+        { part: 'check', kind: 'constant', before: '0.3', after: '0.4' },
+        'the constant 0.4 on production, 0.3 expected'
+      ],
+      [
+        { part: 'check', kind: 'shape', before: 'CHECK (a)', after: 'CHECK (b)' },
+        'definition CHECK (b) on production, CHECK (a) expected'
+      ]
+    ];
+
+    test.each(clauses)('tells a difference of the kind %p as one clause', (item, clause) => {
+      expect(checkTold('c', [item]).text).toBe(`check constraint differs: ${clause}`);
+      expect(indexTold([{ ...item, part: 'index' }]).text).toBe(`index differs: ${clause}`);
+    });
+
+    test('joins the clauses of a part with semicolons, one for each difference', () => {
+      const told = checkTold('c', [
+        {
+          part: 'check',
+          kind: 'calls',
+          before: 'public.norm(text)',
+          after: 'extensions.norm(text)'
+        },
+        { part: 'check', kind: 'constant', before: '1', after: '2' }
+      ]);
+
+      expect(told.text).toBe(
+        'check constraint differs: calls extensions.norm(text) on production, public.norm(text) expected; the constant 2 on production, 1 expected'
+      );
+    });
+
+    // The row of the column `c` of `t` whose fields differ as given, with what differs named
+    const columnTold = (fields: ColumnFieldChanges, differences: Difference[]) =>
+      driftParts(
+        { type: 'column-changed', table: at('t'), column: { name: 'c' }, fields, differences },
+        'production'
+      ).text;
+
+    test('says a column’s default and generated expression as a clause for each difference', () => {
+      // A name given for the default's call, and a shape for today's clause of the field
+      expect(
+        columnTold({ default: { before: 'public.gen_code()', after: 'extensions.gen_code()' } }, [
+          {
+            part: 'default',
+            kind: 'calls',
+            before: 'public.gen_code()',
+            after: 'extensions.gen_code()'
+          }
+        ])
+      ).toBe(
+        'differs: default calls extensions.gen_code() on production, public.gen_code() expected'
+      );
+      expect(
+        columnTold({ default: { before: '1', after: '2' } }, [
+          { part: 'default', kind: 'shape', before: '1', after: '2' }
+        ])
+      ).toBe('differs: default 2 on production, 1 expected');
+      // The type is one item before the tree's, and the collation one after
+      expect(
+        columnTold(
+          {
+            type: { before: 'integer', after: 'bigint' },
+            default: { before: '1', after: '2' },
+            collation: { before: null, after: 'public.de' }
+          },
+          [
+            { part: 'type', kind: 'type', before: 'integer', after: 'bigint' },
+            { part: 'default', kind: 'constant', before: '1', after: '2' },
+            { part: 'collation', kind: 'collation', before: 'default', after: 'public.de' }
+          ]
+        )
+      ).toBe(
+        'differs: type bigint on production, integer expected; default the constant 2 on production, 1 expected; collation public.de on production, none expected'
+      );
+    });
+
+    test('says each item of a column under the noun of its own part', () => {
+      // The type, two items of the default and the generation expression all differ: the default's
+      // two items are the first two of the tree's, never split by their number
+      expect(
+        columnTold(
+          {
+            type: { before: 'integer', after: 'bigint' },
+            default: { before: 'norm(1)', after: 'norm(2)' },
+            generated: { before: 'a + 1', after: 'a + 2' }
+          },
+          [
+            { part: 'type', kind: 'type', before: 'integer', after: 'bigint' },
+            {
+              part: 'default',
+              kind: 'calls',
+              before: 'public.norm(text)',
+              after: 'app.norm(text)'
+            },
+            { part: 'default', kind: 'constant', before: '1', after: '2' },
+            { part: 'generated', kind: 'constant', before: '1', after: '2' }
+          ]
+        )
+      ).toBe(
+        'differs: type bigint on production, integer expected; default calls app.norm(text) on production, public.norm(text) expected; default the constant 2 on production, 1 expected; expression the constant 2 on production, 1 expected'
+      );
+    });
+
+    test('says a partition key whose printed texts are alike once, on both, then each difference', () => {
+      const told = (before: string, after: string, differences: Difference[]) =>
+        driftParts(
+          {
+            type: 'partition-key-changed',
+            table: at('events'),
+            partitionKey: { before, after },
+            differences
+          },
+          'production'
+        ).text;
+
+      expect(
+        told('RANGE (id)', 'RANGE (id)', [
+          { part: 'key', kind: 'operator_class', before: 'int4_ops', after: 'int8_ops' }
+        ])
+      ).toBe(
+        'differs: split by RANGE (id) on both, operator class int8_ops on production, int4_ops expected'
+      );
+      // Keys printed otherwise are told as today, whatever the items say
+      expect(
+        told('RANGE (a)', 'LIST (a)', [
+          { part: 'key', kind: 'shape', before: 'RANGE (a)', after: 'LIST (a)' }
+        ])
+      ).toBe('differs: split by LIST (a) on production, RANGE (a) expected');
+      // Keys that differ in print and carry items are told as printed, with no `on both`
+      expect(
+        told('RANGE (a)', 'RANGE (b)', [{ part: 'key', kind: 'column', before: 'a', after: 'b' }])
+      ).toBe('differs: split by RANGE (b) on production, RANGE (a) expected');
+    });
+
+    test('says bounds printed alike once, on both, then each difference', () => {
+      const bound = 'FOR VALUES IN (1)';
+      const told = driftParts(
+        {
+          type: 'partition-bound-changed',
+          table: at('events_2026'),
+          parent: at('events'),
+          bound: { before: bound, after: bound },
+          differences: [
+            {
+              part: 'bound',
+              kind: 'constant',
+              before: "'a' of public.mood",
+              after: "'a' of app.mood"
+            }
+          ]
+        },
+        'production'
+      );
+
+      expect(told.text).toBe(
+        "differs: a partition of events with bounds FOR VALUES IN (1) on both, the constant 'a' of app.mood on production, 'a' of public.mood expected"
+      );
+    });
+
+    test('says bounds printed otherwise as printed, whatever the items say', () => {
+      const told = driftParts(
+        {
+          type: 'partition-bound-changed',
+          table: at('events_2026'),
+          parent: at('events'),
+          bound: { before: 'FOR VALUES IN (1)', after: 'FOR VALUES IN (2)' },
+          differences: [{ part: 'bound', kind: 'constant', before: '1', after: '2' }]
+        },
+        'production'
+      );
+
+      expect(told.text).toBe(
+        'differs: a partition of events with bounds FOR VALUES IN (2) on production, FOR VALUES IN (1) expected'
+      );
+    });
+
+    describe('a uses', () => {
+      // The row of a check whose one item is a `uses` of the sides given
+      const usesTold = (before: string, after: string) =>
+        driftParts(
+          {
+            type: 'constraint-changed',
+            table: at('items'),
+            before: constraint('c', 'CHECK (a)', { kind: 'check' }),
+            after: constraint('c', 'CHECK (b)', { kind: 'check' }),
+            fields: ['definition'],
+            differences: [{ part: 'check', kind: 'uses', before, after }]
+          },
+          'production'
+        ).text;
+
+      test('says what an extension expected', () => {
+        expect(
+          usesTold(
+            'similarity(text, text) of pg_trgm',
+            'similarity(text, text) of your own (public)'
+          )
+        ).toBe(
+          "check constraint differs: uses similarity(text, text) of your own (public) on production, pg_trgm's expected"
+        );
+      });
+
+      test('says what PostgreSQL expected', () => {
+        expect(usesTold('lower(text) of PostgreSQL', 'lower(text) of citext')).toBe(
+          "check constraint differs: uses lower(text) of citext on production, PostgreSQL's expected"
+        );
+      });
+
+      test('says what a person’s own schema expected as it is', () => {
+        expect(usesTold('norm(text) of your own (public)', 'norm(text) of your own (app)')).toBe(
+          'check constraint differs: uses norm(text) of your own (app) on production, your own (public) expected'
+        );
+      });
+
+      test('says two extensions’ functions by the owner of each', () => {
+        expect(
+          usesTold('similarity(text, text) of pg_trgm', 'similarity(text, text) of citext')
+        ).toBe(
+          "check constraint differs: uses similarity(text, text) of citext on production, pg_trgm's expected"
+        );
+      });
+
+      test('says the earlier side whole when it names another function', () => {
+        expect(usesTold('norm(text) of pg_trgm', 'lower(text) of citext')).toBe(
+          'check constraint differs: uses lower(text) of citext on production, norm(text) of pg_trgm expected'
+        );
+      });
+    });
   });
 
   test.each(FALLBACK_TYPES)('tells %s as the change it is', (type) => {

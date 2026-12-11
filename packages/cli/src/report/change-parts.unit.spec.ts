@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { changesAcross } from '../diff/across.fixtures.ts';
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Change, ConstraintField } from '../diff/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
@@ -45,6 +46,12 @@ const PARTS: Record<Change['type'], ChangeParts> = {
     object: null,
     sign: '~',
     text: 'changes from a plain table to a partitioned table'
+  },
+  'partition-key-changed': {
+    group: table('events'),
+    object: null,
+    sign: '~',
+    text: 'partition key changes from RANGE (created_at) to LIST (region)'
   },
   'partition-attached': {
     group: table('events_2026'),
@@ -419,7 +426,10 @@ function told(change: Change): string {
 // The words of every change between two snapshots, in the order the diff gives them; the two are
 // one database's before and after a migration unless `sameDatabase` says they are two databases
 function toldBetween(before: Snapshot, after: Snapshot, sameDatabase = true): string[] {
-  return diffSnapshots(before, after, { sameDatabase }).map(told);
+  const changes = sameDatabase
+    ? diffSnapshots(before, after, { sameDatabase: true })
+    : changesAcross(before, after);
+  return changes.map(told);
 }
 
 // A unique constraint `c` of `pet` changed, whose printed definition is the same before and

@@ -17,8 +17,11 @@
 // it ran in (the step summary is cut, as the page has a size limit). Exit code: 0 when every check
 // passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143 when stopped
 // with SIGTERM. The pre-push hook runs it bare, before a push that sends code (not one of tags
-// alone whose commits main holds: .husky/checks/push-skips-verify.sh), and CI on a pull request,
-// with the checks that need the registry or the pull request's commits. The checks themselves are
+// alone whose commits main holds, nor one of commits this very command passed:
+// .husky/checks/push-skips-verify.sh), and CI on a pull request, with the checks that need the
+// registry or the pull request's commits. A whole pass records its tree for that hook
+// (`verified-trees.ts`, and why: CONTRIBUTING.md, "What the git hooks do"); a failure to write it
+// is one dim line and changes neither the verdict nor the exit code. The checks themselves are
 // `CHECKS`; what it says is `report.ts`, how it is asked is `options.ts`, and what a failure shows
 // is `trim.ts` and `failure-report.ts`. A failed Tests check is followed by the log
 // the test script wrote of the run, which holds everything trimmed away: in CI, after the failures
@@ -42,7 +45,7 @@ import {
   wantsMotion
 } from '@bfloo/terminal';
 
-import { CHECKS, type Outcome, stopRunning } from './checklist.ts';
+import { CHECKS, type Outcome, ROOT, stopRunning } from './checklist.ts';
 import { type Call, parseCall, usage } from './options.ts';
 import {
   checkLine,
@@ -61,6 +64,7 @@ import {
   withFailureLogs
 } from './report.ts';
 import { capLines, trimFailure } from './trim.ts';
+import { cleanTree, recordPass } from './verified-trees.ts';
 
 // Text without its colour codes, as the summary page shows it
 // eslint-disable-next-line no-control-regex -- colour codes start with the ESC control character
@@ -157,6 +161,8 @@ async function run(call: Call): Promise<number> {
     summary: string;
   }[] = [];
   const width = Math.max(...selected.map((check) => check.label.length));
+  // The working tree as the run starts, which a pass is recorded against (`recordPass`)
+  const before = cleanTree(ROOT);
 
   // 5. A checklist line, printed at once unless verbose output is still streaming, or it is
   // `--quiet`, or the spinner shows it
@@ -374,7 +380,17 @@ async function run(call: Call): Promise<number> {
     appendFileSync(summaryFile, `${ticks}\n${body}${ticks}\n`);
   }
 
-  // 13. The exit code
+  // 13. A whole pass of a clean tree is recorded for the pre-push hook, after the report so that
+  // nothing it says comes between the verdict and what follows it; a failure to record is one dim
+  // line, and the verdict stands
+  const recorded = recordPass(ROOT, { passed: passed && !stopped, names: call.names, ci, before });
+  if ('problem' in recorded) {
+    console.log(
+      looked(`– The commit's tree was not recorded as verified: ${recorded.problem}`, 'dim')
+    );
+  }
+
+  // 14. The exit code
   return exitCode(stopped, passed);
 }
 

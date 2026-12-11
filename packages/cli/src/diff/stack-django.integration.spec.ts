@@ -31,6 +31,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.museum_artifact
@@ -102,6 +103,29 @@ const OPEN_LOAN_PREDICATE_STORED =
 // The stored expression `upper(title)` of the index artifact_upper_title_idx, as the base has it
 const UPPER_TITLE_STORED =
   '({FUNCEXPR :funcid 871 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 204 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) })';
+
+// The same expression once the migration made the column `title` a varchar(300)
+const UPPER_TITLE_LONGER_STORED = UPPER_TITLE_STORED.replace(':vartypmod 204', ':vartypmod 304');
+
+// The unique index artifact_maker_year_once, printed alike in both databases
+const MAKER_YEAR_ONCE = wholeIndex({
+  name: 'artifact_maker_year_once',
+  definition:
+    'CREATE UNIQUE INDEX artifact_maker_year_once ON public.museum_artifact USING btree (maker_id, year_made) NULLS NOT DISTINCT',
+  unique: true,
+  columns: [21, 7],
+  nullsNotDistinct: true
+});
+
+// The index artifact_year_incl, printed alike in both databases
+const YEAR_INCLUDING = wholeIndex({
+  name: 'artifact_year_incl',
+  definition:
+    'CREATE INDEX artifact_year_incl ON public.museum_artifact USING btree (year_made) INCLUDE (collection_id)',
+  unique: false,
+  columns: [7],
+  includes: [20]
+});
 
 // The stored expression `lower(name)` of the unique index museum_maker_name_lower_uniq
 const LOWER_NAME_STORED =
@@ -881,6 +905,15 @@ const MIGRATION_BY_NAME = [
       columns: [21, 7]
     })
   },
+  // The unique index over `maker_id` and `year_made`, printed as it was: the column `year_made`
+  // went from smallint to integer, so the index is made over another operator class
+  {
+    type: 'index-changed',
+    table: ARTIFACT,
+    before: MAKER_YEAR_ONCE,
+    after: MAKER_YEAR_ONCE,
+    fields: ['definition']
+  },
   {
     type: 'index-removed',
     table: ARTIFACT,
@@ -912,6 +945,37 @@ const MIGRATION_BY_NAME = [
       unique: false,
       columns: [3]
     })
+  },
+  // The expression index over `upper(title)` and the one that includes `collection_id`, printed
+  // as they were: the stored expression holds the column's new length, and `year_made` went from
+  // smallint to integer
+  {
+    type: 'index-changed',
+    table: ARTIFACT,
+    before: wholeIndex({
+      name: 'artifact_upper_title_idx',
+      definition:
+        'CREATE INDEX artifact_upper_title_idx ON public.museum_artifact USING btree (upper((title)::text))',
+      unique: false,
+      columns: [0],
+      expressionsStored: UPPER_TITLE_STORED
+    }),
+    after: wholeIndex({
+      name: 'artifact_upper_title_idx',
+      definition:
+        'CREATE INDEX artifact_upper_title_idx ON public.museum_artifact USING btree (upper((title)::text))',
+      unique: false,
+      columns: [0],
+      expressionsStored: UPPER_TITLE_LONGER_STORED
+    }),
+    fields: ['definition']
+  },
+  {
+    type: 'index-changed',
+    table: ARTIFACT,
+    before: YEAR_INCLUDING,
+    after: YEAR_INCLUDING,
+    fields: ['definition']
   },
   { type: 'table-added', table: ARTIST, tableKind: 'table' },
   { type: 'table-added', table: ARTIST_COLLECTIONS, tableKind: 'table' },
@@ -1688,10 +1752,9 @@ describePostgres(
         const one = await databaseWith('django', 'base.sql', 'migration.sql');
         const other = await databaseWith('django', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(one.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         expect(changes).toEqual([]);
@@ -1715,10 +1778,9 @@ describePostgres(
         const base = await databaseWith('django', 'base.sql');
         const migrated = await databaseWith('django', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection),
-          { sameDatabase: false }
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
         expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));

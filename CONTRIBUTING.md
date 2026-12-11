@@ -124,8 +124,9 @@ you spend time on the code.
    an AI agent), and check names run just those, such as `bun run verify types lint` (the Bun
    version always first;
    the names are `bun`, `lockfile`, `formatting`, `types`, `lint`, `tests`). The pre-push hook
-   runs all of them, but for a push of deletions alone or of tags alone whose commits `main`
-   already holds ([what the git hooks do](#what-the-git-hooks-do)).
+   runs all of them, but for a push of deletions alone, of tags alone whose commits `main`
+   already holds, or of commits a whole `bun run verify` passed here; push with
+   `bun run verify && git push` ([what the git hooks do](#what-the-git-hooks-do)).
 4. Open the pull request against `main`, as a draft while it's still in progress. The template
    asks for what changed, why, what to look at, and how you checked it; delete its comments.
 5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is
@@ -133,8 +134,9 @@ you spend time on the code.
    body. Your branch is deleted after the merge.
 
 The title is a conventional commit of at most 75 characters (see Commit messages below), because
-it's what lands on `main` and, later, the changelog line. You can fix a title at any time before
-the merge: the PR policy check runs again on every edit.
+it's what lands on `main`. A pull request that changes what a user sees also adds its line to
+`CHANGELOG.md`, under the next version's undated heading; one with nothing a user sees adds none.
+You can fix a title at any time before the merge: the PR policy check runs again on every edit.
 
 **Trying bfloo by hand.** `bun run playground` builds `bfloo`, starts a PostgreSQL 16 of its own
 in Docker, makes a project for it in `~/bfloo-playground/<n>`, says how to run `bfloo` there, and
@@ -212,8 +214,19 @@ the next push runs it again.
 - **On each commit message**, a check holds the format and the sign-off below.
 - **Before each push**, `bun run verify` runs, and the push waits for it to pass. A push that only
   deletes branches skips it, and so does one of tags alone whose commits `main` already holds (as
-  your clone last fetched it), which passed it in their pull requests: a line says so. A tag of a
-  commit `main` lacks, or a branch in the push, runs it.
+  your clone last fetched it), which passed it in their pull requests, and one where the commit
+  each branch or tag points at is one a whole `bun run verify` passed on this machine, with a
+  clean working tree: it records the commit's tree (the files it checked, so a reworded commit
+  counts) in `bfloo-verified` in git's own folder, shared by every worktree of the clone, the
+  last 20. A line says which. A commit that is none of these runs it, a tag of a commit `main`
+  lacks included, and that tag skips it when its tree is recorded. A file marked
+  `--skip-worktree` or `--assume-unchanged` hides its edits from the clean tree `verify` looks
+  for, so an edit there is not seen. Why: git opens its connection to the remote before the hook
+  runs and holds it while the checks run, and GitHub closes a connection that sits idle for the
+  minutes they take (as of 2026-12-11), so nothing is pushed. Run `bun run verify && git push`,
+  which connects only after the checks have passed; a push the hook ran the checks for, and lost
+  to a closed connection, goes at once when pushed again, since the checks passed and recorded
+  the commit.
 - **After a checkout or a pull**, you are told when the dependencies changed, so you know to run
   `bun install`.
 

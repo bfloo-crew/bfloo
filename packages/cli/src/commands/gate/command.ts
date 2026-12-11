@@ -34,6 +34,7 @@ import { recordJson, recordText } from '../../review/record-json.ts';
 import { recordReferencesOf } from '../../review/references.ts';
 import { schemasOf } from '../../review/schemas.ts';
 import { VERSION } from '../../version/version.ts';
+import { compareProblem } from './compare-problem.ts';
 import { countFindings } from './counting.ts';
 import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
@@ -210,7 +211,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     throwaway,
     shown,
     format,
-    command: 'gate'
+    command: 'gate',
+    display: true
   });
   if ('outcome' in replayed) return replayed.outcome;
 
@@ -274,10 +276,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
   // 12. The drift, by name as two databases are told apart, and what the head's migrations do, the
   // dangers the file accepts among them for the target's database; the record's deployed is the
-  // commit deployed, as typed. The gate judges the net change of every pull request since the
-  // deploy, so it matches a type change by its final type (`matching`). The entries to paste name
-  // the database only when the config has several
-  const drift = diffSnapshots(replayed.before.snapshot, read.snapshot, { sameDatabase: false });
+  // commit deployed, as typed. A definition either database holds that the comparison cannot read
+  // ends the run here (exit 4), never as drift or as none (as of 2026-12-10). The gate judges the
+  // net change of every pull request since the deploy, so it matches a type change by its final
+  // type (`matching`). The entries to paste name the database only when the config has several
+  const found = diffSnapshots(replayed.before.snapshot, read.snapshot, { sameDatabase: false });
+  if ('problem' in found) {
+    return refusal(
+      'compare_failed',
+      [
+        compareProblem(
+          found.problem,
+          { replay: replayed.before.snapshot, target: read.snapshot },
+          options.environment
+        )
+      ],
+      format,
+      'gate',
+      shown?.shows() === true
+    );
+  }
+  const drift = found.changes;
   const { accepting, ...judged } = judge({
     replayed,
     file: acceptedFile,

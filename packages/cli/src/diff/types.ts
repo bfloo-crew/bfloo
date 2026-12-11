@@ -1,9 +1,11 @@
 // The shape of a diff: the changes between two snapshots' enum types, tables, columns, constraints
 // and indexes, told apart by PostgreSQL's ids where both were read from one database. Plain data
 // only (strings, numbers, booleans, null, arrays and objects), as the changes go into a review
-// record
+// record; and the problem a comparison across two databases ends with when it cannot read what it
+// compares, which no record holds
 
 import type {
+  ByteOrder,
   GeneratedKind,
   IdentityKind,
   SnapshotColumn,
@@ -31,6 +33,94 @@ export interface Before<T> {
   /** The value in the later snapshot. */
   after: T;
 }
+
+/**
+ * What one difference between two databases names (as of 2026-12-10): the kind of the thing that
+ * differs, as a stable word a script can read.
+ *
+ * | Option           | The part that differs                                                   | Its sides are said as                              |
+ * | ---------------- | ----------------------------------------------------------------------- | -------------------------------------------------- |
+ * | `calls`          | The function a stored expression calls                                  | `public.norm(text)`, `similarity(text, text) of pg_trgm` |
+ * | `uses`           | The same function, said by two owners (a person's and an extension's, or two extensions') | `similarity(text, text) of pg_trgm`, `similarity(text, text) of your own (public)` |
+ * | `operator`       | An operator                                                             | `public.=(text, text)`                             |
+ * | `type`           | A type, in a cast, a constant or a column                               | `public.status`, `integer`                         |
+ * | `collation`      | A collation                                                             | `public.de`, `"C"`                                 |
+ * | `operator_class` | The operator class of a key column                                      | `gin_trgm_ops (gin)`, `public.my_ops (btree)`      |
+ * | `relation`       | A table, sequence, index or other relation that a `regclass` constant or a foreign key points at | `app.owners`                              |
+ * | `column`         | A column a stored expression refers to                                  | `a`                                                |
+ * | `constant`       | The value of a constant of a type that can be printed                   | `0.3`, `'eu'`, `true`                              |
+ * | `shape`          | Anything else: the parts do not line up, or no leaf can be named        | The part's whole definition, as PostgreSQL prints it |
+ */
+export type DifferenceKind =
+  | 'calls'
+  | 'uses'
+  | 'operator'
+  | 'type'
+  | 'collation'
+  | 'operator_class'
+  | 'relation'
+  | 'column'
+  | 'constant'
+  | 'shape';
+
+/**
+ * The part of a table a difference is of (as of 2026-12-11): a word a script can read, the noun a
+ * person is told the difference under.
+ *
+ * | Option       | The difference is in                                                          |
+ * | ------------ | ----------------------------------------------------------------------------- |
+ * | `type`       | A column's type                                                               |
+ * | `collation`  | A column's collation                                                          |
+ * | `default`    | A column's default                                                            |
+ * | `generated`  | A column's generation expression                                              |
+ * | `check`      | A check constraint                                                            |
+ * | `constraint` | A constraint that is no check (a key, a unique, an exclusion, a foreign key)  |
+ * | `index`      | An index                                                                      |
+ * | `key`        | A partitioned table's key                                                     |
+ * | `bound`      | A partition's bounds                                                          |
+ */
+export type DifferencePart =
+  | 'type'
+  | 'collation'
+  | 'default'
+  | 'generated'
+  | 'check'
+  | 'constraint'
+  | 'index'
+  | 'key'
+  | 'bound';
+
+/**
+ * One thing that differs between what the migrations make and what the target holds (as of
+ * 2026-12-11), told in the words a person reads: plain text with no marks. `before` is what the
+ * earlier database holds (the migrations' replay, the base of a drift) and `after` what the later
+ * one holds (the target); a person is told `after` first, as `after` on the target, `before`
+ * expected. A side that is `none` is a side that has nothing there (no collation, no such part).
+ *
+ * For a `shape`, the two sides are the whole definition of the part, printed with the objects of
+ * extensions left bare so an extension in another schema prints alike on both sides (a column's
+ * default, a constraint's or an index's definition, a partition's bounds, a partitioned table's
+ * key), and a part that is none on a side is `none`. For `uses`, both sides say the function with
+ * its owner (`similarity(text, text) of pg_trgm` and `similarity(text, text) of your own
+ * (public)`), so a sentence reads `uses similarity(text, text) of your own (public) on production,
+ * pg_trgm's expected`.
+ */
+export interface Difference {
+  /** The part of the table it is in. */
+  part: DifferencePart;
+  /** What differs. */
+  kind: DifferenceKind;
+  /** What the earlier database holds. */
+  before: string;
+  /** What the later database holds. */
+  after: string;
+}
+
+/**
+ * A difference not yet placed in a part of a table (as of 2026-12-11): what the words of a tree's
+ * leaves say, which the rule that compares the part stamps with its `part`.
+ */
+export type Said = Omit<Difference, 'part'>;
 
 /** A table the later snapshot has and the earlier one lacks. */
 export interface TableAdded {
@@ -101,6 +191,34 @@ export interface TableKindChanged {
 }
 
 /**
+ * A partitioned table split by another key in the later snapshot (as of 2026-12-10): another
+ * strategy, other columns or expressions, another operator class or collation. It comes only from a
+ * comparison by schema and name of two databases, where the key is told by what it refers to:
+ * PostgreSQL cannot change a partitioned table's key in place, so within one database a migration
+ * that changes it drops the table and makes it again, a removal and an addition. A table that is
+ * plain on one side is a `table-kind-changed`, never also this. Under a table with this change no
+ * partition's bounds are told as changed (`PartitionBoundChanged`), as the key says it; a partition
+ * attached or detached is.
+ */
+export interface PartitionKeyChanged {
+  /** The change's kind. */
+  type: 'partition-key-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /**
+   * The key as `pg_get_partkeydef` prints it in each snapshot (`RANGE (created_at)`), which is
+   * shown and is not what the comparison read.
+   */
+  partitionKey: Before<string>;
+  /**
+   * What differs in the key, one item for each (as of 2026-12-10); at least one. Present across
+   * two databases, where a key can differ and print alike (`id` of an `integer` column and of a
+   * `bigint` one), and absent otherwise.
+   */
+  differences?: Difference[];
+}
+
+/**
  * A table that became a partition of a partitioned table (`ATTACH PARTITION`) in the later
  * snapshot. The copies of the parent's keys and indexes PostgreSQL then keeps on it are not told
  * as constraints or indexes added.
@@ -131,6 +249,12 @@ export interface PartitionBoundChanged {
   parent: TableName;
   /** The bounds, as PostgreSQL prints them, before and after. */
   bound: Before<string>;
+  /**
+   * What differs in the bounds, one item for each (as of 2026-12-10); at least one. Present
+   * across two databases, where bounds that print alike can differ (an enum value of two types of
+   * one name), and absent otherwise.
+   */
+  differences?: Difference[];
 }
 
 /**
@@ -247,6 +371,18 @@ export interface ColumnChanged {
   /** The fields that differ; at least one. */
   fields: ColumnFieldChanges;
   /**
+   * What differs, one item for each (as of 2026-12-11), present across two databases only (within
+   * one database a field is compared by what PostgreSQL stores, and nothing is named). In the
+   * order of `fields`, each item under its own part: a `type` item (part `type`) when
+   * `fields.type` lists the type, then the items of the default's (part `default`) and of the
+   * generation expression's tree (part `generated`) when they differ (the leaves that differ, or
+   * one `shape` item when the trees do not line up, one side holds none, or the column's type
+   * differs, in which case the printed texts tell), then a `collation` item (part `collation`)
+   * when `fields.collation` lists the collation. Absent when no field has an item (a column that
+   * only went from NOT NULL to nullable).
+   */
+  differences?: Difference[];
+  /**
    * Present, and `true`, only when the column's NOT NULL is added NOT VALID (`fields.notNull`
    * goes to true and the later column's NOT NULL is not validated): PostgreSQL 18 sets the flag
    * but checks no row already there. Absent in every other case.
@@ -348,9 +484,10 @@ export interface ConstraintMadeAgain {
  * The fields of a constraint that can differ: its covered `columns`, the foreign key's
  * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
  * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `enforced`, `validated`, a
- * check's stored form (`check`), and its printed `definition` taken without its trailing state
- * words, which counts across two databases, and in one for a constraint made again whose stored
- * fields show no difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
+ * check's stored form (`check`), and `definition`, which stands for any difference in what the
+ * constraint refers to across two databases (the other stored fields are told by name there, not
+ * one by one), and in one database for a constraint made again whose stored fields show no
+ * difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
  * and validated, enforced and NOT VALID, or NOT ENFORCED (never validated): `enforced` names a
  * move into or out of NOT ENFORCED, and `validated` only a move between the two enforced states,
  * so one change never lists both.
@@ -371,10 +508,13 @@ export type ConstraintField =
 /**
  * A kept constraint whose fields changed: one change for the constraint. Within one database a
  * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
- * because a column it uses was renamed is no change; across two, when the definition without its
- * trailing state words (`withoutStateWords`: printed, or in its portable form with the objects it
- * uses, which an extension in another schema leaves alone), `deferrable`, `deferred`, `enforced`
- * or `validated` differ. Also, in one database, the one change of a constraint dropped and added
+ * because a column it uses was renamed is no change; across two, when what the constraint refers
+ * to differs (`fields` lists `definition`: its kind, its columns by name, a foreign key's table,
+ * columns, actions and match type and operators, a check's expression, an exclusion's operators,
+ * and for a primary key, unique or exclusion constraint its index's method, operator classes,
+ * collations, options, expressions, condition and included columns, each by the identity of the
+ * object it names, as of 2026-12-10), or `deferrable`, `deferred`, `enforced` or `validated`
+ * differ. Also, in one database, the one change of a constraint dropped and added
  * again under its name with a new oid that is not the same one (a check rebuilt for a retyped
  * column, which cannot be told from one rewritten, is shown with both printed forms, and marked
  * `retyped` when only its stored form differs).
@@ -402,6 +542,12 @@ export interface ConstraintChanged {
   after: SnapshotConstraint;
   /** The fields that differ; at least one. */
   fields: ConstraintField[];
+  /**
+   * What differs where `fields` lists `definition` (as of 2026-12-10), one item for each; at least
+   * one. Present across two databases only, where it is the whole of what `definition` stands for:
+   * the flags are their own fields and name no item. Absent within one database.
+   */
+  differences?: Difference[];
   /**
    * Present, and `true`, only for a check that PostgreSQL made again because its column's type
    * changed and whose only difference is its stored form (`fields` is exactly `['check']`): the
@@ -455,9 +601,10 @@ export interface IndexRenamed {
 /**
  * The fields of an index that can differ: its access `method`, `unique`, its key `columns`, its
  * `includes`, its `expressions`, its `predicate` (the `WHERE` condition), `nullsNotDistinct`,
- * `valid`, its storage `options` (`WITH (...)`), and its printed `definition`, which counts across
- * two databases, and in one for an index made again whose stored fields show no difference (a
- * column made DESC).
+ * `valid`, its storage `options` (`WITH (...)`), and `definition`, which stands for any difference
+ * in what the index refers to across two databases (the other stored fields are told by name
+ * there, not one by one), and in one database for an index made again whose stored fields show no
+ * difference (a column made DESC).
  */
 export type IndexField =
   | 'method'
@@ -474,10 +621,12 @@ export type IndexField =
 /**
  * A kept index whose fields changed: one change for the index. Within one database a field counts
  * when what PostgreSQL stores for it differs, so a definition reprinted because a column it uses
- * was renamed is no change; across two, when the definition (printed, or in its portable form with
- * the objects it uses, which an extension in another schema leaves alone) or the validity differ.
- * Also, in one database, the one change of an index dropped and created again under its name with
- * a new oid that is not the same one.
+ * was renamed is no change; across two, when what the index refers to differs (`fields` lists
+ * `definition`: its method, uniqueness, keys by column name, expressions and condition, operator
+ * classes, collations, key options, operator class options, `NULLS NOT DISTINCT` and `INCLUDE`
+ * columns, each by the identity of the object it names, and its storage options, as of
+ * 2026-12-10) or the validity differs. Also, in one database, the one change of an index dropped
+ * and created again under its name with a new oid that is not the same one.
  */
 export interface IndexChanged {
   /** The change's kind. */
@@ -500,6 +649,11 @@ export interface IndexChanged {
   after: SnapshotIndex;
   /** The fields that differ; at least one. */
   fields: IndexField[];
+  /**
+   * What differs where `fields` lists `definition` (as of 2026-12-10), one item for each; at least
+   * one. Present across two databases only; absent within one database.
+   */
+  differences?: Difference[];
 }
 
 /** An enum type as a person names it: its schema and its name. */
@@ -630,6 +784,7 @@ export type Change =
   | TableRenamed
   | TableMoved
   | TableKindChanged
+  | PartitionKeyChanged
   | PartitionAttached
   | PartitionBoundChanged
   | PartitionDetached
@@ -646,3 +801,105 @@ export type Change =
   | IndexRemoved
   | IndexRenamed
   | IndexChanged;
+
+/**
+ * What a comparison across two databases could not read (as of 2026-12-10).
+ *
+ * | Option                 | The thing read                                           |
+ * | ---------------------- | -------------------------------------------------------- |
+ * | `default`              | A column's default                                       |
+ * | `generated expression` | A generated column's expression                          |
+ * | `type`                 | A column's type                                          |
+ * | `collation`            | A column's collation                                     |
+ * | `bound`                | A partition's bound                                      |
+ * | `check`                | A check constraint's expression                          |
+ * | `constraint`           | What a key or an exclusion constraint refers to          |
+ * | `index`                | What an index refers to                                  |
+ * | `partition key`        | What a partitioned table's key refers to                 |
+ */
+export type UnreadablePart =
+  | 'default'
+  | 'generated expression'
+  | 'type'
+  | 'collation'
+  | 'bound'
+  | 'check'
+  | 'constraint'
+  | 'index'
+  | 'partition key';
+
+/**
+ * A part of one database that a comparison across two databases cannot read, so it cannot say
+ * whether it is the same there as in the other (as of 2026-12-10): a stored tree the CLI has no
+ * table for, an id that names nothing, a constant it refuses. It never guesses, so the run stops.
+ */
+export interface Unreadable {
+  /** Always `unreadable`. */
+  kind: 'unreadable';
+  /** The snapshot that holds it: the earlier one or the later one. */
+  side: 'before' | 'after';
+  /** What was being read. */
+  part: UnreadablePart;
+  /**
+   * The name of what holds the part: a column's, a constraint's or an index's name; `null` for a
+   * partition's bound and for a table's partition key, which the table holds.
+   */
+  name: string | null;
+  /** The table that holds it; for a bound, the partition. */
+  table: TableName;
+  /** Why it cannot be read, in the words of the walk that met it. */
+  cause: string;
+}
+
+/**
+ * Two databases whose servers do not write numbers alike, or of which one is not known: the bytes
+ * of a constant mean something else in each, so no constant is compared (as of 2026-12-10).
+ */
+export interface ByteOrdersApart {
+  /** Always `byte-order`. */
+  kind: 'byte-order';
+  /** The earlier snapshot's server's byte order. */
+  before: ByteOrder;
+  /** The later snapshot's server's byte order. */
+  after: ByteOrder;
+}
+
+/**
+ * Two databases whose servers are not of one PostgreSQL major: a stored tree is written and read
+ * by the table of its major, so two majors are not compared (as of 2026-12-10).
+ */
+export interface MajorsApart {
+  /** Always `major`. */
+  kind: 'major';
+  /** The earlier snapshot's server's major. */
+  before: number;
+  /** The later snapshot's server's major. */
+  after: number;
+}
+
+/**
+ * Why a comparison across two databases could not be made (as of 2026-12-10). Discriminated by
+ * `kind`.
+ *
+ * | `kind`       | Member           | Why                                                           |
+ * | ------------ | ---------------- | ------------------------------------------------------------- |
+ * | `unreadable` | {@link Unreadable}    | A part one side holds cannot be read                     |
+ * | `byte-order` | {@link ByteOrdersApart} | The servers write numbers differently, or one is not known |
+ * | `major`      | {@link MajorsApart}   | The servers are of two PostgreSQL majors                 |
+ */
+export type AcrossProblem = Unreadable | ByteOrdersApart | MajorsApart;
+
+/**
+ * What the comparison of two snapshots read from two databases gives (as of 2026-12-10): the
+ * changes, or the problem that stopped it. Within one database a comparison cannot meet a problem
+ * and gives the changes alone.
+ */
+export type Across =
+  | {
+      /** The changes, in the order `diffSnapshots` says. */
+      changes: Change[];
+    }
+  | {
+      /** Why the comparison could not be made. */
+      problem: AcrossProblem;
+    };

@@ -9,7 +9,18 @@ import { QUOTED_KEYWORDS } from './sql-keywords.ts';
 import { quoteIdent } from './sql-names.ts';
 
 // Names of every sort that need quotes, or do not
-const NAMES = ['orders', 'Orders', 'line items', '2fa', 'user', 'name', 'café', 'say "hi"', "o'k"];
+const NAMES = [
+  'orders',
+  'Orders',
+  'line items',
+  '2fa',
+  'user',
+  'name',
+  'café',
+  'say "hi"',
+  "o'k",
+  'a$b'
+];
 
 describePostgres(
   'the keywords and names `quote_ident` quotes',

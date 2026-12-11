@@ -958,6 +958,121 @@ describePostgres("the run's server", () => {
       );
     });
 
+    // A default of the type `aclitem`, whose constant Bfloo refuses to read: the two databases
+    // hold it alike, and the gate stops rather than guess that they are (as of 2026-12-10)
+    describe('a definition the comparison cannot read', () => {
+      const UNREADABLE = {
+        'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN acl aclitem DEFAULT 'postgres=r/postgres'::aclitem;`
+      };
+
+      test('ends with 4 and says the definition, the side and what to do, writing no record', async () => {
+        const { repo, shell } = await deploy(UNREADABLE, {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+        });
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users in the replay \(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\)\n\n {2}Next: report it at https:\/\/github\.com\/bfloo-crew\/bfloo\/issues, with this message\.\n$/
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+
+      // A check and an index whose rule holds an `aclitem` constant, made by a migration both
+      // databases ran alike: the gate says which of them it could not read (as of 2026-12-10)
+      test.each([
+        [
+          'a check',
+          `ADD COLUMN acl aclitem, ADD CONSTRAINT users_acl_check CHECK (acl = 'postgres=r/postgres'::aclitem)`,
+          'the check users_acl_check of public.users'
+        ],
+        [
+          'an index',
+          `ADD COLUMN acl aclitem; CREATE INDEX users_acl_idx ON users (id) WHERE acl = 'postgres=r/postgres'::aclitem`,
+          'the index users_acl_idx of public.users'
+        ]
+      ])('ends with 4 and names %s it cannot read', async (_what, change, thing) => {
+        const { repo, shell } = await deploy(
+          { 'migrations/001.sql': `${USERS} ALTER TABLE users ${change};` },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toMatch(
+          new RegExp(
+            `^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \\d+\\.\\d+ stores ${thing} in the replay \\(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\\)\\n`
+          )
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+
+      test('says it as a compare_failed problem with --json', async () => {
+        const { repo, shell } = await deploy(UNREADABLE, {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+        });
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(JSON.parse(outcome.stdout).problems).toMatchObject([{ kind: 'compare_failed' }]);
+      });
+
+      test('says production when the target holds the definition and the replay does not', async () => {
+        // The platform made `users` on the target with an `aclitem` constant for its default, and
+        // the migration, which creates the table only if it is missing, made it in the replay with
+        // a default of nulls, which Bfloo reads
+        const table = (create: string, acl: string) =>
+          `${create} users (id integer PRIMARY KEY, email text NOT NULL, acl aclitem DEFAULT ${acl});`;
+        const { repo, shell } = await deploy(
+          {
+            'migrations/001.sql': table(
+              'CREATE TABLE IF NOT EXISTS',
+              'coalesce(NULL::aclitem, NULL::aclitem)'
+            )
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+          CONFIG,
+          table('CREATE TABLE', "'postgres=r/postgres'::aclitem")
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users on production \(/
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+
+      test('refuses a replay whose byte order cannot be told, saying so', async () => {
+        // The replay's server cannot say how it writes a number: the stored rule the order is read
+        // from (the view `pg_roles`'s) is made again, in the throwaway's own database, with a
+        // shorter constant than the one it holds (no real server can be made to write otherwise)
+        const { repo, shell, throwaway } = await addingATable();
+        await throwaway.sql.query(
+          `SET allow_system_table_mods = on;
+          DO $$ BEGIN
+            EXECUTE 'CREATE OR REPLACE VIEW pg_catalog.pg_roles AS ' ||
+              replace(pg_catalog.pg_get_viewdef('pg_catalog.pg_roles'::pg_catalog.regclass), '''********''::text', '''***''::text');
+          END $$`
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: Bfloo cannot compare the constants of production with the replay's \(production is on a little-endian server, the replay on a server whose byte order Bfloo could not tell\)\n/
+        );
+        expect(outcome.wrote).toBe(false);
+      });
+    });
+
     test('says a target that cannot be reached, without its address, ending with 4', async () => {
       const { repo, shell, throwaway } = await addingATable();
       const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
@@ -1463,9 +1578,10 @@ describePostgres(
         expect(printed.counts.warning).toBeGreaterThan(0);
       });
 
-      test('gives no drift for a sequence default named after the table before it was renamed', async () => {
+      test('tells a sequence default named after the table before it was renamed as drift', async () => {
         // The base creates `orders` directly (orders_id_seq); the target made it as `old_orders` and
-        // renamed it, which leaves its default on old_orders_id_seq
+        // renamed it, which leaves its default on old_orders_id_seq: another sequence by name, so
+        // the default is not the same (as of 2026-12-10)
         const { repo, shell, target } = await deploy(
           { 'migrations/001.sql': 'CREATE TABLE orders (id bigserial);' },
           { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
@@ -1477,8 +1593,20 @@ describePostgres(
         const outcome = await gate(argsOf('--json'), repo, shell);
         const printed = JSON.parse(outcome.stdout);
 
-        expect(printed.drift).toEqual([]);
-        expect(outcome.exitCode).toBe(0);
+        expect(printed.drift).toMatchObject([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 'orders' },
+            column: { name: 'id' },
+            fields: {
+              default: {
+                before: "nextval('public.orders_id_seq'::regclass)",
+                after: "nextval('public.old_orders_id_seq'::regclass)"
+              }
+            }
+          }
+        ]);
+        expect(outcome.exitCode).toBe(1);
       });
 
       test('lists the tables the target leaves out in the record, and gives no drift for them', async () => {
@@ -1559,6 +1687,78 @@ describePostgres(
         );
       });
 
+      // A deploy whose base makes a check of `users` over a limit of 3, and a target that holds it
+      // with a limit of 4, so the one constant differs
+      async function checkedAgainstAnotherLimit() {
+        const deployed = await baseWith(
+          'ALTER TABLE users ADD CONSTRAINT users_id_check CHECK (id > 3);'
+        );
+        await deployed.target.sql.query('ALTER TABLE users DROP CONSTRAINT users_id_check');
+        await deployed.target.sql.query(
+          'ALTER TABLE users ADD CONSTRAINT users_id_check CHECK (id > 4)'
+        );
+        return deployed;
+      }
+
+      test('blocks a target whose check holds another constant, naming it and the one expected', async () => {
+        const { repo, shell } = await checkedAgainstAnotherLimit();
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, [
+            'users',
+            '└─ ✗ users_id_check   check constraint differs: the constant 4 on production, 3 expected'
+          ])
+        );
+      });
+
+      test('writes each difference, with its kind and both sides, in the record’s drift', async () => {
+        const { repo, shell } = await checkedAgainstAnotherLimit();
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toEqual([
+          expect.objectContaining({
+            type: 'constraint-changed',
+            table: { namespace: 'public', name: 'users' },
+            fields: ['definition'],
+            differences: [{ part: 'check', kind: 'constant', before: '3', after: '4' }]
+          })
+        ]);
+      });
+
+      test('tells a check of another shape with an extension’s functions bare, whichever schema holds the extension', async () => {
+        // pg_trgm sits in `ext` on the replay, which its migration puts it in, and in `public` on
+        // the target, where the platform put it first; the check differs in its joiner
+        const { repo, shell, target } = await deploy(
+          {
+            'migrations/001.sql': `${USERS}
+              CREATE SCHEMA IF NOT EXISTS ext;
+              CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA ext;
+              SET search_path = "$user", public, ext;
+              ALTER TABLE users ADD CONSTRAINT users_email_check
+                CHECK (similarity(email, 'x') > 0.3 AND email <> '');`
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+          CONFIG,
+          'CREATE EXTENSION pg_trgm SCHEMA public;'
+        );
+        await target.sql.query(`ALTER TABLE users DROP CONSTRAINT users_email_check;
+          ALTER TABLE users ADD CONSTRAINT users_email_check
+            CHECK (similarity(email, 'x') > 0.3 OR email <> '')`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stdout).toContain(
+          "users_email_check   check constraint differs: definition CHECK (((similarity(email, 'x'::text) > (0.3)::double precision) OR (email <> ''::text))) on production, CHECK (((similarity(email, 'x'::text) > (0.3)::double precision) AND (email <> ''::text))) expected"
+        );
+      });
+
       test('blocks a target whose enum type lacks a label the commit makes, telling it', async () => {
         const { repo, shell, target } = await baseWith(
           "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"
@@ -1574,6 +1774,52 @@ describePostgres(
         expect(outcome.stdout).toBe(
           blockedBy(repo, ['type mood', '└─ ✗ happy   label missing on production'])
         );
+      });
+
+      // A deploy whose base makes `events` split by RANGE (created_at), and a target that holds it
+      // split by LIST (region): a partitioned table's key cannot be changed in place, so the
+      // target's table was made again
+      async function splitByAnotherKey() {
+        const deployed = await baseWith(
+          'CREATE TABLE events (created_at date, region text) PARTITION BY RANGE (created_at);'
+        );
+        await deployed.target.sql.query('DROP TABLE events');
+        await deployed.target.sql.query(
+          'CREATE TABLE events (created_at date, region text) PARTITION BY LIST (region)'
+        );
+        return deployed;
+      }
+
+      test('blocks a target whose partitioned table is split by another key, telling both', async () => {
+        const { repo, shell } = await splitByAnotherKey();
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, [
+            '✗ events   differs: split by LIST (region) on production, RANGE (created_at) expected'
+          ])
+        );
+      });
+
+      test('writes the key a target is split by, and the one expected, in the record’s drift', async () => {
+        const { repo, shell } = await splitByAnotherKey();
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toEqual([
+          {
+            type: 'partition-key-changed',
+            table: { namespace: 'public', name: 'events' },
+            partition_key: { before: 'RANGE (created_at)', after: 'LIST (region)' },
+            differences: [
+              { part: 'key', kind: 'shape', before: 'RANGE (created_at)', after: 'LIST (region)' }
+            ]
+          }
+        ]);
       });
     });
 
@@ -1837,6 +2083,7 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             column: { name: 'email' },
             fields: { type: { before: 'public.citext', after: 'text' } },
+            differences: [{ part: 'type', kind: 'type', before: 'public.citext', after: 'text' }],
             not_null: true
           }
         ]);
@@ -1856,6 +2103,14 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             column: { name: 'slug' },
             fields: { generated: { before: 'public.norm(name)', after: 'extensions.norm(name)' } },
+            differences: [
+              {
+                part: 'generated',
+                kind: 'calls',
+                before: 'public.norm(text)',
+                after: 'extensions.norm(text)'
+              }
+            ],
             generation: { kind: 'stored', expression: 'extensions.norm(name)', not_null: false }
           }
         ]);
@@ -1892,7 +2147,15 @@ describePostgres(
             table: { namespace: 'public', name: 'users' },
             before: checkWith("CHECK ((public.fold(name) <> ''::text))"),
             after: checkWith("CHECK ((extensions.fold(name) <> ''::text))"),
-            fields: ['definition']
+            fields: ['definition'],
+            differences: [
+              {
+                part: 'check',
+                kind: 'calls',
+                before: 'public.fold(text)',
+                after: 'extensions.fold(text)'
+              }
+            ]
           }
         ]);
       });
@@ -1932,7 +2195,15 @@ describePostgres(
             after: indexWith(
               'CREATE INDEX users_name_initials ON public.users USING btree (extensions.initials(name))'
             ),
-            fields: ['definition']
+            fields: ['definition'],
+            differences: [
+              {
+                part: 'index',
+                kind: 'calls',
+                before: 'public.initials(text)',
+                after: 'extensions.initials(text)'
+              }
+            ]
           }
         ]);
       });

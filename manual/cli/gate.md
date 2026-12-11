@@ -321,10 +321,17 @@ drift, check that `--deployed` is the commit running on it: see
 [Knowing which commit is deployed](#knowing-which-commit-is-deployed).
 
 An extension the target keeps in another schema than the replay does (Supabase's `extensions`,
-say) is no drift in a column's type, default or generation expression, nor in a table's
-constraints or indexes: they are compared without the schema of the extension that made what they
-use, while a function, a type, a collation, an operator or an operator class of your own keeps its
-schema ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
+say) is no drift. A column's type, default and generation expression, a partition's bound, the key
+a partitioned table is split by, and a table's constraints and indexes, are compared by what they
+refer to, not by how they print, and what an extension made
+is the extension's, whatever schema it sits in, so a default that calls another sequence is drift
+and one that calls the extension's function in another schema is none, as is a check or an index
+that uses it. A function, a type, a collation, an operator or an operator class of your own keeps
+its schema ([how the gate reads a target](how-it-works.md#how-the-gate-reads-a-target)).
+
+When a check, an index, a default or another definition differs, its row says what differs, one
+clause for each difference, with the target first and what the deployed commit makes after it
+([an example](#the-target-has-drifted)).
 
 ### References not checked
 
@@ -1079,6 +1086,19 @@ The gate could not be made (`4`) when:
   against a command that did nothing. A first migration (of tables, of enum types or of a schema)
   and a project whose tool made only its own table in a schema compared are not this; see
   [A migrate command that made no tables](migrate-command.md#a-migrate-command-that-made-no-tables);
+- the gate cannot read a definition it has to compare: a column's type, default or generation
+  expression, a partition's bound, a partitioned table's key, a check, a constraint or an index
+  that holds something Bfloo does not read in the replay or on the target (only one that both
+  databases hold and that it has to compare: a constraint or an index on one side only is drift,
+  never read, and so is a key whose strategy or columns already differ); or two servers it
+  cannot compare: a big-endian server against a little-endian one (ARM and x86 are both
+  little-endian and compare), a server whose byte order it cannot tell, or two majors. The error
+  says which definition, on which side and why
+  (`Bfloo cannot read how PostgreSQL 17.12 stores the default of the column id of public.users on production`,
+  or `the check users_score_check of public.users`, `the index users_email_idx of public.users`,
+  `the partition key of public.events`),
+  or which servers, and asks you to report it (`compare_failed` with `--json`). The gate never
+  calls such a definition drift or no drift;
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
 A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it
@@ -1237,6 +1257,7 @@ here for reading:
 | `deployed`            | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                                                                                                                                                                                                                 |
 | `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                                                                                                                                                                                                      |
 | `drift`               | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                                                                                                                                                                                                     |
+| `drift[].differences` | Of a `column-changed`, `constraint-changed`, `index-changed`, `partition-bound-changed` or `partition-key-changed` in `drift`: what differs, as a list of `{ "part", "kind", "before", "after" }`, `before` as the deployed commit's migrations make it and `after` as the target has it. [The parts and the kinds](json.md#what-differs-in-a-change).                                                                      |
 | `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
 | `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
 | `findings[].rows`     | What the gate counted on the target for the finding, or `null` when it counted nothing for it (a finding that is not counted, or `--no-rows`): `{ "counted", "count", "table_rows", "values", "name_in_target", "query", "not_counted" }`, every field in [JSON output](json.md#a-findings-rows).                                                                                                                           |
@@ -1530,6 +1551,32 @@ shows when production was never touched but runs another commit than the one you
 looking in the database, check that `main` is what runs on production. It names the environment,
 the ref you gave and its short commit, as the line above them does.
 
+When a check, an index, a default or another definition differs, its row says what differs, one
+clause for each difference, with the target first and what the deployed commit makes after it. Here
+three checks and an index of a production database differ:
+
+```text
+  Drift on production
+  users
+  └─ ✗ users_code_check   check constraint differs: calls extensions.norm(text) on production, public.norm(text) expected
+  items
+  ├─ ✗ items_name_check   check constraint differs: uses similarity(text, text) of your own (public) on production, pg_trgm's expected
+  ├─ ✗ items_score_check  check constraint differs: the constant 0.4 on production, 0.3 expected
+  └─ ✗ items_name_idx     index differs: operator class gist_trgm_ops (gist) on production, gin_trgm_ops (gin) expected
+```
+
+The first row calls a function of another schema than the one expected. The second calls a
+function of your own that prints as the extension's does. The third holds another constant,
+written as its value. The fourth is an index on another operator class. A clause begins with one
+of these words: `calls` (another function), `operator`, `type`, `collation`, `operator class`,
+`references` (another table, sequence, index or other relation), `column` (another column),
+`the constant`, `uses` (two functions that print alike and are not the same one) or `definition`,
+which shows both definitions as PostgreSQL prints them when the gate cannot say more, such as
+`definition CHECK (b) on production, CHECK (a) expected`. An object of your own is written with its
+schema, `public.norm(text)`; an extension's with the extension, `similarity(text, text) of pg_trgm`.
+The record's [`drift`](#json-output) holds the same differences, each with its part, its kind and
+both sides.
+
 A difference names one state for each side, never the same fact twice: `NOT ENFORCED on production,
 enforced expected` for a PostgreSQL 18 constraint turned off by hand, `NOT NULL (NOT VALID) on
 production, nullable expected` for a column whose `NOT NULL` was added without checking what was
@@ -1537,6 +1584,15 @@ there, `generation virtual on production, stored expected` for a generated colum
 value the other way. A constraint's state is not repeated as a difference of its definition: a
 foreign key turned `NOT ENFORCED` by hand reads `foreign key differs: NOT ENFORCED on production,
 enforced expected`, and only another rule (another column, another check) adds its definition.
+
+A partitioned table split by another key than the one your migrations make is one difference, with
+the key each side holds as PostgreSQL prints it: `✗ events   differs: split by LIST (region) on
+production, RANGE (created_at) expected`. The keys are shown, not compared: two keys that print
+alike but refer to other things (another operator class, collation or function) are told apart, and
+two that print differently but refer to the same things are not. Once a table's key differs, no
+change of the bounds of its partitions is told, as the key already says it; a partition attached
+to the table or detached from it still is. A table partitioned on one side and plain on the other
+is the difference of its kind, not of its key.
 
 ### The gate could not be made
 

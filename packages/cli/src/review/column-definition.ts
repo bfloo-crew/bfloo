@@ -2,8 +2,8 @@
 // default or generated expression, and NOT NULL, from what a snapshot knows of it
 
 import type { TableName } from '../diff/types.ts';
+import { literal, qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';
-import { literal, qualified, quoteIdent } from './sql-names.ts';
 
 // The pseudo-types PostgreSQL makes a sequence-backed column from, by the type it ends up with
 const SERIAL_TYPES = new Map([

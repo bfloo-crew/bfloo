@@ -139,6 +139,7 @@ const KEYS = [
   'parent',
   'parent_name',
   'parent_namespace',
+  'partition_key',
   'path',
   'preceded_by',
   'predicate_stored',

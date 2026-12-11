@@ -15,6 +15,7 @@ import type {
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
+import { nothingRead } from '../snapshot/stored.fixtures.ts';
 import type {
   Snapshot,
   SnapshotColumn,
@@ -382,6 +383,11 @@ export const CHANGES: Record<Change['type'], Change> = {
     table: at('events'),
     tableKind: { before: 'table', after: 'partitioned' }
   },
+  'partition-key-changed': {
+    type: 'partition-key-changed',
+    table: at('events'),
+    partitionKey: { before: 'RANGE (created_at)', after: 'LIST (region)' }
+  },
   'partition-attached': {
     type: 'partition-attached',
     table: at('events_2026'),
@@ -564,7 +570,7 @@ export const STARTED_RUN: RecordRun = {
 
 /** Makes a snapshot of no table, enum type or schema (as of 2026-11-30). */
 export function emptySnapshot(): Snapshot {
-  return { tables: [], enums: [], leftOut: [], schemas: [], references: [] };
+  return { tables: [], enums: [], leftOut: [], schemas: [], references: [], ...nothingRead() };
 }
 
 /**

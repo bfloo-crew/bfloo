@@ -121,7 +121,9 @@ notes are made from).
   script to a `name` and the harness's `bfloo-test`, then counts the spec files, on every run and
   in every form, and fails when the count could not be made or a package's run announces another
   number than counted (`8,446 passed, count differs`, with a line per package); the rule and the
-  count are in `docs/testing/README.md`. The pre-push hook runs it bare. CI runs it with the
+  count are in `docs/testing/README.md`. The pre-push hook runs it bare, but for a commit a whole
+  run passed here (push with `bun run verify && git push`: `CONTRIBUTING.md`, "What the git hooks
+  do"). CI runs it with the
   checks that need the registry or the pull request's commits:
   `bun audit`, the age of every package version the pull request adds, and the credential and
   sign-off checks (`.github/workflows/ci.yml`). Its files are listed in `docs/architecture.md`.
@@ -198,7 +200,10 @@ notes are made from).
   `packages/verify/src/kept-surface-list.ts`, which `kept-surface.integration.spec.ts` holds to the
   code: a name the code adds goes on the list, and a name the list has that the code lacks needs
   the words "removed" or "renamed" with that name in a code span in the newest section of
-  `CHANGELOG.md`, the one file a release's notes are made from.
+  `CHANGELOG.md`, the one file a release's notes are made from. A change a user sees also adds its
+  line to `CHANGELOG.md` in the same commit as its manual page, under the next version's heading,
+  which has no date (`## 0.2.0`) until the release dates it; a change with nothing a user sees adds
+  none.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

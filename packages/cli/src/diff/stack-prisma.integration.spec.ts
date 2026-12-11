@@ -8,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 
-import { onServer } from '../test/node-trees.fixtures.ts';
+import { onServer, parsedForms } from '../test/node-trees.fixtures.ts';
 import {
   catalogListing,
   columnFact,
@@ -29,6 +29,7 @@ import {
   wholeIndex,
   wholeTextColumn
 } from '../test/stacks.fixtures.ts';
+import { changesAcross, withoutDifferences } from './across.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 
 // The table public.Coupon, as a change names it
@@ -62,12 +63,23 @@ const VACCINATION = { namespace: 'public', name: 'Vaccination' };
 // The table public.supply_item, the one mapped to a snake_case name
 const SUPPLY_ITEM = { namespace: 'public', name: 'supply_item' };
 
-// The stored form of the default `'CARD'` of the enum column billing.Payment.method: a constant
-// holding the label's oid, which differs from one run's database to the next. PostgreSQL prints
-// each byte signed on x86-64 and unsigned on arm64, so a byte may carry a minus sign
-const ENUM_DEFAULT_STORED = expect.stringMatching(
-  /^\{CONST :consttype \d+ :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false {2}:constvalue 4 \[( -?\d+)+ \]\}$/
-);
+// The stored form of the default `'CARD'` of the enum column billing.Payment.method, as the
+// structure `parsedForms` makes of it: a constant of the enum type that holds the label's oid, both
+// of which differ from one run's database to the next, so a matcher stands for each. The snapshot
+// reads each byte modulo 256, as PostgreSQL prints it signed on x86-64 and unsigned on arm64 (as of
+// 2026-12-10)
+const ENUM_DEFAULT_STORED = expect.objectContaining({
+  tag: 'CONST',
+  fields: {
+    consttype: expect.any(Number),
+    consttypmod: '-1',
+    constcollid: 0,
+    constlen: '4',
+    constvalue: expect.any(Array),
+    constisnull: 'false',
+    constbyval: 'true'
+  }
+});
 
 // The stored form of the check "basePrice" >= 0 on public.Treatment, which holds no oid of a
 // user-made object (as of 2026-11-12, PostgreSQL 16)
@@ -1026,10 +1038,9 @@ describePostgres(
         const one = await databaseWith('prisma', 'base.sql', 'migration.sql');
         const other = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(one.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         expect(changes).toEqual([]);
@@ -1045,21 +1056,25 @@ describePostgres(
 
         const changes = diffSnapshots(before, after, { sameDatabase: true });
 
-        // Typed as unknown so the expected list may hold matchers where a field is an oid
-        expect<unknown>(changes).toEqual(onServer(connection, MIGRATION_BY_IDS));
+        // Typed as unknown so the expected list may hold matchers where a field is an oid; the
+        // stored forms of both are parsed, so a form that holds an oid is matched by its structure
+        expect<unknown>(parsedForms(changes)).toEqual(
+          parsedForms(onServer(connection, MIGRATION_BY_IDS))
+        );
       });
 
       test('is told by name across a database at the base and one with the migration run', async () => {
         const base = await databaseWith('prisma', 'base.sql');
         const migrated = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-        const changes = diffSnapshots(
-          await snapshotOf(base.connection),
-          await snapshotOf(migrated.connection),
-          { sameDatabase: false }
+        // What differs in each change is held by `compare.integration.spec.ts`, one part at a time
+        const changes = withoutDifferences(
+          changesAcross(await snapshotOf(base.connection), await snapshotOf(migrated.connection))
         );
 
-        expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
+        expect<unknown>(parsedForms(changes)).toEqual(
+          parsedForms(onServer(base.connection, MIGRATION_BY_NAME))
+        );
       });
     });
 
@@ -1071,10 +1086,9 @@ describePostgres(
         const other = await freshDatabase();
         await other.sql.query(without);
 
-        const changes = diffSnapshots(
+        const changes = changesAcross(
           await snapshotOf(base.connection),
-          await snapshotOf(other.connection),
-          { sameDatabase: false }
+          await snapshotOf(other.connection)
         );
 
         // The replacement found the label, or the two databases would be alike

@@ -243,6 +243,9 @@ export function noTablesRefusal(input: {
  * out); a spec gives a fake.
  * @param input.takeLock - What takes the lock on a throwaway database that was given (`takeLock`
  * of `@bfloo/database` when left out); a spec that gives a made-up address gives a fake.
+ * @param input.display - Whether the snapshot after the start commit holds the definitions a
+ * person is shown where two databases differ (`ReplayInput.display`): a gate's, which compares it
+ * with its target's; left out: no.
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
  * ends with: a run that could not be made, said in the form asked for, as a replay that stopped or
  * a throwaway on another PostgreSQL major than expected, with its problem as data (`Refused`, as
@@ -270,6 +273,7 @@ export async function replayOrRefuse(input: {
   command: RunCommand;
   readVersion?: ServerReader;
   takeLock?: LockTaker;
+  display?: boolean;
 }): Promise<ReplayedOn | Refused> {
   // 1. The migrations replayed from the start commit, each step a line of the checklist; the
   // replay's `base` is the end it starts from, whichever command named it
@@ -289,6 +293,7 @@ export async function replayOrRefuse(input: {
       shell: input.shell,
       environment: input.environment,
       timeLimit: options.timeLimit,
+      ...(input.display === true ? { display: true } : {}),
       ...(options.install === undefined ? {} : { install: options.install }),
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
