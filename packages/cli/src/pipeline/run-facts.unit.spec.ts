@@ -58,7 +58,10 @@ describe('majorFromOf', () => {
 
   test('says `database` for a gate’s target named as the cause', () => {
     expect(
-      majorFromOf({ major: 16, because: { found: 'database', environment: 'production' } })
+      majorFromOf({
+        major: 16,
+        because: { found: 'database', environment: 'production', encoding: 'UTF8' }
+      })
     ).toBe('database');
   });
 });

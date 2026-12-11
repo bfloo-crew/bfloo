@@ -255,8 +255,10 @@ counters or random suffixes to keep them apart.
   compared after `realpathSync`: on macOS the temporary folder lives under a link
   (`/var` is `/private/var`).
 - **A database of its own:** `freshDatabase()` creates an empty database on the run's server for
-  the test, and drops it when the test ends. It returns `connection`, what the code under test is
-  given to reach it, and `sql`, the harness's own open connection to it. A test that needs a role
+  the test, and drops it when the test ends; `freshDatabase({ encoding: 'LATIN1' })` makes it in
+  that encoding (from `template0`, with locale `C`), for a test of a target that is not in UTF8.
+  It returns `connection`, what the code under test is given to reach it, and `sql`, the
+  harness's own open connection to it. A test that needs a role
   makes it with `testRole(connection, sql, kind)`, which drops it the same way; another object that
   belongs to the whole server, not one database, is created under a name of its own and dropped
   the same way, as files run at the same time share the server.

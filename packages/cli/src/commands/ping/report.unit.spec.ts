@@ -36,7 +36,8 @@ const SERVER: ServerFacts = {
   role: 'app',
   database: 'app',
   superuser: false,
-  tls: null
+  tls: null,
+  encoding: 'UTF8'
 };
 
 // A reachable database, reached and answered as given over the local defaults

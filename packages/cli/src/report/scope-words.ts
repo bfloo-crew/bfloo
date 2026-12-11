@@ -21,7 +21,7 @@ import {
 import { CONFIG_FILE } from '../project/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotScopeItem } from '../snapshot/types.ts';
-import { NO_ROWS_FLAG } from './constants.ts';
+import { NO_ROWS_FLAG, USUAL_ENCODING } from './constants.ts';
 
 // A list of the words of a snapshot's kinds of things, as a sentence lists them
 function wordsOf(items: readonly SnapshotScopeItem[]): Words {
@@ -72,21 +72,35 @@ export function notCheckedWords(): Words {
  * @param image - The image the config gave the throwaway, which bfloo started it from (as of
  * 2026-11-28); left out when the option or the pinned image did, or a database was given, which
  * say nothing.
+ * @param encoding - The encoding of the database the replay ran in, as the server names it (as of
+ * 2026-12-11), so a reader knows the constants were compared in the bytes of the target's own;
+ * the words say nothing of {@link USUAL_ENCODING} or of none given.
  * @returns The words, ended with a stop: `Replayed on PostgreSQL 16.11.`, `Replayed on
- * PostgreSQL 17.4 (--engine-version).`, or `Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on
- * the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).`
+ * PostgreSQL 17.4 (--engine-version).`, `Replayed on PostgreSQL 16.16, in the encoding LATIN1.`,
+ * or `Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image
+ * supabase/postgres:17.12.0.002 (bfloo/config.yaml).`
  */
-export function replayedWords(engineVersion: string, source?: Words, image?: string): Words {
-  // 1. The version, with where its major came from when something chose it
+export function replayedWords(
+  engineVersion: string,
+  source?: Words,
+  image?: string,
+  encoding?: string
+): Words {
+  // 1. The version, with where its major came from when something chose it, then the encoding
+  // when the database is in another than UTF8
   const version =
     source === undefined
       ? say`PostgreSQL ${engineVersion}`
       : say`PostgreSQL ${engineVersion} ${source}`;
+  const where =
+    encoding === undefined || encoding === USUAL_ENCODING
+      ? version
+      : say`${version}, in the encoding ${encoding}`;
 
   // 2. The image, only when the config gave it: its name, then where it came from
   return image === undefined
-    ? say`Replayed on ${version}.`
-    : say`Replayed on ${version}, on the image ${asName(image)} (${asPath(CONFIG_FILE)}).`;
+    ? say`Replayed on ${where}.`
+    : say`Replayed on ${where}, on the image ${asName(image)} (${asPath(CONFIG_FILE)}).`;
 }
 
 /** What a note says of an image the config names that the run did not use. */

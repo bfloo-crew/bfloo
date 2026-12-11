@@ -61,6 +61,11 @@ The throwaway database is one of two:
   gives your command says so, with `?sslmode=disable`), and is removed when the run ends by itself
   (a run that is interrupted leaves it for the next run to remove).
 
+A gate replays in the encoding its target is in, because a text constant is stored as the bytes of
+its database's encoding and the gate compares what is stored. A review compares two replays on one
+database, so it asks nothing of the encoding
+([the gate's page](gate.md#what-it-reads-and-writes) has the rest).
+
 ## What a snapshot reads
 
 A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory. The Bfloo

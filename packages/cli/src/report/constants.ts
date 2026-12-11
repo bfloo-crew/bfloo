@@ -80,6 +80,12 @@ export const ACCEPT_DANGER_FLAG = '--accept-danger';
 export const NO_ROWS_FLAG = '--no-rows';
 
 /**
+ * The encoding the footer says nothing of (as of 2026-12-11): a replay in it reads as it always
+ * did, and `replayedWords` names any other. The one place the name is decided in `report`.
+ */
+export const USUAL_ENCODING = 'UTF8';
+
+/**
  * The narrowest a rule is drawn above and below the entries to paste (as of 2026-11-24): a rule is
  * as wide as the widest line of the block, and never narrower than this, so a short entry still
  * has a rule that reads as one.

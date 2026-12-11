@@ -328,7 +328,7 @@ this list: a change that adds, moves or removes a file updates it.
   wrong call naming a variable the target is reached by),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, the server checked first (`checkTarget`, which gives its major, the one the replay
-  runs on; as of 2026-11-25) and its structure read through
+  runs on, as of 2026-11-25, and its encoding, as of 2026-12-11) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction, with the display print, as of
   2026-12-11: the gate is the one command that asks for it), `steps.ts` (the words of the three
   steps the gate adds to the checklist: the target checked, the target read, its rows counted),
@@ -398,7 +398,11 @@ this list: a change that adds, moves or removes a file updates it.
   doing no TLS; a given address is never changed), a way to remove it and the repository digest
   Docker lists for its image, `imageDigestOf`, as
   of 2026-11-30; Docker missing or stopped is a problem with the image and both
-  ways out),
+  ways out; the database it hands back is chosen by `throwaway-database.ts`, as of 2026-12-11),
+  `throwaway-database.ts` (`replayDatabaseOf`: the image's own database, or one made in the
+  target's encoding by `makeDatabase`, which runs `CREATE DATABASE` and gives a refusal back as a
+  value), `throwaway-encoding.ts` (pure: `targetEncodingOf`, the encoding a replay's expectation
+  carries; `throwawayEncodingProblem`, a throwaway in another encoding as a `RunProblem`),
   `checklist.ts` (the checklist a person watches on stderr: started for the text format only, as
   a transient progress kept as a checklist, and `stepped`, one step of it ended as done or failed),
   `replaying.ts` (the database given or started, a database given locked first through
@@ -409,7 +413,9 @@ this list: a change that adds, moves or removes a file updates it.
   once it answers and before any command runs, and `replayMigrations` with a step of the
   checklist for each: the database, the migrations at the base, the migrations at the head; the
   started container removed and the lock released after on every path, a refused version
-  included; it gives the version beside the two snapshots, as of 2026-11-23. It hears the lock
+  included; it gives the version beside the two snapshots, as of 2026-11-23, and the database's
+  encoding, which it holds to the target's with `throwawayEncodingProblem` as it holds the
+  major (as of 2026-12-11). It hears the lock
   lost (`HeldLock.lost`) and stops the replay at its next step through `ReplayInput.stop`, asks
   the lock whether it is still held (`HeldLock.holds`) before it gives any outcome, a failed
   replay's too, and gives none for a lost lock (`lockLostProblem`, `replay_failed`); a failed
@@ -469,7 +475,8 @@ this list: a change that adds, moves or removes a file updates it.
   both commands; as of 2026-12-04), `types.ts`
   (`PostgresMajor`, the four majors; `ExpectedMajor`, the major a replay must run on and its
   `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
-  major is read when it answers; as of 2026-11-25; `RunProblem`: a run
+  major is read when it answers; as of 2026-11-25; the gate's `MajorCause` also holds the
+  target's encoding, as of 2026-12-11; `RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
   a closing `see` link, built where the cause is found, as of 2026-11-21, and, as of 2026-11-30,
   the `commit` it is about as a full hash, which the pull request comment links; `Refused`, a run
@@ -622,7 +629,8 @@ this list: a change that adds, moves or removes a file updates it.
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the words of the snapshot's two lists, never their covers, for the terminal's footer, which wraps
   them under themselves, as of 2026-12-04; and,
-  as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-11-28, the
+  as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-12-11, the
+  encoding of a replay that was not in UTF8; as of 2026-11-28, the
   labels of the schemas compared, the words of a typo and the headings of the references not
   checked, the image the config gave after the version (`replayedWords`' third argument) and
   `imageNotUsedWords`, with its `ImageNotUsedNote`; as of 2026-12-10, `rowsNotReadWords`, the
@@ -1980,7 +1988,8 @@ needs.
   name one database; no config in it, and it holds the time limits and the words for messages
   that its program gives, with `namesOf` falling back on the neutral words, as of 2026-11-18),
   `client-config.ts` (the settings as `pg`'s options), `open.ts` (the certificate authority's file
-  read, the connection opened), `session.ts` (what the server says of itself, read in a
+  read, the connection opened), `session.ts` (what the server says of itself, its encoding
+  too as of 2026-12-11, read in a
   transaction that changes nothing and sees the database at one moment: repeatable read and read
   only, as of 2026-11-13; `majorOf`, the major a server runs, the one place in product code that
   reads it from `server_version_num`; and whether bfloo works with a version, among the versions
@@ -2106,7 +2115,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
   verify, the lane names, how a pass names its lane (`laneOfPass`) and the line a lane's start
   says, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
-  `temp-folder.ts`, `postgres.ts` (`describePostgres`, `forMajor`, `freshDatabase`, `testRole`),
+  `temp-folder.ts`, `postgres.ts` (`describePostgres`, `forMajor`, `freshDatabase`, which can make
+  its database in an encoding, `testRole`),
   `opt-in.ts` (`describeOptIn`: a suite that runs only where its own variable is `1`, and is
   otherwise skipped and listed by the script, no failure; the Supabase spec's),
   `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and

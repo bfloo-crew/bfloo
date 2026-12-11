@@ -290,10 +290,22 @@ describePostgres(
             role: 'postgres',
             database: connection.database,
             superuser: true,
-            tls: null
+            tls: null,
+            encoding: 'UTF8'
           }
         });
       });
+
+      test.each(['LATIN1', 'SQL_ASCII'])(
+        'reads the encoding of the database it is on: %s',
+        async (encoding) => {
+          const { connection } = await freshDatabase({ encoding });
+
+          expect(await readServer(settingsOf(connection))).toMatchObject({
+            server: { encoding }
+          });
+        }
+      );
 
       test("reads the version number of the server's major", async () => {
         const { connection } = await freshDatabase();

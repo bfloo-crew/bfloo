@@ -45,6 +45,10 @@ differs, and counts the rows its findings are about.
   1 to 3600) bounds the time all the counts may take. The counts are exact and read-only, and give
   way to any other session that waits on them
   ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)).
+- `bfloo gate` replays a target that is not in UTF-8, such as one in `LATIN1`, in its own encoding.
+  A text default or check holding a character such as `é` was reported as drift with the same text
+  on both sides. A throwaway database you give in another encoding than the target's is refused
+  ([the encoding of the replay](manual/cli/gate.md#what-it-reads-and-writes)).
 
 ## 0.1.1 - 2026-12-09
 

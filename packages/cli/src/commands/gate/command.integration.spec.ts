@@ -137,8 +137,15 @@ function urlOf(connection: DatabaseConnection, login?: { user: string; password:
 // A deploy to production: a repository whose `main~1` holds the base files (the deployed commit)
 // and `main` the head files laid over them, the throwaway database, and the target, which holds
 // what the base's migrations make because the migrator ran them on it, after the SQL a platform
-// ran on it first (`platform`), when one is given
-async function deploy(base: Files, head: Files, config = CONFIG, platform = '') {
+// ran on it first (`platform`), when one is given, and with the encoding each database is made in
+// (`encodings`, as of 2026-12-11), the server's own, UTF8, for one left out
+async function deploy(
+  base: Files,
+  head: Files,
+  config = CONFIG,
+  platform = '',
+  encodings: { target?: string; throwaway?: string } = {}
+) {
   // 1. The repository, the config committed with the base
   const repo = createRepo();
   commitFiles(repo, { 'bfloo/config.yaml': config, ...base });
@@ -146,8 +153,12 @@ async function deploy(base: Files, head: Files, config = CONFIG, platform = '') 
 
   // 2. The two databases, what the platform made on the target, and the base's migrations run on
   // the target as the team's tool would
-  const throwaway = await freshDatabase();
-  const target = await freshDatabase();
+  const throwaway = await freshDatabase(
+    encodings.throwaway === undefined ? {} : { encoding: encodings.throwaway }
+  );
+  const target = await freshDatabase(
+    encodings.target === undefined ? {} : { encoding: encodings.target }
+  );
   if (platform !== '') await target.sql.query(platform);
   const folder = tempFolder();
   writeFiles(folder, base);
@@ -2248,6 +2259,133 @@ describePostgres(
         expect(JSON.parse(outcome.stdout).drift).toMatchObject([
           { type: 'column-changed', table: { name: 't' }, column: { name: 'p' } }
         ]);
+      });
+    });
+
+    // A production in an encoding but UTF8 stores a text constant as that encoding's bytes (as of
+    // 2026-12-11): `é` is one byte in LATIN1 and two in UTF8, and the replay's database is in the
+    // target's encoding, so the bytes are the same. Here the throwaway is given, in the target's
+    // encoding; the one bfloo starts is made in it (`throwaway.docker.spec.ts`)
+    describe('bfloo gate, a target that is not in UTF8', () => {
+      // The base's first migration: a text default, a check, a `varchar` default and a `jsonb`
+      // default, each holding a character a single-byte encoding stores in one byte
+      const TEXTS = `CREATE TABLE t (
+        id int PRIMARY KEY,
+        note text DEFAULT 'héllo' CHECK (note <> 'é'),
+        tag varchar(10) DEFAULT 'é',
+        doc jsonb DEFAULT '{"k": "é"}'
+      );`;
+
+      // The head's migration, which only adds a table
+      const ADDS = { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' };
+
+      // A deploy of `TEXTS` to a target in the encoding given, to a throwaway in the encoding
+      // given (the target's own when it is left out)
+      function deployToEncoding(target: string, throwaway: string = target, head: Files = ADDS) {
+        return deploy({ 'migrations/001.sql': TEXTS }, head, CONFIG, '', { target, throwaway });
+      }
+
+      // What the default of a column holds, as the server stores it: the text of its parse tree
+      async function defaultsOf(database: { sql: Client }): Promise<string[]> {
+        const { rows } = await database.sql.query<{ tree: string }>(
+          "SELECT adbin::text AS tree FROM pg_attrdef WHERE adrelid = 't'::regclass ORDER BY adnum"
+        );
+        return rows.map(({ tree }) => tree);
+      }
+
+      test('stores `é` as one byte in a target in LATIN1 and as two in one in UTF8, so a replay in UTF8 would see drift', async () => {
+        const latin1 = await deployToEncoding('LATIN1');
+        const utf8 = await deployToEncoding('UTF8');
+
+        const inLatin1 = await defaultsOf(latin1.target);
+        const inUtf8 = await defaultsOf(utf8.target);
+
+        expect(inLatin1.some((tree) => tree.includes(':constvalue 5 [ 20 0 0 0 233 ]'))).toBe(true);
+        expect(inUtf8.some((tree) => tree.includes(':constvalue 6 [ 24 0 0 0 195 169 ]'))).toBe(
+          true
+        );
+      });
+
+      test.each(['LATIN1', 'WIN1252'])(
+        'passes a target in %s, as it is replayed in a database of the same encoding, which the footer says',
+        async (encoding) => {
+          const { repo, shell } = await deployToEncoding(encoding);
+
+          const outcome = await gate(argsOf(), repo, shell);
+
+          expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+          expect(outcome.stdout).toContain('✓ no drift');
+          expect(outcome.stdout).toContain(
+            `  Replayed on PostgreSQL ${MASKED_VERSION}, in the encoding ${encoding}.\n`
+          );
+        }
+      );
+
+      test('blocks the same target in LATIN1 when a constant differs, as it does in UTF8', async () => {
+        const { repo, shell, target } = await deployToEncoding('LATIN1');
+        await target.sql.query("ALTER TABLE t ALTER COLUMN note SET DEFAULT 'èllo'");
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          { type: 'column-changed', table: { name: 't' }, column: { name: 'note' } }
+        ]);
+      });
+
+      test('fails the replay of a migration that holds a character LATIN1 can not, as it would fail production', async () => {
+        const { repo, shell } = await deployToEncoding('LATIN1', 'LATIN1', {
+          'migrations/002.sql': "INSERT INTO t (id, note) VALUES (1, '€');"
+        });
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain('failed 002.sql: 22P05');
+      });
+
+      test('refuses a throwaway in UTF8 for a target in LATIN1, before any command runs', async () => {
+        const { repo, shell, throwaway } = await deployToEncoding('LATIN1', 'UTF8');
+        const ran = join(tempFolder(), 'ran');
+
+        const outcome = await gate(argsWith(`echo ran > "${ran}"`), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain(
+          '✗ bfloo gate could not be made: the throwaway database is in the encoding UTF8, and production is in LATIN1'
+        );
+        expect(outcome.stderr).toContain(
+          `address   ${throwaway.connection.host}:${throwaway.connection.port}/${throwaway.connection.database}`
+        );
+        expect(outcome.stderr).toContain(
+          'Next: give a database in the encoding LATIN1 in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+        );
+        expect(existsSync(ran)).toBe(false);
+      });
+
+      test('refuses a throwaway in LATIN1 for a target in UTF8 the same way', async () => {
+        const { repo, shell } = await deployToEncoding('UTF8', 'LATIN1');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(JSON.parse(outcome.stdout).problems[0]).toMatchObject({
+          kind: 'no_database',
+          message: expect.stringContaining(
+            'the throwaway database is in the encoding LATIN1, and production is in UTF8'
+          )
+        });
+      });
+
+      test('says nothing of the encoding for a target in UTF8, whose footer is as it was', async () => {
+        const { repo, shell } = await deployToEncoding('UTF8');
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(`  Replayed on PostgreSQL ${MASKED_VERSION}.\n`);
       });
     });
   },

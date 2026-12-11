@@ -37,6 +37,12 @@ export interface FooterNotes {
    * database given set the throwaway.
    */
   image?: string;
+  /**
+   * The encoding of the database the replay ran in, as the server names it, which
+   * `replayedWords` says after the version unless it is the usual one (as of 2026-12-11); left
+   * out: the footer says nothing of it. The record holds none of it.
+   */
+  encoding?: string;
   /** Lines to end the footer with, such as a gate's note of a config key it did not follow. */
   after?: readonly Line[];
   /**
@@ -110,7 +116,7 @@ export function reportFooter(
   const warnings: Line[] = submodules ? [[mark('warn'), ' ', ...submodulesWords()]] : [];
   const replayed = footerLines([
     ...warnings,
-    replayedWords(engineVersion, notes.source, notes.image)
+    replayedWords(engineVersion, notes.source, notes.image, notes.encoding)
   ]);
 
   // 2. A line for each table left out, and the rest counted
