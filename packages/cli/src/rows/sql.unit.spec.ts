@@ -8,8 +8,14 @@
 import { describe, expect, test } from 'bun:test';
 
 import { at } from '../review/review.fixtures.ts';
-import { duplicates, everyRow, groupedAs, nulls } from './rows.fixtures.ts';
+import { duplicates, everyRow, groupedAs, keyExpression, nulls } from './rows.fixtures.ts';
 import { answerColumn, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
+import type { KeySource } from './types.ts';
+
+// A key place that is a column, as a grouped key holds it
+function column(name: string): KeySource {
+  return { kind: 'column', column: name };
+}
 
 describe('tableScanSql', () => {
   test('reads a table once for the rows it holds and the NULLs of one column', () => {
@@ -84,8 +90,66 @@ describe('duplicateScanSql', () => {
     const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
 
     expect(sql).toBe(
-      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
     );
+  });
+
+  test('starts every scan by pinning the search path for its transaction, plain keys too', () => {
+    const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
+
+    expect(sql.startsWith('SET LOCAL search_path = pg_catalog, pg_temp;\n')).toBe(true);
+  });
+
+  test('groups an expression as its print in parentheses, cast and collated, and tests it for NULL as grouped', () => {
+    const question = duplicates(0, at('customers'), [keyExpression('lower(email)')]);
+
+    expect(duplicateScanSql(groupedAs(question))).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL) AS null_key FROM public.customers GROUP BY (lower(email))::text COLLATE pg_catalog."default", (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+    );
+  });
+
+  test('mixes a column and an expression in one key, each tested for NULL in its own form', () => {
+    const question = duplicates(0, at('customers'), ['region', keyExpression('lower(email)')]);
+
+    expect(duplicateScanSql(groupedAs(question))).toContain(
+      '(region IS NOT DISTINCT FROM NULL OR ((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL) AS null_key'
+    );
+  });
+
+  test('guards each key with the condition, and groups the rows the index takes apart from the rest', () => {
+    const question = duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' });
+
+    expect(duplicateScanSql(groupedAs(question))).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND in_index AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND in_index AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (deleted_at IS NULL) IS TRUE AS in_index, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL) AS null_key FROM public.users GROUP BY CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END, (deleted_at IS NULL) IS TRUE, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+    );
+  });
+
+  test('evaluates an expression only on the rows the condition takes, as the index does', () => {
+    const question = duplicates(0, at('users'), [keyExpression('(code)::integer')], {
+      predicate: "kind = 'numeric'::text"
+    });
+
+    expect(duplicateScanSql(groupedAs(question))).toContain(
+      `GROUP BY CASE WHEN (kind = 'numeric'::text) THEN ((code)::integer)::text COLLATE pg_catalog."default" END,`
+    );
+  });
+
+  test('counts a partial key whose NULLs count as equal by the condition alone', () => {
+    const question = duplicates(0, at('users'), ['handle'], {
+      predicate: 'deleted_at IS NULL',
+      nullsNotDistinct: true
+    });
+
+    const sql = duplicateScanSql(groupedAs(question));
+
+    expect(sql).toContain('FILTER (WHERE n > 1 AND in_index) AS "values"');
+    expect(sql).not.toContain('null_key');
+  });
+
+  test('keeps the table’s rows whole: the sum of every group, those the index leaves out too', () => {
+    const question = duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' });
+
+    expect(duplicateScanSql(groupedAs(question))).toContain('coalesce(sum(n), 0) AS table_rows');
   });
 
   test('takes a row with a NULL in any key column as a NULL key', () => {
@@ -100,14 +164,14 @@ describe('duplicateScanSql', () => {
     const question = duplicates(0, at('orders'), ['a', 'b'], { nullsNotDistinct: true });
 
     expect(duplicateScanSql(groupedAs(question))).toBe(
-      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1) AS "values", coalesce(sum(n) FILTER (WHERE n > 1), 0) AS count FROM (SELECT count(*) AS n FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default") AS bfloo_groups'
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1) AS "values", coalesce(sum(n) FILTER (WHERE n > 1), 0) AS count FROM (SELECT count(*) AS n FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default") AS bfloo_groups'
     );
   });
 
   test('writes no cast for a polymorphic class and no collation for a type with none', () => {
     const question = groupedAs(duplicates(0, at('orders'), ['tags', 'code']), [
-      { column: 'tags', inputType: null, collation: null },
-      { column: 'code', inputType: 'public.citext', collation: 'public.ci' }
+      { source: column('tags'), inputType: null, collation: null },
+      { source: column('code'), inputType: 'public.citext', collation: 'public.ci' }
     ]);
 
     expect(duplicateScanSql(question)).toContain(
@@ -129,23 +193,73 @@ describe('duplicateScanSql', () => {
 describe('rowsQuery', () => {
   test('lists the rows that share a value of a key, grouped together, the NULL keys left out', () => {
     const question = groupedAs(duplicates(0, at('customers'), ['email', 'region']), [
-      { column: 'email', inputType: 'text', collation: 'public.ci' },
-      { column: 'region', inputType: 'integer', collation: null }
+      { source: column('email'), inputType: 'text', collation: 'public.ci' },
+      { source: column('region'), inputType: 'integer', collation: null }
     ]);
 
     expect(rowsQuery(question)).toBe(
-      'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE public.ci, region::integer) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL AND region IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY email::text COLLATE public.ci, region::integer LIMIT 100;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE public.ci, region::integer) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL AND region IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY email::text COLLATE public.ci, region::integer LIMIT 100;\nCOMMIT;'
     );
   });
 
   test('keeps the rows with a NULL key for a key that counts NULLs as equal', () => {
     const question = groupedAs(duplicates(0, at('codes'), ['code'], { nullsNotDistinct: true }), [
-      { column: 'code', inputType: 'text', collation: null }
+      { source: column('code'), inputType: 'text', collation: null }
     ]);
 
     expect(rowsQuery(question)).toBe(
-      'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text) AS bfloo_shared FROM public.codes) shared WHERE bfloo_shared > 1 ORDER BY code::text LIMIT 100;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text) AS bfloo_shared FROM public.codes) shared WHERE bfloo_shared > 1 ORDER BY code::text LIMIT 100;\nCOMMIT;'
     );
+  });
+
+  test('writes an expression as its print in parentheses, and opens with the search path the print was made under', () => {
+    const question = groupedAs(duplicates(0, at('customers'), [keyExpression('lower(email)')]), [
+      {
+        source: { kind: 'expression', expression: 'lower(email)' },
+        inputType: 'text',
+        collation: 'public.ci'
+      }
+    ]);
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE public.ci) AS bfloo_shared FROM public.customers WHERE ((lower(email))::text COLLATE public.ci) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE public.ci LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('lists only the rows a condition takes, and tests the key for NULL in the CASE form', () => {
+    const question = groupedAs(
+      duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' }),
+      [{ source: column('handle'), inputType: 'text', collation: null }]
+    );
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY CASE WHEN (deleted_at IS NULL) THEN handle::text END) AS bfloo_shared FROM public.users WHERE (deleted_at IS NULL) IS TRUE AND (CASE WHEN (deleted_at IS NULL) THEN handle::text END) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY CASE WHEN (deleted_at IS NULL) THEN handle::text END LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('keeps the NULL keys of a partial key that counts them as equal, the condition alone in the WHERE', () => {
+    const question = groupedAs(
+      duplicates(0, at('users'), ['handle'], {
+        predicate: 'deleted_at IS NULL',
+        nullsNotDistinct: true
+      }),
+      [{ source: column('handle'), inputType: 'text', collation: null }]
+    );
+
+    expect(rowsQuery(question)).toContain(
+      'FROM public.users WHERE (deleted_at IS NULL) IS TRUE) shared'
+    );
+  });
+
+  test('runs in a read-only transaction under the search path for a plain key too', () => {
+    const question = groupedAs(duplicates(0, at('customers'), ['email']));
+
+    expect(
+      rowsQuery(question).startsWith(
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*)'
+      )
+    ).toBe(true);
+    expect(rowsQuery(question).endsWith(' LIMIT 100;\nCOMMIT;')).toBe(true);
   });
 
   test('lists the rows that hold NULL in the column, a hundred at most', () => {

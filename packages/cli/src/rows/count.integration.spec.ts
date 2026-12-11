@@ -25,12 +25,14 @@ import {
 import { plain } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
+import type { PrintedReference } from '../snapshot/types.ts';
 import { countRows } from './count.ts';
 import {
   changeWhileCounting,
   duplicates,
   everyRow,
   keyColumn,
+  keyExpression,
   lingeringScans,
   namedKeyPart,
   nulls,
@@ -70,6 +72,20 @@ async function countAs(
     rows: counted.rows,
     said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)]))
   };
+}
+
+// Runs the query a count gives to copy (every statement of it) and gives the rows of its SELECT; a
+// query that leaves the session's search path changed or its transaction open fails the test
+async function listed(sql: Client, query: string): Promise<Record<string, unknown>[]> {
+  const before = await sql.query<{ search_path: string }>('SHOW search_path');
+  const result = await sql.query(query);
+  const after = await sql.query<{ search_path: string }>('SHOW search_path');
+  const results = Array.isArray(result) ? result : [result];
+
+  expect(after.rows).toEqual(before.rows);
+  expect(results.at(-1)?.command).toBe('COMMIT');
+
+  return results.findLast((one) => one.command === 'SELECT')?.rows ?? [];
 }
 
 // The `rows` a count gave a finding, or the test fails
@@ -712,9 +728,9 @@ describePostgres(
         );
 
         const counted = await countAs(connection, [duplicates(0, tableOf('codes'), ['code'])]);
-        const listed = await sql.query<{ id: number }>(rowsOf(counted, 0).query ?? '');
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
 
-        expect(listed.rows.map(({ id }) => id).sort()).toEqual([1, 2, 4, 5, 6]);
+        expect(rows.map(({ id }) => id).sort()).toEqual([1, 2, 4, 5, 6]);
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'duplicate',
           count: 5,
@@ -722,7 +738,7 @@ describePostgres(
           values: 2,
           nameInTarget: null,
           query:
-            'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           notCounted: null
         });
       });
@@ -769,9 +785,9 @@ describePostgres(
         expect(rowsOf(counted, 0).query).not.toContain('WHERE a IS DISTINCT');
 
         // The query lists exactly the rows the count holds: the two (1, NULL) and the two (1, 2)
-        const listed = await sql.query(rowsOf(counted, 0).query ?? '');
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
 
-        expect(listed.rowCount).toBe(4);
+        expect(rows).toHaveLength(4);
         await expect(
           sql.query('CREATE UNIQUE INDEX ON pairs (a, b) NULLS NOT DISTINCT')
         ).rejects.toThrow('could not create unique index');
@@ -796,9 +812,9 @@ describePostgres(
         expect(rowsOf(counted, 0).query).toContain('PARTITION BY name::text COLLATE public.ci');
 
         // The query lists the five rows of the two values, under the same collation
-        const listed = await sql.query<{ name: string }>(rowsOf(counted, 0).query ?? '');
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
 
-        expect(listed.rows.map(({ name: shared }) => shared.toLowerCase())).toEqual([
+        expect(rows.map(({ name: shared }) => String(shared).toLowerCase())).toEqual([
           'ivan',
           'ivan',
           'olena',
@@ -834,11 +850,11 @@ describePostgres(
         });
 
         const counted = await countAs(connection, [duplicates(0, tableOf('countries'), [code])]);
-        const listed = await sql.query(rowsOf(counted, 0).query ?? '');
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
 
         // Only 'UA' is held twice: cast to a bare `character`, which is `char(1)`, all four are 'U'
         expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 4 });
-        expect(listed.rowCount).toBe(2);
+        expect(rows).toHaveLength(2);
       });
 
       test('casts a key of an extension’s type to it by its schema, whatever the session’s path', async () => {
@@ -970,6 +986,307 @@ describePostgres(
 
         expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
         expect(await columnsOf(sql, 'pairs')).toContain('extra');
+      });
+    });
+
+    describe('countRows, the duplicates of a key over an expression or with a condition', () => {
+      // What `lower(text)` is, as the replay's print refers to it
+      const LOWER: PrintedReference = {
+        catalog: 'function',
+        schema: 'pg_catalog',
+        name: 'lower',
+        signature: 'pg_catalog.lower(text)',
+        candidates: [
+          'pg_catalog.lower(anymultirange)',
+          'pg_catalog.lower(anyrange)',
+          'pg_catalog.lower(text)'
+        ]
+      };
+
+      // What the function `public.normalize_email(text)` is, as the replay's print refers to it
+      const NORMALIZE_EMAIL: PrintedReference = {
+        catalog: 'function',
+        schema: 'public',
+        name: 'normalize_email',
+        signature: 'public.normalize_email(text)',
+        candidates: ['public.normalize_email(text)']
+      };
+
+      // A table `people` with an email and a number, whose rows are the pairs given
+      async function peopleWith(sql: Client, rows: string): Promise<void> {
+        await sql.query('CREATE TABLE people (email text, n integer)');
+        await sql.query(`INSERT INTO people (email, n) VALUES ${rows}`);
+      }
+
+      // The key `lower(email)` as a question
+      function lowered(parts: Partial<Parameters<typeof duplicates>[3]> = {}) {
+        return duplicates(0, tableOf('people'), [keyExpression('lower(email)')], {
+          references: [LOWER],
+          reads: ['email'],
+          ...parts
+        });
+      }
+
+      test('counts the values an expression gives to more than one row, as the unique index would refuse them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(
+          sql,
+          "('A@x', 1), ('a@x', 2), ('b@x', 3), ('c@x', 4), (NULL, 5), (NULL, 6)"
+        );
+
+        const counted = await countAs(connection, [lowered()]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          counted: 'duplicate',
+          count: 2,
+          values: 1,
+          tableRows: 6,
+          notCounted: null
+        });
+        expect(rows.map(({ n }) => n)).toEqual([1, 2]);
+
+        await expect(sql.query('CREATE UNIQUE INDEX ON people (lower(email))')).rejects.toThrow(
+          'could not create unique index'
+        );
+      });
+
+      test('counts none for an expression no two rows share, and the key itself is made', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a@x', 1), ('b@x', 2)");
+
+        const counted = await countAs(connection, [lowered()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, values: 0, query: null });
+
+        await sql.query('CREATE UNIQUE INDEX ON people (lower(email))');
+      });
+
+      test('counts only the rows a condition keeps, as a partial unique index would', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a@x', 1), ('a@x', 2), ('b@x', 0), ('b@x', 0), ('c@x', 3)");
+        const question = duplicates(0, tableOf('people'), ['email'], {
+          predicate: 'n > 0',
+          reads: ['n']
+        });
+
+        const counted = await countAs(connection, [question]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, tableRows: 5 });
+        expect(rows.map(({ n }) => n)).toEqual([1, 2]);
+
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON people (email) WHERE n > 0')
+        ).rejects.toThrow('could not create unique index');
+
+        await sql.query('DELETE FROM people WHERE n = 2');
+        await sql.query('CREATE UNIQUE INDEX ON people (email) WHERE n > 0');
+      });
+
+      test('never evaluates an expression on a row the condition leaves out', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 5), ('b', 5), ('c', 0)");
+        const question = duplicates(0, tableOf('people'), [keyExpression('(100 / n)')], {
+          predicate: 'n <> 0',
+          reads: ['n']
+        });
+
+        const counted = await countAs(connection, [question]);
+        // The query to copy must not divide on the row of n = 0 either
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        // Both rows of n = 5 give 20; the row of n = 0 would divide by zero
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, notCounted: null });
+        expect(rows.map(({ n }) => n)).toEqual([5, 5]);
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON people ((100 / n)) WHERE n <> 0')
+        ).rejects.toThrow('could not create unique index');
+      });
+
+      test('says failed, by the SQLSTATE alone and with no value, for an expression that fails on a row', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('secret@x', 5), ('b', 0)");
+        // The server's own message for this cast quotes the value: `"secret@x"`
+        const question = duplicates(0, tableOf('people'), [keyExpression('(email::integer)')], {
+          reads: ['email']
+        });
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'failed']]);
+        expect(counted.said.get(0)).toBe(
+          "the key's expression fails on a row (22P02, invalid text representation): the migration fails on it too"
+        );
+        expect(rowsOf(counted, 0).query).toBeNull();
+        expect(counted.said.get(0)).not.toContain('secret');
+        expect(JSON.stringify(rowsOf(counted, 0))).not.toContain('secret');
+      });
+
+      test('counts a NULL of an expression as one value under NULLS NOT DISTINCT, and the query lists it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "(NULL, 1), (NULL, 2), ('a@x', 3), ('A@x', 4), ('b@x', 5)");
+
+        const counted = await countAs(connection, [lowered({ nullsNotDistinct: true })]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        // The two NULLs are one value, and `a@x` with `A@x` is another
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 4, values: 2, tableRows: 5 });
+        expect(rows.map(({ n }) => n).sort()).toEqual([1, 2, 3, 4]);
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON people (lower(email)) NULLS NOT DISTINCT')
+        ).rejects.toThrow('could not create unique index');
+      });
+
+      test('says no_read_right for a role that may read the key’s column but not the condition’s', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const login = await roleWith(
+          database,
+          'cond',
+          'GRANT USAGE ON SCHEMA public TO $role',
+          'GRANT SELECT (email) ON people TO $role'
+        );
+        const question = duplicates(0, tableOf('people'), ['email'], {
+          predicate: 'n > 0',
+          reads: ['n']
+        });
+
+        const counted = await countAs(connection, [question], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+      });
+
+      test('says not_same, naming the function, for one the target lacks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const normalize = NORMALIZE_EMAIL;
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('normalize_email(email)')],
+          {
+            references: [normalize],
+            reads: ['email']
+          }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe('production has no public.normalize_email(text)');
+      });
+
+      test('says not_same for a function the target has with other overloads than the replay', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text, text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        const normalize = NORMALIZE_EMAIL;
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('normalize_email(email)')],
+          {
+            references: [normalize],
+            reads: ['email']
+          }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe('production has another public.normalize_email');
+      });
+
+      test('says not_same, naming the signature, for a function the target has only with other arguments', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        // The target holds `normalize_email(text, text)` alone: no `(text)` there, but a candidate
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text, text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('normalize_email(email)')],
+          { references: [NORMALIZE_EMAIL], reads: ['email'] }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe('production has no public.normalize_email(text)');
+      });
+
+      test('says not_same, naming it, for a type or a collation the target lacks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const type: PrintedReference = {
+          catalog: 'type',
+          schema: 'public',
+          name: 'email_t',
+          signature: 'public.email_t',
+          candidates: null
+        };
+        const collation: PrintedReference = {
+          catalog: 'collation',
+          schema: 'public',
+          name: 'ci',
+          signature: 'public.ci',
+          candidates: null
+        };
+        const typed = duplicates(0, tableOf('people'), [keyExpression('(email::public.email_t)')], {
+          references: [type],
+          reads: ['email']
+        });
+        const collated = duplicates(
+          1,
+          tableOf('people'),
+          [keyExpression('(email COLLATE public.ci)')],
+          { references: [collation], reads: ['email'] }
+        );
+
+        const counted = await countAs(connection, [typed, collated]);
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'not_same'],
+          [1, 'not_same']
+        ]);
+        expect(counted.said.get(0)).toBe('production has no public.email_t');
+        expect(counted.said.get(1)).toBe('production has no public.ci');
+      });
+
+      test('counts with a function of the target’s own that the replay has the same, and runs the query to copy under a pinned path', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('A@x', 1), ('a@x', 2)");
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        const normalize = NORMALIZE_EMAIL;
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('public.normalize_email(email)')],
+          {
+            references: [normalize],
+            reads: ['email']
+          }
+        );
+
+        const counted = await countAs(connection, [question]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, notCounted: null });
+        expect(rows.map(({ n }) => n)).toEqual([1, 2]);
+        expect(rowsOf(counted, 0).query).toStartWith(
+          'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;'
+        );
       });
     });
 

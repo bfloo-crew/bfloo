@@ -54,8 +54,9 @@ src/
 │                    draws nothing, and imports no `output`, `report` or `@bfloo/terminal`
 ├── rows/            the rows of the target a gate's findings name, counted (as of
 │                    2026-12-11): the questions under the target's names, what the role may
-│                    read and how a key compares asked first, one scan per table and one per
-│                    unique key, the smallest first, in a read that gives way
+│                    read and how a key compares (and what its expressions refer to) asked
+│                    first, one scan per table and one per unique key, over columns,
+│                    expressions or a condition, the smallest first, in a read that gives way
 ├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
@@ -937,8 +938,8 @@ this list: a change that adds, moves or removes a file updates it.
   its trees hold and its key columns' collations (`printedIdsOf`), named in one statement,
   `PRINTED_REFERENCES`, under the pinned path, each with its real schema, its signature and, for a
   function or an operator, every candidate of its schema and name (`printedReferencesFrom`, the
-  pure half; `PrintedReferenceClient`); a later run sends the printed keys to another database,
-  and no comparison reads them) with `printed-references.unit.spec.ts` and
+  pure half; `PrintedReferenceClient`); the gate's count reads them (as of 2026-12-11), and no
+  comparison does) with `printed-references.unit.spec.ts` and
   `printed-references.integration.spec.ts`,
   `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
   byte order and memory layout (8-byte `Datum`, `MAXALIGN` 8), with the ids in it named, which
@@ -1392,19 +1393,28 @@ this list: a change that adds, moves or removes a file updates it.
   the order the work flows: `constants.ts` (the rows the query to copy lists, the default time
   limit of all the counts and its range, how long a count waits for a lock, how often the watcher
   asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names: the NULLs of a
-  column, every row of a table, or the duplicates of a new unique key over plain columns),
+  column, every row of a table, or the duplicates of a new unique key over columns, expressions
+  and a condition, as of 2026-12-11),
   `questions.ts` (pure: `questionsOf`, a question for each finding a count settles, a rename or
   move walked back through the diff's `table-renamed`, `table-moved` and `column-renamed` to the
   deployed commit's names, which are the target's when there is no drift; a key's columns,
-  operator classes, collations and NULL rule read from the head's snapshot, and the reason a key
-  is not asked: a new column, or what the head's identities could not name), `sql.ts` (pure: one
-  scan per table for all its NULL questions, one per key for its duplicates, and the query a
-  person copies), `rights.ts` (one query of the catalog before any count: the tables and columns
-  the target has, each column a question reads, what the role may read, whether row security
-  applies, each table's estimated size), `same-on-target.ts` (one query of the catalog before a
-  count of duplicates: each key column's operator class and collation found on the target by its
-  identity, the class's input type, and whether its equality is the default btree class's),
-  `not-counted.ts` (pure: a read that gave no rows as the reason a count was not made),
+  operator classes, collations, expressions, condition and NULL rule read from the head's
+  snapshot, with the objects its prints refer to and the columns they read (`lib/node-tree`'s
+  `columnsReadBy`), and the reason a key is not asked: a new column, a column its expression or
+  condition reads that the change renames, or what the head's identities could not name or the
+  trees could not be read), `sql.ts` (pure: one scan per table for all its NULL questions, one per
+  key for its duplicates, each under a pinned search path with the key's expressions and condition
+  guarded by `CASE`, and the query a person copies, which always pins the path first),
+  `rights.ts` (one query of the
+  catalog before any count: the tables and columns the target has, each column a question reads,
+  a key's own and those its expressions and condition read, what the role may read, whether row
+  security applies, each table's estimated size), `same-on-target.ts` (one query of the catalog
+  before a count of duplicates: each key place's operator class and collation found on the target
+  by its identity, the class's input type, and whether its equality is the default btree class's,
+  and every function, operator, type and collation a print refers to found by its signature,
+  with its candidates compared as a set), `not-counted.ts` (pure: a read that gave no rows as
+  the reason a count was not made, and a scan that failed on a row as the SQLSTATE alone, never
+  the server's message),
   `finding-rows.ts` (pure: a question's `FindingRows`, counted or not) and `count.ts`
   (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`, the rights first, then
   how each key compares, then the scans, the smallest table first, inside one time budget; every
@@ -1474,7 +1484,10 @@ this list: a change that adds, moves or removes a file updates it.
   field number mean, drops what is ignored and refuses a node or field the table lacks;
   `sameNormalized`), `guards.ts` (`isList` and `isRecord`: what a normalized value is, told at run
   time, as of 2026-12-11, for the walk and for the comparison across two databases that reads
-  what it made). Test only: `header-fields.fixtures.ts` (the fields and C types of every
+  what it made), `columns-read.ts` (`columnsReadBy`: the columns of the table a stored tree
+  reads, by attribute number, whether it reads the whole row, never a column of an outer query;
+  the `rows` area asks it, as of 2026-12-11). Test only: `header-fields.fixtures.ts` (the fields
+  and C types of every
   node struct of those headers, generated by `packages/cli/scripts/node-fields-from-headers.ts`
   from headers fetched by hand at the commits it records, which no check regenerates; its
   script says how a new major is added and `scripts/header-structs.ts` is its parsing, held by
@@ -1524,7 +1537,7 @@ keeps to the areas, but is free of the modules column.
 | `diff`                | snapshot, lib/node-tree, lib/sql-names.ts                                                                                                                         |                                                                                                                                  |
 | `findings`            | diff                                                                                                                                                              |                                                                                                                                  |
 | `review`              | diff, findings, snapshot, manual, lib/sql-names.ts                                                                                                                |                                                                                                                                  |
-| `rows`                | findings, diff, snapshot, review, lib/sql-names.ts                                                                                                                | `@bfloo/database`, `@bfloo/words`                                                                                                |
+| `rows`                | findings, diff, snapshot, review, lib/node-tree, lib/sql-names.ts                                                                                                 | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`                                                                           |
 | `report`              | output, review, findings, diff, snapshot, acceptance, manual, version, project, lib/git.ts                                                                        | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `program`             | project, config, manual, manual/folder.ts, version/version.ts, output, lib/utils                                                                                  | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
 | `pipeline`            | program, manual, version/version.ts, variables, replay, diff, findings, review, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/process.ts, lib/utils | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
@@ -1553,7 +1566,8 @@ keeps to the areas, but is free of the modules column.
   (`@bfloo/database/connection/session`), and lint reads every such import as the one module.
   The package keeps its own table, in `packages/database/eslint.config.js`.
 - `@bfloo/error-code` is the workspace's own package for reading the code an error carries
-  (`errorCode`) and the system's codes for a file in words (`reason`). It holds no bfloo concept,
+  (`errorCode`), the system's codes for a file in words (`reason`) and the SQLSTATE's condition
+  names (`conditionOf`, never the server's message). It holds no bfloo concept,
   so the areas that call it at runtime list it in the modules column, like `@bfloo/words`.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
@@ -1979,8 +1993,9 @@ the test harness.
 
 `packages/error-code`, bundled into the binary, moved out of the CLI's `lib/utils` (as of
 2026-11-18) so that a second program can read an error's code without a copy. One file,
-`error-code.ts` (`errorCode`, the code an error carries, read from anything thrown, and `reason`,
-the system's codes for a file in a few words), which is the package's entry (`exports` is
+`error-code.ts` (`errorCode`, the code an error carries, read from anything thrown, `reason`, the
+system's codes for a file in a few words, and `conditionOf` with its table of SQLSTATE condition
+names, the words of an error raised on a row, never the server's message), which is the package's entry (`exports` is
 `{ ".": "./src/error-code.ts" }`), so an import reads `@bfloo/error-code`. Its code imports nothing;
 its specs run with the test harness.
 

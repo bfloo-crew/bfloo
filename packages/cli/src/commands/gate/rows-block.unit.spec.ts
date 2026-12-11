@@ -27,7 +27,6 @@ import { rowsLines } from './rows-block.ts';
 // of a count of duplicates are `DUPLICATE_REASONS`
 const REASONS: [NotCountedReason, string][] = [
   ['drift', 'production differs from the deployed commit'],
-  ['no_read_right', "the gate's role may not read public.orders.shipped"],
   ['row_security', 'row security shows the role only some rows'],
   ['time_limit', 'the time for counting ran out'],
   ['gave_way', 'another session needed the table'],
@@ -44,6 +43,11 @@ const DUPLICATE_REASONS: [NotCountedReason, Words, string][] = [
     'new_column',
     say`${asName('slug')} is new in this change`,
     'a column of the key is new in this change'
+  ],
+  [
+    'renamed',
+    say`${asName('region')} is renamed in this change, and the key's expression reads it by its new name`,
+    "the key's expression or condition reads a column this change renames"
   ],
   [
     'not_same',
@@ -159,6 +163,32 @@ describe('rowsLines', () => {
       'Rows in production',
       `  – orders.shipped_at (public.orders.shipped in production)   not counted: ${words}`
     ]);
+  });
+
+  test('names the column the role may not read for a no_read_right with no words of its own', () => {
+    const lines = blockOf([
+      {
+        finding: nullAdded('orders', 'shipped_at'),
+        rows: not('no_read_right', { nameInTarget: 'public.orders.shipped' })
+      }
+    ]);
+
+    expect(lines[1]).toContain("not counted: the gate's role may not read public.orders.shipped");
+  });
+
+  test('says the right a scan lacked in its own words for a no_read_right that has them', () => {
+    const problems = new Map([
+      [0, say`the gate's role may not run a function the key uses or read a column it reads`]
+    ]);
+
+    const lines = blockOf(
+      [{ finding: nullAdded('orders', 'shipped_at'), rows: not('no_read_right') }],
+      { problems }
+    );
+
+    expect(lines[1]).toContain(
+      "not counted: the gate's role may not run a function the key uses or read a column it reads"
+    );
   });
 
   test('names a key by its index or constraint alone, and tells the values its rows share', () => {

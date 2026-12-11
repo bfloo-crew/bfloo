@@ -1,11 +1,13 @@
 // `questionsOf`: the finding each question is made of (NOT NULL added to a column kept, to a column
 // added, and validated; a unique index, a unique key and a primary key added, `USING INDEX` and
 // deferrable too), the ones that make none (a generated column, a table the change adds, a column
-// the deployed commit's database lacks, an exclusion constraint, a key over an expression or with
-// a condition, every other finding), the names walked back to the target's through a table renamed
-// or moved and a column renamed, a key's columns, classes, collations and NULL rule read from the
-// head, the reasons a key is not asked (a new column, a class or collation not named, no trees),
-// and the place each question gives its finding
+// the deployed commit's database lacks, an exclusion constraint, every other finding), the names
+// walked back to the target's through a table renamed or moved and a column renamed, a key's
+// columns, classes, collations and NULL rule read from the head, a key over an expression and with
+// a condition (their prints, what they refer to, the columns they read: a column new, renamed or
+// rewritten, the whole row, a tree that could not be read or named), the reasons a key is not
+// asked (a new column, a renamed one, a class or collation not named, no trees), and the place each
+// question gives its finding (as of 2026-12-11)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -21,17 +23,20 @@ import {
   indexOf
 } from '../review/review.fixtures.ts';
 import { columnOf, snapshotOf, tableOf } from '../review/sql.fixtures.ts';
-import { NO_TREES, PLAIN_BACKING } from '../snapshot/stored.fixtures.ts';
+import { NO_TREES, PLAIN_BACKING, storedTreeOf } from '../snapshot/stored.fixtures.ts';
 import type {
   IdentityResult,
   IndexKeys,
+  PrintedKeys,
+  PrintedReference,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
-  SnapshotIndex
+  SnapshotIndex,
+  StoredTree
 } from '../snapshot/types.ts';
 import { questionsOf } from './questions.ts';
-import { keyColumn, namedKeyPart } from './rows.fixtures.ts';
+import { keyColumn, keyExpression, namedKeyPart } from './rows.fixtures.ts';
 import type { RowQuestion } from './types.ts';
 
 // The database the deployed commit's migrations make: `orders` with the columns the changes name
@@ -457,6 +462,42 @@ const KEY_NAMES = {
   ])
 };
 
+// A function or an operator of `pg_catalog`, as the head's identities name one
+function namedObject(kind: 'function' | 'operator', name: string): IdentityResult {
+  return {
+    identity: { kind, owner: { schema: 'pg_catalog' }, name, arguments: null, accessMethod: null }
+  };
+}
+
+// A base type of `pg_catalog`, as the head's identities name one
+function namedType(name: string): IdentityResult {
+  return {
+    identity: {
+      kind: 'type',
+      owner: { schema: 'pg_catalog' },
+      name,
+      typeKind: 'base',
+      base: null
+    }
+  };
+}
+
+// What the head's identities name of the trees below: `lower(text)` and the function of `>`, the
+// operator `>`, the types text, integer and boolean, and the row type of `orders`
+const TREE_NAMES = {
+  function: new Map<number, IdentityResult>([
+    [870, namedObject('function', 'lower')],
+    [147, namedObject('function', 'int4gt')]
+  ]),
+  operator: new Map<number, IdentityResult>([[521, namedObject('operator', '>')]]),
+  type: new Map<number, IdentityResult>([
+    [25, namedType('text')],
+    [23, namedType('int4')],
+    [16, namedType('bool')],
+    [90_010, namedType('orders')]
+  ])
+};
+
 // The deployed commit's `orders`: an id, a number and a region
 const DEPLOYED_ORDERS: Snapshot = snapshotOf([
   tableOf(1, 'orders', [columnOf('id'), columnOf('number', 'text'), columnOf('region', 'text')])
@@ -490,10 +531,16 @@ function headWith(
     columnOf('id'),
     columnOf('number', 'text'),
     columnOf('region', 'text')
-  ]
+  ],
+  printedParts: Partial<PrintedKeys> = {}
 ): Snapshot {
   // 1. The table, its key in its row and in its trees
-  const printed = { keys: keys.operatorClasses.map(() => null), predicate: null, references: [] };
+  const printed: PrintedKeys = {
+    keys: keys.operatorClasses.map(() => null),
+    predicate: null,
+    references: [],
+    ...printedParts
+  };
   const trees =
     'index' in key
       ? { ...NO_TREES, indexes: [{ name: key.index.name, ...keys, printed }] }
@@ -528,12 +575,22 @@ function headWith(
     trees
   });
 
-  // 2. The snapshot, whose identities name the head's classes and collations
+  // 2. The snapshot, whose identities name the head's classes and collations, and what the trees
+  // of the keys and conditions below hold
   const snapshot = snapshotOf([held]);
   const { names } = snapshot.identities;
   return {
     ...snapshot,
-    identities: { ...snapshot.identities, names: { ...names, ...KEY_NAMES } }
+    identities: {
+      ...snapshot.identities,
+      names: {
+        ...names,
+        ...KEY_NAMES,
+        function: new Map([...names.function, ...TREE_NAMES.function]),
+        operator: new Map([...names.operator, ...TREE_NAMES.operator]),
+        type: new Map([...names.type, ...TREE_NAMES.type])
+      }
+    }
   };
 }
 
@@ -584,6 +641,9 @@ describe('questionsOf, the duplicates of a key', () => {
         columns: [keyColumn('region'), keyColumn('number')],
         nullsNotDistinct: false,
         nameInTarget: null,
+        predicate: null,
+        references: [],
+        reads: [],
         unasked: null
       }
     ]);
@@ -634,11 +694,11 @@ describe('questionsOf, the duplicates of a key', () => {
     expect(question).toMatchObject({
       columns: [
         {
-          column: 'number',
+          source: { kind: 'column', column: 'number' },
           operatorClass: namedKeyPart('operator-class', 'ci_ops', { schema: 'public' }),
           collation: namedKeyPart('collation', 'ci', { schema: 'public' })
         },
-        { column: 'id', collation: null }
+        { source: { kind: 'column', column: 'id' }, collation: null }
       ]
     });
   });
@@ -847,22 +907,434 @@ describe('questionsOf, the duplicates of a key', () => {
     expect(ask([change], DEPLOYED_ORDERS, headWith({ constraint }, keysOf(1)))).toEqual([]);
   });
 
-  test('asks nothing yet of a key over an expression or with a condition', () => {
-    const expression = uniqueIndex([0], { expressionsStored: '({FUNCEXPR})' });
-    const partial = uniqueIndex([2], { predicateStored: '({OPEXPR})' });
-
-    expect(
-      ask([expression.change], DEPLOYED_ORDERS, headWith({ index: expression.index }, keysOf(1)))
-    ).toEqual([]);
-    expect(
-      ask([partial.change], DEPLOYED_ORDERS, headWith({ index: partial.index }, keysOf(1)))
-    ).toEqual([]);
-  });
-
   test('asks nothing of a key on a table the change adds', () => {
     const { index, change } = uniqueIndex([2]);
     const added: Change = { type: 'table-added', table: at('orders'), tableKind: 'table' };
 
     expect(ask([added, change], DEPLOYED_ORDERS, headWith({ index }, keysOf(1)))).toEqual([]);
+  });
+});
+
+// A variable of the head's `orders` as PostgreSQL 16 stores one: its column's number, of the type
+// and collation given (text under the default collation unless said)
+function variable(attno: number, type = 25, collation = 100): string {
+  return (
+    `{VAR :varno 1 :varattno ${attno} :vartype ${type} :vartypmod -1 :varcollid ${collation} ` +
+    `:varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn ${attno} :location -1}`
+  );
+}
+
+// The key `lower(<a column>)` as an index stores its expressions: a list of one
+function lowerOf(attno: number): StoredTree {
+  return storedTreeOf(
+    `({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 ` +
+      `:funccollid 100 :inputcollid 100 :args (${variable(attno)}) :location -1})`
+  );
+}
+
+// The key that reads the whole row of `orders`, as `lower(orders::text)` would
+function wholeRow(): StoredTree {
+  return storedTreeOf(
+    `({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 ` +
+      `:funccollid 100 :inputcollid 100 :args (${variable(0, 90_010, 0)}) :location -1})`
+  );
+}
+
+// The condition `<a column> > 5` as an index stores its predicate
+function greaterThan5(attno: number): StoredTree {
+  return storedTreeOf(
+    `{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 ` +
+      `:args (${variable(attno, 23, 0)} {CONST :consttype 23 :consttypmod -1 :constcollid 0 ` +
+      `:constlen 4 :constbyval true :constisnull false :location -1 :constvalue 4 ` +
+      `[ 5 0 0 0 0 0 0 0 ]}) :location -1}`
+  );
+}
+
+// What the prints of `lower` and of `>` refer to, as the replay named them
+const LOWER: PrintedReference = {
+  catalog: 'function',
+  schema: 'pg_catalog',
+  name: 'lower',
+  signature: 'pg_catalog.lower(text)',
+  candidates: ['pg_catalog.lower(anyrange)', 'pg_catalog.lower(text)']
+};
+
+// What the print of `id > 5` refers to: `>` of two integers
+const GREATER_THAN: PrintedReference = {
+  catalog: 'operator',
+  schema: 'pg_catalog',
+  name: '>',
+  signature: 'pg_catalog.>(integer,integer)',
+  candidates: ['pg_catalog.>(integer,integer)']
+};
+
+// The head's `orders` with a unique index over `number` and `lower(region)` (the key's second place
+// an expression), or whatever else the parts say of its keys
+function headWithExpression(
+  parts: Partial<IndexKeys> = {},
+  printed: Partial<PrintedKeys> = {}
+): { head: Snapshot; change: Change } {
+  const { index, change } = uniqueIndex([2, 0], { expressionsStored: 'x' });
+  const keys = keysOf(2, { expressions: lowerOf(3), ...parts });
+  const printedKeys = { keys: [null, 'lower(region)'], references: [LOWER], ...printed };
+  const head = headWith({ index }, keys, at('orders'), undefined, printedKeys);
+  return { head, change };
+}
+
+// The head's `orders` with a partial unique index over `number` taking the rows where the column
+// at the attnum given is more than 5, or whatever else the parts say of its keys
+function headWithCondition(
+  attno: number,
+  parts: Partial<IndexKeys> = {},
+  printed: Partial<PrintedKeys> = {}
+): { head: Snapshot; change: Change } {
+  const { index, change } = uniqueIndex([2], { predicateStored: 'x' });
+  const keys = keysOf(1, { predicate: greaterThan5(attno), ...parts });
+  const printedKeys = { predicate: 'id > 5', references: [GREATER_THAN], ...printed };
+  const head = headWith({ index }, keys, at('orders'), undefined, printedKeys);
+  return { head, change };
+}
+
+describe('questionsOf, a key over an expression or with a condition', () => {
+  test('asks for an expression by the print the replay made, with what it refers to', () => {
+    const { head, change } = headWithExpression();
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        counted: 'duplicate',
+        key: 'orders_number_key',
+        columns: [keyColumn('number'), keyExpression('lower(region)')],
+        nullsNotDistinct: false,
+        nameInTarget: null,
+        predicate: null,
+        references: [LOWER],
+        reads: ['region'],
+        unasked: null
+      }
+    ]);
+  });
+
+  test('keeps the class and the collation of the expression’s place, as of a column’s', () => {
+    const { head, change } = headWithExpression({
+      operatorClasses: [TEXT_OPS, CI_OPS],
+      collations: [DEFAULT_COLLATION, CI_COLLATION]
+    });
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
+      {
+        columns: [
+          keyColumn('number'),
+          keyExpression('lower(region)', {
+            operatorClass: namedKeyPart('operator-class', 'ci_ops', { schema: 'public' }),
+            collation: namedKeyPart('collation', 'ci', { schema: 'public' })
+          })
+        ]
+      }
+    ]);
+  });
+
+  test('asks for a partial key over plain columns with its condition’s print and what it reads', () => {
+    const { head, change } = headWithCondition(1);
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
+      {
+        columns: [keyColumn('number')],
+        predicate: 'id > 5',
+        references: [GREATER_THAN],
+        reads: ['id'],
+        unasked: null
+      }
+    ]);
+  });
+
+  test('lists the columns the expressions and the condition read, each once, in the order of the key', () => {
+    const { index, change } = uniqueIndex([0], { expressionsStored: 'x', predicateStored: 'x' });
+    const keys = keysOf(1, { expressions: lowerOf(3), predicate: greaterThan5(3) });
+    const head = headWith({ index }, keys, at('orders'), undefined, {
+      keys: ['lower(region)'],
+      predicate: 'region > 5'
+    });
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
+      { reads: ['region'], predicate: 'region > 5' }
+    ]);
+  });
+
+  test('refers to nothing for a key of plain columns with no condition, whatever its collations are', () => {
+    const { index, change } = uniqueIndex([2]);
+    const refers = headWith({ index }, keysOf(1), at('orders'), undefined, {
+      references: [LOWER]
+    });
+
+    expect(ask([change], DEPLOYED_ORDERS, refers)).toMatchObject([{ references: [], reads: [] }]);
+  });
+
+  test('says renamed, naming the column and the expression, for an expression that reads a renamed column', () => {
+    // The print is SQL text in the head's names (`lower(region)`), which the target has not
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('number', 'text'), columnOf('area', 'text')])
+    ]);
+    const renamed: Change = {
+      type: 'column-renamed',
+      table: at('orders'),
+      attnum: 3,
+      before: 'area',
+      after: 'region'
+    };
+    const { head, change } = headWithExpression();
+
+    expect(ask([renamed, change], deployed, head).map(unaskedOf)).toEqual([
+      [
+        'renamed',
+        "region is renamed in this change, and the key's expression reads it by its new name"
+      ]
+    ]);
+  });
+
+  test('says renamed, naming the condition, for a condition that reads a renamed column', () => {
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('ident'), columnOf('number', 'text'), columnOf('region')])
+    ]);
+    const renamed: Change = {
+      type: 'column-renamed',
+      table: at('orders'),
+      attnum: 1,
+      before: 'ident',
+      after: 'id'
+    };
+    const { head, change } = headWithCondition(1);
+
+    expect(ask([renamed, change], deployed, head).map(unaskedOf)).toEqual([
+      ['renamed', "id is renamed in this change, and the key's condition reads it by its new name"]
+    ]);
+  });
+
+  test('still counts a plain key column the change renames, under the target’s name, beside an expression', () => {
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('num', 'text'), columnOf('region', 'text')])
+    ]);
+    const renamed: Change = {
+      type: 'column-renamed',
+      table: at('orders'),
+      attnum: 2,
+      before: 'num',
+      after: 'number'
+    };
+    const { head, change } = headWithExpression();
+
+    expect(ask([renamed, change], deployed, head)).toMatchObject([
+      { columns: [keyColumn('num'), keyExpression('lower(region)')], unasked: null }
+    ]);
+  });
+
+  test('says new_column for a condition that reads a column the change adds', () => {
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('number', 'text'), columnOf('region', 'text')])
+    ]);
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: { ...column('id'), attnum: 1 }
+    };
+    const { head, change } = headWithCondition(1);
+
+    expect(ask([added, change], deployed, head).map(unaskedOf)).toEqual([
+      ['new_column', 'id is new in this change']
+    ]);
+  });
+
+  test('says new_column for an expression that reads a column the change adds', () => {
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('number', 'text')])
+    ]);
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: { ...column('region', 'text'), attnum: 3 }
+    };
+    const { head, change } = headWithExpression();
+
+    expect(ask([added, change], deployed, head).map(unaskedOf)).toEqual([
+      ['new_column', 'region is new in this change']
+    ]);
+  });
+
+  test('says not_same for an expression that reads a column the change gives another type', () => {
+    const rewritten: Change = {
+      type: 'column-changed',
+      table: at('orders'),
+      column: { name: 'region' },
+      fields: { type: { before: 'integer', after: 'text' } }
+    };
+    const { head, change } = headWithExpression();
+
+    expect(ask([rewritten, change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'region is rewritten in this change']
+    ]);
+  });
+
+  test('reads every column for a reference to the whole row', () => {
+    const { index, change } = uniqueIndex([0], { expressionsStored: 'x' });
+    const head = headWith(
+      { index },
+      keysOf(1, { expressions: wholeRow() }),
+      at('orders'),
+      undefined,
+      {
+        keys: ['lower((orders.*)::text)']
+      }
+    );
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
+      { reads: ['id', 'number', 'region'], unasked: null }
+    ]);
+  });
+
+  test('says new_column, naming the first, for a whole-row reference when the change adds a column', () => {
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('number', 'text')])
+    ]);
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: { ...column('region', 'text'), attnum: 3 }
+    };
+    const { index, change } = uniqueIndex([0], { expressionsStored: 'x' });
+    const head = headWith(
+      { index },
+      keysOf(1, { expressions: wholeRow() }),
+      at('orders'),
+      undefined,
+      {
+        keys: ['lower((orders.*)::text)']
+      }
+    );
+
+    expect(ask([added, change], deployed, head).map(unaskedOf)).toEqual([
+      ['new_column', 'region is new in this change']
+    ]);
+  });
+
+  test('says not_same for an expression whose stored tree could not be read', () => {
+    const { head, change } = headWithExpression({ expressions: { problem: 'no node FOO' } });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for an expression place whose stored expressions are missing, never counted with no references', () => {
+    const { head, change } = headWithExpression({ expressions: null });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for a condition whose stored tree could not be read', () => {
+    const { head, change } = headWithCondition(1, { predicate: { problem: 'no node FOO' } });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the condition of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for an expression that holds an id the head’s identities could not name', () => {
+    // The function 871 is in the tree, and named by no identity the snapshot read
+    const unnamed = storedTreeOf(
+      `({FUNCEXPR :funcid 871 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 ` +
+        `:funccollid 100 :inputcollid 100 :args (${variable(3)}) :location -1})`
+    );
+    const { head, change } = headWithExpression({ expressions: unnamed });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for a condition that holds an id the head’s identities named only as a problem', () => {
+    const problem = new Map<number, IdentityResult>([[521, { problem: 'not read: 521' }]]);
+    const { head, change } = headWithCondition(1);
+    const { names } = head.identities;
+    const named: Snapshot = {
+      ...head,
+      identities: { ...head.identities, names: { ...names, operator: problem } }
+    };
+
+    expect(ask([change], DEPLOYED_ORDERS, named).map(unaskedOf)).toEqual([
+      ['not_same', 'the condition of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for an expression place the replay printed no text for', () => {
+    const { head, change } = headWithExpression({}, { keys: [null, null] });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for a condition the replay printed no text for', () => {
+    const { head, change } = headWithCondition(1, {}, { predicate: null });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the condition of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same for an expression that reads a column the head does not hold', () => {
+    const { head, change } = headWithExpression({ expressions: lowerOf(9) });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key reads a column the head does not hold']
+    ]);
+  });
+
+  test('says not_same for an expression whose variable has no attribute number', () => {
+    const odd = storedTreeOf(
+      `({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 ` +
+        `:funccollid 100 :inputcollid 100 :args ({VAR :varno 1 :varattno x :vartype 25 :vartypmod -1 ` +
+        `:varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 :location -1}) ` +
+        `:location -1})`
+    );
+    const { head, change } = headWithExpression({ expressions: odd });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('names a class of an expression place that could not be named by the print', () => {
+    const { head, change } = headWithExpression({ operatorClasses: [TEXT_OPS, UNNAMED] });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the operator class of the expression lower(region) could not be named']
+    ]);
+  });
+
+  test('asks nothing of an exclusion constraint over an expression either', () => {
+    const { constraint, change } = keyAdded('exclusion', [0]);
+
+    expect(ask([change], DEPLOYED_ORDERS, headWith({ constraint }, keysOf(1)))).toEqual([]);
+  });
+
+  test('asks for the expression of a unique key added as a constraint from the index behind it', () => {
+    const { constraint, change } = keyAdded('unique', [0]);
+    const head = headWith(
+      { constraint },
+      keysOf(1, { expressions: lowerOf(3) }),
+      at('orders'),
+      undefined,
+      {
+        keys: ['lower(region)'],
+        references: [LOWER]
+      }
+    );
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
+      { columns: [keyExpression('lower(region)')], references: [LOWER], reads: ['region'] }
+    ]);
   });
 });

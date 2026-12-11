@@ -524,7 +524,7 @@ export interface ConstraintTrees {
  * The trees and the ids of one index, tied to its `SnapshotIndex` by `name`: what the index keeps
  * for each column of its key (`IndexKeys`), the expressions and the condition `null` exactly where
  * `expressionsStored` and `predicateStored` are; and its keys and condition as printed under the
- * pinned path (`printed`, as of 2026-12-11), which no comparison reads.
+ * pinned path (`printed`, as of 2026-12-11), which no comparison reads but the gate's count.
  */
 export interface IndexTrees extends IndexKeys {
   /** The index's name. */

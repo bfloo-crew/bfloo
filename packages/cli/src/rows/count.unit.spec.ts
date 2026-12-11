@@ -23,6 +23,7 @@ import {
   everyRow,
   groupedAs,
   keyColumn,
+  keyExpression,
   namedKeyPart,
   nulls,
   rightsRow,
@@ -82,16 +83,25 @@ function allowed(sql: string): WatchedRead {
 // The answer to the check of the keys when no test says otherwise: every key column of `text_ops`
 // and the default collation, as the target has them
 function alike(sql: string): WatchedRead {
-  const columns = [...sql.matchAll(/\((\d+), \d+, (?:E'|NULL)/g)].map(([, finding]) =>
-    Number(finding)
-  );
-  return { rows: columns.map((finding) => sameRow(finding)) };
+  const places = [...sql.matchAll(/\((\d+), (\d+), (?:E'|NULL)/g)].map(([, finding, place]) => [
+    Number(finding),
+    Number(place)
+  ]);
+  return { rows: places.map(([finding, place]) => sameRow(finding ?? 0, {}, place)) };
 }
 
-// A row of the check of the keys, for a key column the target compares as the head does
-function sameRow(finding: number, parts: Record<string, unknown> = {}): Record<string, unknown> {
+// A row of the check of the keys, for a key place the target compares as the head does
+function sameRow(
+  finding: number,
+  parts: Record<string, unknown> = {},
+  place = 0
+): Record<string, unknown> {
   return {
+    kind: 'key',
     finding,
+    place,
+    object_found: null,
+    same_candidates: null,
     class_found: true,
     input_type: 'text',
     same_equality: true,
@@ -753,11 +763,14 @@ describe('countRows, the duplicates of a key', () => {
       'WITH asked (finding, place, namespace, name, column_name) AS (',
       'SET LOCAL search_path = pg_catalog, pg_temp;',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q1 FROM public.orders',
-      expect.stringContaining('GROUP BY number::text COLLATE pg_catalog."default"'),
-      expect.stringContaining(
-        'GROUP BY code::text COLLATE pg_catalog."default", region::text COLLATE pg_catalog."default"'
-      )
+      'SET LOCAL search_path = pg_catalog, pg_temp;',
+      'SET LOCAL search_path = pg_catalog, pg_temp;'
     ]);
+    // Each scan of a key pins the path first, then groups the key
+    expect(seen.reads.at(-2)?.sql).toContain('GROUP BY number::text COLLATE pg_catalog."default"');
+    expect(seen.reads.at(-1)?.sql).toContain(
+      'GROUP BY code::text COLLATE pg_catalog."default", region::text COLLATE pg_catalog."default"'
+    );
   });
 
   test('asks the rights of each key column, one row each', async () => {
@@ -780,7 +793,7 @@ describe('countRows, the duplicates of a key', () => {
       values: 3,
       nameInTarget: null,
       query:
-        'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;',
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
       notCounted: null
     });
   });
@@ -899,6 +912,44 @@ describe('countRows, the duplicates of a key', () => {
     expect(plain(result.problems.get(0) ?? [])).toBe(
       "the server's answer was not a count the record can hold"
     );
+  });
+
+  test.each([
+    ['an expression', { columns: [keyExpression('(100 / n)')] }, 'expression'],
+    ['a condition', { predicate: '(100 / n) > 1' }, 'condition'],
+    [
+      'both',
+      { columns: [keyExpression('(100 / n)')], predicate: 'n > 0' },
+      'expression or condition'
+    ]
+  ])(
+    'names the SQLSTATE, never the server’s message or a value, for a scan of a key with %s that fails on a row',
+    async (_, parts, evaluating) => {
+      const message = 'invalid input syntax for type integer: "secret-value"';
+      const { counted: result } = await counted(
+        [duplicates(0, tableOf('orders'), ['n'], { ...parts })],
+        { duplicates: () => ({ problem: { what: [message], code: '22012' }, code: '22012' }) }
+      );
+
+      const said = plain(result.problems.get(0) ?? []);
+
+      expect(reasons(result)).toEqual([[0, 'failed']]);
+      expect(said).toBe(
+        `the key's ${evaluating} fails on a row (22012, division by zero): the migration fails on it too`
+      );
+      expect(said).not.toContain('secret-value');
+    }
+  );
+
+  test('says what a plain key’s failed scan says, as before, whatever the code', async () => {
+    const { counted: result } = await counted([duplicates(0, tableOf('orders'), ['number'])], {
+      duplicates: () => ({
+        problem: { what: ['the server’s words'], code: '22012' },
+        code: '22012'
+      })
+    });
+
+    expect(plain(result.problems.get(0) ?? [])).toBe('the server’s words');
   });
 
   test('says failed for a key the target’s answer says nothing of', async () => {

@@ -1,16 +1,26 @@
 // The SQL of a count: the one statement that reads a table for all the questions about its NULLs
 // and rows, the one statement that groups a table by a unique key to count its duplicates (as of
-// 2026-12-11), and the query a person copies to see the rows found. Pure. The only values in any
-// of them are the names of a table, its columns, a type and a collation, written as PostgreSQL's
-// SQL takes them: nothing a person typed reaches them (as of 2026-12-11)
+// 2026-12-11), and the query a person copies to see the rows found. Pure. The values in them are
+// names (a table, its columns, a type and a collation, written as PostgreSQL's SQL takes them) and,
+// for a key over an expression or with a condition, the prints the replay made of them
+// (`pg_get_indexdef`, `pg_get_expr`, as of 2026-12-11): SQL text that comes from the migrations the
+// replay ran and the snapshot kept, which a read of the target resolves under the path they were
+// printed under. Nothing a person typed reaches them
 
 import type { TableName } from '../diff/types.ts';
 import { qualified, quoteIdent } from '../lib/sql-names.ts';
-import { QUERY_ROW_LIMIT, TABLE_ROWS_COLUMN } from './constants.ts';
+import {
+  CLOSE_PINNED_READ,
+  OPEN_PINNED_READ,
+  PIN_SEARCH_PATH,
+  QUERY_ROW_LIMIT,
+  TABLE_ROWS_COLUMN
+} from './constants.ts';
 import type {
   AllQuestion,
   GroupedKey,
   GroupedQuestion,
+  KeySource,
   NullQuestion,
   ReadyQuestion
 } from './types.ts';
@@ -68,53 +78,99 @@ export function tableScanSql(
   return `SELECT ${columns.join(', ')} FROM ${qualified(table)}`;
 }
 
-// A key column as the count groups it: cast to its operator class's input type, so the grouping
-// compares by that class's equality, and under its collation, which decides which texts are one
-// value (`email::text COLLATE public.ci`)
-function groupedKey({ column, inputType, collation }: GroupedKey): string {
-  const cast = inputType === null ? '' : `::${inputType}`;
-  const collated = collation === null ? '' : ` COLLATE ${collation}`;
-  return `${quoteIdent(column)}${cast}${collated}`;
+// A key place as SQL: a column quoted, or an expression as the replay printed it, in parentheses
+function placeSql(source: KeySource): string {
+  return source.kind === 'column' ? quoteIdent(source.column) : `(${source.expression})`;
 }
 
-// Whether a row's key holds a NULL in any column, which makes the row no duplicate of any other
-// under a key that counts NULLs as distinct
-function nullKey(question: GroupedQuestion): string {
-  return question.grouped.map(({ column }) => nullTest(column)).join(' OR ');
+// A key place as the count groups it: cast to its operator class's input type, so the grouping
+// compares by that class's equality, and under its collation, which decides which texts are one
+// value (`email::text COLLATE public.ci`, `(lower(email))::text COLLATE public.ci`)
+function groupedKey({ source, inputType, collation }: GroupedKey): string {
+  const cast = inputType === null ? '' : `::${inputType}`;
+  const collated = collation === null ? '' : ` COLLATE ${collation}`;
+  return `${placeSql(source)}${cast}${collated}`;
+}
+
+// The keys of a question as the count groups them. With a condition each is `CASE WHEN (<condition>)
+// THEN <key> END`, so no key is evaluated on a row the index does not take, as the index never
+// evaluates it there (a key's expression may fail on such a row), and a row the condition leaves
+// out has a NULL key
+function keysOf(question: GroupedQuestion): string[] {
+  const keys = question.grouped.map(groupedKey);
+  const { predicate } = question;
+  return predicate === null ? keys : keys.map((key) => `CASE WHEN (${predicate}) THEN ${key} END`);
+}
+
+// The test that each key of a question holds a NULL (`distinct` false) or none (`distinct` true), one
+// for each key. A plain column with no condition is tested as it is; any other key, as it is
+// grouped (`(<key as grouped>) IS NOT DISTINCT FROM NULL`, the CASE form with a condition)
+function nullTests(question: GroupedQuestion, distinct: boolean): string[] {
+  const keys = keysOf(question);
+  return question.grouped.map(({ source }, at) => {
+    const test = distinct ? 'IS DISTINCT FROM NULL' : 'IS NOT DISTINCT FROM NULL';
+    const tested =
+      source.kind === 'column' && question.predicate === null
+        ? quoteIdent(source.column)
+        : `(${keys[at]})`;
+    return `${tested} ${test}`;
+  });
 }
 
 /**
  * Writes the one statement that counts the duplicates of a unique key in its table (as of
- * 2026-12-11): the table grouped by the key's columns, each as its index compares it (cast to its
- * operator class's input type and under its collation), and by whether the row's key holds a NULL,
- * unless the key counts NULLs as equal; then one row of three counts over the groups:
+ * 2026-12-11): the search path pinned for the read's transaction (`PIN_SEARCH_PATH`), so a print
+ * resolves as it did in the replay; then the table grouped by the key's places, each as its index
+ * compares it (cast to its operator class's input type and under its collation; an expression as
+ * `(<print>)`), and by whether the row's key holds a NULL, unless the key counts NULLs as equal;
+ * then one row of three counts over the groups:
  *
  * | Column       | Holds                                                                                          |
  * | ------------ | ---------------------------------------------------------------------------------------------- |
- * | `table_rows` | every row of the table                                                                         |
+ * | `table_rows` | every row of the table, those a condition leaves out too                                       |
  * | `values`     | the groups of more than one row whose key holds no NULL (any group under `NULLS NOT DISTINCT`) |
  * | `count`      | the rows of those groups                                                                       |
  *
  * `count` and `table_rows` are sums, which the server gives as `numeric`. A key that holds a NULL
- * in any column is never a duplicate unless the key says `NULLS NOT DISTINCT`, as a unique index
- * judges it. Every name is written as `quoteIdent` and `qualified` write it; the type and the
- * collation as the target printed them (`sameOnTargetOf`).
+ * in any place is never a duplicate unless the key says `NULLS NOT DISTINCT`, as a unique index
+ * judges it. The NULL test of an expression is `(<key as grouped>) IS NOT DISTINCT FROM NULL`.
  *
- * @param question - The question, with its key columns as the target groups them.
- * @returns The statement, without a closing `;`.
+ * **A partial key** (a condition): each key is `CASE WHEN (<condition>) THEN <key> END`, so no key
+ * is evaluated on a row the index does not take (it never evaluates it there, and an expression may
+ * fail on such a row), and the groups also carry `(<condition>) IS TRUE AS in_index`; a group is
+ * shared only when `in_index` and `n > 1` (and no NULL key unless `NULLS NOT DISTINCT`).
+ *
+ * Every name is written as `quoteIdent` and `qualified` write it; the type and the collation as
+ * the target printed them (`sameOnTargetOf`); a print as the replay made it.
+ *
+ * @param question - The question, with its key places as the target groups them.
+ * @returns The statements, the last without a closing `;`.
  */
 export function duplicateScanSql(question: GroupedQuestion): string {
-  // 1. The groups: the rows of each value of the key, and whether that value holds a NULL
-  const keys = question.grouped.map(groupedKey);
-  const nulls = question.nullsNotDistinct ? [] : [`(${nullKey(question)})`];
+  // 1. The groups: the rows of each value of the key, whether the index takes them (a condition),
+  // and whether that value holds a NULL
+  const keys = keysOf(question);
+  const { predicate } = question;
+  const inIndex = predicate === null ? [] : [`(${predicate}) IS TRUE`];
+  const nulls = question.nullsNotDistinct ? [] : [`(${nullTests(question, false).join(' OR ')})`];
+  const selected = [
+    'count(*) AS n',
+    ...inIndex.map((test) => `${test} AS in_index`),
+    ...nulls.map((test) => `${test} AS null_key`)
+  ];
   const groups =
-    `SELECT count(*) AS n${nulls.map((test) => `, ${test} AS null_key`).join('')}` +
-    ` FROM ${qualified(question.table)} GROUP BY ${[...keys, ...nulls].join(', ')}`;
+    `SELECT ${selected.join(', ')}` +
+    ` FROM ${qualified(question.table)} GROUP BY ${[...keys, ...inIndex, ...nulls].join(', ')}`;
 
-  // 2. The counts over the groups: a group of more than one row is a value held by several,
-  // unless its key holds a NULL that the key counts as distinct
-  const shared = question.nullsNotDistinct ? 'n > 1' : 'n > 1 AND NOT null_key';
+  // 2. The counts over the groups: a group of more than one row is a value held by several, if the
+  // index takes it and, unless the key counts NULLs as equal, its key holds no NULL
+  const shared = [
+    'n > 1',
+    ...(predicate === null ? [] : ['in_index']),
+    ...(question.nullsNotDistinct ? [] : ['NOT null_key'])
+  ].join(' AND ');
   return (
+    `${PIN_SEARCH_PATH}\n` +
     `SELECT coalesce(sum(n), 0) AS ${TABLE_ROWS_COLUMN},` +
     ` count(*) FILTER (WHERE ${shared}) AS "values",` +
     ` coalesce(sum(n) FILTER (WHERE ${shared}), 0) AS count` +
@@ -124,16 +180,27 @@ export function duplicateScanSql(question: GroupedQuestion): string {
 
 // The query that lists the rows sharing a value of a key, grouped together: each row with the
 // number of rows of its value, the rows of a value held once and, unless the key counts NULLs as
-// equal, those whose key holds a NULL left out
+// equal, those whose key holds a NULL left out. With a condition only the rows it takes are listed
+// (`WHERE (<condition>) IS TRUE`), the NULL test written on each key as it is grouped (the CASE
+// form), so the copy never evaluates a key on a row the condition leaves out either, as the
+// `AND` of a `WHERE` has no order of evaluation. Every query runs in a read-only transaction under
+// the path the prints were made under, which a person's own path could change: a plain key carries
+// `::<type>` and `COLLATE` names that their path can capture too (a `public.text` with the path
+// `public, pg_catalog`)
 function duplicatesQuery(question: GroupedQuestion): string {
-  const keys = question.grouped.map(groupedKey).join(', ');
-  const where = question.nullsNotDistinct
-    ? ''
-    : ` WHERE ${question.grouped.map(({ column }) => `${quoteIdent(column)} IS DISTINCT FROM NULL`).join(' AND ')}`;
+  const keys = keysOf(question).join(', ');
+  const { predicate } = question;
+  const conditions = [
+    ...(predicate === null ? [] : [`(${predicate}) IS TRUE`]),
+    ...(question.nullsNotDistinct ? [] : nullTests(question, true))
+  ];
+  const where = conditions.length === 0 ? '' : ` WHERE ${conditions.join(' AND ')}`;
   return (
+    `${OPEN_PINNED_READ}\n` +
     `SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY ${keys}) AS bfloo_shared` +
     ` FROM ${qualified(question.table)}${where}) shared` +
-    ` WHERE bfloo_shared > 1 ORDER BY ${keys} LIMIT ${QUERY_ROW_LIMIT};`
+    ` WHERE bfloo_shared > 1 ORDER BY ${keys} LIMIT ${QUERY_ROW_LIMIT};\n` +
+    CLOSE_PINNED_READ
   );
 }
 
@@ -151,10 +218,16 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * For duplicates: `SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE
  * public.ci) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL) shared WHERE
  * bfloo_shared > 1 ORDER BY email::text COLLATE public.ci LIMIT 100;`, the key as the count groups
- * it, and no `WHERE` inside under `NULLS NOT DISTINCT` (as of 2026-12-11).
+ * it, and no `WHERE` inside under `NULLS NOT DISTINCT` (as of 2026-12-11). A key with a condition
+ * lists the rows it takes (`WHERE (<condition>) IS TRUE AND (CASE WHEN (<condition>) THEN <key>
+ * END) IS DISTINCT FROM NULL`). The query is always three lines in a read-only transaction:
+ * `BEGIN READ ONLY;` with `SET LOCAL search_path = pg_catalog, pg_temp;`, the `SELECT`, then
+ * `COMMIT;`, so the prints resolve for a person as they did in the replay (with their own path a
+ * `public.lower(text)` could stand in for `lower(email)`, and a `public.text` for the key's
+ * `::text`), the path ends with the transaction, and the query writes nothing.
  *
  * @param question - The question whose rows are to be listed.
- * @returns The statement, ending with `;`.
+ * @returns The query, its last statement ending with `;`.
  */
 export function rowsQuery(question: ReadyQuestion): string {
   if (question.counted === 'duplicate') return duplicatesQuery(question);

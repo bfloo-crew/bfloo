@@ -44,7 +44,8 @@ interface ReasonFacts {
 // code added without words is a type error; a spec holds each one
 const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
   drift: ({ environment }) => say`${asName(environment)} differs from the deployed commit`,
-  no_read_right: ({ read }) => say`the gate's role may not read ${asName(read)}`,
+  no_read_right: ({ read, problem }) =>
+    problem ?? say`the gate's role may not read ${asName(read)}`,
   row_security: () => say`row security shows the role only some rows`,
   time_limit: () => say`the time for counting ran out`,
   gave_way: () => say`another session needed the table`,
@@ -53,6 +54,8 @@ const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
   no_watch: () =>
     say`no second connection could be opened to watch the counts, so nothing was counted`,
   new_column: ({ problem }) => problem ?? say`a column of the key is new in this change`,
+  renamed: ({ problem }) =>
+    problem ?? say`the key's expression or condition reads a column this change renames`,
   not_same: ({ environment, problem }) =>
     problem ?? say`what the key uses is not the same in ${asName(environment)}`,
   operator_class: ({ problem }) =>
@@ -194,8 +197,9 @@ function lineWords(
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
  * @param problems - The sentence of each count that failed (`failed`), as the server said it, or
- * that names what a key lacks (`new_column`, `not_same`, `operator_class`), by the finding's place
- * among the findings; such a count with no sentence says it in general words.
+ * that names what a key lacks (`new_column`, `renamed`, `not_same`, `operator_class`), or the right
+ * a scan lacked (`no_read_right`), by the finding's place among the findings; such a count with no
+ * sentence says it in general words.
  * @returns The lines, none when no finding has `rows`.
  * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
  * duplicates has no values: a bug in what made them.

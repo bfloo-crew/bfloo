@@ -10,7 +10,14 @@ import type { WatchedRead, WatchedSession } from '@bfloo/database/connection/wat
 import { plain } from '@bfloo/words';
 
 import { readRights, type Right, rightsOf, rightsSql } from './rights.ts';
-import { duplicates, everyRow, nulls, rightsRow as row, tableOf } from './rows.fixtures.ts';
+import {
+  duplicates,
+  everyRow,
+  keyExpression,
+  nulls,
+  rightsRow as row,
+  tableOf
+} from './rows.fixtures.ts';
 
 // What `rightsOf` says of one question, as a string for a problem's words
 function shown(right: Right | undefined): unknown {
@@ -41,6 +48,23 @@ describe('rightsSql', () => {
     expect(sql).toContain(
       "VALUES (2, 0, E'public', E'orders', E'region'), (2, 1, E'public', E'orders', E'number')"
     );
+  });
+
+  test('asks one row for each column an expression and a condition read after the key’s own, each once', () => {
+    const question = duplicates(1, tableOf('orders'), ['number', keyExpression('lower(region)')], {
+      reads: ['region', 'number', 'id'],
+      predicate: 'id > 5'
+    });
+
+    expect(rightsSql([question])).toContain(
+      "VALUES (1, 0, E'public', E'orders', E'number'), (1, 1, E'public', E'orders', E'region'), (1, 2, E'public', E'orders', E'id')"
+    );
+  });
+
+  test('asks for one column of any, as a count of every row does, for a key that reads none', () => {
+    const question = duplicates(1, tableOf('orders'), [keyExpression('(1 + 1)')]);
+
+    expect(rightsSql([question])).toContain("VALUES (1, 0, E'public', E'orders', NULL");
   });
 
   test('finds a table by its name in the catalog, never by name in a function that fails for a name it lacks', () => {

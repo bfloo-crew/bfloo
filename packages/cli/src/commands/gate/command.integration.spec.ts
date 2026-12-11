@@ -3991,12 +3991,42 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
       expect(text.stdout).toMatch(
         /✗ users_nick_key +1 value is held by 2 rows: the migration fails unless it changes them first/
+      );
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
+    test('counts the values a new unique index over an expression would fail on, the query to copy pinning its path', async () => {
+      const { repo, shell, target } = await deployingToFiveUsers(
+        'CREATE UNIQUE INDEX users_email_key ON users (lower(email));'
+      );
+      await target.sql.query("INSERT INTO users (id, email, nick) VALUES (6, 'A@X.test', 'f')");
+
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'duplicate',
+          count: 2,
+          table_rows: 6,
+          values: 1,
+          name_in_target: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users_email_key +1 value is held by 2 rows: the migration fails unless it changes them first/
       );
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });

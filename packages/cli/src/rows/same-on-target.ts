@@ -1,26 +1,30 @@
 // Whether the target compares a unique key's values as the head's index does, asked once before any
-// count of duplicates, in one read-only query of the catalog (as of 2026-12-11): each key column's
+// count of duplicates, in one read-only query of the catalog (as of 2026-12-11): each key place's
 // operator class and collation found on the target by the names the head's snapshot gives them, the
 // class's input type, whether its equality is the one of its input type's default class, and the
-// collation's qualified name. The SQL is built apart from the run
+// collation's qualified name; and, for a key with an expression or a condition, whether each
+// function, operator, type and collation its print refers to is on the target as the replay named
+// it, a function or an operator with the same candidates. The SQL is built apart from the run
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
-import { asName, say, type Words } from '@bfloo/words';
+import { asName, say, type Word, type Words } from '@bfloo/words';
 
-import { escapedLiteral } from '../lib/sql-names.ts';
-import type { NamedIdentity } from '../snapshot/types.ts';
+import { escapedLiteral, quoteIdent } from '../lib/sql-names.ts';
+import { functionSignature, operatorSignature } from '../snapshot/catalog.ts';
+import type { NamedIdentity, PrintedReference } from '../snapshot/types.ts';
+import { PIN_SEARCH_PATH } from './constants.ts';
 import type { Unanswered } from './not-counted.ts';
-import type { DuplicateQuestion, GroupedKey } from './types.ts';
+import type { DuplicateQuestion, GroupedKey, KeySource } from './types.ts';
 
 /**
  * What the target answered of one question about duplicates: how its key is grouped, or why the
  * count cannot follow the key. Three outcomes, told by `found`.
  *
- * | `found`     | Means                                                                                                  |
- * | ----------- | ------------------------------------------------------------------------------------------------------ |
- * | `'same'`    | Every key column's class and collation are on the target, the class's equality the default class's     |
- * | `'differs'` | The target lacks a class or a collation (`not_same`), or a class's equality differs (`operator_class`) |
- * | `'failed'`  | The answer was not one row per key column, as the query gives                                          |
+ * | `found`     | Means                                                                                                                 |
+ * | ----------- | --------------------------------------------------------------------------------------------------------------------- |
+ * | `'same'`    | Every key place's class and collation are on the target, the class's equality the default class's, and every object the prints refer to is as the replay named it |
+ * | `'differs'` | The target lacks a class, a collation or an object a print refers to, or has other candidates for a function or operator name (`not_same`); or a class's equality differs (`operator_class`) |
+ * | `'failed'`  | The answer was not one row per key place and one per reference, as the query gives                                    |
  */
 export type SameOnTarget =
   | {
@@ -58,6 +62,30 @@ function identityWords(identity: NamedIdentity): Words {
     : say`${asName(identity.name)} of the extension ${asName(identity.owner.extension)}`;
 }
 
+// A key place as a person reads it: a column by its name, an expression by its print
+function placeWords(source: KeySource): Words {
+  return source.kind === 'column'
+    ? say`${asName(source.column)}`
+    : say`the expression ${asName(source.expression)}`;
+}
+
+// The argument types of a function's or an operator's signature, `(text)`, as the part after its
+// quoted schema and name; empty for a type and a collation, whose signature is no more than its name
+function argumentsOf(reference: PrintedReference): string {
+  if (reference.catalog === 'type' || reference.catalog === 'collation') return '';
+  const name = reference.catalog === 'function' ? quoteIdent(reference.name) : reference.name;
+  const prefix = `${quoteIdent(reference.schema)}.${name}`;
+  return reference.signature.startsWith(prefix) ? reference.signature.slice(prefix.length) : '';
+}
+
+// An object a print refers to as a person reads it: `public.normalize(text)`, `public.###(integer,
+// integer)`, `public.email_t`, with its schema, its name and, for a function or an operator, its
+// argument types
+function referenceWords(reference: PrintedReference, named: 'signature' | 'name'): Words {
+  const name = `${reference.schema}.${reference.name}`;
+  return say`${asName(named === 'name' ? name : `${name}${argumentsOf(reference)}`)}`;
+}
+
 // The test that an object of a catalog belongs to the owner a row of `asked` gives: its schema by
 // name, or the extension it is a member of (`pg_depend`, `deptype` `e`)
 function ownedBy(catalog: string, object: string, schema: string, extension: string): string {
@@ -68,32 +96,119 @@ function ownedBy(catalog: string, object: string, schema: string, extension: str
         AND e.extname = asked.${extension}))`;
 }
 
+// The parts of the read that ask about the objects the prints refer to: the list of what is asked,
+// as one more table of values after `asked`, and the rows that answer for it, joined to the key
+// rows by `UNION ALL`. Both are empty when no question refers to anything, so a read of plain keys
+// is the one it always was
+function referencesSql(questions: readonly DuplicateQuestion[]): { with: string; select: string } {
+  // 1. Each reference as a row of values: the finding, its place in the question's list, what it
+  // is, its schema, name and signature, and the candidates the replay found (`NULL` for none)
+  const rows = questions.flatMap(({ finding, references }) =>
+    references.map((reference, place) => {
+      const candidates =
+        reference.candidates === null
+          ? 'NULL::text[]'
+          : `ARRAY[${reference.candidates.map((signature) => escapedLiteral(signature)).join(', ')}]::text[]`;
+      const values = [
+        finding,
+        place,
+        escapedLiteral(reference.catalog),
+        escapedLiteral(reference.schema),
+        escapedLiteral(reference.name),
+        escapedLiteral(reference.signature),
+        candidates
+      ];
+      return `(${values.join(', ')})`;
+    })
+  );
+  if (rows.length === 0) return { with: '', select: '' };
+
+  // 2. What the target holds under each schema and name: the signatures of the functions or the
+  // operators there (computed as the snapshot computes them), whether it has the type or the
+  // collation, and whether the candidates are the same set as the replay's
+  return {
+    with: `,
+refs (finding, place, catalog, schema, name, signature, candidates) AS (
+  VALUES ${rows.join(', ')}
+)`,
+    select: `
+UNION ALL
+SELECT
+  'reference',
+  refs.finding,
+  refs.place,
+  NULL::boolean,
+  NULL::text,
+  NULL::boolean,
+  NULL::boolean,
+  NULL::text,
+  CASE refs.catalog
+    WHEN 'type' THEN EXISTS (
+      SELECT FROM pg_type t JOIN pg_namespace pn ON pn.oid = t.typnamespace
+      WHERE pn.nspname = refs.schema AND t.typname = refs.name)
+    WHEN 'collation' THEN EXISTS (
+      SELECT FROM pg_collation c JOIN pg_namespace pn ON pn.oid = c.collnamespace
+      WHERE pn.nspname = refs.schema AND c.collname = refs.name
+        AND c.collencoding IN (-1, (SELECT encoding FROM pg_database WHERE datname = current_database())))
+    ELSE coalesce(refs.signature = ANY(target.names), false)
+  END,
+  refs.candidates IS NULL OR (target.names @> refs.candidates AND target.names <@ refs.candidates)
+FROM refs
+CROSS JOIN LATERAL (
+  SELECT CASE refs.catalog
+    WHEN 'function' THEN ARRAY(
+      SELECT ${functionSignature('c')}
+      FROM pg_proc c JOIN pg_namespace pn ON pn.oid = c.pronamespace
+      WHERE pn.nspname = refs.schema AND c.proname = refs.name)
+    WHEN 'operator' THEN ARRAY(
+      SELECT ${operatorSignature('c')}
+      FROM pg_operator c JOIN pg_namespace pn ON pn.oid = c.oprnamespace
+      WHERE pn.nspname = refs.schema AND c.oprname = refs.name)
+  END AS names
+) target`
+  };
+}
+
 /**
  * Writes the one read that asks the target how it compares the keys of the questions (as of
  * 2026-12-11): the search path set to `pg_catalog, pg_temp` for the read's own transaction
- * (`SET LOCAL`), so a type outside `pg_catalog` is printed with its schema, then one query of the
- * catalog. The type is printed with the length given as `-1` (none), as `format_type(oid, NULL)`
- * writes `bpchar` as `character` and `bit` as `bit`, which a cast reads as `char(1)` and `bit(1)`
- * and cuts a longer value to, where `-1` writes `bpchar` and `"bit"`, which cast to nothing. Each key column's operator class is found by its owner (a schema, or the extension it is
- * a member of), its name and the method `btree`; its collation by its owner and name, of the
- * database's encoding or of any. Each name is an escape string literal (`escapedLiteral`), and no
+ * (`SET LOCAL`, `PIN_SEARCH_PATH`), so a type outside `pg_catalog` is printed with its schema, then
+ * one query of the catalog. The type is printed with the length given as `-1` (none), as
+ * `format_type(oid, NULL)` writes `bpchar` as `character` and `bit` as `bit`, which a cast reads as
+ * `char(1)` and `bit(1)` and cuts a longer value to, where `-1` writes `bpchar` and `"bit"`, which
+ * cast to nothing. Each key place's operator class is found by its owner (a schema, or the
+ * extension it is a member of), its name and the method `btree`; its collation by its owner and
+ * name, of the database's encoding or of any. Each name is an escape string literal (`escapedLiteral`), and no
  * other value is in it. No table of the target is read.
  *
- * One row for each key column, ordered by the question's finding and the column's place:
+ * **The references.** A question whose key has an expression or a condition lists what the prints
+ * refer to (`DuplicateQuestion.references`), and the same query asks, for each, whether the target
+ * has it as the replay named it: a function or an operator by its schema, name and `signature`,
+ * computed on the target by the snapshot's own SQL (`functionSignature`, `operatorSignature`), and
+ * its `candidates` (every function or operator of that schema and name, every kind) the same set
+ * as the target's; a type or a collation by its schema and name. The target's lists are read by
+ * name from `pg_proc`, `pg_operator`, `pg_type` and `pg_collation`, which every role may read, and
+ * a schema or an object the target lacks gives no row to find, never an error.
+ *
+ * One row for each key place and one for each reference, ordered by the question's finding, the
+ * kind (`key` before `reference`) and the place; the columns a kind has no answer for are `NULL`:
  *
  * | Column            | Holds                                                                                       |
  * | ----------------- | ------------------------------------------------------------------------------------------- |
+ * | `kind`            | `key` for a key place, `reference` for an object a print refers to                          |
  * | `finding`         | The question's finding                                                                      |
- * | `place`           | The column's place in the key, from 0                                                       |
- * | `class_found`     | Whether the target has the operator class                                                   |
+ * | `place`           | The key place's, or the reference's, place in its list, from 0                              |
+ * | `class_found`     | Whether the target has the operator class (key)                                             |
  * | `input_type`      | The class's input type (`format_type(opcintype, -1)`); `NULL` for none or a polymorphic one |
  * | `same_equality`   | Whether the class's equality (btree strategy 3) is the default class's own; false for none  |
- * | `collation_found` | Whether the target has the collation; true for a column with none                           |
+ * | `collation_found` | Whether the target has the collation; true for a place with none                            |
  * | `collation`       | The collation as `quote_ident(schema).quote_ident(name)`; `NULL` for none                   |
+ * | `object_found`    | Whether the target has the object by its schema, name and signature (reference)             |
+ * | `same_candidates` | Whether the target's candidates are the replay's, as sets; true for a type and a collation  |
  *
  * @param questions - The questions about duplicates, at least one, none `unasked`.
  * @returns The read: a `SET LOCAL` and the query, without a closing `;`.
- * @throws {Error} When there is no key column to ask about: a bug of the caller.
+ * @throws {Error} When there is no key place to ask about: a bug of the caller.
  */
 export function sameOnTargetSql(questions: readonly DuplicateQuestion[]): string {
   // 1. Each key column as a list of values: the finding, its place, the class's owner and name,
@@ -108,23 +223,28 @@ export function sameOnTargetSql(questions: readonly DuplicateQuestion[]): string
     })
   );
   if (asked.length === 0) {
-    throw new Error('sameOnTargetSql needs at least one key column to ask the catalog about.');
+    throw new Error('sameOnTargetSql needs at least one key place to ask the catalog about.');
   }
 
   // 2. The path pinned for the read, then each class and collation found by its owner and name,
-  // the class's equality beside that of the default class of its input type
-  return `SET LOCAL search_path = pg_catalog, pg_temp;
+  // the class's equality beside that of the default class of its input type, and each reference
+  // found by its schema and name
+  const references = referencesSql(questions);
+  return `${PIN_SEARCH_PATH}
 WITH asked (finding, place, class_schema, class_extension, class_name, collation_schema, collation_extension, collation_name) AS (
   VALUES ${asked.join(', ')}
-)
+)${references.with}
 SELECT
+  'key' AS kind,
   asked.finding,
   asked.place,
   cls.oid IS NOT NULL AS class_found,
   CASE WHEN cls.oid IS NULL OR intype.typtype = 'p' THEN NULL ELSE format_type(cls.opcintype, -1) END AS input_type,
   coalesce(eqop.opr = deflt.opr, false) AS same_equality,
   asked.collation_name IS NULL OR coll.oid IS NOT NULL AS collation_found,
-  CASE WHEN coll.oid IS NULL THEN NULL ELSE quote_ident(coll.nspname) || '.' || quote_ident(coll.collname) END AS collation
+  CASE WHEN coll.oid IS NULL THEN NULL ELSE quote_ident(coll.nspname) || '.' || quote_ident(coll.collname) END AS collation,
+  NULL::boolean AS object_found,
+  NULL::boolean AS same_candidates
 FROM asked
 LEFT JOIN LATERAL (
   SELECT opc.oid, opc.opcintype, opc.opcfamily, opc.opcmethod
@@ -162,8 +282,8 @@ LEFT JOIN LATERAL (
     AND ${ownedBy('pg_collation', 'c.oid', 'collation_schema', 'collation_extension')}
   ORDER BY c.oid
   LIMIT 1
-) coll ON true
-ORDER BY asked.finding, asked.place`;
+) coll ON true${references.select}
+ORDER BY finding, kind, place`;
 }
 
 // What one row of the query says, once it is read as the types it should have
@@ -175,47 +295,101 @@ interface KeyAnswer {
   collation: string | null;
 }
 
-// A row of the query read as its types, or undefined when it is not one
-function keyAnswerOf(
+// What one row of a reference says: whether the target has the object, and whether its candidates
+// are the replay's
+interface ReferenceAnswer {
+  found: boolean;
+  sameCandidates: boolean;
+}
+
+// What a question's rows came to, each kind in the order of its places
+interface Answers {
+  keys: KeyAnswer[];
+  references: ReferenceAnswer[];
+}
+
+// A row of the query read as its types, a key's or a reference's by its `kind`, or undefined when it
+// is not one
+function answerOf(
   row: Record<string, unknown>
-): { finding: number; answer: KeyAnswer } | undefined {
-  // 1. The finding and the flags, which the query always gives as booleans
+):
+  | { finding: number; kind: 'key'; answer: KeyAnswer }
+  | { finding: number; kind: 'reference'; answer: ReferenceAnswer }
+  | undefined {
+  // 1. The finding, which the query always gives as a number, and the kind of the row
+  const { finding, kind } = row;
+  if (typeof finding !== 'number') return undefined;
+
+  // 2. A reference: whether the object is there and its candidates the same
+  if (kind === 'reference') {
+    const { object_found: found, same_candidates: sameCandidates } = row;
+    if (typeof found !== 'boolean' || typeof sameCandidates !== 'boolean') return undefined;
+    return { finding, kind, answer: { found, sameCandidates } };
+  }
+
+  // 3. A key place: the flags, which the query always gives as booleans
   const {
-    finding,
     class_found: classFound,
     same_equality: sameEquality,
     collation_found: collationFound
   } = row;
-  if (typeof finding !== 'number' || typeof classFound !== 'boolean') return undefined;
+  if (kind !== 'key' || typeof classFound !== 'boolean') return undefined;
   if (typeof sameEquality !== 'boolean' || typeof collationFound !== 'boolean') return undefined;
 
-  // 2. The two names, text or none
+  // 4. The two names, text or none
   const { input_type: inputType, collation } = row;
   if (inputType !== null && typeof inputType !== 'string') return undefined;
   if (collation !== null && typeof collation !== 'string') return undefined;
-  return { finding, answer: { classFound, inputType, sameEquality, collationFound, collation } };
+  return {
+    finding,
+    kind,
+    answer: { classFound, inputType, sameEquality, collationFound, collation }
+  };
 }
 
-// What one question's answer comes to, from the rows of its key columns in key order: the first
-// column whose class or collation the target lacks, or whose class's equality differs, says why;
-// else every column as the count groups it
+// The first object a print refers to that the target lacks or has other candidates for, in the
+// references' order, as words; undefined when the target has every one as the replay named it
+function referenceDifferenceOf(
+  references: readonly PrintedReference[],
+  answers: readonly ReferenceAnswer[],
+  target: Word
+): Words | undefined {
+  for (const [at, reference] of references.entries()) {
+    const answer = answers[at];
+    if (answer === undefined) continue;
+    if (!answer.found) return say`${target} has no ${referenceWords(reference, 'signature')}`;
+    if (!answer.sameCandidates)
+      return say`${target} has another ${referenceWords(reference, 'name')}`;
+  }
+  return undefined;
+}
+
+// What one question's answer comes to, from the rows of its key places in key order and of its
+// references: the first place whose class or collation the target lacks, or whose class's equality
+// differs, says why; then the first reference the target lacks or has other candidates for; else
+// every place as the count groups it
 function sameOf(
   question: DuplicateQuestion,
-  answers: readonly KeyAnswer[] | undefined,
+  answers: Answers | undefined,
   environment: string
 ): SameOnTarget {
-  // 1. No answer, or not one row for each key column
+  // 1. No answer, or not one row for each key place and each reference
   const notUnderstood: SameOnTarget = {
     found: 'failed',
     problem: [`the server's answer to how the key is compared was not understood`]
   };
-  if (answers?.length !== question.columns.length) return notUnderstood;
+  if (
+    answers?.keys.length !== question.columns.length ||
+    answers.references.length !== question.references.length
+  ) {
+    return notUnderstood;
+  }
 
-  // 2. Each column in key order: what the target lacks, then an equality the count cannot follow
+  // 2. Each place in key order: what the target lacks, then an equality the count cannot follow
   const grouped: GroupedKey[] = [];
   const target = asName(environment);
   for (const [at, key] of question.columns.entries()) {
-    const answer = answers[at];
+    const answer = answers.keys[at];
     if (answer === undefined) return notUnderstood;
     if (!answer.classFound) {
       const problem = say`${target} has no ${identityWords(key.operatorClass)}`;
@@ -226,12 +400,20 @@ function sameOf(
       return { found: 'differs', reason: 'not_same', problem };
     }
     if (!answer.sameEquality) {
-      const uses = say`${asName(key.column)} uses ${identityWords(key.operatorClass)}`;
+      const uses = say`${placeWords(key.source)} uses ${identityWords(key.operatorClass)}`;
       const problem = say`${uses}, whose equality the count cannot follow`;
       return { found: 'differs', reason: 'operator_class', problem };
     }
-    grouped.push({ column: key.column, inputType: answer.inputType, collation: answer.collation });
+    grouped.push({
+      source: key.source,
+      inputType: answer.inputType,
+      collation: answer.collation
+    });
   }
+
+  // 3. What the prints refer to, which the target must have as the replay named it
+  const problem = referenceDifferenceOf(question.references, answers.references, target);
+  if (problem !== undefined) return { found: 'differs', reason: 'not_same', problem };
   return { found: 'same', grouped };
 }
 
@@ -239,12 +421,15 @@ function sameOf(
  * Reads what the target answered (`sameOnTargetSql`) as how each question's key is grouped, or why
  * it cannot be counted.
  *
- * **Order of the checks,** column by column in key order, the first that holds being the answer:
+ * **Order of the checks,** place by place in key order, the first that holds being the answer:
  * the target lacks the operator class (`not_same`: `production has no public.ci_ops`), it lacks the
  * collation (`not_same`), the class's equality is not that of the default btree class of its input
- * type (`operator_class`: `code uses public.ci_ops, whose equality the count cannot follow`); else
- * `same`, with each column's input type and collation. A question without one row for each key
- * column, or with a row that is not as the query gives, is `failed`.
+ * type (`operator_class`: `code uses public.ci_ops, whose equality the count cannot follow`); then,
+ * in the order of the question's references, an object the target lacks by its signature
+ * (`not_same`: `production has no public.normalize(text)`) or a function or operator name whose
+ * candidates are not the replay's (`not_same`: `production has another public.normalize`); else
+ * `same`, with each place's input type and collation. A question without one row for each key
+ * place and each reference, or with a row that is not as the query gives, is `failed`.
  *
  * @param questions - What was asked.
  * @param rows - The rows the read gave, as `pg` parses them, in the query's order.
@@ -256,14 +441,19 @@ export function sameOnTargetOf(
   rows: readonly Record<string, unknown>[],
   environment: string
 ): Map<number, SameOnTarget> {
-  // 1. Each row read as its types, by its finding, in key order; a row that is not as the query
-  // gives is dropped, which leaves its question short of one
-  const answers = new Map<number, KeyAnswer[]>();
+  // 1. Each row read as its types, by its finding and its kind, in the order of its places; a row
+  // that is not as the query gives is dropped, which leaves its question short of one
+  const answers = new Map<number, Answers>();
   for (const row of rows) {
-    const read = keyAnswerOf(row);
-    if (read !== undefined) {
-      answers.set(read.finding, [...(answers.get(read.finding) ?? []), read.answer]);
+    const read = answerOf(row);
+    if (read === undefined) continue;
+    const held = answers.get(read.finding) ?? { keys: [], references: [] };
+    if (read.kind === 'key') {
+      held.keys.push(read.answer);
+    } else {
+      held.references.push(read.answer);
     }
+    answers.set(read.finding, held);
   }
 
   // 2. What each question comes to

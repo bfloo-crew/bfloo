@@ -372,16 +372,20 @@ export type RowsCounted = 'null' | 'all' | 'duplicate';
  * | `locked`           | another session held a lock on the table                         |
  * | `replica_conflict` | the replica cancelled the read to apply changes                  |
  * | `no_watch`         | no second connection could watch the counts, so none ran         |
- * | `new_column`       | a key column is new in the change, so the target lacks it        |
+ * | `new_column`       | a column of the key is new in the change, so the target lacks it |
+ * | `renamed`          | an expression or condition of the key reads a renamed column     |
  * | `not_same`         | what the key uses is not on the target, or could not be named    |
  * | `operator_class`   | the key's operator class has an equality the count cannot follow |
  * | `failed`           | the server said something else (its message is in the text only) |
  *
  * Under `drift` a count would be of names the target may not have, as the finding's names come
  * from the deployed commit's migrations; under `row_security` it would be of fewer rows than the
- * table holds, so no number is given rather than a smaller one. `new_column`, `not_same` and
- * `operator_class` are of a count of duplicates (as of 2026-12-11), and their words, which name
- * the column, the class or the collation, are in the text only. Every code is listed for users in
+ * table holds, so no number is given rather than a smaller one. `new_column`, `renamed`,
+ * `not_same` and `operator_class` are of a count of duplicates (as of 2026-12-11), and their words,
+ * which name the column, the function, the class or the collation, are in the text only. A key
+ * column the change renames is counted under the target's name, so `renamed` is of a column that
+ * only an expression or the condition of the key reads: the print of either is SQL text in the
+ * head's names, which the target does not have. Every code is listed for users in
  * `manual/cli/json.md`.
  */
 export type NotCountedReason =
@@ -394,6 +398,7 @@ export type NotCountedReason =
   | 'replica_conflict'
   | 'no_watch'
   | 'new_column'
+  | 'renamed'
   | 'not_same'
   | 'operator_class'
   | 'failed';
@@ -439,7 +444,7 @@ export interface FindingRows {
 /**
  * A finding as the gate's record holds it (as of 2026-12-10): the review record's finding, and
  * `rows`, what the gate counted of the target for it, or `null` when the run did not count it
- * (`--no-rows`, or a kind of finding the gate does not count yet). The review record's findings
+ * (`--no-rows`, or a kind of finding the gate does not count). The review record's findings
  * have no `rows`: a review never connects to a database.
  */
 export type GateFinding = RecordFinding & {

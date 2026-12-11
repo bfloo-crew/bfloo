@@ -1,11 +1,14 @@
 // Why a read of the target gave no rows, said as the record says it: one of the reasons a finding
-// has no number, and, for the one the record leaves to the text, the server's own words. Pure (as
-// of 2026-12-10)
+// has no number, and, for the one the record leaves to the text, the server's own words, except
+// for a scan of a key that evaluates an expression or a condition on each row, whose words are the
+// SQLSTATE's alone (as of 2026-12-11). Pure (as of 2026-12-10)
 
 import type { WatchedRead } from '@bfloo/database/connection/watched';
-import type { Words } from '@bfloo/words';
+import { conditionOf } from '@bfloo/error-code';
+import { say, type Words } from '@bfloo/words';
 
 import type { NotCountedReason } from '../review/types.ts';
+import type { Evaluating } from './types.ts';
 
 // What a watched read that gave rows holds, so a read that did not is told by what it lacks
 interface Answered {
@@ -23,8 +26,9 @@ export interface NotCounted {
    * The server's own phrase for a read that `failed` (the failure's `what`: it opens with a lower
    * case letter or a marked name, and has no full stop), or the words of a reason of a count of
    * duplicates, which name the column, the class or the collation (`new_column`, `not_same`,
-   * `operator_class`, as of 2026-12-11); left out for every other reason, which the record's code
-   * says whole.
+   * `operator_class`, as of 2026-12-11), or the right a scan of a key's expression lacked
+   * (`no_read_right`, which then names a function as well as a column); left out for every other
+   * reason, which the record's code says whole.
    */
   problem?: Words;
   /**
@@ -73,4 +77,93 @@ export function notCountedOf(read: Unanswered): NotCounted {
   // 3. Any other failure, in the server's words; with no code of the server's it is of the
   // connection, which the next read would meet again
   return { reason: 'failed', problem: read.problem.what, over: read.code === undefined };
+}
+
+// The SQLSTATE of a statement that needs a right its role lacks, as running a function it may not
+const INSUFFICIENT_PRIVILEGE = '42501';
+
+// The classes of SQLSTATE a value on a row can raise, and no other: a data exception (22), an
+// integrity constraint violation (23), the cardinality of a subquery (21), an error of an SQL
+// routine (2F), of a function's own call (38, 39: an external routine) or one it raises itself
+// (P0). Only an error of one of them is told as failing on a row; any other class (a connection,
+// a transaction's state, an object dropped between the check and the scan, a feature, resources,
+// the operator's intervention, an internal error) is the server's, not the row's (as of 2026-12-11)
+const ROW_CLASSES = new Set(['21', '22', '23', '2F', '38', '39', 'P0']);
+
+// The shape of a SQLSTATE: five characters of digits and upper case letters. A code of another
+// shape is no SQLSTATE but a code of the client's or a socket's (`ECONNRESET`, `ETIMEDOUT`, a TLS
+// code), so of the connection
+const SQLSTATE_SHAPE = /^[0-9A-Z]{5}$/;
+
+// The class of a SQLSTATE: its first two characters
+function classOf(code: string): string {
+  return code.slice(0, 2);
+}
+
+// A SQLSTATE as it is told: the code, and the condition's name where it has words (`22P02, invalid
+// text representation`), never anything the server wrote of its own
+function codeWords(code: string): string {
+  const name = conditionOf(code);
+  return name === undefined ? code : `${code}, ${name}`;
+}
+
+/**
+ * Says why a scan of a key that has an expression or a condition gave no rows, as the record
+ * does, but never in the server's own words (as of 2026-12-11): the message and the detail of an
+ * error raised while a key or a condition is evaluated on a row can quote the row's value
+ * (`invalid input syntax for type integer: "abc"`), and neither the text nor the record ever shows
+ * a value. The error is named by its SQLSTATE alone.
+ *
+ * | The read                                                              | The reason and words                                                                                  |
+ * | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+ * | gave way, or failed with `55P03`, `57014` or `40001`                  | as {@link notCountedOf}                                                                               |
+ * | failed with `42501`: a right the role lacks (a function it may not run) | `no_read_right`, with its own words                                                                  |
+ * | failed with a code of a class a row can raise (21, 22, 23, 2F, 38, 39, P0) | `failed`: `the key's expression fails on a row (22P02, invalid text representation): the migration fails on it too` |
+ * | failed with any other SQLSTATE                                        | `failed`: `the server stopped the count (53200, out of memory)`                                        |
+ * | failed with a code that is no SQLSTATE (`ECONNRESET`)                 | `failed`: `the connection failed (ECONNRESET)`, and the session is over                                |
+ * | failed with no code of the server's                                   | as {@link notCountedOf}: of the connection, with its words, which hold no value                       |
+ *
+ * @param read - What the session answered, which is no rows.
+ * @param evaluating - What the key evaluates on each row, which the words name: its `expression`,
+ * its `condition`, or `expression or condition` for a key that has both.
+ * @returns The reason, the words (the SQLSTATE's, never the server's) and whether the session is
+ * over.
+ */
+export function notCountedByEvaluationOf(read: Unanswered, evaluating: Evaluating): NotCounted {
+  // 1. What the read already sorts, and a failure with no code of the server's, are as for any read
+  const sorted = notCountedOf(read);
+  if (!('code' in read) || read.code === undefined || sorted.reason !== 'failed') return sorted;
+
+  // 2. A right the role lacks: a function the key calls that it may not run, or a column it may
+  // not read, so the words name both, not the table
+  if (read.code === INSUFFICIENT_PRIVILEGE) {
+    return {
+      reason: 'no_read_right',
+      problem: say`the gate's role may not run a function the key uses or read a column it reads`,
+      over: false
+    };
+  }
+
+  // 3. A code that is no SQLSTATE is of the connection, which the next read would meet again; its
+  // message is left out, as it is for any code of the evaluation
+  if (!SQLSTATE_SHAPE.test(read.code)) {
+    return { reason: 'failed', problem: say`the connection failed (${read.code})`, over: true };
+  }
+
+  // 4. A class a value on a row can raise: the key was evaluated on a row, and the migration's own
+  // index build fails on it too
+  if (ROW_CLASSES.has(classOf(read.code))) {
+    return {
+      reason: 'failed',
+      problem: say`the key's ${evaluating} fails on a row (${codeWords(read.code)}): the migration fails on it too`,
+      over: false
+    };
+  }
+
+  // 5. Any other SQLSTATE is the server's own, no failure on a row
+  return {
+    reason: 'failed',
+    problem: say`the server stopped the count (${codeWords(read.code)})`,
+    over: false
+  };
 }

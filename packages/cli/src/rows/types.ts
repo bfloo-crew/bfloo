@@ -1,11 +1,12 @@
 // The shape of a question about the rows of the target: what one finding asks to have counted,
 // under the names the target has (as of 2026-12-10), and a question about duplicates once the
-// target has said how its keys are grouped (as of 2026-12-11)
+// target has said how its keys are grouped, a key over an expression or with a condition included
+// (as of 2026-12-11)
 
 import type { Words } from '@bfloo/words';
 
 import type { TableName } from '../diff/types.ts';
-import type { NamedIdentity } from '../snapshot/types.ts';
+import type { NamedIdentity, PrintedReference } from '../snapshot/types.ts';
 
 // What every question holds, whatever it counts
 interface QuestionAbout {
@@ -47,19 +48,50 @@ export interface AllQuestion extends QuestionAbout {
   column: null;
 }
 
-/**
- * One column of a unique key, as a count of its duplicates reads it (as of 2026-12-11): its name on
- * the target, and the operator class and collation the key compares it with, named as the head's
- * snapshot names them (`Snapshot.identities`), for the target to find by name
- * (`sameOnTargetSql`).
- */
-export interface KeyColumn {
+/** A key place that is a column of the table. */
+export interface ColumnSource {
+  /** Always `column`. */
+  kind: 'column';
   /** The column by the name the target has, which is the earlier one when the change renames it. */
   column: string;
-  /** The key column's operator class (`indclass`): a btree class, by its owner and name. */
+}
+
+/** A key place that is an expression, as the replay printed it. */
+export interface ExpressionSource {
+  /** Always `expression`. */
+  kind: 'expression';
+  /**
+   * The expression as `pg_get_indexdef(index, n, true)` prints it under the path `pg_catalog,
+   * pg_temp` (`lower(email)`, `public."normalize"(code)`): SQL text, every function, operator,
+   * type and collation outside `pg_catalog` written with its schema, which the count runs on the
+   * target as it is, under the same path. Its column names are the head's, never rewritten.
+   */
+  expression: string;
+}
+
+/** What a key place is: a column, or an expression, as the key holds it. */
+export type KeySource = ColumnSource | ExpressionSource;
+
+/**
+ * What the scan of a key evaluates on each row of the table, which the words of an error name
+ * (as of 2026-12-11): the key's `expression`, its `condition`, or `expression or condition` for a
+ * key that has both.
+ */
+export type Evaluating = 'expression' | 'condition' | 'expression or condition';
+
+/**
+ * One place of a unique key, as a count of its duplicates reads it (as of 2026-12-11): a column by
+ * its name on the target or an expression by its print, and the operator class and collation the
+ * key compares it with, named as the head's snapshot names them (`Snapshot.identities`), for the
+ * target to find by name (`sameOnTargetSql`).
+ */
+export interface KeyColumn {
+  /** What the place is: a column, or an expression. */
+  source: KeySource;
+  /** The key place's operator class (`indclass`): a btree class, by its owner and name. */
   operatorClass: NamedIdentity;
   /**
-   * The key column's collation (`indcollation`), by its owner and name; `null` for a column whose
+   * The key place's collation (`indcollation`), by its owner and name; `null` for a place whose
    * type has none.
    */
   collation: NamedIdentity | null;
@@ -67,14 +99,16 @@ export interface KeyColumn {
 
 /**
  * Why a question about duplicates is not asked of the target at all, found before anything
- * connects (as of 2026-12-11): a key column the change adds, which the target lacks or holds as
- * another column (`new_column`), or a key column the change gives another type or generation
- * expression, an operator class or collation the head's snapshot could not name, or a key whose
- * trees it could not read (`not_same`). `problem` is the words of the line, after `not counted:`.
+ * connects (as of 2026-12-11): a column the key, an expression of it or its condition reads that
+ * the change adds, which the target lacks or holds as another column (`new_column`); a column an
+ * expression or the condition reads that the change renames, which the print would read by its new
+ * name (`renamed`); or a column the change gives another type or generation expression, an
+ * operator class or collation the head's snapshot could not name, or a key whose trees it could
+ * not read or name (`not_same`). `problem` is the words of the line, after `not counted:`.
  */
 export interface Unasked {
   /** The reason the record gives. */
-  reason: 'new_column' | 'not_same';
+  reason: 'new_column' | 'renamed' | 'not_same';
   /** What it is, in words for the text: it opens with a lower case letter or a marked name. */
   problem: Words;
 }
@@ -82,21 +116,41 @@ export interface Unasked {
 /**
  * The question of a finding about a unique key the change adds (`unique-index-added`, or
  * `constraint-added` of a unique key or a primary key): how many rows share a value of the key
- * with another row, and how many values they share (as of 2026-12-11). A key over plain columns
- * only, with no condition: one over an expression or with a `WHERE` condition asks nothing yet.
+ * with another row, and how many values they share (as of 2026-12-11). The key may be over
+ * expressions and have a `WHERE` condition (a partial index): both are counted as the replay
+ * printed them, once the target is shown to resolve every name in them as the replay did.
  */
 export interface DuplicateQuestion extends QuestionAbout {
   /** What is counted: the rows whose key value another row holds too. */
   counted: 'duplicate';
   /** The index's or the constraint's name, as the finding names it: the line's label. */
   key: string;
-  /** The key's columns in key order; empty when the question is `unasked`. */
+  /** The key's places in key order; empty when the question is `unasked`. */
   columns: KeyColumn[];
   /**
    * Whether the key counts NULLs as equal (`NULLS NOT DISTINCT`), so a row with a NULL key is one
    * value like any other; else such a row is never a duplicate.
    */
   nullsNotDistinct: boolean;
+  /**
+   * The key's `WHERE` condition as `pg_get_expr(indpred, indrelid, true)` prints it under the path
+   * `pg_catalog, pg_temp`; `null` for a key over all rows. Only the rows it takes are counted.
+   */
+  predicate: string | null;
+  /**
+   * What the keys' expressions and the condition refer to: every function, operator, type and
+   * collation, each with its signature and candidates, as the replay named them. The target must
+   * have each of them as named (`sameOnTargetSql`); empty for a key of plain columns.
+   */
+  references: PrintedReference[];
+  /**
+   * The columns the key's expressions and its condition read, by the names the target has, each
+   * once, in the order the expressions and then the condition read them (a whole-row reference
+   * in the table's order); one a key column also names is listed here too (`columnsRead`
+   * joins the two without a repeat). A whole-row reference lists every column. The role must read
+   * them all.
+   */
+  reads: string[];
   /** Why the question is not asked of the target at all; `null` when it is asked. */
   unasked: Unasked | null;
 }
@@ -109,22 +163,22 @@ export interface DuplicateQuestion extends QuestionAbout {
 export type RowQuestion = NullQuestion | AllQuestion | DuplicateQuestion;
 
 /**
- * A key column as the count groups it on the target, from what the target answered of its
+ * A key place as the count groups it on the target, from what the target answered of its
  * operator class and collation (`sameOnTargetOf`, as of 2026-12-11), each written as SQL takes
  * it.
  */
 export interface GroupedKey {
-  /** The column by the name the target has. */
-  column: string;
+  /** What the place is: a column by the name the target has, or an expression by its print. */
+  source: KeySource;
   /**
    * The operator class's input type as the target prints it under the path `pg_catalog, pg_temp`
-   * (`format_type`: `text`, `public.citext`), which the column is cast to so the grouping uses
+   * (`format_type`: `text`, `public.citext`), which the place is cast to so the grouping uses
    * the class's equality; `null` for a polymorphic input type (`anyarray`, `anyenum`), which is
-   * no cast and whose default class is the column's own type's.
+   * no cast and whose default class is the place's own type's.
    */
   inputType: string | null;
   /**
-   * The collation, qualified and quoted (`pg_catalog."default"`, `public.ci`); `null` for a column
+   * The collation, qualified and quoted (`pg_catalog."default"`, `public.ci`); `null` for a place
    * whose type has none.
    */
   collation: string | null;

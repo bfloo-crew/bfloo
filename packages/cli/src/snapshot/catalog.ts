@@ -1262,21 +1262,35 @@ function qualifiedName(name: string): string {
   return `pg_catalog.quote_ident(pn.nspname) || '.' || pg_catalog.quote_ident(${name})`;
 }
 
-// A function's signature as `PrintedReference.signature` holds it: its schema and name
-// (`qualifiedName`), and its argument types (`proargtypes`, the ones a call is matched against: a
-// function's input arguments, and a procedure's `OUT` ones too) by `format_type`, joined by a
-// comma. `proc` is the SQL alias of a `pg_proc` row
-function functionSignature(proc: string): string {
+/**
+ * Writes the SQL of a function's signature as `PrintedReference.signature` holds it: its schema
+ * and name (`qualifiedName`), and its argument types (`proargtypes`, the ones a call is matched
+ * against: a function's input arguments, and a procedure's `OUT` ones too) by `format_type`,
+ * joined by a comma. The SQL reads the schema from a `pg_namespace` row aliased `pn` that the
+ * query it is put in must join to the function's `pronamespace`; the target check of a count reuses
+ * it, so a signature is computed on the target as the snapshot computes it (as of 2026-12-11).
+ *
+ * @param proc - The SQL alias of a `pg_proc` row.
+ * @returns The SQL of the signature, a `text` expression.
+ */
+export function functionSignature(proc: string): string {
   return `${qualifiedName(`${proc}.proname`)} || '(' ||
     pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.format_type(a.type, NULL)
       FROM pg_catalog.unnest(${proc}.proargtypes::pg_catalog.oid[]) WITH ORDINALITY AS a(type, at)
       ORDER BY a.at), ',') || ')'`;
 }
 
-// An operator's signature as `PrintedReference.signature` holds it: its schema by `quote_ident`, its
-// name as it is (an operator's is never quoted), and its left and right types by `format_type`,
-// `NONE` for the side it lacks. `operator` is the SQL alias of a `pg_operator` row
-function operatorSignature(operator: string): string {
+/**
+ * Writes the SQL of an operator's signature as `PrintedReference.signature` holds it: its schema by
+ * `quote_ident`, its name as it is (an operator's is never quoted), and its left and right types
+ * by `format_type`, `NONE` for the side it lacks. As {@link functionSignature}, it reads the schema
+ * from a `pg_namespace` row aliased `pn` that the query joins to the operator's `oprnamespace`
+ * (as of 2026-12-11).
+ *
+ * @param operator - The SQL alias of a `pg_operator` row.
+ * @returns The SQL of the signature, a `text` expression.
+ */
+export function operatorSignature(operator: string): string {
   return `pg_catalog.quote_ident(pn.nspname) || '.' || ${operator}.oprname::pg_catalog.text || '(' ||
     CASE WHEN ${operator}.oprleft = 0 THEN 'NONE' ELSE pg_catalog.format_type(${operator}.oprleft, NULL) END || ',' ||
     CASE WHEN ${operator}.oprright = 0 THEN 'NONE' ELSE pg_catalog.format_type(${operator}.oprright, NULL) END || ')'`;

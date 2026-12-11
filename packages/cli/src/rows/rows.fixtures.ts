@@ -11,6 +11,7 @@ import { eventually } from '@bfloo/test-harness';
 
 import type { TableName } from '../diff/types.ts';
 import type { NamedIdentity } from '../snapshot/types.ts';
+import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
   DuplicateQuestion,
@@ -20,9 +21,10 @@ import type {
   NullQuestion
 } from './types.ts';
 
-// How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`), as
-// against the reads of the catalog
-const SCAN_STARTS = ['SELECT count(*)', 'SELECT coalesce(sum(n), 0)'];
+// How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`, after
+// the statement that pins the search path), as against the reads of the catalog, which start with
+// the same statement and go on with `WITH`
+const SCAN_STARTS = ['SELECT count(*)', `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`];
 
 /**
  * Runs a schema change while a count that lingers (`lingeringScans`) holds its lock, as one
@@ -174,7 +176,24 @@ export function namedKeyPart(
  */
 export function keyColumn(column: string, parts: Partial<KeyColumn> = {}): KeyColumn {
   return {
-    column,
+    source: { kind: 'column', column },
+    operatorClass: namedKeyPart('operator-class', 'text_ops'),
+    collation: namedKeyPart('collation', 'default'),
+    ...parts
+  };
+}
+
+/**
+ * A key place of a question about duplicates that is an expression, as the replay printed it: by
+ * default of `text_ops` and the default collation, both of `pg_catalog`.
+ *
+ * @param expression - The expression's print (`lower(email)`).
+ * @param parts - The class or the collation to give instead (`null` for a type with none).
+ * @returns The key place.
+ */
+export function keyExpression(expression: string, parts: Partial<KeyColumn> = {}): KeyColumn {
+  return {
+    source: { kind: 'expression', expression },
     operatorClass: namedKeyPart('operator-class', 'text_ops'),
     collation: namedKeyPart('collation', 'default'),
     ...parts
@@ -189,7 +208,8 @@ export function keyColumn(column: string, parts: Partial<KeyColumn> = {}): KeyCo
  * @param columns - The key's columns, by the names the target has, each of `text_ops` and the
  * default collation, or as given.
  * @param parts - The other fields to give instead: the key's name (`<table>_key` by default),
- * `nullsNotDistinct` (false), `nameInTarget` (null) or `unasked` (null).
+ * `nullsNotDistinct` (false), `nameInTarget` (null), `predicate` (null), `references` (none),
+ * `reads` (none) or `unasked` (null).
  * @returns The question.
  */
 export function duplicates(
@@ -206,6 +226,9 @@ export function duplicates(
     columns: columns.map((column) => (typeof column === 'string' ? keyColumn(column) : column)),
     nullsNotDistinct: false,
     nameInTarget: null,
+    predicate: null,
+    references: [],
+    reads: [],
     unasked: null,
     ...parts
   };
@@ -222,8 +245,8 @@ export function duplicates(
  */
 export function groupedAs(
   question: DuplicateQuestion,
-  grouped: GroupedKey[] = question.columns.map(({ column }) => ({
-    column,
+  grouped: GroupedKey[] = question.columns.map(({ source }) => ({
+    source,
     inputType: 'text',
     collation: 'pg_catalog."default"'
   }))

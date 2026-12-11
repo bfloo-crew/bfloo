@@ -17,13 +17,19 @@ import type { TableName } from '../diff/types.ts';
 import type { FindingRows } from '../review/types.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, TABLE_ROWS_COLUMN, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { countedRows, notCountedRows } from './finding-rows.ts';
-import { type NotCounted, notCountedOf, type Unanswered } from './not-counted.ts';
+import {
+  type NotCounted,
+  notCountedByEvaluationOf,
+  notCountedOf,
+  type Unanswered
+} from './not-counted.ts';
 import { readRights } from './rights.ts';
 import { readSameOnTarget } from './same-on-target.ts';
 import { answerColumn, duplicateScanSql, tableScanSql } from './sql.ts';
 import type {
   AllQuestion,
   DuplicateQuestion,
+  Evaluating,
   GroupedQuestion,
   NullQuestion,
   ReadyQuestion,
@@ -35,11 +41,14 @@ import type {
  *
  * `rows` has an entry for every question, by its finding: the count, or the reason there is none.
  * `problems` has one for each of those that `failed`, and for each of those not counted for a
- * reason that names something (`new_column`, `not_same`, `operator_class`, as of 2026-12-11), by
- * its finding: what went wrong, the server's phrase or the gate's own (a table the target lacks,
- * a column new in the change), in words for the text (it opens with a lower case letter or a
- * marked name and has no full stop). A phrase is never in the record, whose reason is the code
- * alone, and a count that was not made for another reason has none.
+ * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`, and
+ * `no_read_right` for a function the role may not run, as of 2026-12-11), by its finding: what
+ * went wrong, the server's phrase or the gate's own (a table the target lacks, a column new in the
+ * change), in words for the text (it opens with a lower case
+ * letter or a marked name and has no full stop). A phrase is never in the record, whose reason is
+ * the code alone, and a count that was not made for another reason has none. A key that evaluates
+ * an expression or a condition on each row never has the server's phrase, which can quote a row's
+ * value: its words name the error by its SQLSTATE.
  */
 export interface CountedRows {
   /** What each finding's `rows` is in the record, by the finding's place among the findings. */
@@ -124,12 +133,26 @@ function unanswered(question: RowQuestion, why: NotCounted): Answer {
 // What a read that gave no rows says, once the budget is known: a statement cancelled (`57014`)
 // while the budget still had time was not ended by its limit, which is set to the time left and so
 // ends it only once none is, but by another session's cancel, which the count tells as no time
-// limit of its own
-function readNotCounted(read: Unanswered, left: number): NotCounted {
-  const why = notCountedOf(read);
+// limit of its own. A scan of a key that evaluates an expression or a condition on each row
+// (`evaluating`, which says which) never carries the server's own words, as an error on a row can
+// quote its value (`notCountedByEvaluationOf`, as of 2026-12-11)
+function readNotCounted(read: Unanswered, left: number, evaluating?: Evaluating): NotCounted {
+  const why =
+    evaluating === undefined ? notCountedOf(read) : notCountedByEvaluationOf(read, evaluating);
   return why.reason === 'time_limit' && left > 0
     ? { reason: 'failed', problem: ['another session cancelled the count'], over: false }
     : why;
+}
+
+// What the scan of a key evaluates on each row of the table, which the words of an error name: its
+// expressions, its condition or both; undefined for a key of plain columns with no condition, whose
+// scan evaluates no expression
+function evaluatingOf(question: GroupedQuestion): Evaluating | undefined {
+  const expressions = question.columns.some(({ source }) => source.kind === 'expression');
+  const condition = question.predicate !== null;
+  if (expressions && condition) return 'expression or condition';
+  if (expressions) return 'expression';
+  return condition ? 'condition' : undefined;
 }
 
 // A table as one key: its schema and its name as a JSON list, so no two tables share one
@@ -369,7 +392,8 @@ async function countIn(
           : duplicateScanSql(scan.question);
       const read = await session.read(sql, limitsOf(budget.left()));
       if (!('rows' in read)) {
-        const why = readNotCounted(read, budget.left());
+        const evaluating = scan.kind === 'duplicate' ? evaluatingOf(scan.question) : undefined;
+        const why = readNotCounted(read, budget.left(), evaluating);
         give(scanned, why);
         over = why.over ? why : undefined;
       } else if (scan.kind === 'table') {
@@ -410,12 +434,15 @@ async function countIn(
  * | Case                                                | `rows`                                                         |
  * | --------------------------------------------------- | -------------------------------------------------------------- |
  * | The scan answered                                   | the count and the table's rows, and the values for duplicates  |
- * | A key column the change adds                        | `new_column`, with words in `problems`                         |
+ * | A column a key, expression or condition reads is new | `new_column`, with words in `problems`                        |
+ * | An expression or condition reads a renamed column   | `renamed`, with words in `problems`                            |
  * | A key column the change gives another type          | `not_same`, with words in `problems`                           |
- * | A class or collation the head or target lacks       | `not_same`, with words in `problems`                           |
+ * | A print's object the target lacks, or a name with other candidates | `not_same`, with words in `problems`           |
+ * | A key's expression or condition fails on a row      | `failed`, with the SQLSTATE's words in `problems`, no value    |
  * | A class whose equality the count cannot follow      | `operator_class`, with words in `problems`                     |
  * | The target lacks the table or a column              | `failed`, with words in `problems`                             |
  * | The role may not read it, or not use its schema     | `no_read_right`                                                |
+ * | The role may not run a function a key's expression calls | `no_read_right`, with words in `problems`                 |
  * | Row security shows the role only some rows          | `row_security`                                                 |
  * | The watcher cancelled the scan, as a session waited | `gave_way`                                                     |
  * | No lock within `ROWS_LOCK_TIMEOUT_MILLIS` (`55P03`) | `locked`                                                       |
