@@ -738,7 +738,12 @@ table made again under its name), by what differs in the stored form. The safe w
 `constraint-added`. On a partitioned table, CONCURRENTLY is refused on the parent: add the key on
 each partition from its own CONCURRENTLY index, then add it on the parent with `ALTER TABLE ONLY`
 and attach the indexes, or add it on the parent and accept the wait. A check that PostgreSQL only
-re-wrote for its column's new type is `constraint-retyped`, not this.
+re-wrote for its column's new type is `constraint-retyped`, not this. For a check, a foreign key, a
+unique key or a primary key whose new rule is validated and enforced, `bfloo gate` counts the rows
+the new rule refuses, as it does for the constraint added: the rows whose expression is false, the
+rows whose key points at no row, the values more than one row holds
+([the rows it counts](gate.md#rows-it-counts-in-the-target)); a new rule that is NOT VALID or NOT
+ENFORCED checks no row, so it counts none.
 
 ### `constraint-retyped`
 

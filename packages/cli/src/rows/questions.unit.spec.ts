@@ -651,6 +651,37 @@ function keyAdded(
   return { constraint, change: { type: 'constraint-added', table: at('orders'), constraint } };
 }
 
+// The change that replaces a constraint's rule (its definition) by the one the head holds, the new
+// rule's `validated` and `enforced` as the parts say; its finding is `constraint-replaced`
+function replaced(held: SnapshotConstraint, parts: Partial<SnapshotConstraint> = {}): Change {
+  return {
+    type: 'constraint-changed',
+    table: at('orders'),
+    before: { ...held, definition: 'the rule before' },
+    after: { ...held, ...parts },
+    fields: ['definition']
+  };
+}
+
+// The new rule's states and whether `constraint-replaced` asks of the rows: only a rule that is
+// validated and enforced checks them
+const REPLACED_STATES = [
+  ['validated and enforced', {}, true],
+  ['NOT VALID', { validated: false }, false],
+  ['NOT ENFORCED', { validated: false, enforced: false }, false]
+] as const;
+
+// The rows of `REPLACED_STATES` for each kind of key a constraint can be, as `[kind, state, parts,
+// asks]`
+const REPLACED_KEYS = REPLACED_STATES.flatMap(([state, parts, asks]) =>
+  (['unique', 'primary-key'] as const).map((kind) => [kind, state, parts, asks] as const)
+);
+
+// The kind of count a question of a rule replaced is, which is asked only when `asks`
+function askedOf(asks: boolean, counted: RowQuestion['counted']): RowQuestion['counted'][] {
+  return asks ? [counted] : [];
+}
+
 // Why a question of duplicates is not asked, its words plain, or null for one that is asked
 function unaskedOf(question: RowQuestion): [string, string] | null {
   return question.counted === 'duplicate' && question.unasked !== null
@@ -691,6 +722,29 @@ describe('questionsOf, the duplicates of a key', () => {
       ]);
     }
   );
+
+  test.each(REPLACED_KEYS)(
+    'asks for the duplicates of a %s constraint replaced by a rule that is %s, for its new key: %p',
+    (kind, _, parts, asks) => {
+      const { constraint } = keyAdded(kind, [2], parts);
+      const changes = [replaced(constraint, parts)];
+
+      const questions = ask(changes, DEPLOYED_ORDERS, headWith({ constraint }, keysOf(1)));
+
+      // The finding is the replaced rule's, whose facts say what it checks
+      expect(findingsOf(changes).map(({ code }) => code)).toEqual(['constraint-replaced']);
+      expect(questions.map(({ counted }) => counted)).toEqual(askedOf(asks, 'duplicate'));
+      expect(questions.map(unaskedOf)).toEqual(askedOf(asks, 'duplicate').map(() => null));
+    }
+  );
+
+  test('asks nothing of an exclusion constraint replaced', () => {
+    const { constraint } = keyAdded('exclusion', [2]);
+    const changes = [replaced(constraint)];
+
+    expect(findingsOf(changes).map(({ code }) => code)).toEqual(['constraint-replaced']);
+    expect(ask(changes, DEPLOYED_ORDERS, headWith({ constraint }, keysOf(1)))).toEqual([]);
+  });
 
   test('asks for a key added USING INDEX, deferrable, as for any other', () => {
     const { constraint, change } = keyAdded('unique', [2], {
@@ -1794,6 +1848,29 @@ describe('questionsOf, the rows a check would refuse (as of 2026-12-12)', () => 
     ).toEqual([[0, 'failing_check']]);
   });
 
+  test.each(REPLACED_STATES)(
+    'asks for a check replaced by a rule that is %s: %p',
+    (_, parts, asks) => {
+      const { head } = checkAdded();
+      const kept = constraintOf('orders_id_check', 'CHECK ((id > 5))', { kind: 'check' });
+      const changes = [replaced(kept, parts)];
+
+      const questions = ask(changes, DEPLOYED_ORDERS, head).filter(isCheck);
+
+      // The finding is the replaced rule's, whose facts say what it checks
+      expect(findingsOf(changes).map(({ code }) => code)).toEqual(['constraint-replaced']);
+      expect(questions.map(({ counted }) => counted)).toEqual(askedOf(asks, 'failing_check'));
+      expect(questions).toMatchObject(
+        askedOf(asks, 'failing_check').map(() => ({
+          finding: 0,
+          constraint: 'orders_id_check',
+          expression: 'id > 5',
+          unasked: null
+        }))
+      );
+    }
+  );
+
   test('asks nothing of a check added NOT VALID or NOT ENFORCED, which checks no row', () => {
     const notValid = checkAdded({ validated: false });
     const notEnforced = checkAdded({ enforced: false });
@@ -2002,6 +2079,10 @@ describe('questionsOf, the rows a check would refuse (as of 2026-12-12)', () => 
       ]
     ],
     [
+      'an exclusion constraint replaced',
+      (kept: SnapshotConstraint): Change[] => [replaced({ ...kept, kind: 'exclusion' })]
+    ],
+    [
       'a foreign key',
       (kept: SnapshotConstraint): Change[] => [
         {
@@ -2176,9 +2257,10 @@ describe('questionsOf, the rows a foreign key would refuse (as of 2026-12-12)', 
   });
 
   // The finding code each move of a foreign key gives, the changes that give it, and whether the
-  // code asks for the key's rows: only a key the statement checks (added valid, validated or
-  // enforced) does; one added NOT VALID or NOT ENFORCED, made again, retyped, replaced, moved to
-  // NOT VALID or NOT ENFORCED, or added over columns the change adds, checks no row already there
+  // code asks for the key's rows: only a key the statement checks (added valid, validated,
+  // enforced, or replaced by a validated, enforced rule) does; one added or replaced NOT VALID or
+  // NOT ENFORCED, made again, retyped, moved to NOT VALID or NOT ENFORCED, or added over columns the
+  // change adds, checks no row already there
   test.each<[string, boolean, (held: SnapshotConstraint) => Change[]]>([
     [
       'constraint-added',
@@ -2264,17 +2346,19 @@ describe('questionsOf, the rows a foreign key would refuse (as of 2026-12-12)', 
         }
       ]
     ],
+    // A rule replaced by one that is validated and enforced checks every row: asked; by one that is
+    // NOT VALID or NOT ENFORCED (its facts say so) checks none: not asked
+    ['constraint-replaced', true, (held) => [replaced(held, { definition: 'FOREIGN KEY (id) …' })]],
+    [
+      'constraint-replaced',
+      false,
+      (held) => [replaced(held, { definition: 'FOREIGN KEY (id) …', validated: false })]
+    ],
     [
       'constraint-replaced',
       false,
       (held) => [
-        {
-          type: 'constraint-changed',
-          table: at('orders'),
-          before: held,
-          after: { ...held, definition: 'FOREIGN KEY (id) …' },
-          fields: ['definition']
-        }
+        replaced(held, { definition: 'FOREIGN KEY (id) …', validated: false, enforced: false })
       ]
     ],
     [

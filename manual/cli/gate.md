@@ -415,6 +415,7 @@ was made).
 | [`constraint-added`](findings.md#constraint-added) for a unique key or a primary key                                                                                                          | The same, for the key's index                                                                           |
 | [`constraint-added`](findings.md#constraint-added), [`constraint-validated`](findings.md#constraint-validated) and [`constraint-enforced`](findings.md#constraint-enforced) for a check       | The rows whose check is false, which the statement fails on (below)                                     |
 | [`constraint-added`](findings.md#constraint-added), [`constraint-validated`](findings.md#constraint-validated) and [`constraint-enforced`](findings.md#constraint-enforced) for a foreign key | The rows whose key is set and points at no row of the table it names (below)                            |
+| [`constraint-replaced`](findings.md#constraint-replaced) for a check, a foreign key, a unique key or a primary key whose new rule is validated and enforced                                   | The same as for the one added, by the new rule                                                          |
 | [`column-dropped`](findings.md#column-dropped)                                                                                                                                                | The rows that hold a value in the column, which dropping it loses (below)                               |
 | [`column-replaced`](findings.md#column-replaced)                                                                                                                                              | The same, for the old column: dropping it and adding it again loses its values                          |
 | [`table-dropped`](findings.md#table-dropped)                                                                                                                                                  | Every row of the table, which dropping it loses (below)                                                 |
@@ -458,7 +459,9 @@ A key over a column the change adds has nothing to count (`new_column`), and one
 or condition names a column the change renames is not counted either (`renamed`): the replay's
 print of the expression says the column by its new name, which the target does not have yet. A
 key column the change gives another type, or a class or collation the target has otherwise, is
-`not_same`. Exclusion constraints are never counted.
+`not_same`. Exclusion constraints are never counted. A unique key or a primary key whose rule the
+change replaces (`constraint-replaced`, over other columns, say) is counted the same way, by its new
+key, when the new rule is validated and enforced.
 
 **The rows a check would refuse.** A check added (or validated, or enforced) fails when a row's
 expression is false; a row whose expression is NULL passes, as PostgreSQL has it. The gate counts
@@ -486,6 +489,10 @@ constraint (`products.price_positive`).
 - **A check added `NOT VALID` or `NOT ENFORCED` is not counted,** as it checks no row now; its
   `VALIDATE CONSTRAINT` or enforcing later is, as the statement then fails on the rows that break
   it.
+- **A check replaced is counted as one added.** A check whose rule the change replaces
+  (`constraint-replaced`: dropped and added again under its name with another expression) is
+  counted by its new expression, when the new rule is validated and enforced, and not when it is
+  `NOT VALID` or `NOT ENFORCED`. The line says the same words.
 
 **The rows a foreign key would refuse.** A foreign key added (or validated, or enforced) fails when
 a row has a key that no row of the table it points at holds. A row whose key has a NULL is left
@@ -539,6 +546,10 @@ gate does not compare`.
   its `VALIDATE CONSTRAINT` or enforcing later is counted. A key over only columns the change adds
   is told by no count: the finding says it passes (`constraint-added-on-new-columns`), as every row
   holds NULL there, and a key added `NOT VALID` over them has no finding.
+- **A key replaced is counted as one added.** A foreign key whose rule the change replaces
+  (`constraint-replaced`: to another table or other columns, say) is counted by its new rule, when
+  that rule is validated and enforced, and not when it is `NOT VALID` or `NOT ENFORCED`. The line
+  says the same words.
 
 **Foreign tables are never read.** A partition, or a table that inherits from the counted one, can
 be a foreign table: its rows live on another server, through a foreign data wrapper such as

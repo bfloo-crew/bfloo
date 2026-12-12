@@ -1445,7 +1445,9 @@ this list: a change that adds, moves or removes a file updates it.
   could not be trusted; and the foreign key questions, as of 2026-12-12: a key added, validated or
   enforced, by the columns of both tables walked back through renames, the equality operator of
   each column found among the key's printed references, and the table it points at, a table the
-  change adds, or one the gate does not compare, read by the head's names), `sql.ts` (pure: one
+  change adds, or one the gate does not compare, read by the head's names; and, as of
+  2026-12-12, a unique key, a primary key, a check or a foreign key whose rule the change
+  replaces, asked as one added when its new rule is validated and enforced), `sql.ts` (pure: one
   scan per table for all
   its NULL questions, one per key for its duplicates, one per check for the rows whose print is
   false and one per foreign key for the rows whose key matches no referenced row (as of

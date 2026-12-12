@@ -14,8 +14,8 @@ import type {
 } from './types.ts';
 
 /**
- * Whether a question is about a check the change adds, validates or enforces (as of 2026-12-12):
- * told by its tag, `counted` is `failing_check`.
+ * Whether a question is about a check the change adds, validates, enforces or replaces (as of
+ * 2026-12-12): told by its tag, `counted` is `failing_check`.
  *
  * @typeParam Q - The kind of question given, as made or ready to be counted.
  * @param question - Any question.
@@ -28,8 +28,8 @@ export function isCheckQuestion<Q extends RowQuestion | ReadyQuestion>(
 }
 
 /**
- * Whether a question is about a foreign key the change adds, validates or enforces (as of
- * 2026-12-12): told by its tag, `counted` is `orphan`.
+ * Whether a question is about a foreign key the change adds, validates, enforces or replaces (as
+ * of 2026-12-12): told by its tag, `counted` is `orphan`.
  *
  * @typeParam Q - The kind of question given, as made or ready to be counted.
  * @param question - Any question.

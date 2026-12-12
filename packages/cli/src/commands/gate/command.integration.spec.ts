@@ -4064,6 +4064,46 @@ describePostgres("the run's server", () => {
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });
 
+    test('counts the rows a replaced check refuses, as a line and a record, the exit code unchanged', async () => {
+      const deployed = await deploy(
+        {
+          'migrations/001.sql': `${NICKED} ALTER TABLE users ADD CONSTRAINT users_id_small CHECK (id < 100);`
+        },
+        {
+          'migrations/002.sql':
+            'ALTER TABLE users DROP CONSTRAINT users_id_small; ALTER TABLE users ADD CONSTRAINT users_id_small CHECK (id < 5);'
+        }
+      );
+      const { repo, shell, target } = deployed;
+      await target.sql.query(FIVE_USERS);
+
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+
+      expect(JSON.parse(json.stdout).findings.map(({ code }: { code: string }) => code)).toEqual([
+        'constraint-replaced'
+      ]);
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'failing_check',
+          count: 1,
+          table_rows: 5,
+          values: null,
+          name_in_target: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users\.users_id_small +1 of 5 rows breaks the check: the migration fails unless it changes first/
+      );
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
     test('counts the rows a new foreign key refuses, as a line and a record, the exit code unchanged', async () => {
       const deployed = await deploy(
         { 'migrations/001.sql': `${NICKED} CREATE TABLE teams (id integer PRIMARY KEY);` },

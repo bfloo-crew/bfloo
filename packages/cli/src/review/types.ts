@@ -357,9 +357,9 @@ export type GateOutcome = 'passed' | 'blocked';
  * | `orphan`        | the rows whose key matches no row it points at (as of 2026-12-12)      |
  *
  * `value` is of a column the change drops or replaces. `failing_check` is of a check the change
- * adds, validates or enforces, and `orphan` of a foreign key it does: the rows whose key is set
- * and matches no row of the table the key points at, or, for a table the change adds, the rows
- * that have a key. Later kinds of count add their own values.
+ * adds, validates, enforces or replaces, and `orphan` of a foreign key it does: the rows whose key
+ * is set and matches no row of the table the key points at, or, for a table the change adds, the
+ * rows that have a key. Later kinds of count add their own values.
  */
 export type RowsCounted = 'null' | 'all' | 'duplicate' | 'value' | 'failing_check' | 'orphan';
 

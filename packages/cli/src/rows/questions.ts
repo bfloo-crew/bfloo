@@ -6,7 +6,9 @@
 // of a table's name (as of 2026-12-12). A check the change adds, validates or enforces asks for the
 // rows that break it, read through the head's snapshot as a key is (as of 2026-12-12). A foreign key
 // the change adds, validates or enforces asks for the rows whose key matches no referenced row,
-// under the names of both its tables, walked back as a column's are (as of 2026-12-12)
+// under the names of both its tables, walked back as a column's are (as of 2026-12-12). A check,
+// a foreign key or a unique key the change replaces by a validated, enforced rule asks what an added
+// one does (as of 2026-12-12)
 
 import { asName, say, type Words } from '@bfloo/words';
 
@@ -326,15 +328,26 @@ interface NamedKey {
   table: TableName;
 }
 
-// The unique key a finding is about: a unique index added, or a unique key or primary key added as
-// a constraint (`USING INDEX` and deferrable ones too; never an exclusion constraint); undefined
-// for a finding about another thing, whatever index or constraint it names
+// Whether a finding is a constraint whose rule the change replaces by one that is validated and
+// enforced (as of 2026-12-12), which checks every row as an added constraint does. A rule replaced
+// by one that is NOT VALID or NOT ENFORCED checks no row, and its facts say so (`validated` and
+// `enforced` of the new rule, which every kind holds as booleans)
+function isReplacedChecked(finding: Finding): boolean {
+  const { code, facts } = finding;
+  return code === 'constraint-replaced' && facts.validated === true && facts.enforced === true;
+}
+
+// The unique key a finding is about: a unique index added, or a unique key or primary key added or
+// replaced as a constraint (`USING INDEX` and deferrable ones too; never an exclusion constraint,
+// nor a replaced rule that is NOT VALID or NOT ENFORCED); undefined for a finding about another
+// thing, whatever index or constraint it names
 function uniqueKeyOf(finding: Finding): NamedKey | undefined {
   if (finding.code === 'unique-index-added' && 'index' in finding) {
     return { of: 'index', name: finding.index, table: finding.table };
   }
   const { kind } = finding.facts;
-  if (finding.code !== 'constraint-added' || !('constraint' in finding)) return undefined;
+  const asked = finding.code === 'constraint-added' || isReplacedChecked(finding);
+  if (!asked || !('constraint' in finding)) return undefined;
   if (kind !== 'unique' && kind !== 'primary-key') return undefined;
   return { of: 'constraint', name: finding.constraint, table: finding.table };
 }
@@ -624,10 +637,11 @@ function duplicateQuestionOf(
 }
 
 // The constraint of a given kind a finding is about, by its table and name, when the finding is one
-// whose rows the statement checks (as of 2026-12-12): a constraint added validated, validated or
-// enforced. Undefined for a finding of another code, which asks nothing (a constraint added NOT
-// VALID or NOT ENFORCED, made again as the same rule or retyped: no row the statement checks is a
-// row not checked before), or about a constraint of another kind
+// whose rows the statement checks (as of 2026-12-12): a constraint added validated, validated,
+// enforced, or replaced by a rule that is validated and enforced (`isReplacedChecked`). Undefined
+// for a finding of another code, which asks nothing (a constraint added or replaced NOT VALID or
+// NOT ENFORCED, made again as the same rule or retyped: no row the statement checks is a row not
+// checked before), or about a constraint of another kind
 function checkedConstraintOf(
   finding: Finding,
   kind: 'check' | 'foreign-key'
@@ -635,7 +649,8 @@ function checkedConstraintOf(
   const checked =
     finding.code === 'constraint-added' ||
     finding.code === 'constraint-validated' ||
-    finding.code === 'constraint-enforced';
+    finding.code === 'constraint-enforced' ||
+    isReplacedChecked(finding);
   if (!checked || finding.facts.kind !== kind || !('constraint' in finding)) return undefined;
   return { table: finding.table, name: finding.constraint };
 }
@@ -663,10 +678,11 @@ function headConstraintOf(
   return { table: held, constraint, trees };
 }
 
-// The question of a finding about a check the change adds, validates or enforces (as of
-// 2026-12-12), or undefined when the finding is none, or its table is one the target lacks. A check
-// added NOT VALID or NOT ENFORCED, or made again as the same rule or retyped, has a finding of
-// another code, which asks nothing (`checkedConstraintOf`)
+// The question of a finding about a check the change adds, validates, enforces or replaces by a
+// validated, enforced rule (as of 2026-12-12), or undefined when the finding is none, or its table
+// is one the target lacks. A check added or replaced NOT VALID or NOT ENFORCED, or made again as the
+// same rule or retyped, has a finding of another code or facts that say so, which ask nothing
+// (`checkedConstraintOf`)
 function checkQuestionOf(
   finding: Finding,
   place: number,
@@ -800,11 +816,12 @@ function referencedOf(
   };
 }
 
-// The question of a finding about a foreign key the change adds, validates or enforces (as of
-// 2026-12-12), or undefined when the finding is none, or the key's table is one the target lacks.
-// A key added NOT VALID or NOT ENFORCED, or made again as the same rule or retyped, has a finding
-// of another code, which asks nothing (`checkedConstraintOf`). The key's columns are walked back
-// through renames as every question's are, and so is the table it points at (`referencedOf`)
+// The question of a finding about a foreign key the change adds, validates, enforces or replaces by
+// a validated, enforced rule (as of 2026-12-12), or undefined when the finding is none, or the
+// key's table is one the target lacks. A key added or replaced NOT VALID or NOT ENFORCED, or made
+// again as the same rule or retyped, has a finding of another code or facts that say so, which ask
+// nothing (`checkedConstraintOf`). The key's columns are walked back through renames as every
+// question's are, and so is the table it points at (`referencedOf`)
 function foreignKeyQuestionOf(
   finding: Finding,
   place: number,
@@ -905,10 +922,17 @@ function foreignKeyQuestionOf(
  * | `not-null-validated` | the rows that hold NULL in the column (`null`) |
  * | `unique-index-added` | the rows that share a value of the key (`duplicate`) |
  * | `constraint-added` of a unique key or a primary key | the rows that share a value of the key (`duplicate`), a key added `USING INDEX` or deferrable too |
+ * | `constraint-replaced` of a unique key or a primary key whose new rule is validated and enforced (as of 2026-12-12) | the same, for the key's new index |
  * | `column-dropped`, `column-replaced` (as of 2026-12-12) | the rows that hold a value in the column (`value`), which dropping it loses |
  * | `table-dropped` (as of 2026-12-12) | every row the drop deletes (`all`) |
  * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a check (as of 2026-12-12) | the rows whose expression is false (`failing_check`) |
  * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a foreign key (as of 2026-12-12) | the rows whose key is set and matches no row of the table it points at (`orphan`) |
+ * | `constraint-replaced` of a check or a foreign key whose new rule is validated and enforced (as of 2026-12-12) | the same as for the one added, by the new rule |
+ *
+ * **A replaced constraint** (as of 2026-12-12) is asked as an added one of its kind is, by the new
+ * rule the head's snapshot holds under the finding's name, when that rule is validated and enforced
+ * (the finding's `validated` and `enforced` facts, both true). One that is NOT VALID or NOT ENFORCED
+ * checks no row, so asks nothing; nor does an exclusion constraint, which is never counted.
  *
  * **A foreign key** (as of 2026-12-12) is asked by its key's columns, the table it points at, its
  * referenced columns and the equality operator of each column with the types it takes on each side,
@@ -922,7 +946,8 @@ function foreignKeyQuestionOf(
  * the change adds as the key's own asks nothing; a key the head's snapshot lacks, or whose equality
  * it could not name (the snapshot holds each operator's schema and name, `PrintedEquality`), or
  * which is over a period (`operator_class`), is asked with its reason. Never asked: a key added NOT
- * VALID or NOT ENFORCED, one made again as the same rule, retyped or replaced.
+ * VALID or NOT ENFORCED, one made again as the same rule or retyped, or replaced by a rule that is
+ * NOT VALID or NOT ENFORCED.
  *
  * **A check** (as of 2026-12-12) is asked as a key's expression is: by the head's print of its
  * expression (`printed.check`) and what it refers to, the columns its stored tree reads (a
@@ -931,7 +956,8 @@ function foreignKeyQuestionOf(
  * head's name of its table (`alias`) with the target's name for the table it reads, and whether it
  * is `NO INHERIT`. A table the change adds asks nothing; a check the head's snapshot lacks, or
  * whose tree or print could not be read, is asked with its reason. Never asked: a check added NOT
- * VALID or NOT ENFORCED, one made again as the same rule or retyped, an exclusion constraint.
+ * VALID or NOT ENFORCED, one made again as the same rule or retyped, or replaced by a rule that is
+ * NOT VALID or NOT ENFORCED, an exclusion constraint.
  *
  * **What a drop loses** (as of 2026-12-12) is asked by the names the deployed commit's database
  * has, which the finding gives: a dropped table by its own name, which the table renames never

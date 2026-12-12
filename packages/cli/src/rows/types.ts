@@ -224,7 +224,8 @@ export interface Unasked {
 
 /**
  * The question of a finding about a unique key the change adds (`unique-index-added`, or
- * `constraint-added` of a unique key or a primary key): how many rows share a value of the key
+ * `constraint-added` of a unique key or a primary key, or `constraint-replaced` of one whose new
+ * rule is validated and enforced, as of 2026-12-12): how many rows share a value of the key
  * with another row, and how many values they share (as of 2026-12-11). The key may be over
  * expressions and have a `WHERE` condition (a partial index): both are counted as the replay
  * printed them, once the target is shown to resolve every name in them as the replay did.
@@ -265,11 +266,11 @@ export interface DuplicateQuestion extends QuestionAbout {
 }
 
 /**
- * The question of a finding about a check the change adds, validates or enforces
- * (`constraint-added`, `constraint-validated`, `constraint-enforced` of a check, as of
- * 2026-12-12): how many rows break it, which the migration's own statement fails on. A check
- * passes NULL, so only a row whose expression is false breaks it. The expression is counted as the
- * replay printed it, once the target is shown to resolve every name in it as the replay did.
+ * The question of a finding about a check the change adds, validates, enforces or replaces
+ * (`constraint-added`, `constraint-validated`, `constraint-enforced` of a check, or
+ * `constraint-replaced` by a validated, enforced one, as of 2026-12-12): how many rows break it,
+ * which the migration's own statement fails on. A check passes NULL, so only a row whose expression
+ * is false breaks it. The expression is counted as the replay printed it, once the target is shown to resolve every name in it as the replay did.
  */
 export interface CheckQuestion extends QuestionAbout {
   /** What is counted: the rows whose expression is false. */
@@ -431,10 +432,11 @@ export type ForeignKeyTarget =
     };
 
 /**
- * The question of a finding about a foreign key the change adds, validates or enforces
- * (`constraint-added`, `constraint-validated`, `constraint-enforced` of a foreign key, as of
- * 2026-12-12): how many rows of its table have a key that matches no row of the table it points at,
- * which the migration's own statement fails on. The statement's first check is what is counted: a
+ * The question of a finding about a foreign key the change adds, validates, enforces or replaces
+ * (`constraint-added`, `constraint-validated`, `constraint-enforced` of a foreign key, or
+ * `constraint-replaced` by a validated, enforced one, as of 2026-12-12): how many rows of its table
+ * have a key that matches no row of the table it points at, which the migration's own statement
+ * fails on. The statement's first check is what is counted: a
  * row whose key is set (`MATCH SIMPLE`: every column not NULL; `MATCH FULL`: any column not NULL)
  * and for which no referenced row has an equal key under the key's own equality operators. A foreign
  * key to a table the change adds counts the rows that have a key, as the migration fails on them

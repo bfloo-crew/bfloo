@@ -76,7 +76,9 @@ differs, and counts the rows its findings are about.
   adds, or gives another type or generation expression, on either table, is not counted
   (`new_column`, `not_same`), nor is a `MATCH PARTIAL` key or one over a period
   (`not_same`, `operator_class`), and one on a partitioned table with a foreign partition is
-  `foreign_partition`.
+  `foreign_partition`. A check, a foreign key, a unique key or a primary key whose rule the change
+  replaces (`constraint-replaced`) is counted as one added, when its new rule is validated and
+  enforced.
 
 ## 0.1.1 - 2026-12-09
 

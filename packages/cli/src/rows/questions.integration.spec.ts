@@ -731,3 +731,208 @@ describePostgres(
   },
   { versions: 'every' }
 );
+
+// A constraint's rule replaced under its name, as a test makes it: the tables it holds, the rule
+// before and after (what follows `ADD CONSTRAINT <name>`), and the rows the target holds, which
+// pass the rule before
+interface Replacement {
+  tables: string;
+  table: string;
+  name: string;
+  before: string;
+  after: string;
+  rows: string;
+}
+
+// What replacing the rule does, as a gate sees it: the database with the rule before gives the
+// first snapshot, the same with the rule after the second, and the target holds the rule before and
+// the rows given. The question of the `constraint-replaced` finding (undefined when none is asked),
+// its count as the gate makes it, and the SQLSTATE PostgreSQL gives the very statements a
+// migration would run
+async function replacedBy(replacement: Replacement) {
+  const { tables, table, name, before, after, rows } = replacement;
+  const { connection, sql } = await freshDatabase();
+  const drop = `ALTER TABLE ${table} DROP CONSTRAINT ${name}`;
+  const swap = [drop, `ALTER TABLE ${table} ADD CONSTRAINT ${name} ${after}`];
+
+  // 1. The replay with the rule before, then with the rule after
+  await sql.query(tables);
+  await sql.query(`ALTER TABLE ${table} ADD CONSTRAINT ${name} ${before}`);
+  const first = await snapshotOf(connection);
+  for (const statement of swap) await sql.query(statement);
+  const second = await snapshotOf(connection);
+
+  // 2. The target: the rule before, and the rows
+  await sql.query(drop);
+  await sql.query(`ALTER TABLE ${table} ADD CONSTRAINT ${name} ${before}`);
+  await sql.query(rows);
+
+  // 3. The finding of the replacement, its question and its count, then the migration's verdict
+  const changes = diffSnapshots(first, second, { sameDatabase: true });
+  const findings = findingsOf(changes);
+  const questions = questionsOf({ findings, changes, deployed: first, head: second });
+  const question = questions.find(
+    ({ finding }) => findings[finding]?.code === 'constraint-replaced'
+  );
+  const counted = await countedOn(connection, questions);
+  return {
+    codes: findings.map(({ code }) => code),
+    question,
+    counted: question === undefined ? undefined : counted.rows.get(question.finding),
+    verdict: await verdictOf(sql, swap)
+  };
+}
+
+// What a rule replaced is counted as on each major, each count held against PostgreSQL's own
+// verdict: a count above 0 fails the statements, 0 passes them
+describePostgres(
+  'the count of a constraint replaced, from two snapshots and the target’s rows',
+  () => {
+    test('counts the rows a check replaced by a stricter one would refuse, against the verdict', async () => {
+      const replaced = await replacedBy({
+        tables: 'CREATE TABLE products (id int, price int)',
+        table: 'products',
+        name: 'price_ok',
+        before: 'CHECK (price >= 0)',
+        after: 'CHECK (price > 0)',
+        rows: 'INSERT INTO products VALUES (1, 5), (2, 0), (3, 0), (4, NULL)'
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.counted).toMatchObject({ counted: 'failing_check', count: 2, tableRows: 4 });
+      expect(replaced.verdict).toBe('23514');
+    });
+
+    test('counts none for a check replaced by one the rows pass, which the statements pass', async () => {
+      const replaced = await replacedBy({
+        tables: 'CREATE TABLE products (id int, price int)',
+        table: 'products',
+        name: 'price_ok',
+        before: 'CHECK (price >= 0)',
+        after: 'CHECK (price > 0)',
+        rows: 'INSERT INTO products VALUES (1, 5), (2, 7)'
+      });
+
+      expect(replaced.counted).toMatchObject({ counted: 'failing_check', count: 0, tableRows: 2 });
+      expect(replaced.verdict).toBeNull();
+    });
+
+    test('counts the rows a foreign key replaced by one to another table would refuse, against the verdict', async () => {
+      const replaced = await replacedBy({
+        tables: `CREATE TABLE customers (id int PRIMARY KEY);
+          CREATE TABLE regions (id int PRIMARY KEY);
+          CREATE TABLE orders (id int, customer_id int);
+          INSERT INTO customers VALUES (1), (2);
+          INSERT INTO regions VALUES (1)`,
+        table: 'orders',
+        name: 'orders_fkey',
+        before: 'FOREIGN KEY (customer_id) REFERENCES customers (id)',
+        after: 'FOREIGN KEY (customer_id) REFERENCES regions (id)',
+        rows: 'INSERT INTO orders VALUES (1, 1), (2, 2), (3, NULL)'
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.counted).toMatchObject({ counted: 'orphan', count: 1, tableRows: 3 });
+      expect(replaced.verdict).toBe('23503');
+    });
+
+    test('counts the rows a unique key replaced by one over other columns would refuse, against the verdict', async () => {
+      const replaced = await replacedBy({
+        tables: 'CREATE TABLE accounts (id int, email text, region text)',
+        table: 'accounts',
+        name: 'accounts_key',
+        before: 'UNIQUE (id)',
+        after: 'UNIQUE (region)',
+        rows: "INSERT INTO accounts VALUES (1, 'a', 'eu'), (2, 'b', 'eu'), (3, 'c', 'us')"
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.counted).toMatchObject({ counted: 'duplicate', count: 2, tableRows: 3 });
+      expect(replaced.verdict).toBe('23505');
+    });
+
+    test('counts the rows a primary key replaced by one over other columns would refuse, against the verdict', async () => {
+      const replaced = await replacedBy({
+        tables: 'CREATE TABLE accounts (id int NOT NULL, region text NOT NULL)',
+        table: 'accounts',
+        name: 'accounts_pkey',
+        before: 'PRIMARY KEY (id)',
+        after: 'PRIMARY KEY (region)',
+        rows: "INSERT INTO accounts VALUES (1, 'eu'), (2, 'eu'), (3, 'us')"
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.counted).toMatchObject({ counted: 'duplicate', count: 2, tableRows: 3 });
+      expect(replaced.verdict).toBe('23505');
+    });
+
+    test('asks, and counts none, of a foreign key replaced by only another ON DELETE action', async () => {
+      const replaced = await replacedBy({
+        tables: `CREATE TABLE customers (id int PRIMARY KEY);
+          CREATE TABLE orders (id int, customer_id int);
+          INSERT INTO customers VALUES (1), (2)`,
+        table: 'orders',
+        name: 'orders_fkey',
+        before: 'FOREIGN KEY (customer_id) REFERENCES customers (id)',
+        after: 'FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE',
+        rows: 'INSERT INTO orders VALUES (1, 1), (2, 2), (3, NULL)'
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.question?.finding).toBe(0);
+      expect(replaced.counted).toMatchObject({ counted: 'orphan', count: 0, tableRows: 3 });
+      expect(replaced.verdict).toBeNull();
+    });
+
+    test('reads the head’s index of a unique key replaced by only NULLS NOT DISTINCT', async () => {
+      const replaced = await replacedBy({
+        tables: 'CREATE TABLE accounts (id int, region text)',
+        table: 'accounts',
+        name: 'accounts_key',
+        before: 'UNIQUE (region)',
+        after: 'UNIQUE NULLS NOT DISTINCT (region)',
+        rows: "INSERT INTO accounts VALUES (1, NULL), (2, NULL), (3, 'us')"
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.counted).toMatchObject({ counted: 'duplicate', count: 2, tableRows: 3 });
+      expect(replaced.verdict).toBe('23505');
+    });
+
+    test('counts the orphans of a NOT VALID foreign key replaced by a validated one over the same columns', async () => {
+      const replaced = await replacedBy({
+        tables: `CREATE TABLE customers (id int PRIMARY KEY);
+          CREATE TABLE orders (id int, customer_id int);
+          INSERT INTO customers VALUES (1)`,
+        table: 'orders',
+        name: 'orders_fkey',
+        before: 'FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID',
+        after: 'FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE',
+        // A NOT VALID key still checks the rows it is added before, so the orphans go in with it off
+        rows: `ALTER TABLE orders DROP CONSTRAINT orders_fkey;
+          INSERT INTO orders VALUES (1, 1), (2, 9), (3, 8);
+          ALTER TABLE orders ADD CONSTRAINT orders_fkey FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID`
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.counted).toMatchObject({ counted: 'orphan', count: 2, tableRows: 3 });
+      expect(replaced.verdict).toBe('23503');
+    });
+
+    test('asks nothing of a check replaced by one that is NOT VALID, which checks no row', async () => {
+      const replaced = await replacedBy({
+        tables: 'CREATE TABLE products (id int, price int)',
+        table: 'products',
+        name: 'price_ok',
+        before: 'CHECK (price >= 0)',
+        after: 'CHECK (price > 0) NOT VALID',
+        rows: 'INSERT INTO products VALUES (1, 0)'
+      });
+
+      expect(replaced.codes).toEqual(['constraint-replaced']);
+      expect(replaced.question).toBeUndefined();
+      expect(replaced.verdict).toBeNull();
+    });
+  },
+  { versions: 'every' }
+);
