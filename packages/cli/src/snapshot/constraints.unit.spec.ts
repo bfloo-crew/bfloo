@@ -405,7 +405,7 @@ describe('constraintTreesOf', () => {
     });
   });
 
-  test('carries a check’s print, a foreign key’s equality types per column and no reference yet', () => {
+  test('carries a check’s print, a foreign key’s equality per column and no reference yet', () => {
     const check = constraintTreesOf(
       row({ contype: 'c', check_printed: 'public.positive(v)' }),
       null,
@@ -415,8 +415,16 @@ describe('constraintTreesOf', () => {
     const foreign = constraintTreesOf(
       foreignKeyRow({
         equality_types: [
-          { referenced: 'bigint', referencing: 'integer' },
-          { referenced: 'text', referencing: 'character varying' }
+          {
+            referenced: 'bigint',
+            referencing: 'integer',
+            operator: { schema: 'pg_catalog', name: '=' }
+          },
+          {
+            referenced: 'ext.citext',
+            referencing: 'ext.citext',
+            operator: { schema: 'ext', name: '=' }
+          }
         ]
       }),
       null,
@@ -429,20 +437,32 @@ describe('constraintTreesOf', () => {
       {
         check: null,
         equality: [
-          { referenced: 'bigint', referencing: 'integer' },
-          { referenced: 'text', referencing: 'character varying' }
+          {
+            referenced: 'bigint',
+            referencing: 'integer',
+            operator: { schema: 'pg_catalog', name: '=' }
+          },
+          {
+            referenced: 'ext.citext',
+            referencing: 'ext.citext',
+            operator: { schema: 'ext', name: '=' }
+          }
         ],
         references: []
       }
     ]);
   });
 
-  test('keeps a null side of an equality, the pseudo-type or the operator the catalog lacks', () => {
+  test('keeps a null side and a null operator of an equality, the pseudo-type or the operator the catalog lacks', () => {
     const foreign = constraintTreesOf(
       foreignKeyRow({
         equality_types: [
-          { referenced: null, referencing: null },
-          { referenced: 'text', referencing: null }
+          { referenced: null, referencing: null, operator: null },
+          {
+            referenced: 'text',
+            referencing: null,
+            operator: { schema: 'pg_catalog', name: '=' }
+          }
         ]
       }),
       null,
@@ -451,19 +471,27 @@ describe('constraintTreesOf', () => {
     );
 
     expect(foreign.printed.equality).toEqual([
-      { referenced: null, referencing: null },
-      { referenced: 'text', referencing: null }
+      { referenced: null, referencing: null, operator: null },
+      { referenced: 'text', referencing: null, operator: { schema: 'pg_catalog', name: '=' } }
     ]);
   });
 
   test('refuses an equality the query could not have made, as a bug', () => {
     const notAnArray = foreignKeyRow({ equality_types: 'bigint' });
     const notAnObject = foreignKeyRow({ equality_types: ['bigint'] });
-    const notText = foreignKeyRow({ equality_types: [{ referenced: 5, referencing: null }] });
+    const notText = foreignKeyRow({
+      equality_types: [{ referenced: 5, referencing: null, operator: null }]
+    });
+    const noOperator = foreignKeyRow({ equality_types: [{ referenced: null, referencing: null }] });
+    const notAName = foreignKeyRow({
+      equality_types: [{ referenced: null, referencing: null, operator: { schema: 'pg_catalog' } }]
+    });
 
     expect(() => constraintTreesOf(notAnArray, null, null, null)).toThrow('no array');
     expect(() => constraintTreesOf(notAnObject, null, null, null)).toThrow('no object');
+    expect(() => constraintTreesOf(noOperator, null, null, null)).toThrow('no object');
     expect(() => constraintTreesOf(notText, null, null, null)).toThrow('no text');
+    expect(() => constraintTreesOf(notAName, null, null, null)).toThrow('no name');
   });
 
   test('prints nothing for a constraint that is neither a check nor a foreign key', () => {

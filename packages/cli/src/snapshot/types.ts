@@ -479,19 +479,39 @@ export interface BackingIndexTrees extends IndexKeys {
 }
 
 /**
- * The input types of one foreign key column's equality operator (`conpfeqop`, "PK = FK"), each
- * written by `format_type` under the pinned `search_path` (as of 2026-12-12). For an integer column
- * that points at a bigint key the operator is `=(bigint,integer)`: `referenced` is `bigint` and
- * `referencing` is `integer`. A side is `null` where the operator's input is a pseudo-type
- * (`anyenum` for an enum column, `anyarray` for an array, `anyrange`, `anyelement`, `record`, ...):
- * a count casts nothing there, the operator taking the column's own type. A side is `null` too for
- * an operator the catalog has no row for, a bug of the catalog.
+ * One foreign key column's equality operator (`conpfeqop`, "PK = FK"): the operator's own schema
+ * and name, and its input types, each written by `format_type` under the pinned `search_path` (as
+ * of 2026-12-12). For an integer column that points at a bigint key the operator is
+ * `pg_catalog.=` of `=(bigint,integer)`: `referenced` is `bigint` and `referencing` is `integer`.
+ * A side is `null` where the operator's input is a pseudo-type (`anyenum` for an enum column,
+ * `anyarray` for an array, `anyrange`, `anyelement`, `record`, ...): a count casts nothing there,
+ * the operator taking the column's own type. A side and the operator are `null` too for an
+ * operator the catalog has no row for, a bug of the catalog.
+ *
+ * | Field         | Holds                                                                             |
+ * | ------------- | --------------------------------------------------------------------------------- |
+ * | `referenced`  | The type on the operator's left, the referenced column's side; `null` for none    |
+ * | `referencing` | The type on the operator's right, the referencing column's side; `null` for none  |
+ * | `operator`    | The operator's schema and name, unquoted; `null` for an operator with no row      |
  */
 export interface PrintedEquality {
   /** The type on the operator's left, the referenced column's side; `null` for no cast. */
   referenced: string | null;
   /** The type on the operator's right, the referencing column's side; `null` for no cast. */
   referencing: string | null;
+  /**
+   * The operator by its schema (`oprnamespace`) and name (`oprname`), as the count writes it
+   * (`OPERATOR(pg_catalog.=)`); `null` for an operator the catalog has no row for.
+   */
+  operator: PrintedOperatorName | null;
+}
+
+/** An operator by its schema and name, unquoted (as of 2026-12-12). */
+export interface PrintedOperatorName {
+  /** The operator's schema (`oprnamespace`). */
+  schema: string;
+  /** The operator's name (`oprname`). */
+  name: string;
 }
 
 /**

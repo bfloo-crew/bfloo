@@ -5,7 +5,8 @@
 // collation's qualified name; and, for a key with an expression or a condition, whether each
 // function, operator, type and collation its print refers to is on the target as the replay named
 // it, a function or an operator with the same candidates; a check's print is asked the same way,
-// with no key place (as of 2026-12-12). The SQL is built apart from the run
+// with no key place (as of 2026-12-12), and so are the equality operators of a foreign key. The SQL
+// is built apart from the run
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
 import { asName, say, type Word, type Words } from '@bfloo/words';
@@ -18,9 +19,10 @@ import type { Unanswered } from './not-counted.ts';
 import type { GroupedKey, KeySource, ReferringQuestion } from './types.ts';
 
 /**
- * What the target answered of one question about duplicates or about a check: how its key is
- * grouped (none for a check, whose `grouped` is empty), or why the count cannot follow the key or
- * the check. Three outcomes, told by `found`.
+ * What the target answered of one question about duplicates, about a check or about a foreign key:
+ * how its key is grouped (none for a check or a foreign key, whose `grouped` is empty), or why the
+ * count cannot follow the key, the check or the foreign key's operators. Three outcomes, told by
+ * `found`.
  *
  * | `found`     | Means                                                                                                                 |
  * | ----------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -185,11 +187,13 @@ CROSS JOIN LATERAL (
  *
  * **The references.** A question whose key has an expression or a condition lists what the prints
  * refer to (`DuplicateQuestion.references`), and so does a question about a check, which has no key
- * place (`CheckQuestion.references`, as of 2026-12-12); the same query asks, for each, whether the
- * target has it as the replay named it: a function or an operator by its schema, name and `signature`,
- * computed on the target by the snapshot's own SQL (`functionSignature`, `operatorSignature`), and
- * its `candidates` (every function or operator of that schema and name, every kind) the same set
- * as the target's; a type or a collation by its schema and name. The target's lists are read by
+ * place (`CheckQuestion.references`, as of 2026-12-12), and one about a foreign key, whose
+ * references are its equality operators (`ForeignKeyQuestion.references`, as of 2026-12-12); the
+ * same query asks, for each, whether the target has it as the replay named it: a function or an
+ * operator by its schema, name and `signature`, computed on the target by the snapshot's own SQL
+ * (`functionSignature`, `operatorSignature`), and its `candidates` (every function or operator of
+ * that schema and name, every kind) the same set as the target's; a type or a collation by its
+ * schema and name. The target's lists are read by
  * name from `pg_proc`, `pg_operator`, `pg_type` and `pg_collation`, which every role may read, and
  * a schema or an object the target lacks gives no row to find, never an error.
  *
@@ -209,15 +213,16 @@ CROSS JOIN LATERAL (
  * | `object_found`    | Whether the target has the object by its schema, name and signature (reference)             |
  * | `same_candidates` | Whether the target's candidates are the replay's, as sets; true for a type and a collation  |
  *
- * @param questions - The questions about duplicates or about a check, at least one, none `unasked`.
+ * @param questions - The questions about duplicates, about a check or about a foreign key, at least
+ * one, none `unasked`.
  * @returns The read: a `SET LOCAL` and the query, without a closing `;`.
  * @throws {Error} When there is no key place and no reference to ask about: a bug of the caller.
  */
 export function sameOnTargetSql(questions: readonly ReferringQuestion[]): string {
   // 1. Each key column as a list of values: the finding, its place, the class's owner and name,
-  // the collation's owner and name (`NULL` for none); a check has none
+  // the collation's owner and name (`NULL` for none); a check and a foreign key have none
   const asked = questions.flatMap((question) =>
-    question.counted === 'failing_check'
+    question.counted !== 'duplicate'
       ? []
       : question.columns.map(({ operatorClass, collation }, place) => {
           const classOwner = ownerLiterals(operatorClass);
@@ -242,8 +247,8 @@ export function sameOnTargetSql(questions: readonly ReferringQuestion[]): string
     );
   }
 
-  // 2. The key places as a table of values, none at all for checks alone (a table of no row, whose
-  // columns have their types from the casts)
+  // 2. The key places as a table of values, none at all for checks and foreign keys alone (a table
+  // of no row, whose columns have their types from the casts)
   const none =
     'SELECT NULL::int, NULL::int, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text WHERE false';
   const places = asked.length === 0 ? none : `VALUES ${asked.join(', ')}`;
@@ -394,12 +399,13 @@ function sameOf(
   answers: Answers | undefined,
   environment: string
 ): SameOnTarget {
-  // 1. No answer, or not one row for each key place and each reference; a check has no key place
+  // 1. No answer, or not one row for each key place and each reference; a check and a foreign key
+  // have no key place
   const notUnderstood: SameOnTarget = {
     found: 'failed',
     problem: [`the server's answer to how the key is compared was not understood`]
   };
-  const columns = question.counted === 'failing_check' ? [] : question.columns;
+  const columns = question.counted === 'duplicate' ? question.columns : [];
   if (
     answers?.keys.length !== columns.length ||
     answers.references.length !== question.references.length
@@ -493,7 +499,8 @@ export function sameOnTargetOf(
  * table.
  *
  * @param session - The session the counts run in.
- * @param questions - The questions about duplicates or about a check, at least one, none `unasked`.
+ * @param questions - The questions about duplicates, about a check or about a foreign key, at least
+ * one, none `unasked`.
  * @param limits - How long the read may take.
  * @param environment - The environment whose database is the target, which the words name.
  * @returns What each question comes to (`sameOnTargetOf`); or the read that gave no rows, which

@@ -347,17 +347,21 @@ export type GateOutcome = 'passed' | 'blocked';
 /**
  * What a count of rows is of (as of 2026-12-10), as a finding's `rows.counted` says it.
  *
- * | Value           | The count is of                                                                                          |
- * | --------------- | -------------------------------------------------------------------------------------------------------- |
- * | `null`          | the rows of the finding's table that hold NULL in its column                                             |
- * | `all`           | every row of the finding's table: a column added NOT NULL, or a table dropped (as of 2026-12-12)         |
- * | `duplicate`     | the rows that share a value of a unique key the change adds (as of 2026-12-11)                           |
- * | `value`         | the rows that hold a value in a column the change drops or replaces (as of 2026-12-12)                   |
- * | `failing_check` | the rows whose expression is false, for a check the change adds, validates or enforces (as of 2026-12-12) |
+ * | Value           | The count is of                                                        |
+ * | --------------- | ---------------------------------------------------------------------- |
+ * | `null`          | the rows of the finding's table that hold NULL in its column           |
+ * | `all`           | every row: a column added NOT NULL, a table dropped (as of 2026-12-12) |
+ * | `duplicate`     | the rows that share a value of a unique key added (as of 2026-12-11)   |
+ * | `value`         | the rows holding a value in a column dropped (as of 2026-12-12)        |
+ * | `failing_check` | the rows whose expression is false (as of 2026-12-12)                  |
+ * | `orphan`        | the rows whose key matches no row it points at (as of 2026-12-12)      |
  *
- * Later kinds of count add their own values (rows that match no referenced row, and so on).
+ * `value` is of a column the change drops or replaces. `failing_check` is of a check the change
+ * adds, validates or enforces, and `orphan` of a foreign key it does: the rows whose key is set
+ * and matches no row of the table the key points at, or, for a table the change adds, the rows
+ * that have a key. Later kinds of count add their own values.
  */
-export type RowsCounted = 'null' | 'all' | 'duplicate' | 'value' | 'failing_check';
+export type RowsCounted = 'null' | 'all' | 'duplicate' | 'value' | 'failing_check' | 'orphan';
 
 /**
  * Why a finding has no number (as of 2026-12-10), as a finding's `rows.notCounted` says it. Each
@@ -374,10 +378,10 @@ export type RowsCounted = 'null' | 'all' | 'duplicate' | 'value' | 'failing_chec
  * | `locked`                 | another session held a lock on the table                                  |
  * | `replica_conflict`       | the replica cancelled the read to apply changes                           |
  * | `no_watch`               | no second connection could watch the counts, so none ran                  |
- * | `new_column`             | a column of the key or check is new in the change, so the target lacks it |
+ * | `new_column`             | a column the key, check or foreign key reads is new in the change         |
  * | `renamed`                | an expression or condition of the key or check reads a renamed column     |
- * | `not_same`               | what the key or check uses is not on the target, or could not be named    |
- * | `operator_class`         | the key's operator class has an equality the count cannot follow          |
+ * | `not_same`               | what a key, check or foreign key uses is not on the target, or is unnamed |
+ * | `operator_class`         | a key's class or a foreign key's period has an equality it cannot follow  |
  * | `foreign_partition`      | the key's table has a foreign partition, so no key can be made            |
  * | `partition_not_compared` | a partition of the dropped table is in a schema the gate does not compare |
  * | `failed`                 | the server said something else (its message is in the text only)          |
@@ -387,15 +391,20 @@ export type RowsCounted = 'null' | 'all' | 'duplicate' | 'value' | 'failing_chec
  * table holds, so no number is given rather than a smaller one. `new_column`, `renamed`,
  * `not_same` and `operator_class` are of a count of duplicates (as of 2026-12-11), and
  * `new_column`, `renamed` and `not_same` of a count of the rows a check refuses too (as of
- * 2026-12-12), and their words, which name the column, the function, the class or the collation,
- * are in the text only. A key column the change renames is counted under the target's name, so
- * `renamed` is of a column that only an expression or the condition of the key, or a check, reads:
- * the print of any is SQL text in the head's names, which the target does not have.
- * `foreign_partition` is of a count of duplicates (as of 2026-12-11): PostgreSQL makes no unique
- * key on a partitioned table that has a foreign partition, so there is nothing to count. A table
- * counted leaf by leaf (it has a foreign partition or child, which no count reads) has the reason
- * of the first leaf not counted (`no_read_right`, `row_security`, `time_limit`, and so on), which
- * the text names (`CountedRows`).
+ * 2026-12-12), and `new_column` and `not_same` of a count of the rows a foreign key refuses (a
+ * column of either table that is new or has another type in the change, or an equality operator
+ * the target lacks, or a key column of a table the gate does not compare that has another type on
+ * the target), and `operator_class` of a foreign key over a period (PostgreSQL 18), whose ranges
+ * are matched by covering. Their words, which name the column, the function, the class, the
+ * collation or the operator, are in the text only. A key column the change renames is counted
+ * under the target's name, so `renamed` is of a column that only an expression or the condition of
+ * the key, or a check, reads: the print of any is SQL text in the head's names, which the target
+ * does not have. `foreign_partition` is of a count of duplicates (as of 2026-12-11), and of the
+ * rows a foreign key refuses (as of 2026-12-12): PostgreSQL makes no unique key or foreign key on
+ * a partitioned table that has a foreign partition, so there is nothing to count. A table counted
+ * leaf by leaf (it has a foreign partition or child, which no count reads) has the reason of the
+ * first leaf not counted (`no_read_right`, `row_security`, `time_limit`, and so on), which the text
+ * names (`CountedRows`).
  * `partition_not_compared` is of a count of what dropping a partitioned table or one of its columns
  * loses (as of 2026-12-12): a partition of it is in a schema the gate does not compare, so the
  * change's own fate for it (dropped with the table, or detached first) cannot be seen, and the
@@ -430,7 +439,8 @@ export interface FindingRows {
   /**
    * The rows counted, as `counted` says: those that hold NULL in the column, every row of the
    * table, those that share a value of the key with another row, those that hold a value in the
-   * column the change drops, or those whose expression is false for a check the change adds (as of
+   * column the change drops, those whose expression is false for a check the change adds, or those
+   * whose key matches no row of the table a foreign key the change adds points at (as of
    * 2026-12-12). An exact count, never a cap or a sample; `null` when `notCounted` is set. For a
    * partitioned table that the change drops, or drops a column of, it is the sum over the table's
    * local partitions, less those the change detaches first.

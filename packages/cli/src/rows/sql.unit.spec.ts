@@ -4,7 +4,10 @@
 // key counts them as equal), the query to copy for NULLs, for every row and for duplicates, the
 // column each answer is read from, and the names written as PostgreSQL's SQL takes them, odd ones
 // quoted; and, as of 2026-12-12, the filter for the values a dropped column holds, `FROM ONLY` for
-// a drop and the query to copy for one
+// a drop and the query to copy for one; and the one for the rows a foreign key refuses (as of
+// 2026-12-12): its key set for MATCH SIMPLE and FULL, each pair compared by its own operator and
+// cast by the types printed, the referenced collation, `ONLY` by each table's kind, a table the
+// change adds, and the query to copy
 
 import { describe, expect, test } from 'bun:test';
 
@@ -13,16 +16,26 @@ import {
   checkedAs,
   checking,
   duplicates,
+  equalityOf,
   everyRow,
   groupedAs,
   keyExpression,
   lostTable,
   lostValues,
   nulls,
+  pointedAs,
+  pointing,
   readAs
 } from './rows.fixtures.ts';
-import { answerColumn, checkScanSql, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
-import type { KeySource } from './types.ts';
+import {
+  answerColumn,
+  checkScanSql,
+  duplicateScanSql,
+  orphanScanSql,
+  rowsQuery,
+  tableScanSql
+} from './sql.ts';
+import type { KeySource, ReadyForeignKeyQuestion } from './types.ts';
 
 // How the catalog says a plain table with no inheritance child is read: its own rows
 const OWN = { kind: 'own', children: false } as const;
@@ -464,6 +477,183 @@ describe('rowsQuery, a check', () => {
     const question = checkedAs(checking(0, at('products'), 'price > 0'), 'only');
 
     expect(rowsQuery(question)).toContain('FROM ONLY public.products AS products');
+  });
+});
+
+// The question of a foreign key of `orders.customer_id` to `customers.id`, as bigint by
+// `pg_catalog.=`, read through neither table's children, with the parts the test sets
+function pointer(
+  parts: Partial<ReadyForeignKeyQuestion> = {},
+  columns: string[] = ['customer_id']
+): ReadyForeignKeyQuestion {
+  return pointedAs(pointing(0, at('orders'), columns, at('customers')), parts);
+}
+
+describe('orphanScanSql, a foreign key (as of 2026-12-12)', () => {
+  test('counts the rows and the rows whose key is set and matches no row, under the pinned path', () => {
+    expect(orphanScanSql(pointer())).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\n' +
+        'SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint)) AS count FROM ONLY public.orders AS f'
+    );
+  });
+
+  test('says a key set when no column is NULL for MATCH SIMPLE, and when some is not for MATCH FULL', () => {
+    const question = pointing(0, at('orders'), ['a', 'b'], at('customers'));
+
+    const simple = orphanScanSql(pointedAs(question));
+    const full = orphanScanSql(pointedAs({ ...question, match: 'full' }));
+
+    expect(simple).toContain('WHERE f.a IS NOT NULL AND f.b IS NOT NULL AND NOT EXISTS');
+    expect(full).toContain('WHERE (f.a IS NOT NULL OR f.b IS NOT NULL) AND NOT EXISTS');
+  });
+
+  test('never tests a key with ROW(...) IS DISTINCT FROM NULL, which is true for a half-NULL row', () => {
+    const question = pointing(0, at('orders'), ['a', 'b'], at('customers'));
+
+    expect(orphanScanSql(pointedAs(question))).not.toContain('DISTINCT');
+    expect(orphanScanSql(pointedAs(question))).not.toContain('ROW(');
+  });
+
+  test('compares each column pair by its own operator, named with its schema, in the key’s order', () => {
+    const question = pointing(0, at('orders'), ['a', 'b'], at('customers'), {
+      referenced: {
+        added: false,
+        table: at('customers'),
+        compared: true,
+        equalities: [
+          equalityOf('x', { operator: { schema: 'ext', name: '=' }, referencedType: 'ext.citext' }),
+          equalityOf('y')
+        ]
+      }
+    });
+
+    expect(orphanScanSql(pointedAs(question))).toContain(
+      'r.x::ext.citext OPERATOR(ext.=) f.a::bigint AND r.y::bigint OPERATOR(pg_catalog.=) f.b::bigint'
+    );
+  });
+
+  test('casts a side by the type given, and no side whose type is none, as a pseudo-type has', () => {
+    const question = pointing(0, at('orders'), ['kind'], at('kinds'), {
+      referenced: {
+        added: false,
+        table: at('kinds'),
+        compared: true,
+        equalities: [equalityOf('id', { referencedType: null, referencingType: null })]
+      }
+    });
+
+    expect(orphanScanSql(pointedAs(question))).toContain(
+      'WHERE r.id OPERATOR(pg_catalog.=) f.kind)'
+    );
+  });
+
+  test.each([
+    ['character', 'pg_catalog.bpchar'],
+    ['bit', 'pg_catalog."bit"']
+  ])(
+    'casts the type %s the snapshot prints without its length as %s, which keeps every character',
+    (printed, cast) => {
+      const question = pointing(0, at('orders'), ['code'], at('codes'), {
+        referenced: {
+          added: false,
+          table: at('codes'),
+          compared: true,
+          equalities: [equalityOf('code', { referencedType: printed, referencingType: printed })]
+        }
+      });
+
+      expect(orphanScanSql(pointedAs(question))).toContain(
+        `r.code::${cast} OPERATOR(pg_catalog.=) f.code::${cast}`
+      );
+    }
+  );
+
+  test('keeps a type printed with its length, which is as long as it says', () => {
+    const question = pointing(0, at('orders'), ['code'], at('codes'), {
+      referenced: {
+        added: false,
+        table: at('codes'),
+        compared: true,
+        equalities: [
+          equalityOf('code', {
+            referencedType: 'character(3)',
+            referencingType: 'character varying(8)'
+          })
+        ]
+      }
+    });
+
+    expect(orphanScanSql(pointedAs(question))).toContain('r.code::character(3) OPERATOR');
+    expect(orphanScanSql(pointedAs(question))).toContain('f.code::character varying(8)');
+  });
+
+  test('compares under the referenced column’s collation where the two columns’ differ', () => {
+    const sql = orphanScanSql(pointer({ collations: ['pg_catalog."C"'] }));
+
+    expect(sql).toContain('f.customer_id::bigint COLLATE pg_catalog."C")');
+  });
+
+  test('writes no collation where the columns share one', () => {
+    expect(orphanScanSql(pointer())).not.toContain('COLLATE');
+  });
+
+  test('reads each table ONLY when it is a plain table, and through it when it is partitioned', () => {
+    const own = orphanScanSql(pointer());
+    const referencing = orphanScanSql(pointer({ referencingOnly: false }));
+    const referenced = orphanScanSql(pointer({ referencedOnly: false }));
+
+    expect(own).toContain('FROM ONLY public.customers AS r');
+    expect(own).toEndWith('FROM ONLY public.orders AS f');
+    expect(referencing).toContain('FROM ONLY public.customers AS r');
+    expect(referencing).toEndWith('FROM public.orders AS f');
+    expect(referenced).toContain('FROM public.customers AS r');
+    expect(referenced).toEndWith('FROM ONLY public.orders AS f');
+  });
+
+  test('counts the rows whose key is set for a table the change adds, with no table to read', () => {
+    const question = pointedAs(
+      pointing(0, at('orders'), ['shop_id'], at('shops'), {
+        referenced: { added: true, table: at('shops') }
+      })
+    );
+
+    expect(orphanScanSql(question)).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\n' +
+        'SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.shop_id IS NOT NULL) AS count FROM ONLY public.orders AS f'
+    );
+  });
+
+  test('writes odd names quoted, with their schemas', () => {
+    const question = pointedAs(
+      pointing(0, at('Order Items', 'Sales'), ['Customer Id'], at('Customers', 'Crm'))
+    );
+
+    expect(orphanScanSql(question)).toContain(
+      'r.id::bigint OPERATOR(pg_catalog.=) f."Customer Id"::bigint'
+    );
+    expect(orphanScanSql(question)).toContain('FROM ONLY "Crm"."Customers" AS r');
+    expect(orphanScanSql(question)).toEndWith('FROM ONLY "Sales"."Order Items" AS f');
+  });
+});
+
+describe('rowsQuery, a foreign key (as of 2026-12-12)', () => {
+  test('lists the rows that match no row, in a read-only transaction under the pinned path', () => {
+    expect(rowsQuery(pointer())).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\n' +
+        'SELECT f.* FROM ONLY public.orders AS f WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint) LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('lists the rows that have a key for a table the change adds', () => {
+    const question = pointedAs(
+      pointing(0, at('orders'), ['shop_id'], at('shops'), {
+        referenced: { added: true, table: at('shops') }
+      })
+    );
+
+    expect(rowsQuery(question)).toContain(
+      'SELECT f.* FROM ONLY public.orders AS f WHERE f.shop_id IS NOT NULL LIMIT 100;'
+    );
   });
 });
 

@@ -6,9 +6,10 @@
 // 2026-12-11). What dropping a column or a table loses is counted the same way (as of 2026-12-12):
 // a plain table over its own rows, a partitioned one over its local partitions, summed
 // (`leaf-sum.ts` holds the sums). The rows a check refuses are counted by one scan for each check
-// (as of 2026-12-12), once the target is shown to have what its print refers to. Everything it
-// cannot count is told by its reason, never thrown, and a count never ends the run (as of
-// 2026-12-10)
+// (as of 2026-12-12), once the target is shown to have what its print refers to; so are the rows
+// whose foreign key matches no referenced row (as of 2026-12-12), by one scan for each key, once
+// the target is shown to have the operators of its equality. Everything it cannot count is told by
+// its reason, never thrown, and a count never ends the run (as of 2026-12-10)
 
 import { MAX_STATEMENT_TIMEOUT } from '@bfloo/database/connection/constants';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -17,11 +18,11 @@ import {
   type ReadLimits,
   type WatchedSession
 } from '@bfloo/database/connection/watched';
-import type { Words } from '@bfloo/words';
+import { asName, say, type Words } from '@bfloo/words';
 
 import type { TableName } from '../diff/types.ts';
 import type { FindingRows } from '../review/types.ts';
-import { type Answer, answerOf, duplicateAnswerOf, unanswered } from './answer.ts';
+import { type Answer, answerOf, duplicateAnswerOf, orphanAnswerOf, unanswered } from './answer.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { notCountedRows } from './finding-rows.ts';
 import { addLeaf, leafQuestions, type Sum, sumOf } from './leaf-sum.ts';
@@ -32,17 +33,25 @@ import {
   notCountedOf,
   type Unanswered
 } from './not-counted.ts';
-import { isCheckQuestion, isDropQuestion, isReferringQuestion } from './question-guards.ts';
-import { readRights } from './rights.ts';
+import {
+  isCheckQuestion,
+  isDropQuestion,
+  isForeignKeyQuestion,
+  isReferringQuestion
+} from './question-guards.ts';
+import { readRights, type Right } from './rights.ts';
 import { readSameOnTarget } from './same-on-target.ts';
-import { checkScanSql, duplicateScanSql, tableScanSql } from './sql.ts';
+import { checkScanSql, duplicateScanSql, orphanScanSql, tableScanSql } from './sql.ts';
 import { nameOfTable, tableKey } from './table-name.ts';
 import type {
   DuplicateQuestion,
   Evaluating,
+  ForeignKeyQuestion,
   GroupedQuestion,
   ReadyCheckQuestion,
+  ReadyForeignKeyQuestion,
   ReadyQuestion,
+  ReferencedTable,
   RowQuestion,
   ScanQuestion
 } from './types.ts';
@@ -54,7 +63,8 @@ import type {
  * `problems` has one for each of those that `failed`, and for each of those not counted for a
  * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`, and
  * `no_read_right` for a function the role may not run, as of 2026-12-11, and
- * `partition_not_compared`, as of 2026-12-12), by its finding: what went wrong, the server's
+ * `partition_not_compared`, as of 2026-12-12, and `no_read_right` and `row_security` for the table a
+ * foreign key points at, which the words name), by its finding: what went wrong, the server's
  * phrase or the gate's own (a table the target lacks, a column new in the change, a partition the
  * gate does not compare and the table it belongs to), in words for the text (it opens with a lower
  * case letter or a marked name and has no full stop). A phrase is never in the record, whose
@@ -78,6 +88,12 @@ import type {
  * `tables` has one for each question about a check on a plain table with a foreign child, counted
  * as a sum over at least one local table, the table's own among them (as of 2026-12-12): how many
  * tables were summed (`in 3 tables`), told as `partitions` is. It is not in the record either.
+ *
+ * `referenced` has one for each foreign key that was counted (as of 2026-12-12): the table it
+ * points at, as `schema.table` by the name the target has (the head's for a table the change
+ * adds), and whether the change adds it, which the words of the line say. It is not in the record
+ * either. A foreign key that was not counted has none: its reason's words name the table, if they
+ * need to (`problems`).
  */
 export interface CountedRows {
   /** What each finding's `rows` is in the record, by the finding's place among the findings. */
@@ -93,6 +109,8 @@ export interface CountedRows {
   partitions: ReadonlyMap<number, number>;
   /** The local tables summed for each finding of a check on a plain table, by its place. */
   tables: ReadonlyMap<number, number>;
+  /** The table each counted foreign key points at, and whether the change adds it, by its place. */
+  referenced: ReadonlyMap<number, ReferencedTable>;
 }
 
 /** What a count is given, and what a spec may replace. */
@@ -136,7 +154,7 @@ export interface CountInput {
 // whose table has a foreign descendant, or about what a partitioned table's drop loses, or about a
 // check on such a table (as of 2026-12-12), its local tables, each read for it apart
 interface Readable {
-  question: ScanQuestion | DuplicateQuestion | ReadyCheckQuestion;
+  question: ScanQuestion | DuplicateQuestion | ReadyCheckQuestion | ReadyForeignKeyQuestion;
   tuples: number | null;
   ownRowsOnly: boolean;
   leaves?: readonly Leaf[];
@@ -167,6 +185,7 @@ export interface ToScan {
  * | `'table'`     | a table once, for all its questions of NULLs and rows (`tableScanSql`) |
  * | `'duplicate'` | a table grouped by one unique key (`duplicateScanSql`)                 |
  * | `'check'`     | a table once for one check's print, as of 2026-12-12 (`checkScanSql`)  |
+ * | `'orphan'`    | a table against the one its foreign key points at, as of 2026-12-12 (`orphanScanSql`) |
  */
 export type Scan =
   | {
@@ -217,6 +236,16 @@ export type Scan =
       questions: ReadyCheckQuestion[];
       /** The table's estimated rows; `null` for none. */
       tuples: number | null;
+    }
+  | {
+      /** A count of the rows whose foreign key matches no referenced row (as of 2026-12-12). */
+      kind: 'orphan';
+      /** The key's table, by the names the target has. */
+      table: TableName;
+      /** The question, with how both its tables are read. */
+      question: ReadyForeignKeyQuestion;
+      /** The table's estimated rows; `null` for none. */
+      tuples: number | null;
     };
 
 // What a read that gave no rows says, once the budget is known: a statement cancelled (`57014`)
@@ -236,9 +265,12 @@ function readNotCounted(read: Unanswered, left: number, evaluating?: Evaluating)
 // What the scan of a key evaluates on each row of the table, which the words of an error name: its
 // expressions, its condition or both; undefined for a key of plain columns with no condition, whose
 // scan evaluates no expression; and the check, for the scan of a check (as of 2026-12-12), which
-// always evaluates its expression; undefined for a scan of NULLs and rows, which evaluates none
+// always evaluates its expression, and the foreign key (as of 2026-12-12) for the scan of one, which
+// compares its key with the referenced rows; undefined for a scan of NULLs and rows, which
+// evaluates none
 function evaluatingOf(scan: Scan): Evaluating | undefined {
   if (scan.kind === 'check') return 'check';
+  if (scan.kind === 'orphan') return 'foreign key';
   if (scan.kind === 'table') return undefined;
   const expressions = scan.question.columns.some(({ source }) => source.kind === 'expression');
   const condition = scan.question.predicate !== null;
@@ -248,9 +280,10 @@ function evaluatingOf(scan: Scan): Evaluating | undefined {
 }
 
 // The statement a scan is read with: the questions of a table's scan that are still open, a key's
-// duplicates, or a check's rows
+// duplicates, a check's rows, or a foreign key's
 function scanSqlOf(scan: Scan, open: (question: RowQuestion) => boolean): string {
   if (scan.kind === 'duplicate') return duplicateScanSql(scan.question);
+  if (scan.kind === 'orphan') return orphanScanSql(scan.question);
   if (scan.kind === 'check') return checkScanSql(scan.table, scan.only, scan);
   return tableScanSql(scan.table, scan.questions.filter(open), scan.only);
 }
@@ -298,6 +331,9 @@ export function limitsOf(leftMillis: number): ReadLimits {
  * `FROM ONLY` it for a `NO INHERIT` check, or at each leaf, `FROM ONLY` it, for a table with a
  * foreign descendant. A check's error then takes no other count with it, a check of a leaf and a
  * check of the table it belongs to are two scans, and a question of NULLs never joins one.
+ *
+ * A question about a foreign key (as of 2026-12-12) is a scan of its own, which none shares: it
+ * reads the key's table against the table it points at, which no other question reads the same way.
  *
  * @param readable - The questions that may be counted (`ToScan`).
  * @returns The scans, in the order to run them.
@@ -367,6 +403,8 @@ export function scansOf(readable: readonly ToScan[]): Scan[] {
   for (const { question, tuples, leaves } of readable) {
     if (question.counted === 'duplicate') {
       scans.push({ kind: 'duplicate', table: question.table, question, tuples });
+    } else if (isForeignKeyQuestion(question)) {
+      scans.push({ kind: 'orphan', table: question.table, question, tuples });
     } else if (isCheckQuestion(question)) {
       // A table with a foreign descendant is read at each leaf, else through the table or, for a
       // `NO INHERIT` check, its own rows
@@ -394,9 +432,9 @@ export function scansOf(readable: readonly ToScan[]): Scan[] {
   }
 
   // 3. The questions of a table's or a check's scan in the findings' order, whichever step placed
-  // them
+  // them; a key's has one question
   for (const scan of scans) {
-    if (scan.kind !== 'duplicate') {
+    if (scan.kind === 'table' || scan.kind === 'check') {
       scan.questions.sort((first, second) => first.finding - second.finding);
     }
   }
@@ -412,18 +450,27 @@ export function scansOf(readable: readonly ToScan[]): Scan[] {
 
 // A question the target is asked what its print refers to (as of 2026-12-12): a key's, with whether
 // it covers the table's own rows only, or a check's that refers to something, with the local
-// tables it is read over if any
+// tables it is read over if any, or a foreign key's that compares by an operator
 interface Referring {
-  question: DuplicateQuestion | ReadyCheckQuestion;
+  question: DuplicateQuestion | ReadyCheckQuestion | ReadyForeignKeyQuestion;
   tuples: number | null;
   ownRowsOnly: boolean;
   leaves?: readonly Leaf[];
 }
 
-// The questions about duplicates and about checks among those the role may read, made ready by how
-// the target compares their keys and whether it has what their prints refer to; each the target
-// cannot follow, or whose read gave no rows, gets its answer. The others are ready as they are,
-// a check that refers to nothing too
+// What the target is asked about for each kind of question that asks it something, which the words
+// of a missing answer name (as of 2026-12-12)
+const ASKED_SUBJECTS = {
+  duplicate: 'how the key is compared',
+  failing_check: 'what the check refers to',
+  orphan: 'what the key compares with'
+};
+
+// The questions about duplicates, about checks and about foreign keys among those the role may
+// read, made ready by how the target compares their keys and whether it has what their prints, or
+// their equality operators, refer to; each the target cannot follow, or whose read gave no rows,
+// gets its answer. The others are ready as they are, a check or a foreign key that refers to
+// nothing too
 async function readyQuestions(
   session: WatchedSession,
   readable: readonly Readable[],
@@ -474,9 +521,9 @@ async function readyQuestions(
     if ('unanswered' in asked) {
       context.give(question, readNotCounted(asked.unanswered, context.left()));
     } else if (same === undefined || same.found === 'failed') {
-      const subject =
-        question.counted === 'duplicate' ? 'how the key is compared' : 'what the check refers to';
-      const problem = same?.problem ?? [`no answer was given of ${subject}`];
+      const problem = same?.problem ?? [
+        `no answer was given of ${ASKED_SUBJECTS[question.counted]}`
+      ];
       context.give(question, { reason: 'failed', problem, over: false });
     } else if (same.found === 'differs') {
       context.give(question, { reason: same.reason, problem: same.problem, over: false });
@@ -487,6 +534,55 @@ async function readyQuestions(
     }
   }
   return ready;
+}
+
+// Why a count is withheld (as of 2026-12-12): the right or the row security's reason alone for the
+// question's own table, whose words need no more, and for the table a foreign key points at, which
+// is not the question's own, the words that name it
+function withheldWhy(
+  question: RowQuestion,
+  right: Extract<Right, { found: 'withheld' }>
+): NotCounted {
+  if (!right.referenced || !isForeignKeyQuestion(question)) {
+    return { reason: right.notCounted, over: false };
+  }
+  const table = asName(nameOfTable(question.referenced.table));
+  const problem =
+    right.notCounted === 'no_read_right'
+      ? say`the gate's role may not read ${table}`
+      : say`row security on ${table} shows the role only some rows`;
+  return { reason: right.notCounted, problem, over: false };
+}
+
+// The words of a key column of a table the gate does not compare that has another type on the
+// target than the replay's equality takes (as of 2026-12-12), naming the environment whose
+// database is the target: `auth.users.id is text on production, uuid in the replay`
+function retypedWords(right: Extract<Right, { found: 'differs' }>, environment: string): Words {
+  const column = asName(`${nameOfTable(right.table)}.${right.column}`);
+  return say`${column} is ${right.actual} on ${asName(environment)}, ${right.expected} in the replay`;
+}
+
+// A question about a foreign key once the catalog has said how its tables are read (as of
+// 2026-12-12): the key's table `FROM ONLY` when it is a plain table, the table it points at `ONLY`
+// when it is one, and for each key column the referenced column's collation where it differs from
+// the referencing column's. The places the rights asked about are the key's own columns, then the
+// referenced columns, in key order
+function readyForeignKey(
+  question: ForeignKeyQuestion,
+  right: Extract<Right, { found: 'readable' }>
+): ReadyForeignKeyQuestion {
+  const own = question.columns.length;
+  const collations = question.columns.map((_, at) => {
+    const referencing = right.collations[at] ?? null;
+    const referenced = right.collations[own + at] ?? null;
+    return referenced !== null && referenced !== referencing ? referenced : null;
+  });
+  return {
+    ...question,
+    referencingOnly: right.relkind === 'r',
+    referencedOnly: right.referencedKind === 'r',
+    collations
+  };
 }
 
 // Counts everything the questions ask in a session that is open, inside the budget: what the role
@@ -521,7 +617,7 @@ async function countIn(
   // summed, a question of NULLs or of every row on a table with a foreign descendant is counted
   // over its local tables, a check is read `FROM ONLY` its table when it is `NO INHERIT`, over its
   // local tables when a foreign descendant is below its table (as of 2026-12-12), else through it,
-  // and the rest may be counted
+  // a foreign key is read as its two tables are (as of 2026-12-12), and the rest may be counted
   const readable: Readable[] = [];
   const summed: { question: ScanQuestion | ReadyCheckQuestion; tuples: number | null }[] = [];
   for (const question of questions) {
@@ -530,13 +626,28 @@ async function countIn(
       const problem = right?.problem ?? ['no answer was given of what the role may read'];
       give([question], { reason: 'failed', problem, over: false });
     } else if (right.found === 'withheld') {
-      give([question], { reason: right.notCounted, over: false });
+      give([question], withheldWhy(question, right));
+    } else if (right.found === 'differs') {
+      give([question], {
+        reason: 'not_same',
+        problem: retypedWords(right, budget.environment),
+        over: false
+      });
+    } else if (
+      (question.counted === 'duplicate' || isForeignKeyQuestion(question)) &&
+      right.relkind === 'p' &&
+      right.foreignBelow
+    ) {
+      // A unique key or a foreign key on a partitioned table with a foreign partition cannot be
+      // made; the same key on a plain table with a foreign child is read `FROM ONLY` its table
+      give([question], { reason: 'foreign_partition', over: false });
+    } else if (isForeignKeyQuestion(question)) {
+      // A foreign key is read `FROM ONLY` its plain table, through its partitioned one, against the
+      // table it points at read the same way
+      const ready = readyForeignKey(question, right);
+      readable.push({ question: ready, tuples: right.tuples, ownRowsOnly: false });
     } else if (question.counted === 'duplicate') {
-      if (right.relkind === 'p' && right.foreignBelow) {
-        give([question], { reason: 'foreign_partition', over: false });
-      } else {
-        readable.push({ question, tuples: right.tuples, ownRowsOnly: right.relkind === 'r' });
-      }
+      readable.push({ question, tuples: right.tuples, ownRowsOnly: right.relkind === 'r' });
     } else if (isCheckQuestion(question)) {
       // A `NO INHERIT` check reads its own rows, whatever is below the table, which it never
       // reaches
@@ -586,14 +697,14 @@ async function countIn(
     give: (question, why) => give([question], why)
   });
 
-  // 5. One scan for each table, leaf, key and check, the smallest first, each with the time that
-  // is left. When the time is spent the rest are not read; when a read ends the session (a
-  // connection lost), neither are they, and each says what the server said. The leaves of a
+  // 5. One scan for each table, leaf, key, check and foreign key, the smallest first, each with the
+  // time that is left. When the time is spent the rest are not read; when a read ends the session
+  // (a connection lost), neither are they, and each says what the server said. The leaves of a
   // question are summed as they come: a leaf that gives no number is the question's answer, and
   // its other leaves are not read for it
   const sums = new Map<number, Sum>();
   for (const { question, leaves } of ready) {
-    if (leaves !== undefined && question.counted !== 'duplicate') {
+    if (leaves !== undefined && question.counted !== 'duplicate' && question.counted !== 'orphan') {
       sums.set(question.finding, sumOf(question, leaves));
     }
   }
@@ -601,13 +712,19 @@ async function countIn(
   for (const scan of scansOf(ready)) {
     // 5.1 The questions this scan still answers: those with no answer yet
     const open = (question: RowQuestion) => !answers.has(question.finding);
-    const pending = scan.kind === 'duplicate' ? [scan.question] : scan.questions.filter(open);
+    const pending =
+      scan.kind === 'duplicate' || scan.kind === 'orphan'
+        ? [scan.question]
+        : scan.questions.filter(open);
     if (pending.length === 0) continue;
 
     // 5.2 A scan of a leaf names it in whatever it fails with, for the questions it is a leaf of;
     // a plain table read `FROM ONLY` for the drop of it, or for a `NO INHERIT` check, is no leaf of
     // anything
-    const named = scan.kind !== 'duplicate' && scan.only ? nameOfTable(scan.table) : undefined;
+    const named =
+      (scan.kind === 'table' || scan.kind === 'check') && scan.only
+        ? nameOfTable(scan.table)
+        : undefined;
     const failure = (question: RowQuestion, why: NotCounted): NotCounted =>
       named === undefined || !sums.has(question.finding) ? why : { ...why, leaf: named };
     const giveAll = (why: NotCounted) => {
@@ -625,6 +742,8 @@ async function countIn(
         over = why.over ? why : undefined;
       } else if (scan.kind === 'duplicate') {
         answers.set(scan.question.finding, duplicateAnswerOf(scan.question, read.rows[0]));
+      } else if (scan.kind === 'orphan') {
+        answers.set(scan.question.finding, orphanAnswerOf(scan.question, read.rows[0]));
       } else {
         for (const question of scan.questions.filter(open)) {
           const sum = sums.get(question.finding);
@@ -647,8 +766,9 @@ async function countIn(
  * **The session.** One watched session (`openWatchedSession`): a connection that reads and a second
  * that watches it, and cancels the read the moment any session waits on it, so a count gives way to
  * a schema change and to every query queued behind it. It is closed on every path. A question
- * about duplicates or about a check that is `unasked` is answered with its reason before any of it
- * (as of 2026-12-12 for a check), and when every question is, nothing connects (as of 2026-12-11).
+ * about duplicates, about a check or about a foreign key that is `unasked` is answered with its
+ * reason before any of it (as of 2026-12-12 for a check and a foreign key), and when every question
+ * is, nothing connects (as of 2026-12-11).
  *
  * **The order.** First one read of the catalog for everything the questions name: the tables and
  * columns the target has, what the role may read, whether row security would show the role only
@@ -657,11 +777,12 @@ async function countIn(
  * of NULLs and of every row on a table with a foreign descendant, for what the drop of a
  * partitioned table loses, and for a check on a table with a foreign descendant (as of
  * 2026-12-12), one read of its local tables and what the role may read of each (`readLeaves`).
- * Then, when a question is about duplicates or about a check that refers to something, one read of
- * how the target compares each key and whether it has what each print refers to
- * (`readSameOnTarget`). Then one scan for each table, all of its questions of NULLs and rows in one
- * pass (`tableScanSql`), one for each key (`duplicateScanSql`) and one for each check
- * (`checkScanSql`), the smallest table first (`scansOf`).
+ * Then, when a question is about duplicates, about a check that refers to something or about a
+ * foreign key, one read of how the target compares each key and whether it has what each print, or
+ * each equality operator, refers to (`readSameOnTarget`). Then one scan for each table, all of its
+ * questions of NULLs and rows in one pass (`tableScanSql`), one for each key (`duplicateScanSql`),
+ * one for each check (`checkScanSql`) and one for each foreign key (`orphanScanSql`, as of
+ * 2026-12-12), the smallest table first (`scansOf`).
  *
  * **Which rows a scan reads** (as of 2026-12-11): a count never reads a foreign table, whose rows
  * live on a server the gate was never pointed at. A question of NULLs or of every row on a table
@@ -711,6 +832,22 @@ async function countIn(
  * over local tables says how many it was over, `CountedRows.partitions` for a partitioned table and
  * `CountedRows.tables` for any other, whose own table is one of them.
  *
+ * **The rows a foreign key refuses** (as of 2026-12-12) are counted as PostgreSQL's own first check
+ * counts them (`orphanScanSql`): the rows of the key's table whose key is set (`MATCH SIMPLE`: no
+ * column NULL; `MATCH FULL`: some column not) for which no row of the table it points at holds an
+ * equal key, each column compared by the key's own equality operator, each side cast to its input
+ * type, under the referenced column's collation where the two columns differ. The key's table is
+ * read `FROM ONLY` when it is a plain table, whose key its children never inherit, and through it
+ * when it is partitioned, which is not counted (`foreign_partition`) when a foreign partition is at
+ * any depth below it, as the key cannot be made; the referenced table is read `ONLY` when it is a
+ * plain table, so a key held only by one of its children is an orphan, and through it when it is
+ * partitioned. The role needs `SELECT` on the key's columns and on the referenced columns, and
+ * row security on the referenced table withholds the count, naming it (`CountedRows.problems`). A
+ * key to a table the change adds counts the rows that have a key, which the migration fails on
+ * unless it fills that table first; the table and whether the change adds it are in
+ * `CountedRows.referenced`. The key's equality operators run only when the target has them as the
+ * replay named them (`not_same`).
+ *
  * **The budget.** `limitSeconds` is the time for the whole count, from the moment it starts. Each
  * read may take what is left (`limitsOf`) and waits for a lock at most `ROWS_LOCK_TIMEOUT_MILLIS`;
  * the scans that are left when no time is, are `time_limit`.
@@ -720,18 +857,19 @@ async function countIn(
  * | Case                                                | `rows`                                                         |
  * | --------------------------------------------------- | -------------------------------------------------------------- |
  * | The scan answered                                   | the count and the table's rows, and the values for duplicates  |
- * | A column a key or a check reads is new              | `new_column`, with words in `problems`                         |
+ * | A column a key, a check or a foreign key reads is new | `new_column`, with words in `problems`                       |
  * | An expression, condition or check reads a renamed column | `renamed`, with words in `problems`                      |
  * | A column the change gives another type or generation expression | `not_same`, with words in `problems`               |
  * | A print's object the target lacks, or a name with other candidates | `not_same`, with words in `problems`           |
  * | A key's expression or condition, or a check, fails on a row | `failed`, with the SQLSTATE's words in `problems`, no value |
- * | A class whose equality the count cannot follow      | `operator_class`, with words in `problems`                     |
- * | A key on a partitioned table with a foreign partition | `foreign_partition`                                          |
+ * | A class whose equality the count cannot follow, or a foreign key over a period | `operator_class`, with words in `problems` |
+ * | A key column of a table not compared, of another type on the target | `not_same`, with words in `problems`           |
+ * | A key or a foreign key on a partitioned table with a foreign partition | `foreign_partition`                         |
  * | The target lacks the table or a column              | `failed`, with words in `problems`                             |
  * | A leaf of a drop is in a schema not compared        | `partition_not_compared`, with words in `problems`             |
- * | The role may not read it, or not use its schema     | `no_read_right`; for a leaf of the table, with its name in `leafNames` |
+ * | The role may not read it, or not use its schema     | `no_read_right`; for a leaf of the table, with its name in `leafNames`; for the table a foreign key points at, with its name in `problems` |
  * | The role may not run a function a key's expression or a check calls | `no_read_right`, with words in `problems`      |
- * | Row security shows the role only some rows          | `row_security`                                                 |
+ * | Row security shows the role only some rows          | `row_security`; for the table a foreign key points at, with its name in `problems` |
  * | The watcher cancelled the scan, as a session waited | `gave_way`                                                     |
  * | No lock within `ROWS_LOCK_TIMEOUT_MILLIS` (`55P03`) | `locked`                                                       |
  * | Past the time left (`57014`), or no time left       | `time_limit`                                                   |
@@ -806,10 +944,10 @@ export async function countRows(input: CountInput): Promise<CountedRows> {
   }
 }
 
-// The five maps a count gives, from each question's answer: every question has a `rows`, a count
-// that failed or names what it lacks has its words, one owed to a leaf its name, and the sum over a
-// table's partitions or local tables says how many; a question with no answer (which a count never
-// leaves) is failed
+// The six maps a count gives, from each question's answer: every question has a `rows`, a count
+// that failed or names what it lacks has its words, one owed to a leaf its name, the sum over a
+// table's partitions or local tables says how many, and a foreign key counted names the table it
+// points at; a question with no answer (which a count never leaves) is failed
 function resultOf(
   questions: readonly RowQuestion[],
   answers: ReadonlyMap<number, Answer>
@@ -819,6 +957,7 @@ function resultOf(
   const leafNames = new Map<number, string>();
   const partitions = new Map<number, number>();
   const tables = new Map<number, number>();
+  const referenced = new Map<number, ReferencedTable>();
   for (const question of questions) {
     const answer = answers.get(question.finding) ?? {
       rows: notCountedRows(question, 'failed'),
@@ -829,6 +968,7 @@ function resultOf(
     if (answer.leaf !== undefined) leafNames.set(question.finding, answer.leaf);
     if (answer.partitions !== undefined) partitions.set(question.finding, answer.partitions);
     if (answer.tables !== undefined) tables.set(question.finding, answer.tables);
+    if (answer.referenced !== undefined) referenced.set(question.finding, answer.referenced);
   }
-  return { rows, problems, leafNames, partitions, tables };
+  return { rows, problems, leafNames, partitions, tables, referenced };
 }

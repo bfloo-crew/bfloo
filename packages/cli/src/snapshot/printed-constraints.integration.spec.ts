@@ -1,5 +1,5 @@
-// What a snapshot reads of a constraint's printed check and of a foreign key's equality types on a
-// real server, on every PostgreSQL major: a check over a column, one calling a function in
+// What a snapshot reads of a constraint's printed check and of a foreign key's equality operators
+// and their types on a real server, on every PostgreSQL major: a check over a column, one calling a function in
 // `public`, one over the table's whole row, a foreign key from an integer to a bigint key, from a
 // varchar(10) to a text key, from a domain to an integer key, over a composite key, on an enum and
 // on an array column (whose operators take a pseudo-type), and on a type outside `pg_catalog`, and
@@ -16,6 +16,9 @@ import { plain } from '@bfloo/words';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { treesByName } from './trees-by-name.ts';
 import type { PrintedConstraint, Snapshot, SnapshotTable } from './types.ts';
+
+// The equality operator of a key column whose types are in `pg_catalog`, as a snapshot names it
+const PG_EQUALS = { schema: 'pg_catalog', name: '=' };
 
 // What the specs read, made in a fresh database: a function in `public`, a table with a check over
 // a column, one calling the function and one over its whole row; a bigint key, a text key, an
@@ -200,7 +203,7 @@ describePostgres(
       // the right
       expect([printed.check, printed.equality, signaturesOf(printed)]).toEqual([
         null,
-        [{ referenced: 'bigint', referencing: 'integer' }],
+        [{ referenced: 'bigint', referencing: 'integer', operator: PG_EQUALS }],
         ['pg_catalog.=(bigint,integer)']
       ]);
     });
@@ -209,7 +212,7 @@ describePostgres(
       const printed = printedOf(await tableNamed('from_varchar'), 'from_varchar_fk');
 
       expect([printed.equality, signaturesOf(printed)]).toEqual([
-        [{ referenced: 'text', referencing: 'text' }],
+        [{ referenced: 'text', referencing: 'text', operator: PG_EQUALS }],
         ['pg_catalog.=(text,text)']
       ]);
     });
@@ -218,7 +221,7 @@ describePostgres(
       const printed = printedOf(await tableNamed('from_domain'), 'from_domain_fk');
 
       expect([printed.equality, signaturesOf(printed)]).toEqual([
-        [{ referenced: 'integer', referencing: 'integer' }],
+        [{ referenced: 'integer', referencing: 'integer', operator: PG_EQUALS }],
         ['pg_catalog.=(integer,integer)']
       ]);
     });
@@ -227,7 +230,7 @@ describePostgres(
       const printed = printedOf(await tableNamed('from_enum'), 'from_enum_fk');
 
       expect([printed.equality, signaturesOf(printed)]).toEqual([
-        [{ referenced: null, referencing: null }],
+        [{ referenced: null, referencing: null, operator: PG_EQUALS }],
         ['pg_catalog.=(anyenum,anyenum)']
       ]);
     });
@@ -236,7 +239,7 @@ describePostgres(
       const printed = printedOf(await tableNamed('from_list'), 'from_list_fk');
 
       expect([printed.equality, signaturesOf(printed)]).toEqual([
-        [{ referenced: null, referencing: null }],
+        [{ referenced: null, referencing: null, operator: PG_EQUALS }],
         ['pg_catalog.=(anyarray,anyarray)']
       ]);
     });
@@ -245,7 +248,13 @@ describePostgres(
       const printed = printedOf(await tableNamed('from_name'), 'from_name_fk');
 
       expect([printed.equality, signaturesOf(printed)]).toEqual([
-        [{ referenced: 'ext.citext', referencing: 'ext.citext' }],
+        [
+          {
+            referenced: 'ext.citext',
+            referencing: 'ext.citext',
+            operator: { schema: 'ext', name: '=' }
+          }
+        ],
         ['ext.=(ext.citext,ext.citext)']
       ]);
     });
@@ -259,9 +268,9 @@ describePostgres(
       // order by anything but position fails here. The references are sorted by signature
       expect([printed.equality, signaturesOf(printed)]).toEqual([
         [
-          { referenced: 'integer', referencing: 'smallint' },
-          { referenced: 'smallint', referencing: 'bigint' },
-          { referenced: 'bigint', referencing: 'integer' }
+          { referenced: 'integer', referencing: 'smallint', operator: PG_EQUALS },
+          { referenced: 'smallint', referencing: 'bigint', operator: PG_EQUALS },
+          { referenced: 'bigint', referencing: 'integer', operator: PG_EQUALS }
         ],
         [
           'pg_catalog.=(bigint,integer)',
@@ -299,7 +308,7 @@ describePostgres(
         'amount > 0::numeric',
         'amount > 0::numeric',
         'amount < 1000::numeric',
-        [{ referenced: 'bigint', referencing: 'integer' }]
+        [{ referenced: 'bigint', referencing: 'integer', operator: PG_EQUALS }]
       ]);
     });
 
@@ -313,7 +322,7 @@ describePostgres(
       expect([printed[0]?.check, printed[1]?.check, printed[2]?.equality]).toEqual([
         'v > 0',
         'v > 0',
-        [{ referenced: 'bigint', referencing: 'integer' }]
+        [{ referenced: 'bigint', referencing: 'integer', operator: PG_EQUALS }]
       ]);
     });
   },

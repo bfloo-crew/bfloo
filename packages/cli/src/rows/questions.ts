@@ -4,7 +4,9 @@
 // condition alike (as of 2026-12-11). A column or a table the change drops asks what the drop
 // loses, under the name the finding gives it, never walked back through a rename of a column or
 // of a table's name (as of 2026-12-12). A check the change adds, validates or enforces asks for the
-// rows that break it, read through the head's snapshot as a key is (as of 2026-12-12)
+// rows that break it, read through the head's snapshot as a key is (as of 2026-12-12). A foreign key
+// the change adds, validates or enforces asks for the rows whose key matches no referenced row,
+// under the names of both its tables, walked back as a column's are (as of 2026-12-12)
 
 import { asName, say, type Words } from '@bfloo/words';
 
@@ -18,6 +20,8 @@ import { IDENTITY_CATALOGS } from '../snapshot/constants.ts';
 import { idsOfTrees } from '../snapshot/identities.ts';
 import { treesByName } from '../snapshot/trees-by-name.ts';
 import type {
+  ConstraintReference,
+  ConstraintTrees,
   Identities,
   IndexKeys,
   NamedIdentity,
@@ -25,6 +29,7 @@ import type {
   PrintedReference,
   Snapshot,
   SnapshotColumn,
+  SnapshotConstraint,
   SnapshotTable,
   StoredTree
 } from '../snapshot/types.ts';
@@ -33,6 +38,9 @@ import type {
   CheckQuestion,
   DropQuestion,
   DuplicateQuestion,
+  ForeignKeyEquality,
+  ForeignKeyQuestion,
+  ForeignKeyTarget,
   KeyColumn,
   KeySource,
   RowQuestion,
@@ -615,28 +623,65 @@ function duplicateQuestionOf(
     : { ...asked, ...read, nullsNotDistinct, unasked: null };
 }
 
+// The constraint of a given kind a finding is about, by its table and name, when the finding is one
+// whose rows the statement checks (as of 2026-12-12): a constraint added validated, validated or
+// enforced. Undefined for a finding of another code, which asks nothing (a constraint added NOT
+// VALID or NOT ENFORCED, made again as the same rule or retyped: no row the statement checks is a
+// row not checked before), or about a constraint of another kind
+function checkedConstraintOf(
+  finding: Finding,
+  kind: 'check' | 'foreign-key'
+): { table: TableName; name: string } | undefined {
+  const checked =
+    finding.code === 'constraint-added' ||
+    finding.code === 'constraint-validated' ||
+    finding.code === 'constraint-enforced';
+  if (!checked || finding.facts.kind !== kind || !('constraint' in finding)) return undefined;
+  return { table: finding.table, name: finding.constraint };
+}
+
+// A constraint as the head's snapshot holds it, with its table: its row and its trees
+interface HeadConstraint {
+  table: SnapshotTable;
+  constraint: SnapshotConstraint;
+  trees: ConstraintTrees;
+}
+
+// The constraint of a table as the head's snapshot holds it, by their names (as of 2026-12-12);
+// undefined when the head lacks the table, the constraint or its trees
+function headConstraintOf(
+  table: TableName,
+  name: string,
+  head: Snapshot
+): HeadConstraint | undefined {
+  const held = head.tables.find(
+    ({ namespace, name: tableName }) => namespace === table.namespace && tableName === table.name
+  );
+  const constraint = held?.constraints.find((one) => one.name === name);
+  const trees = held === undefined ? undefined : treesByName(held).constraints.get(name);
+  if (held === undefined || constraint === undefined || trees === undefined) return undefined;
+  return { table: held, constraint, trees };
+}
+
 // The question of a finding about a check the change adds, validates or enforces (as of
 // 2026-12-12), or undefined when the finding is none, or its table is one the target lacks. A check
 // added NOT VALID or NOT ENFORCED, or made again as the same rule or retyped, has a finding of
-// another code, which asks nothing: no row the statement checks is a row not checked before
+// another code, which asks nothing (`checkedConstraintOf`)
 function checkQuestionOf(
   finding: Finding,
   place: number,
   asking: Asking
 ): CheckQuestion | undefined {
-  // 1. Only a check whose rows the statement checks: added validated, validated or enforced
-  const checked =
-    finding.code === 'constraint-added' ||
-    finding.code === 'constraint-validated' ||
-    finding.code === 'constraint-enforced';
-  if (!checked || finding.facts.kind !== 'check' || !('constraint' in finding)) return undefined;
+  // 1. Only a check whose rows the statement checks
+  const named = checkedConstraintOf(finding, 'check');
+  if (named === undefined) return undefined;
+  const { name } = named;
 
   // 2. The check's table on the target; a table the change adds asks nothing. The question as far
   // as the finding gives it: its print, references and reads are placeholders that step 5 fills
   // when the check is read, and that stay as they are when the question is `unasked`
-  const target = targetTableOf(finding.table, asking);
+  const target = targetTableOf(named.table, asking);
   if (target === undefined) return undefined;
-  const name = finding.constraint;
   const asked = {
     finding: place,
     table: target.table,
@@ -647,20 +692,16 @@ function checkQuestionOf(
     references: [],
     reads: [],
     noInherit: false,
-    alias: finding.table.name
+    alias: named.table.name
   };
 
   // 3. The check as the head's table holds it, with its stored tree and its print
-  const head = asking.head.tables.find(
-    ({ namespace, name: table }) =>
-      namespace === finding.table.namespace && table === finding.table.name
-  );
-  const constraint = head?.constraints.find((held) => held.name === name);
-  const trees = head === undefined ? undefined : treesByName(head).constraints.get(name);
-  if (head === undefined || constraint === undefined || trees === undefined) {
+  const held = headConstraintOf(named.table, name, asking.head);
+  if (held === undefined) {
     const problem = say`${asName(name)} is not in the head's snapshot`;
     return { ...asked, unasked: { reason: 'not_same', problem } };
   }
+  const { table: head, constraint, trees } = held;
   const { noInherit } = constraint;
   const unread = {
     reason: 'not_same' as const,
@@ -695,6 +736,158 @@ function checkQuestionOf(
   return { ...asked, expression, references, reads, noInherit, unasked: null };
 }
 
+// The table a foreign key points at, as the question asks the target for it, and what each key
+// column compares there (as of 2026-12-12), or why the question cannot be asked. A table the change
+// adds has nothing to compare with. Any other is walked back through renames and moves, and its
+// key columns with it, when the gate compares it; a table it does not (another schema's) is read as
+// the target has it, by the head's names. Each key column's equality is the operator the head's
+// snapshot names for it (`PrintedEquality`) with the types it takes on each side; `keyColumns` is
+// how many columns the key has, which the equality must have one entry for each of
+function referencedOf(
+  name: string,
+  reference: ConstraintReference,
+  trees: ConstraintTrees,
+  keyColumns: number,
+  asking: Asking
+): ForeignKeyTarget | { unasked: Unasked } {
+  // 1. A table the change adds has no row to compare with: every row that has a key is counted
+  const pointed = { namespace: reference.namespace, name: reference.name };
+  if (asking.renames.added.has(tableKey(pointed))) return { added: true, table: pointed };
+
+  // 2. The table it points at as the target has it, and the names of its key columns there
+  const pointedTarget = targetTableOf(pointed, asking);
+  const headPointed = asking.head.tables.find(
+    ({ namespace, name: table }) => namespace === pointed.namespace && table === pointed.name
+  );
+  const referencedColumns: string[] = [];
+  for (const columnName of trees.referencedColumns) {
+    if (pointedTarget === undefined) {
+      referencedColumns.push(columnName);
+      continue;
+    }
+    const column = headPointed?.columns.find((held) => held.name === columnName);
+    if (headPointed === undefined || column === undefined) {
+      const unknown = say`${asName(name)} points at a column the head does not hold`;
+      return unaskedOf('not_same', unknown);
+    }
+    const found = targetColumnOf(column, headPointed, pointedTarget, asking, 'key');
+    if ('unasked' in found) return found;
+    referencedColumns.push(found.name);
+  }
+
+  // 3. What each key column compares: the operator the snapshot named for it and the types it takes
+  const equalities: ForeignKeyEquality[] = [];
+  for (const [at, column] of referencedColumns.entries()) {
+    const equality = trees.printed.equality[at];
+    if (equality?.operator === undefined || equality.operator === null) {
+      return unaskedOf('not_same', say`the equality of ${asName(name)} could not be named`);
+    }
+    equalities.push({
+      column,
+      operator: equality.operator,
+      referencedType: equality.referenced,
+      referencingType: equality.referencing
+    });
+  }
+  if (equalities.length !== keyColumns) {
+    return unaskedOf('not_same', say`the equality of ${asName(name)} could not be read`);
+  }
+  return {
+    added: false,
+    table: pointedTarget?.table ?? pointed,
+    compared: pointedTarget !== undefined,
+    equalities
+  };
+}
+
+// The question of a finding about a foreign key the change adds, validates or enforces (as of
+// 2026-12-12), or undefined when the finding is none, or the key's table is one the target lacks.
+// A key added NOT VALID or NOT ENFORCED, or made again as the same rule or retyped, has a finding
+// of another code, which asks nothing (`checkedConstraintOf`). The key's columns are walked back
+// through renames as every question's are, and so is the table it points at (`referencedOf`)
+function foreignKeyQuestionOf(
+  finding: Finding,
+  place: number,
+  asking: Asking
+): ForeignKeyQuestion | undefined {
+  // 1. Only a foreign key whose rows the statement checks
+  const named = checkedConstraintOf(finding, 'foreign-key');
+  if (named === undefined) return undefined;
+  const { name } = named;
+
+  // 2. The key's table on the target; a table the change adds asks nothing. The question as far as
+  // the finding gives it, which `refuse` completes with a reason and the steps below with the rest
+  const target = targetTableOf(named.table, asking);
+  if (target === undefined) return undefined;
+  const asked = {
+    finding: place,
+    table: target.table,
+    nameInTarget: target.moved,
+    counted: 'orphan' as const,
+    constraint: name,
+    columns: [],
+    match: 'simple' as const,
+    references: []
+  };
+  // The question as it is when it is not asked of the target
+  const refuse = (reason: Unasked['reason'], problem: Words): ForeignKeyQuestion => ({
+    ...asked,
+    referenced: { added: false, table: target.table, compared: true, equalities: [] },
+    unasked: { reason, problem }
+  });
+
+  // 3. The key as the head's table holds it, with its trees and the table it points at
+  const held = headConstraintOf(named.table, name, asking.head);
+  if (held === undefined) {
+    return refuse('not_same', say`${asName(name)} is not in the head's snapshot`);
+  }
+  const { table: head, constraint, trees } = held;
+  const { references: reference } = constraint;
+  if (reference === null) {
+    return refuse('not_same', say`${asName(name)} points at no table in the head's snapshot`);
+  }
+  const { match } = reference;
+  if (match === 'partial') {
+    return refuse('not_same', say`${asName(name)} matches partially, which no count follows`);
+  }
+
+  // 4. A key over a period (PostgreSQL 18) is not counted: its period column is matched by
+  // covering (the referenced ranges must cover the row's), where the equality the snapshot names
+  // for it is an overlap, which a count of it would take for a match
+  if (trees.period) {
+    const place = asName(`${tableText(head)}.${name}`);
+    const over = say`${place} is over a period, whose ranges the gate does not compare`;
+    return refuse('operator_class', over);
+  }
+
+  // 5. The key's columns, each by its name on the target
+  const columns: string[] = [];
+  for (const attnum of constraint.columns) {
+    const column = head.columns.find((held) => held.attnum === attnum);
+    if (column === undefined) {
+      return refuse('not_same', say`${asName(name)} has a column the head does not hold`);
+    }
+    const found = targetColumnOf(column, head, target, asking, 'key');
+    if ('unasked' in found) return refuse(found.unasked.reason, found.unasked.problem);
+    columns.push(found.name);
+  }
+
+  // 6. The table it points at and what each key column compares there, or why it is not asked
+  const referenced = referencedOf(name, reference, trees, columns.length, asking);
+  if ('unasked' in referenced) return refuse(referenced.unasked.reason, referenced.unasked.problem);
+
+  // 7. The question, with what the operators refer to; a table the change adds has none, as its
+  // rows are never compared
+  return {
+    ...asked,
+    columns,
+    match,
+    referenced,
+    references: referenced.added ? [] : trees.printed.references,
+    unasked: null
+  };
+}
+
 /**
  * Makes the questions the target's rows answer, one for each finding a count can settle, under the
  * names the target has. The findings name the head's tables and columns, and the target has the
@@ -715,6 +908,21 @@ function checkQuestionOf(
  * | `column-dropped`, `column-replaced` (as of 2026-12-12) | the rows that hold a value in the column (`value`), which dropping it loses |
  * | `table-dropped` (as of 2026-12-12) | every row the drop deletes (`all`) |
  * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a check (as of 2026-12-12) | the rows whose expression is false (`failing_check`) |
+ * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a foreign key (as of 2026-12-12) | the rows whose key is set and matches no row of the table it points at (`orphan`) |
+ *
+ * **A foreign key** (as of 2026-12-12) is asked by its key's columns, the table it points at, its
+ * referenced columns and the equality operator of each column with the types it takes on each side,
+ * all by the names the target has: the key's table and columns, and the referenced table and
+ * columns, are walked back through renames and moves as every question's are, one that is new in
+ * the change is `new_column` and one the change gives another type or generation expression is
+ * `not_same`. A referenced table the change adds has no row to compare with, so the question counts
+ * the rows that have a key (`ForeignKeyTarget`); one the gate does not compare (another schema's,
+ * `auth.users` on Supabase) is read as the target has it, by the head's names, its key columns'
+ * types held against the replay's when the count reads them (`not_same` where they differ). A table
+ * the change adds as the key's own asks nothing; a key the head's snapshot lacks, or whose equality
+ * it could not name (the snapshot holds each operator's schema and name, `PrintedEquality`), or
+ * which is over a period (`operator_class`), is asked with its reason. Never asked: a key added NOT
+ * VALID or NOT ENFORCED, one made again as the same rule, retyped or replaced.
  *
  * **A check** (as of 2026-12-12) is asked as a key's expression is: by the head's print of its
  * expression (`printed.check`) and what it refers to, the columns its stored tree reads (a
@@ -801,7 +1009,8 @@ export function questionsOf(input: {
       nullQuestionOf(finding, place, asking) ??
       dropQuestionOf(finding, place, asking) ??
       duplicateQuestionOf(finding, place, asking) ??
-      checkQuestionOf(finding, place, asking);
+      checkQuestionOf(finding, place, asking) ??
+      foreignKeyQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

@@ -1,7 +1,8 @@
 // The rows area's named settings: how many rows the query to copy lists, how long all the counts of
 // a run may take and the range a team may set it in, and how a count gives way to the target's
 // other sessions (as of 2026-12-10), the path the reads of keys and checks run under (as of
-// 2026-12-11), and the names the answer of a scan is read by
+// 2026-12-11), and the names the answer of a scan is read by (as of 2026-12-12 the one of a check and
+// of a foreign key too)
 
 import { PINNED_SEARCH_PATH } from '../snapshot/constants.ts';
 
@@ -78,8 +79,8 @@ export const CLOSE_PINNED_READ = 'COMMIT;';
 export const TABLE_ROWS_COLUMN = 'table_rows';
 
 /**
- * The name the scan of a check gives the count of the rows that break it (`count`, as of
- * 2026-12-12), beside the table's rows (`TABLE_ROWS_COLUMN`): a check's scan holds one expression,
- * so its answer needs no `q<finding>` column to be found by.
+ * The name the scan of a check, or of a foreign key, gives the count of the rows that break it
+ * (`count`, as of 2026-12-12), beside the table's rows (`TABLE_ROWS_COLUMN`): such a scan holds one
+ * question, so its answer needs no `q<finding>` column to be found by.
  */
-export const CHECK_COUNT_COLUMN = 'count';
+export const COUNT_COLUMN = 'count';

@@ -3,7 +3,8 @@
 // target has said how its keys are grouped, a key over an expression or with a condition included
 // (as of 2026-12-11), and a question about what dropping a column or a table loses, with how the
 // catalog says its table is read (as of 2026-12-12), and a question about the rows a new check
-// refuses, with how its table is read (as of 2026-12-12)
+// refuses, with how its table is read (as of 2026-12-12), and a question about the rows a new
+// foreign key refuses, with how both its tables are read (as of 2026-12-12)
 
 import type { Words } from '@bfloo/words';
 
@@ -176,9 +177,11 @@ export type KeySource = ColumnSource | ExpressionSource;
  * What the scan of a key evaluates on each row of the table, which the words of an error name
  * (as of 2026-12-11): the key's `expression`, its `condition`, or `expression or condition` for a
  * key that has both; and, for the scan of a check (as of 2026-12-12), the `check`, whose words do
- * not say "the key's".
+ * not say "the key's", and the `foreign key`, whose scan compares a key with the rows of the table
+ * it points at, and whose words say "the foreign key".
  */
-export type Evaluating = 'expression' | 'condition' | 'expression or condition' | 'check';
+export type Evaluating =
+  'expression' | 'condition' | 'expression or condition' | 'check' | 'foreign key';
 
 /**
  * One place of a unique key, as a count of its duplicates reads it (as of 2026-12-11): a column by
@@ -199,18 +202,22 @@ export interface KeyColumn {
 }
 
 /**
- * Why a question about duplicates or about a check is not asked of the target at all, found before
- * anything connects (as of 2026-12-11; a check's too since 2026-12-12): a column the key, an
- * expression of it, its condition or the check reads that the change adds, which the target lacks
- * or holds as another column (`new_column`); a column an expression, the condition or the check
- * reads that the change renames, which the print would read by its new name (`renamed`); or a
- * column the change gives another type or generation expression, an operator class or collation
- * the head's snapshot could not name, or a key or a check whose trees it could not read or name
- * (`not_same`). `problem` is the words of the line, after `not counted:`.
+ * Why a question about duplicates, about a check or about a foreign key is not asked of the target
+ * at all, found before anything connects (as of 2026-12-11; a check's too since 2026-12-12, and a
+ * foreign key's): a column the key, an expression of it, its condition or the check reads, or a
+ * column of a foreign key on either side, that the change adds, which the target lacks or holds as
+ * another column (`new_column`); a column an expression, the condition or the check reads that the
+ * change renames, which the print would read by its new name (`renamed`); or a column the change
+ * gives another type or generation expression, an operator class or collation the head's snapshot
+ * could not name, a foreign key's equality it could not name, or a key, a check or a foreign key
+ * whose trees it could not read or name (`not_same`); or a foreign key over a period, whose
+ * equality (an overlap of ranges, where PostgreSQL needs the referenced ranges to cover the row's)
+ * the count cannot follow (`operator_class`, as of 2026-12-12). `problem` is the words of the line,
+ * after `not counted:`.
  */
 export interface Unasked {
   /** The reason the record gives. */
-  reason: 'new_column' | 'renamed' | 'not_same';
+  reason: 'new_column' | 'renamed' | 'not_same' | 'operator_class';
   /** What it is, in words for the text: it opens with a lower case letter or a marked name. */
   problem: Words;
 }
@@ -340,11 +347,158 @@ export type ReadyCheckQuestion = CheckQuestion & {
  */
 export type LeafQuestion = ScanQuestion | ReadyCheckQuestion;
 
+/** A schema and a name, as an operator is named (as of 2026-12-12). */
+export interface OperatorName {
+  /** The schema the operator is in. */
+  schema: string;
+  /** The operator's name, as `=`. */
+  name: string;
+}
+
+/**
+ * The table a counted foreign key points at (as of 2026-12-12), which the line of the gate names.
+ */
+export interface ReferencedTable {
+  /**
+   * The table as `schema.table`, by the name the target has (the head's for a table the change
+   * adds).
+   */
+  table: string;
+  /** Whether the change adds the table, so the target has none. */
+  added: boolean;
+}
+
+/**
+ * What a foreign key compares in one key column: the referenced column, by the name the target has,
+ * the operator the key's equality is (`conpfeqop`, "referenced = referencing") and the types it
+ * takes on each side, as the head's snapshot printed them (`PrintedEquality`).
+ */
+export interface ForeignKeyEquality {
+  /** The referenced column, by the name the target has. */
+  column: string;
+  /**
+   * The equality operator by the schema and name the snapshot read from the key's `conpfeqop`
+   * (`pg_catalog` and `=` for an integer column that points at a bigint key), which the count
+   * writes as
+   * `OPERATOR(pg_catalog.=)`.
+   */
+  operator: OperatorName;
+  /**
+   * The type the referenced column is cast to, the operator's left input type
+   * (`format_type`, `bigint`, `ext.citext`); `null` for a pseudo-type (an enum's or an array's
+   * operator), which casts nothing.
+   */
+  referencedType: string | null;
+  /**
+   * The type the referencing column is cast to, the operator's right input type; `null` for a
+   * pseudo-type, which casts nothing.
+   */
+  referencingType: string | null;
+}
+
+/**
+ * The table a foreign key points at, as the question asks the target for it (as of 2026-12-12).
+ *
+ * | `added` | The table                                                                                       | The count is of                                             |
+ * | ------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+ * | `false` | one the target has, by the schema and name it has there (a table the gate does not compare too) | the rows whose key matches no row of it                     |
+ * | `true`  | one the change adds, by its later name, which the target lacks                                  | the rows that have a key, as every one would match nothing  |
+ */
+export type ForeignKeyTarget =
+  | {
+      /** The table is on the target. */
+      added: false;
+      /** The table, by the schema and name the target has. */
+      table: TableName;
+      /**
+       * Whether the gate compares the table (its snapshots hold it, so a column of it that the
+       * change gives another type is known). `false` for a table of another schema (`auth.users`),
+       * whose key columns' types on the target are checked against the equality's instead
+       * (`referencedTypeProblem`, as of 2026-12-12).
+       */
+      compared: boolean;
+      /**
+       * What each key column compares, in key order, by the names the target has; empty when the
+       * question is `unasked`.
+       */
+      equalities: ForeignKeyEquality[];
+    }
+  | {
+      /** The table is one the change adds. */
+      added: true;
+      /** The table, by the schema and name the head has. */
+      table: TableName;
+    };
+
+/**
+ * The question of a finding about a foreign key the change adds, validates or enforces
+ * (`constraint-added`, `constraint-validated`, `constraint-enforced` of a foreign key, as of
+ * 2026-12-12): how many rows of its table have a key that matches no row of the table it points at,
+ * which the migration's own statement fails on. The statement's first check is what is counted: a
+ * row whose key is set (`MATCH SIMPLE`: every column not NULL; `MATCH FULL`: any column not NULL)
+ * and for which no referenced row has an equal key under the key's own equality operators. A foreign
+ * key to a table the change adds counts the rows that have a key, as the migration fails on them
+ * unless it fills that table first.
+ */
+export interface ForeignKeyQuestion extends QuestionAbout {
+  /** What is counted: the rows whose key is set and matches no referenced row. */
+  counted: 'orphan';
+  /** The constraint's name, as the finding names it: the line's label. */
+  constraint: string;
+  /**
+   * The key's columns of `table`, by the names the target has, in key order; empty when the
+   * question is `unasked`.
+   */
+  columns: string[];
+  /**
+   * How a NULL in the key is matched: `simple` (a row with any NULL passes) or `full` (a row with
+   * only NULLs passes, a mix of NULL and a value fails).
+   */
+  match: 'simple' | 'full';
+  /** The table the key points at, and what its columns compare. */
+  referenced: ForeignKeyTarget;
+  /**
+   * What the key's equality operators refer to: each operator with its signature and candidates,
+   * as the replay named them. The target must have each of them as named (`sameOnTargetSql`); empty
+   * for a table the change adds, whose rows are never compared, and when the question is
+   * `unasked`.
+   */
+  references: PrintedReference[];
+  /** Why the question is not asked of the target at all; `null` when it is asked. */
+  unasked: Unasked | null;
+}
+
+/**
+ * A question about a foreign key once the catalog has said how its tables are read and the
+ * collations its columns are compared under (as of 2026-12-12).
+ */
+export type ReadyForeignKeyQuestion = ForeignKeyQuestion & {
+  /**
+   * Whether the key's table is read `FROM ONLY` (a plain table, whose key is never inherited by its
+   * children); through the table when `false` (a partitioned table, whose key covers every
+   * partition).
+   */
+  referencingOnly: boolean;
+  /**
+   * Whether the referenced table is read `ONLY` (a plain table: a key held only by one of its
+   * inheritance children is no match); through the table when `false` (a partitioned table).
+   */
+  referencedOnly: boolean;
+  /**
+   * For each key column, the collation the referencing column is compared under when the target
+   * gives the two columns different ones (the referenced column's, qualified and quoted:
+   * `pg_catalog."default"`, as PostgreSQL's own check does); `null` where both have the same one,
+   * and for every column of a table the change adds.
+   */
+  collations: (string | null)[];
+};
+
 /**
  * A question whose references the target must have as the replay named them before it is counted
- * (as of 2026-12-12): a key's expressions and condition, or a check's expression.
+ * (as of 2026-12-12): a key's expressions and condition, a check's expression, or a foreign key's
+ * equality operators.
  */
-export type ReferringQuestion = DuplicateQuestion | CheckQuestion;
+export type ReferringQuestion = DuplicateQuestion | CheckQuestion | ForeignKeyQuestion;
 
 /**
  * What one finding asks of the target: the rows to count, told by `counted`, and where, under the
@@ -356,7 +510,12 @@ export type ReferringQuestion = DuplicateQuestion | CheckQuestion;
  * and for a column added alike.
  */
 export type RowQuestion =
-  NullQuestion | AllQuestion | DropQuestion | DuplicateQuestion | CheckQuestion;
+  | NullQuestion
+  | AllQuestion
+  | DropQuestion
+  | DuplicateQuestion
+  | CheckQuestion
+  | ForeignKeyQuestion;
 
 /**
  * A key place as the count groups it on the target, from what the target answered of its
@@ -396,7 +555,10 @@ export interface GroupedQuestion extends DuplicateQuestion {
 /**
  * A question ready to be counted (as of 2026-12-11): a question of NULLs or of every row as it is
  * made, one about what a drop loses once the catalog has said how its table is read (as of
- * 2026-12-12), one about duplicates once the target has said how its keys are grouped, or one about
- * a check once the catalog has said how its table is read (as of 2026-12-12).
+ * 2026-12-12), one about duplicates once the target has said how its keys are grouped, one about
+ * a check once the catalog has said how its table is read (as of 2026-12-12), or one about a
+ * foreign key once it has said how its tables are read and under which collations its columns are
+ * compared (as of 2026-12-12).
  */
-export type ReadyQuestion = ScanQuestion | GroupedQuestion | ReadyCheckQuestion;
+export type ReadyQuestion =
+  ScanQuestion | GroupedQuestion | ReadyCheckQuestion | ReadyForeignKeyQuestion;

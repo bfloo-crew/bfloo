@@ -65,6 +65,18 @@ differs, and counts the rows its findings are about.
   renames, or one whose type or generation expression the change gives another, is not counted
   (`not_same`, `new_column`, `renamed`); the words for a key over such a column are now
   `orders.number's type changes in this change`, where they said `is rewritten in this change`.
+  For a foreign key the change adds, validates or enforces, it counts the rows whose key is set and
+  points at no row of the table it names (`"counted": "orphan"`), by the equality the key uses, as
+  PostgreSQL checks them (`MATCH SIMPLE` and `MATCH FULL`, a plain table's own rows and a
+  partitioned table through its partitions, on either side), with a query that lists them and the
+  table it points at named in the line. A key to a table the change adds counts the rows that have
+  a key, and says the table is new; a key to a table the gate does not compare, such as
+  `auth.users`, is counted against the table the target has, unless a key column of it has another
+  type there than the replay's equality takes (`not_same`). A key that reads a column the change
+  adds, or gives another type or generation expression, on either table, is not counted
+  (`new_column`, `not_same`), nor is a `MATCH PARTIAL` key or one over a period
+  (`not_same`, `operator_class`), and one on a partitioned table with a foreign partition is
+  `foreign_partition`.
 
 ## 0.1.1 - 2026-12-09
 

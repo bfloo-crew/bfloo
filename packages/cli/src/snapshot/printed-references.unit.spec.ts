@@ -336,7 +336,13 @@ describe('readPrintedReferences', () => {
       primaryForeignEquality: [96],
       printed: {
         check: null,
-        equality: [{ referenced: 'bigint', referencing: 'integer' }],
+        equality: [
+          {
+            referenced: 'bigint',
+            referencing: 'integer',
+            operator: { schema: 'pg_catalog', name: '=' }
+          }
+        ],
         references: []
       }
     });
@@ -363,7 +369,17 @@ describe('readPrintedReferences', () => {
       [[[870], [96, 521], [16, 23, 25], [100]]],
       [
         ['a > 5', [], ['pg_catalog.>(integer,integer)', 'pg_catalog.bool', 'pg_catalog.int4']],
-        [null, [{ referenced: 'bigint', referencing: 'integer' }], ['pg_catalog.=(bigint,integer)']]
+        [
+          null,
+          [
+            {
+              referenced: 'bigint',
+              referencing: 'integer',
+              operator: { schema: 'pg_catalog', name: '=' }
+            }
+          ],
+          ['pg_catalog.=(bigint,integer)']
+        ]
       ]
     ]);
   });

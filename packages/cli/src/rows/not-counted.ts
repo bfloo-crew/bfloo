@@ -1,7 +1,8 @@
 // Why a read of the target gave no rows, said as the record says it: one of the reasons a finding
 // has no number, and, for the one the record leaves to the text, the server's own words, except
 // for a scan of a key that evaluates an expression or a condition on each row, or of a check that
-// evaluates its expression, whose words are the SQLSTATE's alone (as of 2026-12-11, a check's as of
+// evaluates its expression or of a foreign key that compares its key with the referenced rows,
+// whose words are the SQLSTATE's alone (as of 2026-12-11, a check's and a foreign key's as of
 // 2026-12-12). Pure (as of 2026-12-10)
 
 import type { WatchedRead } from '@bfloo/database/connection/watched';
@@ -111,6 +112,14 @@ const ROW_CLASSES = new Set(['21', '22', '23', '2F', '38', '39', 'P0']);
 // code), so of the connection
 const SQLSTATE_SHAPE = /^[0-9A-Z]{5}$/;
 
+// What the words call a scan that evaluates a whole thing and no part of a key (as of 2026-12-12):
+// a check, or a foreign key's comparison of its key with the referenced rows; a key's expression or
+// condition is named as the key's own
+const EVALUATED_WHOLE = new Map<Evaluating, string>([
+  ['check', 'the check'],
+  ['foreign key', 'the foreign key']
+]);
+
 // The class of a SQLSTATE: its first two characters
 function classOf(code: string): string {
   return code.slice(0, 2);
@@ -131,6 +140,8 @@ function codeWords(code: string): string {
  * a value. The error is named by its SQLSTATE alone. The scan of a check (`evaluating` `check`, as
  * of 2026-12-12) is told the same, naming `the check` where a key's words say `the key's
  * expression`: `the check fails on a row (22012, division by zero): the migration fails on it too`.
+ * So is the scan of a foreign key (`evaluating` `foreign key`, as of 2026-12-12), naming `the
+ * foreign key`.
  *
  * | The read                                                              | The reason and words                                                                                  |
  * | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -143,8 +154,8 @@ function codeWords(code: string): string {
  *
  * @param read - What the session answered, which is no rows.
  * @param evaluating - What the scan evaluates on each row, which the words name: a key's
- * `expression`, its `condition`, or `expression or condition` for a key that has both; or the
- * `check`.
+ * `expression`, its `condition`, or `expression or condition` for a key that has both; the
+ * `check`; or the `foreign key`.
  * @returns The reason, the words (the SQLSTATE's, never the server's) and whether the session is
  * over.
  */
@@ -153,9 +164,10 @@ export function notCountedByEvaluationOf(read: Unanswered, evaluating: Evaluatin
   const sorted = notCountedOf(read);
   if (!('code' in read) || read.code === undefined || sorted.reason !== 'failed') return sorted;
 
-  // 2. A right the role lacks: a function the key or the check calls that it may not run, or a
-  // column it may not read, so the words name both, not the table
-  const subject = evaluating === 'check' ? 'the check' : 'the key';
+  // 2. A right the role lacks: a function the key, the check or the foreign key calls that it may
+  // not run, or a column it may not read, so the words name both, not the table
+  const whole = EVALUATED_WHOLE.get(evaluating);
+  const subject = whole ?? 'the key';
   if (read.code === INSUFFICIENT_PRIVILEGE) {
     return {
       reason: 'no_read_right',
@@ -173,7 +185,7 @@ export function notCountedByEvaluationOf(read: Unanswered, evaluating: Evaluatin
   // 4. A class a value on a row can raise: the key or the check was evaluated on a row, and the
   // migration's own index build or check fails on it too
   if (ROW_CLASSES.has(classOf(read.code))) {
-    const failing = evaluating === 'check' ? 'the check' : `the key's ${evaluating}`;
+    const failing = whole ?? `the key's ${evaluating}`;
     return {
       reason: 'failed',
       problem: say`${failing} fails on a row (${codeWords(read.code)}): the migration fails on it too`,

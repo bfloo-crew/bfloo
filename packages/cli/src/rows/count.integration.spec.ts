@@ -22,7 +22,14 @@
 // child, `NO INHERIT`, partitions at any depth, a foreign partition never read, a pending detach,
 // a check added NOT VALID, a renamed table and a whole-row reference, a function of `public` the
 // target has or lacks, an error on a row, the rights, row security, the time limit and a schema
-// change it gives way to
+// change it gives way to; and the rows a foreign key would refuse (as of 2026-12-12), each count
+// held against PostgreSQL's own verdict on the same `ADD FOREIGN KEY` or `VALIDATE`: NULL keys,
+// MATCH SIMPLE and FULL, an integer to a bigint, varchar to text, an enum, char(n), the referenced
+// column's collation, an inheritance parent and child on either side, partitions at any depth, a
+// foreign partition, a pending detach, a referenced table of another schema (read, not readable,
+// row security), a referenced table the change adds, DEFERRABLE, NOT VALID, the time limit and a
+// schema change it gives way to; and, from PostgreSQL 18, a key made enforced and one added NOT
+// VALID to a partitioned table
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -31,6 +38,7 @@ import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   type DatabaseConnection,
   describePostgres,
+  forMajor,
   freshDatabase,
   type TestDatabase,
   testRole
@@ -44,6 +52,7 @@ import {
   changeWhileCounting,
   checking,
   duplicates,
+  equalityOf,
   everyRow,
   keyColumn,
   keyExpression,
@@ -52,9 +61,10 @@ import {
   lostValues,
   namedKeyPart,
   nulls,
+  pointing,
   tableOf
 } from './rows.fixtures.ts';
-import type { KeyColumn, RowQuestion } from './types.ts';
+import type { ForeignKeyEquality, ForeignKeyQuestion, KeyColumn, RowQuestion } from './types.ts';
 
 // A role's login, as `testRole` gives it
 interface Login {
@@ -91,7 +101,8 @@ async function countAs(
     said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)])),
     leafNames: counted.leafNames,
     partitions: counted.partitions,
-    tables: counted.tables
+    tables: counted.tables,
+    referenced: counted.referenced
   };
 }
 
@@ -2673,6 +2684,690 @@ describePostgres(
         expect(await columnsOf(sql, 'products')).toContain('extra');
       });
     });
+
+    describe('countRows, the rows a foreign key would refuse (as of 2026-12-12)', () => {
+      // The SQLSTATE PostgreSQL ends the statements with, run in a transaction that is rolled back
+      // whatever they do, or null for statements that go through: the verdict each count is held
+      // against
+      async function verdictOf(sql: Client, statements: string[]): Promise<string | null> {
+        await sql.query('BEGIN');
+        try {
+          for (const statement of statements) await sql.query(statement);
+          return null;
+        } catch (error) {
+          const code = typeof error === 'object' && error !== null && 'code' in error && error.code;
+          return typeof code === 'string' ? code : 'unknown';
+        } finally {
+          await sql.query('ROLLBACK');
+        }
+      }
+
+      // What PostgreSQL says to adding the key of `orders.customer_id` to `customers (id)`
+      const ADD_KEY =
+        'ALTER TABLE orders ADD CONSTRAINT orders_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES customers (id)';
+
+      // The equality of an integer key as the snapshot prints it, whichever its types
+      function equal(
+        column: string,
+        referenced: string | null,
+        referencing: string | null
+      ): ForeignKeyEquality {
+        return equalityOf(column, { referencedType: referenced, referencingType: referencing });
+      }
+
+      // The key of `orders.customer_id` to `customers.id`, both integers, as a question, or what
+      // else the parts say
+      function orphaning(parts: Partial<ForeignKeyQuestion> = {}): ForeignKeyQuestion {
+        return pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), {
+          referenced: {
+            added: false,
+            table: tableOf('customers'),
+            compared: true,
+            equalities: [equal('id', 'integer', 'integer')]
+          },
+          ...parts
+        });
+      }
+
+      // The tables `customers` of the ids 1 to 3 and `orders` of the customers given, NULL for none
+      async function ordersOf(sql: Client, customers: string): Promise<void> {
+        await sql.query('CREATE TABLE customers (id integer PRIMARY KEY)');
+        await sql.query('INSERT INTO customers VALUES (1), (2), (3)');
+        await sql.query('CREATE TABLE orders (id serial, customer_id integer)');
+        await sql.query(
+          `INSERT INTO orders (customer_id) SELECT c FROM unnest(ARRAY[${customers}]::integer[]) AS c`
+        );
+      }
+
+      test('counts the rows whose key matches no row, NULL passing, and lists them by the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 2, 9, NULL, 3, 8, NULL');
+
+        const counted = await countAs(connection, [orphaning()]);
+        const listedRows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'orphan',
+          count: 2,
+          tableRows: 7,
+          values: null,
+          nameInTarget: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT f.* FROM ONLY public.orders AS f WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.customer_id::integer) LIMIT 100;\nCOMMIT;',
+          notCounted: null
+        });
+        expect(counted.referenced).toEqual(
+          new Map([[0, { table: 'public.customers', added: false }]])
+        );
+        expect(listedRows.map(({ customer_id: id }) => id)).toEqual([9, 8]);
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('counts none, with no query, when every key matches, and the key is added', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 2, NULL, 3, 3');
+
+        const counted = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 5, query: null });
+        expect(await verdictOf(sql, [ADD_KEY])).toBeNull();
+      });
+
+      test('counts none for an empty table, and every key of a table whose referenced table is empty', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 2');
+        await sql.query('DELETE FROM orders');
+
+        const empty = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(empty, 0)).toMatchObject({ count: 0, tableRows: 0, query: null });
+        expect(await verdictOf(sql, [ADD_KEY])).toBeNull();
+
+        await sql.query('INSERT INTO orders (customer_id) VALUES (1), (NULL)');
+        await sql.query('DELETE FROM customers');
+        const unmatched = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(unmatched, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test.each([
+        ['simple', 2],
+        ['full', 4]
+      ] as const)(
+        'counts a key of two columns MATCH %s as PostgreSQL does: %s rows, mixed NULLs included for FULL',
+        async (match, expected) => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE TABLE customers (a integer, b integer, PRIMARY KEY (a, b))');
+          await sql.query('INSERT INTO customers VALUES (1, 1), (2, 2)');
+          await sql.query('CREATE TABLE orders (id serial, a integer, b integer)');
+          await sql.query(
+            `INSERT INTO orders (a, b) VALUES (1, 1), (NULL, NULL), (1, NULL), (NULL, 2), (1, 2), (9, 9)`
+          );
+          const question = pointing(0, tableOf('orders'), ['a', 'b'], tableOf('customers'), {
+            match,
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('a', 'integer', 'integer'), equal('b', 'integer', 'integer')]
+            }
+          });
+          const statement = `ALTER TABLE orders ADD CONSTRAINT k FOREIGN KEY (a, b) REFERENCES customers (a, b) MATCH ${match.toUpperCase()}`;
+
+          const counted = await countAs(connection, [question]);
+
+          // SIMPLE refuses the rows (1, 2) and (9, 9); FULL those and (1, NULL) and (NULL, 2)
+          expect(rowsOf(counted, 0)).toMatchObject({ count: expected, tableRows: 6 });
+          expect(await verdictOf(sql, [statement])).toBe('23503');
+        }
+      );
+
+      test.each([
+        ['simple', 0, null],
+        ['full', 2, '23503']
+      ] as const)(
+        'counts a key of two columns MATCH %s with only mixed NULLs among its rows: %s, as PostgreSQL does',
+        async (match, expected, verdict) => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE TABLE customers (a integer, b integer, PRIMARY KEY (a, b))');
+          await sql.query('INSERT INTO customers VALUES (1, 1)');
+          await sql.query('CREATE TABLE orders (id serial, a integer, b integer)');
+          await sql.query(
+            'INSERT INTO orders (a, b) VALUES (1, 1), (1, NULL), (NULL, 2), (NULL, NULL)'
+          );
+          const question = pointing(0, tableOf('orders'), ['a', 'b'], tableOf('customers'), {
+            match,
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('a', 'integer', 'integer'), equal('b', 'integer', 'integer')]
+            }
+          });
+          const statement = `ALTER TABLE orders ADD CONSTRAINT k FOREIGN KEY (a, b) REFERENCES customers (a, b) MATCH ${match.toUpperCase()}`;
+
+          const counted = await countAs(connection, [question]);
+
+          // A row of NULLs passes both; SIMPLE passes a mix of NULL and a value, FULL refuses it
+          expect(rowsOf(counted, 0)).toMatchObject({ count: expected, tableRows: 4 });
+          expect(await verdictOf(sql, [statement])).toBe(verdict);
+        }
+      );
+
+      test('counts a key of an integer to a bigint, each side cast to the operator’s input', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id bigint PRIMARY KEY)');
+        await sql.query('INSERT INTO customers VALUES (1), (4294967297)');
+        await sql.query('CREATE TABLE orders (id serial, customer_id integer)');
+        await sql.query('INSERT INTO orders (customer_id) VALUES (1), (2147483647), (NULL)');
+
+        const counted = await countAs(connection, [
+          orphaning({
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', 'bigint', 'integer')]
+            }
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 3 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('counts a key of varchar to text, as text', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id text PRIMARY KEY)');
+        await sql.query("INSERT INTO customers VALUES ('a'), ('b')");
+        await sql.query('CREATE TABLE orders (id serial, customer_id varchar(10))');
+        await sql.query("INSERT INTO orders (customer_id) VALUES ('a'), ('c'), (NULL)");
+
+        const counted = await countAs(connection, [
+          orphaning({
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', 'text', 'text')]
+            }
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 3 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('counts a key of an enum, whose equality has no type to cast to', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE tier AS ENUM ('free', 'paid', 'trial')");
+        await sql.query('CREATE TABLE customers (id tier PRIMARY KEY)');
+        await sql.query("INSERT INTO customers VALUES ('free'), ('paid')");
+        await sql.query('CREATE TABLE orders (id serial, customer_id tier)');
+        await sql.query("INSERT INTO orders (customer_id) VALUES ('free'), ('trial'), (NULL)");
+
+        const counted = await countAs(connection, [
+          orphaning({
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', null, null)]
+            }
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 3 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('counts a key of char(n) with every character, as the snapshot prints its type without the length', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id char(3) PRIMARY KEY)');
+        await sql.query("INSERT INTO customers VALUES ('abc'), ('xyz')");
+        await sql.query('CREATE TABLE orders (id serial, customer_id char(3))');
+        await sql.query("INSERT INTO orders (customer_id) VALUES ('abc'), ('abd')");
+
+        const counted = await countAs(connection, [
+          orphaning({
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', 'character', 'character')]
+            }
+          })
+        ]);
+
+        // Cast to `char(1)`, `abd` would match `abc`: it is the cast to `bpchar` that finds it
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('compares under the referenced column’s collation, as PostgreSQL does where it takes the key', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          "CREATE COLLATION ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)"
+        );
+        await sql.query('CREATE TABLE customers (id text COLLATE ci PRIMARY KEY)');
+        await sql.query("INSERT INTO customers VALUES ('Olena')");
+        await sql.query('CREATE TABLE orders (id serial, customer_id text)');
+        await sql.query("INSERT INTO orders (customer_id) VALUES ('olena'), ('ivan')");
+
+        const counted = await countAs(connection, [
+          orphaning({
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', 'text', 'text')]
+            }
+          })
+        ]);
+
+        // `olena` finds `Olena` under the referenced column's collation, `ivan` finds nothing
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(rowsOf(counted, 0).query).toContain('COLLATE public.ci');
+        // PostgreSQL 18 refuses a key whose referenced column is nondeterministic and the
+        // referencing one is not, before it reads a row
+        expect(await verdictOf(sql, [ADD_KEY])).toBe(
+          forMajor(connection, { 15: '23503', 16: '23503', 17: '23503', 18: '42P21' })
+        );
+      });
+
+      test('counts none where only a value another case of the referenced column’s collation finds is among the rows', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          "CREATE COLLATION ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)"
+        );
+        await sql.query('CREATE TABLE customers (id text COLLATE ci PRIMARY KEY)');
+        await sql.query("INSERT INTO customers VALUES ('Olena')");
+        await sql.query('CREATE TABLE orders (id serial, customer_id text)');
+        await sql.query("INSERT INTO orders (customer_id) VALUES ('olena')");
+
+        const counted = await countAs(connection, [
+          orphaning({
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', 'text', 'text')]
+            }
+          })
+        ]);
+
+        // Under the referenced column's collation `olena` is `Olena`; the key passes where 15 to 17
+        // take it, and 18 refuses it for the referenced column's collation, before reading a row
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 1, query: null });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe(
+          forMajor(connection, { 15: null, 16: null, 17: null, 18: '42P21' })
+        );
+      });
+
+      test('reads an inheritance parent’s own rows alone, the key never reaching its children', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 2');
+        await sql.query('CREATE TABLE orders_old () INHERITS (orders)');
+        await sql.query('INSERT INTO orders_old (customer_id) VALUES (9), (8)');
+
+        const counted = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 2 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBeNull();
+      });
+
+      test('finds a key only an inheritance child of the referenced table holds an orphan, as the key reads it ONLY', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 7');
+        await sql.query('CREATE TABLE customers_old () INHERITS (customers)');
+        await sql.query('INSERT INTO customers_old VALUES (7)');
+
+        const counted = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('reads a partitioned table through its partitions at any depth', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id integer PRIMARY KEY)');
+        await sql.query('INSERT INTO customers VALUES (1)');
+        await sql.query(
+          'CREATE TABLE orders (id integer, customer_id integer) PARTITION BY RANGE (id)'
+        );
+        await sql.query(
+          'CREATE TABLE orders_a PARTITION OF orders FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE orders_a1 PARTITION OF orders_a FOR VALUES FROM (0) TO (50)');
+        await sql.query(
+          'CREATE TABLE orders_a2 PARTITION OF orders_a FOR VALUES FROM (50) TO (100)'
+        );
+        await sql.query('CREATE TABLE orders_b PARTITION OF orders FOR VALUES FROM (100) TO (200)');
+        await sql.query('INSERT INTO orders VALUES (1, 1), (2, 9), (60, NULL), (101, 8), (102, 1)');
+
+        const counted = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 5 });
+        expect(rowsOf(counted, 0).query).toContain('FROM public.orders AS f');
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('says foreign_partition for a partitioned table with a foreign partition, which takes no key', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('CREATE TABLE refs (id integer PRIMARY KEY)');
+
+        const counted = await countAs(connection, [
+          pointing(0, tableOf('fp'), ['id'], tableOf('refs'), {
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('refs'),
+              equalities: [equal('id', 'integer', 'integer')]
+            }
+          })
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'foreign_partition']]);
+        expect(
+          await verdictOf(sql, ['ALTER TABLE fp ADD FOREIGN KEY (id) REFERENCES refs (id)'])
+        ).not.toBeNull();
+      });
+
+      test('finds a key only a partition of the referenced table whose detach is pending holds an orphan', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id integer PRIMARY KEY) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE customers_1 PARTITION OF customers FOR VALUES FROM (0) TO (100)'
+        );
+        await sql.query(
+          'CREATE TABLE customers_2 PARTITION OF customers FOR VALUES FROM (100) TO (200)'
+        );
+        await sql.query('INSERT INTO customers VALUES (1), (150)');
+        await sql.query('CREATE TABLE orders (id serial, customer_id integer)');
+        await sql.query('INSERT INTO orders (customer_id) VALUES (1), (150)');
+        await leavePendingDetach(connection, sql, 'customers', 'customers_2');
+
+        const counted = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(rowsOf(counted, 0).query).toContain('FROM public.customers AS r');
+        expect(await verdictOf(sql, [ADD_KEY])).toBe('23503');
+      });
+
+      test('reads a referenced table of a schema the role may read, named by the schema', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE SCHEMA auth');
+        await sql.query('CREATE TABLE auth.users (id integer PRIMARY KEY)');
+        await sql.query('INSERT INTO auth.users VALUES (1)');
+        await sql.query('CREATE TABLE orders (id serial, customer_id integer)');
+        await sql.query('INSERT INTO orders (customer_id) VALUES (1), (2)');
+        const question = pointing(0, tableOf('orders'), ['customer_id'], tableOf('users', 'auth'), {
+          referenced: {
+            added: false,
+            table: tableOf('users', 'auth'),
+            compared: false,
+            equalities: [equal('id', 'integer', 'integer')]
+          }
+        });
+
+        const counted = await countAs(connection, [question]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(counted.referenced.get(0)).toEqual({ table: 'auth.users', added: false });
+        expect(
+          await verdictOf(sql, [
+            'ALTER TABLE orders ADD FOREIGN KEY (customer_id) REFERENCES auth.users (id)'
+          ])
+        ).toBe('23503');
+      });
+
+      test('says no_read_right, naming the referenced table, for one the role may not read', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await ordersOf(sql, '1, 9');
+        const login = await roleWith(
+          database,
+          'orders_only',
+          'GRANT SELECT ON orders TO $role',
+          'REVOKE ALL ON customers FROM PUBLIC'
+        );
+
+        const counted = await countAs(connection, [orphaning()], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+        expect(counted.said).toEqual(
+          new Map([[0, "the gate's role may not read public.customers"]])
+        );
+      });
+
+      test('says no_read_right, with no table named, for a key column of its own table the role may not read', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await ordersOf(sql, '1, 9');
+        const login = await roleWith(
+          database,
+          'customers_only',
+          'GRANT SELECT ON customers TO $role',
+          'GRANT SELECT (id) ON orders TO $role'
+        );
+
+        const counted = await countAs(connection, [orphaning()], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+        expect(counted.said.get(0)).toBeUndefined();
+      });
+
+      test('says row_security, naming the referenced table, when row security shows the role only some of it', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await ordersOf(sql, '1, 9');
+        const login = await roleWith(
+          database,
+          'filtered_key',
+          'GRANT SELECT ON orders, customers TO $role'
+        );
+        await sql.query('ALTER TABLE customers ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY only_one ON customers FOR SELECT USING (id = 1)');
+
+        const counted = await countAs(connection, [orphaning()], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'row_security']]);
+        expect(counted.said).toEqual(
+          new Map([[0, 'row security on public.customers shows the role only some rows']])
+        );
+      });
+
+      test('counts the rows that have a key for a table the change adds, as an empty table would refuse them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id serial, shop_id integer)');
+        await sql.query('INSERT INTO orders (shop_id) VALUES (1), (NULL), (2)');
+        const question = pointing(0, tableOf('orders'), ['shop_id'], tableOf('shops'), {
+          referenced: { added: true, table: tableOf('shops') }
+        });
+
+        const counted = await countAs(connection, [question]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ counted: 'orphan', count: 2, tableRows: 3 });
+        expect(counted.referenced.get(0)).toEqual({ table: 'public.shops', added: true });
+        expect(
+          await verdictOf(sql, [
+            'CREATE TABLE shops (id integer PRIMARY KEY)',
+            'ALTER TABLE orders ADD FOREIGN KEY (shop_id) REFERENCES shops (id)'
+          ])
+        ).toBe('23503');
+      });
+
+      test('counts no row of a table the change adds when none has a key, and the key is added', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id serial, shop_id integer)');
+        await sql.query('INSERT INTO orders (shop_id) VALUES (NULL), (NULL)');
+        const question = pointing(0, tableOf('orders'), ['shop_id'], tableOf('shops'), {
+          referenced: { added: true, table: tableOf('shops') }
+        });
+
+        const counted = await countAs(connection, [question]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 2, query: null });
+        expect(
+          await verdictOf(sql, [
+            'CREATE TABLE shops (id integer PRIMARY KEY)',
+            'ALTER TABLE orders ADD FOREIGN KEY (shop_id) REFERENCES shops (id)'
+          ])
+        ).toBeNull();
+      });
+
+      test.each([
+        ['DEFERRABLE INITIALLY DEFERRED', [`${ADD_KEY} DEFERRABLE INITIALLY DEFERRED`]],
+        [
+          'NOT VALID, then validated',
+          [`${ADD_KEY} NOT VALID`, 'ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_id_fkey']
+        ]
+      ])('counts what PostgreSQL refuses of a key added %s', async (_, statements) => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 9');
+
+        const counted = await countAs(connection, [orphaning()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(await verdictOf(sql, statements)).toBe('23503');
+      });
+
+      test('gives the name the target has for a table the change renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id integer PRIMARY KEY)');
+        await sql.query('CREATE TABLE old_orders (id serial, customer_id integer)');
+        await sql.query('INSERT INTO old_orders (customer_id) VALUES (5)');
+
+        const counted = await countAs(connection, [
+          orphaning({ table: tableOf('old_orders'), nameInTarget: 'public.old_orders' })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 1,
+          tableRows: 1,
+          nameInTarget: 'public.old_orders'
+        });
+      });
+
+      test('counts the keys of two tables, each under its own finding, in one run', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 9');
+        await sql.query('CREATE TABLE returns (id serial, customer_id integer)');
+        await sql.query('INSERT INTO returns (customer_id) VALUES (1), (2), (3)');
+
+        const counted = await countAs(connection, [
+          orphaning(),
+          pointing(1, tableOf('returns'), ['customer_id'], tableOf('customers'), {
+            referenced: {
+              added: false,
+              compared: true,
+              table: tableOf('customers'),
+              equalities: [equal('id', 'integer', 'integer')]
+            }
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 0, tableRows: 3 });
+      });
+
+      test('says time_limit for a count that has no time left', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 9');
+
+        const counted = await countAs(connection, [orphaning()], { limitSeconds: 0 });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'time_limit']]);
+      });
+
+      test('gives way to a schema change that arrives during the count, which then goes through', async () => {
+        const { connection, sql } = await freshDatabase();
+        await ordersOf(sql, '1, 9');
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [orphaning()], { open: lingeringScans(30) }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE orders ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(await columnsOf(sql, 'orders')).toContain('extra');
+      });
+    });
   },
   { versions: 'every' }
+);
+
+describePostgres(
+  "the run's server, from PostgreSQL 18",
+  () => {
+    describe('countRows, a foreign key made enforced or added NOT VALID on a partitioned table (as of 2026-12-12)', () => {
+      // The SQLSTATE PostgreSQL ends the statements with, or null when they go through, rolled
+      // back either way
+      async function verdictOf(sql: Client, statements: string[]): Promise<string | null> {
+        await sql.query('BEGIN');
+        try {
+          for (const statement of statements) await sql.query(statement);
+          return null;
+        } catch (error) {
+          const code = typeof error === 'object' && error !== null && 'code' in error && error.code;
+          return typeof code === 'string' ? code : 'unknown';
+        } finally {
+          await sql.query('ROLLBACK');
+        }
+      }
+
+      // The key of `orders.customer_id` to `customers.id`, both integers, as a question
+      const KEY = pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), {
+        referenced: {
+          added: false,
+          compared: true,
+          table: tableOf('customers'),
+          equalities: [equalityOf('id', { referencedType: 'integer', referencingType: 'integer' })]
+        }
+      });
+
+      test('counts what making a key NOT ENFORCED enforced refuses', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id integer PRIMARY KEY)');
+        await sql.query('INSERT INTO customers VALUES (1)');
+        await sql.query('CREATE TABLE orders (id serial, customer_id integer)');
+        await sql.query('INSERT INTO orders (customer_id) VALUES (1), (9)');
+        await sql.query(
+          'ALTER TABLE orders ADD CONSTRAINT k FOREIGN KEY (customer_id) REFERENCES customers (id) NOT ENFORCED'
+        );
+
+        const counted = await countAs(connection, [KEY]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(await verdictOf(sql, ['ALTER TABLE orders ALTER CONSTRAINT k ENFORCED'])).toBe(
+          '23503'
+        );
+      });
+
+      test('counts what validating a key added NOT VALID to a partitioned table refuses', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE customers (id integer PRIMARY KEY)');
+        await sql.query('INSERT INTO customers VALUES (1)');
+        await sql.query(
+          'CREATE TABLE orders (id integer, customer_id integer) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE orders_a PARTITION OF orders FOR VALUES FROM (0) TO (100)');
+        await sql.query('INSERT INTO orders VALUES (1, 1), (2, 9), (3, 8)');
+        await sql.query(
+          'ALTER TABLE orders ADD CONSTRAINT k FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID'
+        );
+
+        const counted = await countAs(connection, [KEY]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+        expect(await verdictOf(sql, ['ALTER TABLE orders VALIDATE CONSTRAINT k'])).toBe('23503');
+      });
+    });
+  },
+  { versions: 'every', from: 18 }
 );

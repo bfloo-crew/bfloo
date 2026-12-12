@@ -1,9 +1,10 @@
 // The SQL of a count: the one statement that reads a table for all the questions about its NULLs
 // and rows, the one statement that groups a table by a unique key to count its duplicates (as of
-// 2026-12-11), the one statement that counts the rows that break a check (as of 2026-12-12), and
-// the query a person copies to see the rows found. Pure. The values in them are names (a table, its
-// columns, a type and a collation, written as PostgreSQL's SQL takes them) and, for a key over an
-// expression or with a condition, and for a check, the prints the replay made of them
+// 2026-12-11), the one statement that counts the rows that break a check (as of 2026-12-12), the one
+// that counts the rows whose foreign key matches no referenced row (as of 2026-12-12), and the query
+// a person copies to see the rows found. Pure. The values in them are names (a table, its columns,
+// a type, an operator and a collation, written as PostgreSQL's SQL takes them) and, for a key over
+// an expression or with a condition, and for a check, the prints the replay made of them
 // (`pg_get_indexdef`, `pg_get_expr`, as of 2026-12-11): SQL text that comes from the migrations the
 // replay ran and the snapshot kept, which a read of the target resolves under the path they were
 // printed under. Nothing a person typed reaches them
@@ -11,19 +12,20 @@
 import type { TableName } from '../diff/types.ts';
 import { qualified, quoteIdent } from '../lib/sql-names.ts';
 import {
-  CHECK_COUNT_COLUMN,
   CLOSE_PINNED_READ,
+  COUNT_COLUMN,
   OPEN_PINNED_READ,
   PIN_SEARCH_PATH,
   QUERY_ROW_LIMIT,
   TABLE_ROWS_COLUMN
 } from './constants.ts';
-import { isCheckQuestion, isDropQuestion } from './question-guards.ts';
+import { isCheckQuestion, isDropQuestion, isForeignKeyQuestion } from './question-guards.ts';
 import type {
   GroupedKey,
   GroupedQuestion,
   KeySource,
   ReadyCheckQuestion,
+  ReadyForeignKeyQuestion,
   ReadyQuestion,
   ScanQuestion
 } from './types.ts';
@@ -245,7 +247,7 @@ export function checkScanSql(
   return (
     `${PIN_SEARCH_PATH}\n` +
     `SELECT count(*) AS ${TABLE_ROWS_COLUMN},` +
-    ` count(*) FILTER (WHERE (${check.expression}) IS FALSE) AS ${CHECK_COUNT_COLUMN}` +
+    ` count(*) FILTER (WHERE (${check.expression}) IS FALSE) AS ${COUNT_COLUMN}` +
     ` FROM ${fromOf(table, only)} AS ${quoteIdent(check.alias)}`
   );
 }
@@ -260,6 +262,114 @@ function checkQuery(question: ReadyCheckQuestion): string {
     `${OPEN_PINNED_READ}\n` +
     `SELECT * FROM ${from} AS ${quoteIdent(question.alias)}` +
     ` WHERE (${question.expression}) IS FALSE LIMIT ${QUERY_ROW_LIMIT};\n` +
+    CLOSE_PINNED_READ
+  );
+}
+
+// A type as a cast writes it (as of 2026-12-12): the text of the snapshot's `format_type` with no
+// length, which writes `bpchar` as `character` and `bit` as `bit`, and a cast to either reads as
+// `char(1)` and `bit(1)` and cuts a longer value to one place, so these two are written as the
+// types themselves
+function castTypeOf(type: string): string {
+  if (type === 'character') return 'pg_catalog.bpchar';
+  return type === 'bit' ? 'pg_catalog."bit"' : type;
+}
+
+// One side of a key column's comparison: the column of a table read under an alias, cast to the
+// type the operator takes on that side, and none for a pseudo-type, which the operator takes as the
+// column has it
+function sideSql(alias: string, column: string, type: string | null): string {
+  const cast = type === null ? '' : `::${castTypeOf(type)}`;
+  return `${alias}.${quoteIdent(column)}${cast}`;
+}
+
+// The comparison of each key column of a foreign key, as PostgreSQL's own check writes it: the
+// referenced column (`r`) on the left and the referencing one (`f`) on the right, each cast to the
+// operator's input type, by the key's own equality operator named with its schema, and the
+// referencing side under the referenced column's collation where the two differ. None for a table
+// the change adds, which has no column to compare
+function equalitiesSql(question: ReadyForeignKeyQuestion): string[] {
+  const { referenced } = question;
+  if (referenced.added) return [];
+  return question.columns.flatMap((column, at) => {
+    const equality = referenced.equalities[at];
+    if (equality === undefined) return [];
+    const collation = question.collations[at] ?? null;
+    const collated = collation === null ? '' : ` COLLATE ${collation}`;
+    const { schema, name } = equality.operator;
+    const left = sideSql('r', equality.column, equality.referencedType);
+    const right = sideSql('f', column, equality.referencingType);
+    return [`${left} OPERATOR(${quoteIdent(schema)}.${name}) ${right}${collated}`];
+  });
+}
+
+// The test of a row of the key's table that a foreign key counts: its key is set (`MATCH SIMPLE`:
+// no column is NULL; `MATCH FULL`: some column is not, the test PostgreSQL's own check makes, by
+// `IS NOT NULL` on each column, as `ROW(...) IS DISTINCT FROM NULL` fails a composite value of
+// NULLs it passes) and, for a table that is there, no row of it holds an equal key
+function orphanTest(question: ReadyForeignKeyQuestion): string {
+  // 1. Whether the key is set
+  const full = question.match === 'full';
+  const tests = question.columns.map((column) => `f.${quoteIdent(column)} IS NOT NULL`);
+  const joined = tests.join(full ? ' OR ' : ' AND ');
+  const set = full && tests.length > 1 ? `(${joined})` : joined;
+
+  // 2. And no referenced row it matches, for a table that is there
+  const { referenced } = question;
+  if (referenced.added) return set;
+  const from = fromOf(referenced.table, question.referencedOnly);
+  const equal = equalitiesSql(question).join(' AND ');
+  return `${set} AND NOT EXISTS (SELECT 1 FROM ${from} AS r WHERE ${equal})`;
+}
+
+/**
+ * Writes the one statement that counts the rows of a table whose foreign key matches no row of the
+ * table it points at (as of 2026-12-12): the search path pinned for the read's transaction
+ * (`PIN_SEARCH_PATH`), then one row of two counts over the key's table, read as `f`:
+ *
+ * | Column       | Holds                                                                  |
+ * | ------------ | ---------------------------------------------------------------------- |
+ * | `table_rows` | every row of the table read                                            |
+ * | `count`      | those whose key is set and matches no row of the referenced table      |
+ *
+ * `SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.customer_id IS NOT NULL AND NOT EXISTS
+ * (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=)
+ * f.customer_id::bigint)) AS count FROM ONLY public.orders AS f`. It is the check PostgreSQL's own
+ * `ADD FOREIGN KEY` makes first: the key is set when no column is NULL (`MATCH SIMPLE`) or some
+ * column is not (`MATCH FULL`), each column is compared by the key's own equality operator named
+ * with its schema, each side cast to the operator's input type (none for a pseudo-type), and the
+ * referencing side is compared under the referenced column's collation where the two differ
+ * (`ReadyForeignKeyQuestion.collations`). A key to a table the change adds counts the rows whose key
+ * is set, with no referenced table to read. `count` and `table_rows` are `bigint`, which the server
+ * gives as text.
+ *
+ * **The rows it reads:** `FROM ONLY` the key's table when it is a plain table, whose key is never
+ * inherited by its children, and through it when it is partitioned; `ONLY` the referenced table
+ * when it is a plain table, whose children hold no match, and through it when it is partitioned.
+ *
+ * Every name is written as `quoteIdent` and `qualified` write it; the operator's name as the
+ * catalog has it; a type as the snapshot printed it.
+ *
+ * @param question - The question, ready to be counted.
+ * @returns The statements, the last without a closing `;`.
+ */
+export function orphanScanSql(question: ReadyForeignKeyQuestion): string {
+  return (
+    `${PIN_SEARCH_PATH}\n` +
+    `SELECT count(*) AS ${TABLE_ROWS_COLUMN},` +
+    ` count(*) FILTER (WHERE ${orphanTest(question)}) AS ${COUNT_COLUMN}` +
+    ` FROM ${fromOf(question.table, question.referencingOnly)} AS f`
+  );
+}
+
+// The query that lists the rows whose foreign key matches no referenced row: the rows of the key's
+// table as the scan reads them, under the same test, in a read-only transaction under the path the
+// operators' names were made under, as a check's query is
+function orphanQuery(question: ReadyForeignKeyQuestion): string {
+  return (
+    `${OPEN_PINNED_READ}\n` +
+    `SELECT f.* FROM ${fromOf(question.table, question.referencingOnly)} AS f` +
+    ` WHERE ${orphanTest(question)} LIMIT ${QUERY_ROW_LIMIT};\n` +
     CLOSE_PINNED_READ
   );
 }
@@ -304,6 +414,13 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * | `all` of a dropped table | `SELECT * FROM ONLY public.audit_log LIMIT 100;`                                   |
  * | `duplicate`              | the rows that share a value, grouped together (below)                              |
  * | `failing_check`          | the rows whose expression is false, under the check's alias (below)                |
+ * | `orphan`                 | the rows whose foreign key matches no referenced row (below)                       |
+ *
+ * For a foreign key (as of 2026-12-12): `SELECT f.* FROM ONLY public.orders AS f WHERE
+ * f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE
+ * r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint) LIMIT 100;` in the same read-only
+ * transaction under the pinned path, the rows the scan counts (`orphanScanSql`), read through a
+ * partitioned table; for a key to a table the change adds, the rows whose key is set.
  *
  * The queries of what a drop loses (as of 2026-12-12) list the rows the drop deletes: `FROM ONLY`
  * for a plain table (`reading` `own`), whose children are other tables, and through the table for
@@ -338,10 +455,11 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * @returns The query, its last statement ending with `;`.
  */
 export function rowsQuery(question: ReadyQuestion): string {
-  // 1. A key's duplicates are grouped together, and a check's rows are those whose expression is
-  // false
+  // 1. A key's duplicates are grouped together, a check's rows are those whose expression is false,
+  // and a foreign key's those whose key matches no referenced row
   if (question.counted === 'duplicate') return duplicatesQuery(question);
   if (isCheckQuestion(question)) return checkQuery(question);
+  if (isForeignKeyQuestion(question)) return orphanQuery(question);
 
   // 2. The rows a drop deletes: a plain table's own, a partitioned table's through the table
   const only = isDropQuestion(question) && question.reading.kind === 'own';

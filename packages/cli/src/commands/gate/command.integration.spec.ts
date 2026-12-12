@@ -4064,6 +4064,54 @@ describePostgres("the run's server", () => {
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });
 
+    test('counts the rows a new foreign key refuses, as a line and a record, the exit code unchanged', async () => {
+      const deployed = await deploy(
+        { 'migrations/001.sql': `${NICKED} CREATE TABLE teams (id integer PRIMARY KEY);` },
+        {
+          'migrations/002.sql':
+            'ALTER TABLE users ADD CONSTRAINT users_id_fkey FOREIGN KEY (id) REFERENCES teams (id);'
+        }
+      );
+      const { repo, shell, target } = deployed;
+      await target.sql.query(FIVE_USERS);
+      await target.sql.query('INSERT INTO teams VALUES (1), (2), (3)');
+
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'orphan',
+          count: 2,
+          table_rows: 5,
+          values: null,
+          name_in_target: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT f.* FROM ONLY public.users AS f WHERE f.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.teams AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.id::integer) LIMIT 100;\nCOMMIT;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users\.users_id_fkey +2 of 5 rows point at no row of public\.teams: the migration fails unless they change first/
+      );
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
+    test('counts the rows that have a key for a table the change adds, saying that it is new', async () => {
+      const { repo, shell } = await deployingToFiveUsers(
+        'CREATE TABLE teams (id integer PRIMARY KEY); ALTER TABLE users ADD CONSTRAINT users_id_fkey FOREIGN KEY (id) REFERENCES teams (id);'
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.stdout).toMatch(
+        /✗ users\.users_id_fkey +5 of 5 rows have a key, and public\.teams is new: the migration fails unless it fills public\.teams first/
+      );
+    });
+
     test('counts none of the findings that no count settles, giving them no rows', async () => {
       const { repo, shell } = await deployingToFiveUsers(
         'ALTER TABLE users RENAME COLUMN email TO mail; ALTER TABLE users ALTER COLUMN nick SET NOT NULL;'

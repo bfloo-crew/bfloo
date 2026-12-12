@@ -4095,12 +4095,20 @@ describe('diffSnapshots', () => {
         const foreign = foreignKey(8, 'fk', [1]);
         const was = printedAs({
           check: 'price > 0::numeric',
-          equality: [{ referenced: 'bigint', referencing: 'integer' }],
+          equality: [
+            {
+              referenced: 'bigint',
+              referencing: 'integer',
+              operator: { schema: 'pg_catalog', name: '=' }
+            }
+          ],
           references: PRINTED_LOWER.references
         });
         const is = printedAs({
           check: 'ext.positive(price)',
-          equality: [{ referenced: 'text', referencing: 'text' }],
+          equality: [
+            { referenced: 'text', referencing: 'text', operator: { schema: 'ext', name: '=' } }
+          ],
           references: PRINTED_OTHERWISE.references
         });
 

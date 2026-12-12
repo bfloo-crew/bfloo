@@ -329,7 +329,8 @@ as drift ([which commit is deployed](gate.md#knowing-which-commit-is-deployed)).
 Last, the gate counts rows. Some findings turn on what a table holds: a `NOT NULL` added to a column
 fails if one row holds NULL, a unique key fails if two rows share a value, as the key compares
 them (over columns, over an expression such as `lower(email)`, or over the rows a condition takes),
-a check fails if one row's expression is false, and a column or table that is dropped takes its
+a check fails if one row's expression is false, a foreign key fails if a row's key matches no row
+of the table it points at, and a column or table that is dropped takes its
 data with it, which it counts as the rows that hold a value in the column, or every row of the
 table (a partitioned table over its partitions). A snapshot cannot say, so the gate asks the
 target, in read-only

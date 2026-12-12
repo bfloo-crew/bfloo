@@ -13,11 +13,13 @@ import { plain } from '@bfloo/words';
 import { columnsRead, readRights, type Right, rightsOf, rightsSql, withheldOf } from './rights.ts';
 import {
   duplicates,
+  equalityOf,
   everyRow,
   keyExpression,
   lostTable,
   lostValues,
   nulls,
+  pointing,
   rightsRow as row,
   tableOf
 } from './rows.fixtures.ts';
@@ -27,11 +29,18 @@ function shown(right: Right | undefined): unknown {
   return right?.found === 'failed' ? { found: 'failed', problem: plain(right.problem) } : right;
 }
 
-// What `rightsOf` says of a table the role may read: a plain table with no foreign descendant,
-// unless the test says otherwise
+// What `rightsOf` says of a table the role may read: a plain table with no foreign descendant, no
+// table a foreign key points at and no collation of the one column read, unless the test says
+// otherwise
 function readable(
   tuples: number | null,
-  parts: { relkind?: 'r' | 'p'; foreignBelow?: boolean; hasChildren?: boolean } = {}
+  parts: {
+    relkind?: 'r' | 'p';
+    foreignBelow?: boolean;
+    hasChildren?: boolean;
+    referencedKind?: 'r' | 'p' | null;
+    collations?: (string | null)[];
+  } = {}
 ): Right {
   return {
     found: 'readable',
@@ -39,6 +48,8 @@ function readable(
     relkind: 'r',
     foreignBelow: false,
     hasChildren: false,
+    referencedKind: null,
+    collations: [null],
     ...parts
   };
 }
@@ -190,25 +201,25 @@ describe('rightsOf', () => {
   test('says no_read_right for a role that may not read the table or column', () => {
     const right = rightsOf(questions, [row(0, { can_read: false })]).get(0);
 
-    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right' });
+    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right', referenced: false });
   });
 
   test('says no_read_right for a role that may not use the schema, whatever it may read', () => {
     const right = rightsOf(questions, [row(0, { can_use_schema: false })]).get(0);
 
-    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right' });
+    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right', referenced: false });
   });
 
   test('says row_security for a role row security applies to', () => {
     const right = rightsOf(questions, [row(0, { row_security: true })]).get(0);
 
-    expect(right).toEqual({ found: 'withheld', notCounted: 'row_security' });
+    expect(right).toEqual({ found: 'withheld', notCounted: 'row_security', referenced: false });
   });
 
   test('says no_read_right before row_security, for a role with no right to read at all', () => {
     const right = rightsOf(questions, [row(0, { can_read: false, row_security: true })]).get(0);
 
-    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right' });
+    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right', referenced: false });
   });
 
   test('says failed, naming the table, for a table the target lacks', () => {
@@ -315,8 +326,8 @@ describe('rightsOf', () => {
 
     expect([0, 1, 2].map((finding) => rights.get(finding))).toEqual([
       readable(5),
-      { found: 'withheld', notCounted: 'no_read_right' },
-      { found: 'withheld', notCounted: 'row_security' }
+      { found: 'withheld', notCounted: 'no_read_right', referenced: false },
+      { found: 'withheld', notCounted: 'row_security', referenced: false }
     ]);
   });
 
@@ -354,13 +365,15 @@ describe('rightsOf, a key of several columns', () => {
   const key = [duplicates(0, tableOf('orders'), ['region', 'number'])];
 
   test('says readable when the role may read every column of the key', () => {
-    expect(rightsOf(key, [row(0), row(0)]).get(0)).toEqual(readable(120));
+    expect(rightsOf(key, [row(0), row(0)]).get(0)).toEqual(
+      readable(120, { collations: [null, null] })
+    );
   });
 
   test('says no_read_right when the role may read some of the key’s columns only', () => {
     const right = rightsOf(key, [row(0), row(0, { can_read: false })]).get(0);
 
-    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right' });
+    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right', referenced: false });
   });
 
   test('says failed, naming the first column the target lacks', () => {
@@ -375,11 +388,162 @@ describe('rightsOf, a key of several columns', () => {
   test('says row_security for a key whose table row security applies to', () => {
     const right = rightsOf(key, [row(0, { row_security: true }), row(0, { row_security: true })]);
 
-    expect(right.get(0)).toEqual({ found: 'withheld', notCounted: 'row_security' });
+    expect(right.get(0)).toEqual({
+      found: 'withheld',
+      notCounted: 'row_security',
+      referenced: false
+    });
   });
 
   test('says failed when the rows are fewer than the key’s columns', () => {
     expect(shown(rightsOf(key, [row(0)]).get(0))).toEqual({
+      found: 'failed',
+      problem: "the server's answer to what the role may read was not understood"
+    });
+  });
+});
+
+describe('rightsSql and rightsOf, a foreign key', () => {
+  const key = pointing(4, tableOf('orders'), ['customer_id'], tableOf('customers'));
+
+  test('asks the key’s own columns, then the referenced columns of the table it points at', () => {
+    expect(rightsSql([key])).toContain(
+      "VALUES (4, 0, E'public', E'orders', E'customer_id'), (4, 1, E'public', E'customers', E'id')"
+    );
+  });
+
+  test('asks no referenced column of a table the change adds', () => {
+    const added = pointing(4, tableOf('orders'), ['shop_id'], tableOf('shops'), {
+      referenced: { added: true, table: tableOf('shops') }
+    });
+
+    expect(rightsSql([added])).toContain("VALUES (4, 0, E'public', E'orders', E'shop_id')");
+  });
+
+  test('asks the collation of each column read', () => {
+    expect(rightsSql([key])).toContain(
+      "quote_ident(cn.nspname) || '.' || quote_ident(co.collname) AS collation"
+    );
+  });
+
+  test('says readable with the kind of the referenced table and each column’s collation', () => {
+    const right = rightsOf(
+      [key],
+      [row(4), row(4, { relkind: 'p', collation: 'pg_catalog."C"' })]
+    ).get(4);
+
+    expect(right).toEqual(
+      readable(120, { referencedKind: 'p', collations: [null, 'pg_catalog."C"'] })
+    );
+  });
+
+  test('says the kind of the referenced table by its own place, whatever kind the key’s table is', () => {
+    const plainToPartitioned = rightsOf([key], [row(4), row(4, { relkind: 'p' })]).get(4);
+    const partitionedToPlain = rightsOf([key], [row(4, { relkind: 'p' }), row(4)]).get(4);
+
+    expect(plainToPartitioned).toMatchObject({ relkind: 'r', referencedKind: 'p' });
+    expect(partitionedToPlain).toMatchObject({ relkind: 'p', referencedKind: 'r' });
+  });
+
+  // A foreign key to `auth.users (id)`, a table the gate does not compare, whose key column the
+  // head's equality takes as `uuid`
+  const toUsers = pointing(4, tableOf('orders'), ['user_id'], tableOf('users', 'auth'), {
+    referenced: {
+      added: false,
+      table: tableOf('users', 'auth'),
+      compared: false,
+      equalities: [equalityOf('id', { referencedType: 'uuid', referencingType: 'uuid' })]
+    }
+  });
+
+  test('asks the type the equality takes of a key column of a table the gate does not compare', () => {
+    expect(rightsSql([toUsers])).toContain(
+      "typed (finding, place, column_type) AS (\n  VALUES (4, 1, E'uuid')\n)"
+    );
+  });
+
+  test('asks no type of a key column of a table the gate compares, nor of one that takes none', () => {
+    const kinds = pointing(5, tableOf('orders'), ['kind'], tableOf('users', 'auth'), {
+      referenced: {
+        added: false,
+        table: tableOf('users', 'auth'),
+        compared: false,
+        equalities: [equalityOf('id', { referencedType: null, referencingType: null })]
+      }
+    });
+
+    expect(rightsSql([key, kinds])).toContain(
+      'typed (finding, place, column_type) AS (\n  SELECT NULL::int, NULL::int, NULL::text WHERE false\n)'
+    );
+  });
+
+  test('says differs, naming the column and both types, for a column the target types otherwise', () => {
+    const right = rightsOf(
+      [toUsers],
+      [row(4), row(4, { column_type: 'text', type_same: false })]
+    ).get(4);
+
+    expect(right).toEqual({
+      found: 'differs',
+      table: tableOf('users', 'auth'),
+      column: 'id',
+      actual: 'text',
+      expected: 'uuid'
+    });
+  });
+
+  test('says readable for a column the target types as the equality takes it', () => {
+    const right = rightsOf([toUsers], [row(4), row(4, { column_type: 'uuid' })]).get(4);
+
+    expect(right?.found).toBe('readable');
+  });
+
+  test('holds no type against a table the gate compares, whatever the query says of it', () => {
+    const right = rightsOf([key], [row(4), row(4, { column_type: 'text', type_same: false })]).get(
+      4
+    );
+
+    expect(right?.found).toBe('readable');
+  });
+
+  test('says no_read_right of the referenced table, as its own', () => {
+    const right = rightsOf([key], [row(4), row(4, { can_read: false })]).get(4);
+
+    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right', referenced: true });
+  });
+
+  test('says row_security of the referenced table, which shows the role only some rows', () => {
+    const right = rightsOf([key], [row(4), row(4, { row_security: true })]).get(4);
+
+    expect(right).toEqual({ found: 'withheld', notCounted: 'row_security', referenced: true });
+  });
+
+  test('says a right lacking on the key’s own table as its own, not the referenced one’s', () => {
+    const right = rightsOf([key], [row(4, { can_read: false }), row(4)]).get(4);
+
+    expect(right).toEqual({ found: 'withheld', notCounted: 'no_read_right', referenced: false });
+  });
+
+  test('says failed, naming the referenced table, for one the target lacks', () => {
+    const lacking = { table_found: false, column_found: false, can_use_schema: null, tuples: null };
+
+    expect(shown(rightsOf([key], [row(4), row(4, lacking)]).get(4))).toEqual({
+      found: 'failed',
+      problem: 'public.customers is not in the database'
+    });
+  });
+
+  test('says failed, naming the referenced column the target lacks, with its table', () => {
+    const lacking = { column_found: false, can_read: null };
+
+    expect(shown(rightsOf([key], [row(4), row(4, lacking)]).get(4))).toEqual({
+      found: 'failed',
+      problem: 'public.customers has no column id'
+    });
+  });
+
+  test('says failed for a collation that is no text', () => {
+    expect(shown(rightsOf([key], [row(4), row(4, { collation: 7 })]).get(4))).toEqual({
       found: 'failed',
       problem: "the server's answer to what the role may read was not understood"
     });

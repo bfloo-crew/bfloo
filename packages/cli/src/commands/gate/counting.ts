@@ -55,7 +55,7 @@ export interface CountingInput {
  * | `--no-rows`                                | no counts, and nothing connects                 |
  * | No finding is one a count settles          | no counts, and nothing connects, and no line    |
  * | The target has drifted                     | every question `drift`, and nothing connects    |
- * | Every question is a key or a check the head's snapshot says cannot be counted (a column new in the change) | each its reason, nothing connects, and no line |
+ * | Every question is a key, a check or a foreign key the head's snapshot says cannot be counted (a column new in the change) | each its reason, nothing connects, and no line |
  *
  * Under drift the target is not what the deployed commit makes, and the questions take the target's
  * names from the deployed commit's database, so a count could read another table or column than the
@@ -77,7 +77,8 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
     problems: new Map(),
     leafNames: new Map(),
     partitions: new Map(),
-    tables: new Map()
+    tables: new Map(),
+    referenced: new Map()
   };
   if (input.noRows) return nothing;
 
