@@ -7,9 +7,11 @@ export {
   COUNT_ONLY_VARIABLE,
   type ExpiredCertificate,
   imagesFrom,
+  LANE_VARIABLE,
   laneLineOf,
   laneOfPass,
   NOTES_VARIABLE,
+  POSTGRES_MAJORS,
   PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FAILURES,
@@ -21,7 +23,8 @@ export {
   PROGRESS_VARIABLE,
   QUICK_LANE,
   type ServerTls,
-  TEST_ROLE_PREFIX
+  TEST_ROLE_PREFIX,
+  VERSIONS_VARIABLE
 } from './harness-env.ts';
 export { describeOptIn } from './opt-in.ts';
 export {

@@ -360,10 +360,20 @@ export function judge(input: {
   entryDatabase?: string;
   matching?: Matching;
 }): Judged {
-  // 1. What the head's migrations did, and the destructive and risky steps among it
+  // 1. What the head's migrations did, and the destructive and risky steps among it; whether a key
+  // counts NULLs as equal is read from the index behind it in the head's snapshot
   const { before, after } = input.replayed;
   const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
-  const findings = findingsOf(changes);
+  const findings = findingsOf(changes, (table, constraint) =>
+    after.snapshot.tables.some(
+      (held) =>
+        held.namespace === table.namespace &&
+        held.name === table.name &&
+        held.trees.constraints.some(
+          (trees) => trees.name === constraint && trees.backing?.nullsNotDistinct === true
+        )
+    )
+  );
 
   // 2. The dangers the file accepts among them, and what the texts add
   const acceptance = acceptingOf({

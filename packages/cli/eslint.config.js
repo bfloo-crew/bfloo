@@ -135,8 +135,9 @@ export default [
       // findings and the diff's changes give, under the target's names, and the SQL that asks them;
       // `review` for the record's `rows`; `lib/sql-names.ts` for the writing of names (`quoteIdent`,
       // `qualified`, as of 2026-12-11); `snapshot` for the deployed commit's tables, which the walk
-      // back to the target's names is checked against
-      rows: ['findings', 'diff', 'snapshot', 'review', 'lib/sql-names.ts'],
+      // back to the target's names is checked against; `lib/node-tree` for the columns a stored
+      // expression or condition reads (`columns-read.ts`, as of 2026-12-11)
+      rows: ['findings', 'diff', 'snapshot', 'review', 'lib/node-tree', 'lib/sql-names.ts'],
       // Where the manual's pages are and the address of each at a version (`manualPage`), imported
       // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
       manual: ['version'],
@@ -234,8 +235,18 @@ export default [
         'snapshot',
         'variables'
       ],
-      // The workspace's own: an error's code, and the system's codes for a file in words
-      '@bfloo/error-code': ['lib/git.ts', 'main.ts', 'pipeline', 'program', 'project', 'variables'],
+      // The workspace's own: an error's code, and the system's codes for a file in words; `rows`
+      // for the words of a SQLSTATE (`conditionOf`), which a count that failed on a row says in
+      // place of the server's message (as of 2026-12-11)
+      '@bfloo/error-code': [
+        'lib/git.ts',
+        'main.ts',
+        'pipeline',
+        'program',
+        'project',
+        'rows',
+        'variables'
+      ],
       // The workspace's own: a sentence whose paths, variables, commands and keys are marked;
       // `rows` for the words of a count that could not be made, which the text shows beside the
       // finding (as of 2026-12-10)

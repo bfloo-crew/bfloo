@@ -11,6 +11,7 @@ import type { Checklist } from '../../pipeline/checklist.ts';
 import { type CountedRows, countRows } from '../../rows/count.ts';
 import { allNotCounted } from '../../rows/finding-rows.ts';
 import { questionsOf } from '../../rows/questions.ts';
+import { tableKey } from '../../rows/table-name.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { countingStep } from './steps.ts';
 
@@ -28,6 +29,11 @@ export interface CountingInput {
   changes: readonly Change[];
   /** The snapshot of the database the deployed commit's migrations make. */
   deployed: Snapshot;
+  /**
+   * The snapshot of the database the head's migrations make, which holds each unique key the
+   * change adds (as of 2026-12-11).
+   */
+  head: Snapshot;
   /** Whether the target has drifted from what the deployed commit makes. */
   drifted: boolean;
   /** Whether `--no-rows` was given. */
@@ -48,6 +54,7 @@ export interface CountingInput {
  * | `--no-rows`                                | no counts, and nothing connects                 |
  * | No finding is one a count settles          | no counts, and nothing connects, and no line    |
  * | The target has drifted                     | every question `drift`, and nothing connects    |
+ * | Every question is a key the head's snapshot says cannot be counted (a column new in the change) | each its reason, nothing connects, and no line |
  *
  * Under drift the target is not what the deployed commit makes, and the questions take the target's
  * names from the deployed commit's database, so a count could read another table or column than the
@@ -64,26 +71,45 @@ export interface CountingInput {
  */
 export async function countFindings(input: CountingInput): Promise<CountedRows> {
   // 1. `--no-rows`: nothing is asked, so nothing is even worked out
-  const nothing: CountedRows = { rows: new Map(), problems: new Map() };
+  const nothing: CountedRows = {
+    rows: new Map(),
+    problems: new Map(),
+    leafNames: new Map(),
+    partitions: new Map()
+  };
   if (input.noRows) return nothing;
 
   // 2. What the findings ask of the target, none when no finding is one a count settles
   const questions = questionsOf({
     findings: input.findings,
     changes: input.changes,
-    deployed: input.deployed
+    deployed: input.deployed,
+    head: input.head
   });
   if (questions.length === 0) return nothing;
 
   // 3. A target that has drifted is not counted: each question is told so, and nothing connects
-  if (input.drifted) return { rows: allNotCounted(questions, 'drift'), problems: new Map() };
+  if (input.drifted) {
+    return { ...nothing, rows: allNotCounted(questions, 'drift') };
+  }
 
-  // 4. The count, as a line of the checklist that ends as failed when it gave no number at all
+  // 4. The tables the gate compares: those of the deployed commit's snapshot, by their names (as of
+  // 2026-12-12), which the count asks of a partition of a table the change drops
+  const held = new Set(input.deployed.tables.map(tableKey));
+
+  // 5. The count, as a line of the checklist that ends as failed when it gave no number at all; a
+  // line only when something is asked of the target, as `countRows` answers a key it already knows
+  // it cannot count (a new column) with its reason and connects to nothing
   const words = countingStep(input.environment);
-  const task = input.shown?.task(words.running);
+  const asked = questions.some(
+    (question) => question.counted !== 'duplicate' || question.unasked === null
+  );
+  const task = asked ? input.shown?.task(words.running) : undefined;
   const counted = await (input.count ?? countRows)({
     settings: input.settings,
+    environment: input.environment,
     questions,
+    compared: (table) => held.has(tableKey(table)),
     limitSeconds: input.limitSeconds
   });
   if ([...counted.rows.values()].some(({ notCounted }) => notCounted === null)) {

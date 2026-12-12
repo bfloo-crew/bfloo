@@ -1372,6 +1372,31 @@ describePostgres(
         ]);
       });
 
+      test('warns of a NULLS NOT DISTINCT key over only new columns, which fails on the rows, and notes one that counts NULLs apart', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith(
+          [
+            'ALTER TABLE users ADD COLUMN code integer, ADD CONSTRAINT users_code_key UNIQUE NULLS NOT DISTINCT (code);',
+            'ALTER TABLE users ADD COLUMN slug integer, ADD CONSTRAINT users_slug_key UNIQUE (slug);'
+          ].join('\n')
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = recordIn(outcome.stdout);
+
+        // The index behind the first key says NULLS NOT DISTINCT, read from the head's snapshot
+        // (`judge`), never from the printed definition (as of 2026-12-11): every row is NULL in
+        // the column, and two of them break the key
+        expect(printed.findings).toMatchObject([
+          { code: 'constraint-added', severity: 'warning', constraint: 'users_code_key' },
+          {
+            code: 'constraint-added-on-new-columns',
+            severity: 'note',
+            constraint: 'users_slug_key'
+          }
+        ]);
+      });
+
       test('carries the constraint and the facts in the record with --json', async () => {
         const { connection } = await freshDatabase();
         const repo = changingWith(MIGRATION);

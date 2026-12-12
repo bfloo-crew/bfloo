@@ -1,25 +1,41 @@
 // `rowsLines`: the block of a gate's text that tells what it counted of the target's rows, read as
 // a person sees it: its heading, a line for each finding counted with each mark, the words of each
-// count and of each reason one is not made, the names the target has, the numbers with their
+// count (NULLs, every row, a key's duplicates named by the key alone) and of each reason one is
+// not made, the names the target has, the numbers with their
 // thousands set apart, the environment's name, the texts in one column whatever the names' lengths,
-// and no block when nothing was counted
+// and no block when nothing was counted; and, as of 2026-12-12, the words of what a drop loses (a
+// column, a column replaced, a table, the partitions a sum is over) and of a partition not compared
 
 import { describe, expect, test } from 'bun:test';
 
-import { asName, say, type Words } from '@bfloo/words';
+import { asName, plain, say, type Words } from '@bfloo/words';
 
 import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
-import { at, found, gateRecordWith } from '../../review/review.fixtures.ts';
+import {
+  at,
+  found,
+  foundConstraint,
+  foundIndex,
+  gateRecordWith
+} from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { rowsLines } from './rows-block.ts';
 
-// Every reason a count is not made, with the words that follow `not counted: ` for a finding of
-// `orders.shipped_at` that the target calls `shipped` (so the column the role may not read is its
-// full name there), and a finding the server's own sentence is given for
+// What a count tells of the findings besides their `rows` when it names no problem, no leaf and no
+// partitions
+const NO_NOTES = {
+  problems: new Map<number, Words>(),
+  leafNames: new Map<number, string>(),
+  partitions: new Map<number, number>()
+};
+
+// Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
+// finding of `orders.shipped_at` that the target calls `shipped` (so the column the role may not
+// read is its full name there), and a finding the server's own sentence is given for; the reasons
+// of a count of duplicates are `DUPLICATE_REASONS`
 const REASONS: [NotCountedReason, string][] = [
   ['drift', 'production differs from the deployed commit'],
-  ['no_read_right', "the gate's role may not read public.orders.shipped"],
   ['row_security', 'row security shows the role only some rows'],
   ['time_limit', 'the time for counting ran out'],
   ['gave_way', 'another session needed the table'],
@@ -27,6 +43,31 @@ const REASONS: [NotCountedReason, string][] = [
   ['replica_conflict', 'the replica cancelled the read to apply changes'],
   ['no_watch', 'no second connection could be opened to watch the counts, so nothing was counted'],
   ['failed', 'relation "public.orders" does not exist']
+];
+
+// The reasons only a count of duplicates gives, with the words the count gives for each and the
+// words said when it gives none
+const DUPLICATE_REASONS: [NotCountedReason, Words, string][] = [
+  [
+    'new_column',
+    say`${asName('slug')} is new in this change`,
+    'a column of the key is new in this change'
+  ],
+  [
+    'renamed',
+    say`${asName('region')} is renamed in this change, and the key's expression reads it by its new name`,
+    "the key's expression or condition reads a column this change renames"
+  ],
+  [
+    'not_same',
+    say`production has no ${asName('public.ci')}`,
+    'what the key uses is not the same in production'
+  ],
+  [
+    'operator_class',
+    say`${asName('code')} uses ${asName('public.ci_ops')}, whose equality the count cannot follow`,
+    'the key uses an operator class whose equality the count cannot follow'
+  ]
 ];
 
 // A count of the rows that hold NULL, which found 12 of 48,310 unless the parts say otherwise
@@ -58,16 +99,51 @@ function nullAdded(table: string, column: string, namespace = 'public'): Finding
   return found('not-null-added', 'danger', column, { expression: null }, at(table, namespace));
 }
 
+// A count of the duplicates of a key: 3 values held by 7 of 48,310 rows unless the parts say
+// otherwise
+function shared(parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'duplicate', count: 7, values: 3, ...parts });
+}
+
+// A finding of a unique index added to a table, which the gate counts the duplicates of
+function uniqueAdded(index: string, table: string): Finding {
+  return foundIndex('unique-index-added', 'warning', { definition: '…' }, index, at(table));
+}
+
 // A finding the gate does not count, which has no `rows`
 function dropped(): Finding {
   return found('column-dropped', 'danger', 'email', { type: 'text', virtual: false });
+}
+
+// A count of the rows that hold a value in a column the change drops: 48,102 of 48,310 unless the
+// parts say otherwise
+function valued(parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'value', count: 48_102, tableRows: 48_310, ...parts });
+}
+
+// A finding of a column dropped, or dropped and added again, which the gate counts the values of
+function columnLost(
+  code: 'column-dropped' | 'column-replaced',
+  table: string,
+  column: string
+): Finding {
+  return found(code, 'danger', column, { type: 'text', virtual: false }, at(table));
+}
+
+// A finding of a table dropped, which the gate counts every row of
+function tableLost(table: string): Finding {
+  return found('table-dropped', 'danger', null, {}, at(table));
 }
 
 // The block of a record whose findings and counts are given (a count by the finding's place), the
 // sentences of the failed ones, and the environment; as the lines of a pipe
 function blockOf(
   counts: { finding: Finding; rows?: FindingRows }[],
-  options: { environment?: string; problems?: ReadonlyMap<number, Words> } = {}
+  options: {
+    environment?: string;
+    problems?: ReadonlyMap<number, Words>;
+    partitions?: ReadonlyMap<number, number>;
+  } = {}
 ): string[] {
   const record = gateRecordWith({
     findings: counts.map(({ finding }) => finding),
@@ -75,7 +151,14 @@ function blockOf(
     ...(options.environment === undefined ? {} : { environment: options.environment })
   });
 
-  return render(rowsLines(record, options.problems ?? new Map()), 0)
+  return render(
+    rowsLines(record, {
+      ...NO_NOTES,
+      problems: options.problems ?? new Map(),
+      partitions: options.partitions ?? new Map()
+    }),
+    0
+  )
     .split('\n')
     .slice(0, -1);
 }
@@ -120,6 +203,194 @@ describe('rowsLines', () => {
       'Rows in production',
       `  – orders.shipped_at (public.orders.shipped in production)   not counted: ${words}`
     ]);
+  });
+
+  test('names the column the role may not read for a no_read_right with no words of its own', () => {
+    const lines = blockOf([
+      {
+        finding: nullAdded('orders', 'shipped_at'),
+        rows: not('no_read_right', { nameInTarget: 'public.orders.shipped' })
+      }
+    ]);
+
+    expect(lines[1]).toContain("not counted: the gate's role may not read public.orders.shipped");
+  });
+
+  test('says the right a scan lacked in its own words for a no_read_right that has them', () => {
+    const problems = new Map([
+      [0, say`the gate's role may not run a function the key uses or read a column it reads`]
+    ]);
+
+    const lines = blockOf(
+      [{ finding: nullAdded('orders', 'shipped_at'), rows: not('no_read_right') }],
+      { problems }
+    );
+
+    expect(lines[1]).toContain(
+      "not counted: the gate's role may not run a function the key uses or read a column it reads"
+    );
+  });
+
+  test('names a key by its index or constraint alone, and tells the values its rows share', () => {
+    const lines = blockOf(
+      [
+        {
+          finding: uniqueAdded('customers_email_key', 'customers'),
+          rows: shared({ values: 1, count: 2 })
+        },
+        {
+          finding: uniqueAdded('orders_number_key', 'orders'),
+          rows: shared({ count: 0, values: 0 })
+        },
+        {
+          finding: foundConstraint(
+            'constraint-added',
+            'warning',
+            { kind: 'unique' },
+            'invoices_number_key',
+            at('invoices')
+          ),
+          rows: shared({ nameInTarget: 'public.bills' })
+        },
+        {
+          finding: uniqueAdded('tags_slug_key', 'tags'),
+          rows: not('new_column', { counted: 'duplicate' })
+        }
+      ],
+      { problems: new Map([[3, say`${asName('slug')} is new in this change`]]) }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ customers_email_key                                1 value is held by 2 rows: the migration fails unless it changes them first',
+      '  ✓ orders_number_key                                  no value is held by two rows (48,310 rows)',
+      '  ✗ invoices_number_key (public.bills in production)   3 values are held by 7 rows: the migration fails unless it changes them first',
+      '  – tags_slug_key                                      not counted: slug is new in this change'
+    ]);
+  });
+
+  test.each(DUPLICATE_REASONS)(
+    'says why a count of duplicates was not made: %s, in the words given or its own',
+    (reason, given, own) => {
+      const rows = not(reason, { counted: 'duplicate' });
+      const finding = uniqueAdded('codes_code_key', 'codes');
+
+      const said = blockOf([{ finding, rows }], { problems: new Map([[0, given]]) });
+      const unsaid = blockOf([{ finding, rows }]);
+
+      expect(said[1]).toBe(`  – codes_code_key   not counted: ${plain(given)}`);
+      expect(unsaid[1]).toBe(`  – codes_code_key   not counted: ${own}`);
+    }
+  );
+
+  test('says a key on a table with a foreign partition cannot be made, naming the table as the target has it', () => {
+    const lines = blockOf([
+      {
+        finding: uniqueAdded('events_id_key', 'events'),
+        rows: not('foreign_partition', { counted: 'duplicate' })
+      },
+      {
+        finding: uniqueAdded('bills_number_key', 'bills'),
+        rows: not('foreign_partition', { counted: 'duplicate', nameInTarget: 'public.invoices' })
+      }
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      '  – events_id_key                                      not counted: events has a foreign partition, so the key cannot be made on it',
+      '  – bills_number_key (public.invoices in production)   not counted: public.invoices has a foreign partition, so the key cannot be made on it'
+    ]);
+  });
+
+  test('marks the table of a foreign partition as a name, which a pipe shows plain', () => {
+    const record = gateRecordWith({
+      findings: [uniqueAdded('events_id_key', 'events')],
+      rows: new Map([[0, not('foreign_partition', { counted: 'duplicate' })]])
+    });
+
+    const text = render(rowsLines(record, NO_NOTES), 16);
+
+    expect(text).toContain(
+      '\x1b[2mnot counted: \x1b[22m\x1b[1mevents\x1b[22m\x1b[2m has a foreign partition, so the key cannot be made on it\x1b[22m'
+    );
+  });
+
+  test.each(REASONS)(
+    'names the leaf before the reason of a count owed to one: %s',
+    (reason, words) => {
+      const problems = new Map([[0, say`relation "public.orders" does not exist`]]);
+
+      const record = gateRecordWith({
+        findings: [nullAdded('orders', 'shipped_at')],
+        rows: new Map([[0, not(reason, { nameInTarget: 'public.orders.shipped' })]])
+      });
+      const leafNames = new Map([[0, 'public.fp1']]);
+      const lines = render(rowsLines(record, { ...NO_NOTES, problems, leafNames }), 0).split('\n');
+
+      expect(lines[1]).toBe(
+        `  – orders.shipped_at (public.orders.shipped in production)   not counted: public.fp1: ${words}`
+      );
+    }
+  );
+
+  test('marks the leaf as a name, and the rest of the reason as it is', () => {
+    const record = gateRecordWith({
+      findings: [nullAdded('orders', 'shipped_at')],
+      rows: new Map([[0, not('time_limit')]])
+    });
+
+    const leafNames = new Map([[0, 'public.fp1']]);
+    const text = render(rowsLines(record, { ...NO_NOTES, leafNames }), 16);
+
+    expect(text).toContain(
+      '\x1b[2mnot counted: \x1b[22m\x1b[1mpublic.fp1\x1b[22m\x1b[2m: the time for counting ran out\x1b[22m'
+    );
+  });
+
+  test('names a leaf by the finding’s place, and no leaf for the others', () => {
+    const record = gateRecordWith({
+      findings: [nullAdded('orders', 'paid_at'), nullAdded('orders', 'shipped_at')],
+      rows: new Map([
+        [0, not('time_limit')],
+        [1, not('time_limit')]
+      ])
+    });
+
+    const leafNames = new Map([[1, 'public.fp1']]);
+    const lines = render(rowsLines(record, { ...NO_NOTES, leafNames }), 0).split('\n');
+
+    expect(lines.slice(1, 3)).toEqual([
+      '  – orders.paid_at      not counted: the time for counting ran out',
+      '  – orders.shipped_at   not counted: public.fp1: the time for counting ran out'
+    ]);
+  });
+
+  test('names the key’s table the role may not read, as the target has it', () => {
+    const lines = blockOf([
+      {
+        finding: uniqueAdded('orders_number_key', 'orders'),
+        rows: not('no_read_right', { counted: 'duplicate' })
+      },
+      {
+        finding: uniqueAdded('bills_number_key', 'bills'),
+        rows: not('no_read_right', { counted: 'duplicate', nameInTarget: 'public.invoices' })
+      }
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      "  – orders_number_key                                  not counted: the gate's role may not read orders",
+      "  – bills_number_key (public.invoices in production)   not counted: the gate's role may not read public.invoices"
+    ]);
+  });
+
+  test('refuses a count of duplicates with no values: a bug in what made it', () => {
+    const record = gateRecordWith({
+      findings: [uniqueAdded('orders_number_key', 'orders')],
+      rows: new Map([[0, shared({ values: null })]])
+    });
+
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(
+      new Error('A count of duplicates has no values: its rows hold a count but no values')
+    );
   });
 
   test('says a count that failed with no sentence given could not be made', () => {
@@ -300,7 +571,7 @@ describe('rowsLines', () => {
       ])
     });
 
-    const text = render(rowsLines(record, new Map()), 16);
+    const text = render(rowsLines(record, NO_NOTES), 16);
 
     expect(text).toBe(
       [
@@ -318,7 +589,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, every(3)]])
     });
 
-    const text = render(rowsLines(record, new Map()), 16);
+    const text = render(rowsLines(record, NO_NOTES), 16);
 
     expect(text).toContain(
       '\x1b[1mappointments\x1b[22m has 3 rows: the migration fails unless it fills \x1b[1mroom_id\x1b[22m itself'
@@ -331,7 +602,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, nulls()]])
     });
 
-    const lines = render(rowsLines(record, new Map()), 0, 60).split('\n');
+    const lines = render(rowsLines(record, NO_NOTES), 0, 60).split('\n');
 
     expect(lines).toEqual([
       'Rows in production',
@@ -342,14 +613,207 @@ describe('rowsLines', () => {
     ]);
   });
 
+  test('says what dropping a column loses, with the mark: some, one, and none', () => {
+    const lines = blockOf([
+      { finding: columnLost('column-dropped', 'orders', 'nickname'), rows: valued() },
+      {
+        finding: columnLost('column-dropped', 'orders', 'alias'),
+        rows: valued({ count: 1 })
+      },
+      {
+        finding: columnLost('column-dropped', 'orders', 'legacy'),
+        rows: valued({ count: 0 })
+      }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ orders.nickname   48,102 of 48,310 rows hold a value: dropping the column loses them',
+      '  ✗ orders.alias      1 of 48,310 rows holds a value: dropping the column loses it',
+      '  ✓ orders.legacy     no row holds a value (48,310 rows): dropping the column loses nothing'
+    ]);
+  });
+
+  test('says dropping and adding the column again for a column replaced, with the same marks', () => {
+    const lines = blockOf([
+      { finding: columnLost('column-replaced', 'orders', 'status'), rows: valued({ count: 310 }) },
+      { finding: columnLost('column-replaced', 'orders', 'kind'), rows: valued({ count: 1 }) },
+      { finding: columnLost('column-replaced', 'orders', 'note'), rows: valued({ count: 0 }) }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ orders.status   310 of 48,310 rows hold a value: dropping and adding the column again loses them',
+      '  ✗ orders.kind     1 of 48,310 rows holds a value: dropping and adding the column again loses it',
+      '  ✓ orders.note     no row holds a value (48,310 rows): dropping and adding the column again loses nothing'
+    ]);
+  });
+
+  test('says what dropping a table loses: every row, with the mark, told by the finding’s code', () => {
+    const lines = blockOf([
+      { finding: tableLost('audit_log'), rows: every(1_204_511) },
+      { finding: tableLost('sessions_old'), rows: every(1) },
+      { finding: tableLost('empty'), rows: every(0) },
+      { finding: nullAdded('appointments', 'room_id'), rows: every(3120) }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ audit_log              1,204,511 rows: dropping the table loses them',
+      '  ✗ sessions_old           1 row: dropping the table loses it',
+      '  ✓ empty                  no rows: dropping the table loses nothing',
+      '  ✗ appointments.room_id   appointments has 3,120 rows: the migration fails unless it fills room_id itself'
+    ]);
+  });
+
+  test('says how many partitions a sum was over, after the rows, for a table and for a column', () => {
+    const lines = blockOf(
+      [
+        { finding: tableLost('events'), rows: every(1_204_511) },
+        { finding: tableLost('logs'), rows: every(1) },
+        { finding: tableLost('nothing'), rows: every(0) },
+        {
+          finding: columnLost('column-dropped', 'events', 'kind'),
+          rows: valued({ count: 48_102, tableRows: 1_204_511 })
+        },
+        {
+          finding: columnLost('column-replaced', 'events', 'tag'),
+          rows: valued({ count: 0, tableRows: 12 })
+        }
+      ],
+      {
+        partitions: new Map([
+          [0, 2],
+          [1, 1],
+          [2, 2],
+          [3, 2],
+          [4, 1]
+        ])
+      }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ events        1,204,511 rows in 2 partitions: dropping the table loses them',
+      '  ✗ logs          1 row in 1 partition: dropping the table loses it',
+      '  ✓ nothing       no rows in 2 partitions: dropping the table loses nothing',
+      '  ✗ events.kind   48,102 of 1,204,511 rows in 2 partitions hold a value: dropping the column loses them',
+      '  ✓ events.tag    no row holds a value (12 rows in 1 partition): dropping and adding the column again loses nothing'
+    ]);
+  });
+
+  test('leaves the partitions out when there is no local partition at all, whether none or a count of 0 is given', () => {
+    const counts = [
+      { finding: tableLost('events'), rows: every(0) },
+      {
+        finding: columnLost('column-dropped', 'events', 'kind'),
+        rows: valued({ count: 0, tableRows: 0 })
+      }
+    ];
+
+    const said = [blockOf(counts), blockOf(counts, { partitions: new Map([[0, 0]]) })];
+
+    expect(said).toEqual([
+      [
+        'Rows in production',
+        '  ✓ events        no rows: dropping the table loses nothing',
+        '  ✓ events.kind   no row holds a value (0 rows): dropping the column loses nothing'
+      ],
+      [
+        'Rows in production',
+        '  ✓ events        no rows: dropping the table loses nothing',
+        '  ✓ events.kind   no row holds a value (0 rows): dropping the column loses nothing'
+      ]
+    ]);
+  });
+
+  test('names the target’s table and column for a drop, as for any count', () => {
+    const lines = blockOf([
+      {
+        finding: columnLost('column-dropped', 'purchases', 'nickname'),
+        rows: valued({ nameInTarget: 'public.orders.nickname' })
+      },
+      { finding: tableLost('archive'), rows: every(4, { nameInTarget: 'public.old_archive' }) }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ purchases.nickname (public.orders.nickname in production)   48,102 of 48,310 rows hold a value: dropping the column loses them',
+      '  ✗ archive (public.old_archive in production)                  4 rows: dropping the table loses them'
+    ]);
+  });
+
+  test('names the column the role may not read for a drop of a column, and the table for a drop of a table', () => {
+    const lines = blockOf([
+      {
+        finding: columnLost('column-dropped', 'orders', 'nickname'),
+        rows: not('no_read_right', { counted: 'value' })
+      },
+      { finding: tableLost('audit_log'), rows: not('no_read_right', { counted: 'all' }) }
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      "  – orders.nickname   not counted: the gate's role may not read orders.nickname",
+      "  – audit_log         not counted: the gate's role may not read audit_log"
+    ]);
+  });
+
+  test('says a partition in a schema the gate does not compare in the words the count gave, which name the partition and the target’s table', () => {
+    const words = say`archive.events_2019 is a partition of public.old_events in a schema the gate does not compare`;
+
+    const lines = blockOf(
+      [
+        { finding: tableLost('events'), rows: not('partition_not_compared', { counted: 'all' }) },
+        {
+          finding: columnLost('column-dropped', 'events', 'kind'),
+          rows: not('partition_not_compared', { counted: 'value' })
+        }
+      ],
+      {
+        problems: new Map([
+          [0, words],
+          [1, words]
+        ])
+      }
+    );
+
+    expect(lines.slice(1, 3)).toEqual([
+      '  – events        not counted: archive.events_2019 is a partition of public.old_events in a schema the gate does not compare',
+      '  – events.kind   not counted: archive.events_2019 is a partition of public.old_events in a schema the gate does not compare'
+    ]);
+  });
+
+  test('says a partition not compared in general words when the count gave none', () => {
+    const lines = blockOf([
+      { finding: tableLost('events'), rows: not('partition_not_compared', { counted: 'all' }) }
+    ]);
+
+    expect(lines[1]).toBe(
+      '  – events   not counted: a partition is in a schema the gate does not compare'
+    );
+  });
+
+  test('marks a drop’s name bold and the words plain, as for any count', () => {
+    const record = gateRecordWith({
+      findings: [tableLost('audit_log')],
+      rows: new Map([[0, every(2)]])
+    });
+
+    const text = render(rowsLines(record, NO_NOTES), 16);
+
+    expect(text).toContain(
+      '\x1b[31m✗\x1b[39m \x1b[1maudit_log\x1b[22m   2 rows: dropping the table loses them'
+    );
+  });
+
   test('refuses a record that holds neither a count nor a reason: a bug in what made it', () => {
     const record = gateRecordWith({
       findings: [nullAdded('orders', 'paid_at')],
       rows: new Map([[0, nulls({ count: null })]])
     });
 
-    expect(() => rowsLines(record, new Map())).toThrow(Error);
-    expect(() => rowsLines(record, new Map())).toThrow(
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(Error);
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(
       new Error('A finding counted has no number: its rows hold neither a count nor a reason')
     );
   });
@@ -361,7 +825,7 @@ describe('rowsLines', () => {
       rows: new Map([[0, not('failed')]])
     });
 
-    expect(render(rowsLines(record, problems), 16)).toContain(
+    expect(render(rowsLines(record, { ...NO_NOTES, problems }), 16)).toContain(
       '\x1b[2mnot counted: the table \x1b[22m\x1b[1morders\x1b[22m\x1b[2m was dropped meanwhile\x1b[22m'
     );
   });

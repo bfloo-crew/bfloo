@@ -1,16 +1,20 @@
 #!/usr/bin/env -S bun --no-env-file
 // Test only: the test script, `bfloo-test`, that every package's `test` script runs
 // (docs/testing/README.md, "Commands"). It runs in the package's folder:
-// 1. in a package with binary specs, it builds the binary once, with the package's own `build`,
-//    then runs it once with `--version`, its output not shown, so the first launch of a freshly
-//    built binary (the slow one) isn't a test's. That run has a generous limit of its own, not a
-//    test's, and a binary that doesn't start ends the run;
+// 1. in a run that will run a binary spec (one of the files of its passes, so not a run of another
+//    lane or of a major that takes no such file), it builds the binary once, with the package's own
+//    `build`, then runs it once with `--version`, its output not shown, so the first launch of a
+//    freshly built binary (the slow one) isn't a test's. That run has a generous limit of its own,
+//    not a test's, and a binary that doesn't start ends the run;
 // 2. before anything is built or started (step 0 of the code), it works out which PostgreSQL majors
 //    the run takes and the passes over them. A whole run (no path filter and no `-t`) takes all
 //    four majors the Dockerfile pins; a run given a path or `-t` takes the primary
 //    (`PRIMARY_MAJOR`) only, and says so in a line when a selected spec file holds a suite for
 //    every major (`versions: 'every'`); BFLOO_TEST_POSTGRES_VERSIONS overrides both (`all`, or one
-//    major; empty counts as unset). The primary major's pass runs every selected spec file, as a
+//    major; empty counts as unset); BFLOO_TEST_LANE takes one lane alone (`quick` or `container`;
+//    unset or empty takes both), so CI can run the lanes as parts in jobs of their own: the
+//    other lane's files are left out of every pass, in the plan itself, before the files are
+//    announced. The primary major's pass runs every selected spec file of the lane, as a
 //    run on one server always did; each other major's pass runs only the quick-lane files that
 //    hold a suite declared `versions: 'every'`, found by a loose scan of the file's text
 //    (runner/versions.ts), and in them only the tests of the suites whose title ends with its
@@ -55,7 +59,10 @@
 //    lane's `bun test` ends (also when it failed or a signal stopped it), and the setup a line as
 //    each test and each file ends; every line goes through progress-notes.ts. With
 //    BFLOO_TEST_COUNT_ONLY=1 the script ends right after that announcement, with exit code 0, as
-//    it builds, pulls, starts and runs nothing (verify's count of the run's files, in CI);
+//    it builds, pulls, starts and runs nothing (verify's count of the run's files, in CI). A run
+//    with no pass (a part with nothing to run: another major than the primary and no suite for
+//    every major, or a lane with no file) says why, announces 0 files and ends with exit code 0,
+//    so verify's count finds the package, which announced;
 // 6. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
 //    it writes the log of the run (runner/failure-log.ts: a file in the repository's
 //    `.test-failures/`, the newest 20 kept) and says its path as its last line, and in verify's
@@ -72,14 +79,14 @@
 //    reads it and shows each failed test from it, `failures-file.ts`, as of 2026-11-28). The two
 //    are written apart: one that
 //    cannot be written is said and loses neither the other nor its line. A run that
-//    passes, or that a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS or
-//    BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel`, `--reporter` or `--reporter-outfile` flag, a
-//    suite for every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec
-//    file ends the run with a message and writes no log.
-// Exit codes: 0 every test passed (or a single major was asked for and no spec holds a suite for
-// every major: nothing ran); 1 a test failed, or the build, the built binary's start, PostgreSQL,
-// a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel`, `--reporter` or
-// `--reporter-outfile` flag or a suite for every major declared outside a spec file or in a
+//    passes, or that a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS,
+//    BFLOO_TEST_POSTGRES_VERSIONS or BFLOO_TEST_LANE, a `--parallel`, `--reporter` or
+//    `--reporter-outfile` flag, a suite for every major declared outside a spec file or in a
+//    `*.docker.spec.ts` one, or no spec file ends the run with a message and writes no log.
+// Exit codes: 0 every test passed (or a part was asked for, one major or one lane, and it has
+// nothing to run); 1 a test failed, or the build, the built binary's start, PostgreSQL, a wrong
+// BFLOO_TEST_WORKERS, BFLOO_TEST_POSTGRES_VERSIONS or BFLOO_TEST_LANE, a `--parallel`,
+// `--reporter` or `--reporter-outfile` flag or a suite for every major declared outside a spec file or in a
 // container-lane one did; 128 and the signal's
 // number when one stopped the run; another, the first failed lane's `bun test` code. A lane whose
 // `bun test` exits 0 but prints no summary of its run (`Ran N tests across M files.`, or the line
@@ -100,6 +107,7 @@ import {
   CONTAINER_LANE,
   COUNT_ONLY_VARIABLE,
   imagesFrom,
+  LANE_VARIABLE,
   laneLineOf,
   laneOfPass,
   NOTES_VARIABLE,
@@ -147,9 +155,9 @@ import { endedEarly } from './runner/lane-end.ts';
 import { laneResultOf, namesFailure } from './runner/lane-result.ts';
 import {
   binaryPath,
-  findBinarySpecs,
   findPostgresSpecs,
   findSpecFiles,
+  holdsBinarySpec,
   inCi,
   lanesOf,
   optInReport,
@@ -170,6 +178,8 @@ import {
   everyOutsideProblem,
   findEverySpecs,
   flagsOfPass,
+  laneOf,
+  nothingToRunNote,
   type Pass,
   planPasses,
   primaryOnlyNote,
@@ -345,6 +355,12 @@ if ('problem' in chosen) {
   console.error(chosen.problem);
   process.exit(1);
 }
+// The lane the run takes: both, or the quick lane or the container lane alone
+const chosenLane = laneOf(process.env[LANE_VARIABLE]);
+if ('problem' in chosenLane) {
+  console.error(chosenLane.problem);
+  process.exit(1);
+}
 // The spec files the filters select, split by the lane each runs in
 const lanes = lanesOf(selectFiles(findSpecFiles(folder), filters, folder));
 if (lanes.quick.length + lanes.container.length === 0) {
@@ -378,13 +394,13 @@ if (everyInContainerLane.length > 0) {
 // The selected quick-lane files that hold a suite for every major (a package with no PostgreSQL
 // file has none)
 const everySpecs = postgresSpecs.length > 0 ? findEverySpecs(folder, lanes.quick) : [];
-// The passes: which majors run which files, a pass with none left out
-const passes = planPasses(chosen.majors, lanes, everySpecs);
+// The passes: which majors run which files in the lane the run takes, a pass with none left out
+const passes = planPasses(chosen.majors, lanes, everySpecs, chosenLane.lane);
 if (passes.length === 0) {
-  // A note, not an error: a run of one major that has nothing to run succeeds
-  console.log(
-    `No spec file holds a suite for every PostgreSQL major, so PostgreSQL ${chosen.majors.join(', ')} has nothing to run here.`
-  );
+  // A note, not an error: a part of the run (one major, one lane) that has nothing to run
+  // succeeds, and announces its 0 files, as `verify`'s count requires every package to announce
+  console.log(nothingToRunNote(chosen.majors, chosenLane.lane));
+  announceFiles(0);
   process.exit(0);
 }
 
@@ -454,8 +470,12 @@ forwardSignals(true);
 
 // 1. A package with binary specs: the binary built once, with the package's own build, run once so
 // no test pays for its slow first launch, and named for the specs; a failed build, or a binary
-// that doesn't start, ends the run, and so does a signal. A count only run builds nothing
-if (!countOnly && findBinarySpecs(folder).length > 0) {
+// that doesn't start, ends the run, and so does a signal. A count only run builds nothing, and so
+// does a run none of whose planned files is a binary spec (another major's, another lane's)
+if (
+  !countOnly &&
+  holdsBinarySpec(passes.flatMap(({ files }) => [...files.quick, ...files.container]))
+) {
   const build = [process.execPath, 'run', 'build'];
   const built = await runForwarding(build, env);
   exitIfStopped();

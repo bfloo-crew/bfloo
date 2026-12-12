@@ -186,11 +186,12 @@ export function testsDetail(succeeded: boolean, result: TestResult): string | un
 
 /**
  * Adds up the spec files the progress file announces for each package: what a count only run of
- * the test script writes (`BFLOO_TEST_COUNT_ONLY`), a line for each package that has files to run,
- * and what a real run writes as it starts.
+ * the test script writes (`BFLOO_TEST_COUNT_ONLY`), a line for each package, 0 for a part
+ * with nothing to run, and what a real run writes as it starts.
  *
  * @param text - The whole progress file.
- * @returns The files announced, by the package's name; a package that announced none is left out.
+ * @returns The files announced, by the package's name; a package that announced 0 files (a part of
+ * the run with nothing to run) is kept at 0, and one that announced nothing is left out.
  */
 export function announcedByPackage(text: string): Map<string, number> {
   // The whole lines only: each `files` line's number, a package's announcements added

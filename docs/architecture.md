@@ -53,9 +53,10 @@ src/
 │                    blocked or passed), the sentence and the link each finding carries in it; it
 │                    draws nothing, and imports no `output`, `report` or `@bfloo/terminal`
 ├── rows/            the rows of the target a gate's findings name, counted (as of
-│                    2026-12-10): the questions under the target's names, what the role may
-│                    read asked first, one scan per table, the smallest first, in a read that
-│                    gives way
+│                    2026-12-11): the questions under the target's names, what the role may
+│                    read and how a key compares (and what its expressions refer to) asked
+│                    first, one scan per table and one per unique key, over columns,
+│                    expressions or a condition, the smallest first, in a read that gives way
 ├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
@@ -82,7 +83,8 @@ src/
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── node-tree/   PostgreSQL's stored expressions (`pg_node_tree`) read, each node's fields per
 │   │                major 15 to 18, and a tree walked into a value two databases can compare
-│   ├── sql-names.ts a name as `quote_ident` writes it, a qualified name, a string literal;
+│   ├── sql-names.ts a name as `quote_ident` writes it, a qualified name, a string literal (plain
+│   │                or an escape string);
 │   │                `sql-keywords.ts`, the keywords `quote_ident` quotes
 │   ├── sql-on-one-line.ts a definition PostgreSQL printed on several lines, put on one
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -215,7 +217,9 @@ its specs read), and the release's page: `release-tag.ts` (what a release tag is
 own files: `release-targets-list.ts` (the entry that prints the table as lines for the workflow)
 and `release-workflow.ts` (the safety rules of `.github/workflows/release.yml`), with
 `workflow-parts.ts` (the readers of a parsed workflow's jobs and steps they share with
-`tap-workflow.ts`, the safety rules of `.github/workflows/tap.yml`), described below;
+`tap-workflow.ts`, the safety rules of `.github/workflows/tap.yml`, and `ci-workflow.ts`, the
+rules of the pull request's checks, `.github/workflows/ci.yml`, with `ci-workflow.unit.spec.ts`
+and `ci-workflow.integration.spec.ts`), described below;
 the Homebrew formula: `homebrew-formula.ts` (the formula of a release, written from its tag,
 `SHA256SUMS` and `LICENSE`) and `homebrew-formula-write.ts` (the entry the tap workflow runs),
 described below; and what a `0.x` release keeps: `kept-surface-list.ts` (the committed names) and
@@ -236,7 +240,9 @@ commits whose tree a whole run of `verify` passed on this machine
 spec of the install script (`install.integration.spec.ts`, below, with the release table), and the
 workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
 Action), the release workflow's own rules (`release-workflow.ts`, below), the tap workflow's
-(`tap-workflow.ts`, below), and
+(`tap-workflow.ts`, below), the rules of the pull request's checks (`ci-workflow.ts`: the required
+job `Checks` needs every other job of `.github/workflows/ci.yml`, runs however they ended and
+passes only when each succeeded, and every job is skipped on a draft), and
 `comment-images.integration.spec.ts` (as of 2026-11-30), which holds the files of `assets/comment/`
 to the CLI's table of the comment's images (`COMMENT_IMAGES` of `report`): every row a file, every
 file a row, each file's size the row's, and each file an image whose title is the row's title and
@@ -333,11 +339,14 @@ this list: a change that adds, moves or removes a file updates it.
   `@bfloo/database` and `snapshot` in a read-only transaction, with the display print, as of
   2026-12-11: the gate is the one command that asks for it), `steps.ts` (the words of the three
   steps the gate adds to the checklist: the target checked, the target read, its rows counted),
-  `counting.ts` (the step that counts the rows the findings name, as of 2026-12-10: none with
+  `counting.ts` (the step that counts the rows the findings name, as of 2026-12-11: the questions
+  read from the deployed commit's snapshot and the head's, none with
   `--no-rows` or when no finding is one a count settles, every question `drift` without connecting
   when the target has drifted, else `rows`' `countRows` as a line of the checklist),
   `rows-block.ts` (the block of the text under the findings, `Rows in <environment>`: a line for
-  each finding counted, its mark, its name and what was found, or why nothing was counted; the
+  each finding counted, its mark, its name (a key's by its index or constraint alone) and what was
+  found (the values a drop loses and a partitioned table's partitions, as of 2026-12-12), or why
+  nothing was counted; the
   gate's own, as a review reads no row), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
   lines, the counts, the drift as a tree, the findings, the block of rows counted (`rows-block.ts`),
@@ -884,7 +893,10 @@ this list: a change that adds, moves or removes a file updates it.
   operator class (`classOptions`), whether a constraint is over a period (`period`), the names of
   a foreign key's referenced columns (`referencedColumns`) and the index behind a primary key,
   unique or exclusion constraint (`backing`, its storage options too), which the comparison across
-  two databases reads and the JSON record never shows; a constraint and an index are compared by
+  two databases reads and the JSON record never shows; and, since 2026-12-11, each index's keys
+  and condition printed under the pinned path with what they refer to (`printed`, `PrintedKeys`
+  and `PrintedReference`, with `PrintedCatalog` and `PrintedIds`), which a later run sends to
+  another database and no comparison reads; a constraint and an index are compared by
   these trees and by what each database names what they refer to, never by their printed
   definitions), the server's `byteOrder` and `server` (its major and its version,
   `SnapshotServer`, which picks the table of nodes a tree is read by and which the refusal's
@@ -909,9 +921,14 @@ this list: a change that adds, moves or removes a file updates it.
   method, `INCLUDE` columns, `NULLS NOT DISTINCT`, operator classes, collations, key options,
   operator class options, storage options, expressions and condition), and whether a constraint
   is over a period (`conperiod`, from PostgreSQL 18, read as `conenforced` is so that one query
-  text runs on 15 to 18, false before), as of 2026-12-10; and two more, `BYTE_ORDER`, the stored
-  rule of the system view `pg_roles`, and `IDENTITIES`, which names every id asked for, by
-  catalog, as of 2026-12-10),
+  text runs on 15 to 18, false before), as of 2026-12-10; for an index and the index behind a
+  constraint, each key expression printed alone (`pg_get_indexdef(index, n, true)`, null for a
+  plain column) and the condition printed (`pg_get_expr`), under the path the read pins, as of
+  2026-12-11; and three more, `BYTE_ORDER`, the stored rule of the system view `pg_roles`,
+  `IDENTITIES`, which names every id asked for, by catalog, as of 2026-12-10, and
+  `PRINTED_REFERENCES`, which names the functions, operators, types and collations an index's
+  printed keys refer to, each by its real schema, its signature and, for a function or an
+  operator, every candidate of its schema and name, as of 2026-12-11),
   `byte-order.ts` (`readByteOrder`: the server's byte order, told from the header of the one
   `text` constant that rule holds, `BYTE_ORDER_PROBE`, `unknown` when it is neither, which no
   constant is then read under) with `byte-order.unit.spec.ts`,
@@ -927,16 +944,25 @@ this list: a change that adds, moves or removes a file updates it.
   `identities.ts` (`readIdentities`: every id the trees, the rows and the constants hold, named
   by `IDENTITIES`: the first statement is always sent, a second only for the ids its answer
   brought to light and a third only for those of the second, `MAX_IDENTITY_READS` (3) at most, so
-  a snapshot makes 13, 14 or 15 statements in all (16, 17 or 18 with the display print, as of
-  2026-12-10), and an id still unnamed after the last is a problem (`not read: …`); an
+  a snapshot makes 14, 15 or 16 statements in all (17, 18 or 19 with the display print, as of
+  2026-12-11), and an id still unnamed after the last is a problem (`not read: …`); an
   extension's member by the extension, its kind and its name, anything else by its kind, schema
   and name, with its argument types for a function and an operator, an array by its element and a multirange by its range, and a type by its kind (base,
   enum, composite, range, domain) and, for a domain, the base type and modifier it is made over
   (`type_base_modifier` in `IDENTITIES`'s first statement), so a domain over `integer` is not one
   over `bigint`, nor an enum of the name, and a composite's attributes as an empty list when it
   has none; `buildIdentities`, the pure
-  half; `IdentityClient`, the one method of a connection it needs) with
-  `identities.unit.spec.ts`,
+  half; `IdentityClient`, the one method of a connection it needs; `idsOfTrees`, every id some
+  trees hold, named or not) with `identities.unit.spec.ts`,
+  `printed-references.ts` (`readPrintedReferences`, as of 2026-12-11: what each index's printed
+  keys and condition refer to, an index's own and the one behind a primary key, unique or
+  exclusion constraint, `printed` of its trees: the functions, operators, types and collations
+  its trees hold and its key columns' collations (`printedIdsOf`), named in one statement,
+  `PRINTED_REFERENCES`, under the pinned path, each with its real schema, its signature and, for a
+  function or an operator, every candidate of its schema and name (`printedReferencesFrom`, the
+  pure half; `PrintedReferenceClient`); the gate's count reads them (as of 2026-12-11), and no
+  comparison does) with `printed-references.unit.spec.ts` and
+  `printed-references.integration.spec.ts`,
   `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
   byte order and memory layout (8-byte `Datum`, `MAXALIGN` 8), with the ids in it named, which
   `identities.ts` calls for every constant to find the ids it holds; a type whose values are ids
@@ -973,7 +999,8 @@ this list: a change that adds, moves or removes a file updates it.
   types whose values are ids or attribute numbers a database does not share, which a constant is
   refused for, each an `IdHolder`: what its numbers are and whether a name can replace them),
   `IDENTITY_CATALOGS` (the catalogs an id is named from) and `MAX_IDENTITY_READS` (the most
-  statements that name the ids of one snapshot)),
+  statements that name the ids of one snapshot); and, as of 2026-12-11, `PRINTED_CATALOGS` (the
+  catalogs a printed key's references are from)),
   `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
   the items of `SNAPSHOT_CHECKED` or `SNAPSHOT_NOT_CHECKED` it belongs to, or, for a catalog that
   belongs to none, why; and the letters of `relkind`, `typtype` and `prokind` the same way, as of
@@ -990,11 +1017,12 @@ this list: a change that adds, moves or removes a file updates it.
   ones included, as of 2026-11-28; and the references, in `references`.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
   name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
-  snapshot's `byteOrder`, `server` and `identities`: thirteen statements however many tables
-  there are (the eleven of a snapshot without them, the byte order's and the identities' first,
-  which is always sent), and a fourteenth and a fifteenth only when an answer brought more ids to
-  light; with `options.display`, three more, sixteen, seventeen or eighteen in all, as of
-  2026-12-10). Only the gate asks for it: its target's snapshot and the replay's snapshot at the
+  snapshot's `byteOrder`, `server` and `identities`, and since 2026-12-11 each index's printed
+  keys and what they refer to: fourteen statements however many tables there are (the eleven of
+  a snapshot without them, the byte order's, the identities' first and the printed references',
+  both always sent), and a fifteenth and a sixteenth only when an answer brought more ids to
+  light; with `options.display`, three more, seventeen, eighteen or nineteen in all, as of
+  2026-12-11). Only the gate asks for it: its target's snapshot and the replay's snapshot at the
   base, the two it compares across databases, so a gate run makes six statements more than the
   same run without them, and a review none. The cost is honest, not small: the one statement that
   holds the definitions reads every definition of every covered table, a second time (as of
@@ -1254,7 +1282,9 @@ this list: a change that adds, moves or removes a file updates it.
   what a move from one state to another is: `constraint-validated`, `constraint-not-valid`,
   `constraint-not-enforced` (a note), `constraint-enforced` (a warning, as every row is checked),
   as of 2026-11-26; a change marked `retyped` is a `constraint-retyped` note of its own, not a
-  replaced rule; a rename in place is no finding),
+  replaced rule; a rename in place is no finding; whether a unique key added over only new columns
+  treats NULLs as equal is asked of `findingsOf`'s caller, which reads it from the head's index
+  behind the key, never from the definition's text, as of 2026-12-11),
   `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced (a danger,
   but a warning or a note for a virtual generated column, which stores no data), a NOT NULL added
@@ -1395,22 +1425,63 @@ this list: a change that adds, moves or removes a file updates it.
   bash with stand-ins (`action.integration.spec.ts`); `dependabot.integration.spec.ts` holds that
   Dependabot watches the Docker images the test harness pins and leaves their majors to a
   decision (as of 2026-11-28).
-- **`rows`**: the rows of the target that a gate's findings name, counted (as of 2026-12-10), in
+- **`rows`**: the rows of the target that a gate's findings name, counted (as of 2026-12-11), in
   the order the work flows: `constants.ts` (the rows the query to copy lists, the default time
   limit of all the counts and its range, how long a count waits for a lock, how often the watcher
-  asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names), `questions.ts`
-  (pure: `questionsOf`, a question for each finding a count settles, a rename or move walked back
-  through the diff's `table-renamed`, `table-moved` and `column-renamed` to the deployed commit's
-  names, which are the target's when there is no drift), `sql.ts` (pure: one scan per table for all
-  its questions, and the query a person copies), `rights.ts` (one query of the catalog before any
-  count: the tables and columns the target has, what the role may read, whether row security
-  applies, each table's estimated size), `not-counted.ts` (pure: a read that gave no rows as the
-  reason a count was not made), `finding-rows.ts` (pure: a question's `FindingRows`, counted or
-  not) and `count.ts` (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`,
-  the rights first, then the scans, the smallest table first, inside one time budget; every
-  failure a value, the server's words for a failed count kept apart from the record). Its specs
-  run the counts on every major (`count.integration.spec.ts`) and through PgBouncer
-  (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
+  asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names: the NULLs of a
+  column, every row of a table, or the duplicates of a new unique key over columns, expressions
+  and a condition, as of 2026-12-11; and, as of 2026-12-12, what a drop loses: the values a
+  dropped column holds, every row of a dropped table, each with the partitions the count leaves
+  out and, once read, how it is read, `DropReading`: `FROM ONLY` the table, or over its
+  partitions), `question-guards.ts` (as of 2026-12-12: `isDropQuestion` and `isDroppedTable`, each
+  kind of drop told by a required tag, never by a field that happens to be there),
+  `table-name.ts` (a table as one key and as a name, as of 2026-12-12), `questions.ts` (pure: `questionsOf`, a question for each finding a count settles, a rename or
+  move walked back through the diff's `table-renamed`, `table-moved` and `column-renamed` to the
+  deployed commit's names, which are the target's when there is no drift; a key's columns,
+  operator classes, collations, expressions, condition and NULL rule read from the head's
+  snapshot, with the objects its prints refer to and the columns they read (`lib/node-tree`'s
+  `columnsReadBy`), and the reason a key is not asked: a new column, a column its expression or
+  condition reads that the change renames, or what the head's identities could not name or the
+  trees could not be read; and, as of 2026-12-12, the drop questions: a dropped column by its own
+  name and a dropped table by its own, neither walked back through a rename of its name, a
+  virtual column skipped, and the partitions a count leaves out, those the change detaches and,
+  for a column, those it drops as tables of their own), `sql.ts` (pure: one scan per table for all
+  its NULL questions, one per key for its duplicates, each under a pinned search path with the
+  key's expressions and condition guarded by `CASE`, `FROM ONLY` a plain table for a key and for a
+  leaf, as of 2026-12-11, and the query a person copies, which always pins the path first; as of
+  2026-12-12, a value counted as `IS DISTINCT FROM NULL`, so a composite of NULL fields is one, a
+  plain table's drop read `FROM ONLY`, and a partitioned table's drop listed through the table),
+  `rights.ts` (one query of the
+  catalog before any count: the tables and columns the target has, each column a question reads,
+  a key's own and those its expressions and condition read, what the role may read, whether row
+  security applies, each table's estimated size, its kind and whether a foreign table is among its
+  partitions or children at any depth, and whether a plain table has children), `leaves.ts` (a
+  second query of the catalog, only when a question of NULLs or of every row is about a table with
+  a foreign descendant, as of 2026-12-11, or a question of a drop is about a partitioned table, as
+  of 2026-12-12: the table's local tables, itself and its partitions and children at any depth,
+  each with the role's rights on it, row security and size, and whether its detach is pending
+  (read only for a dropped table, which loses such a partition with it; a dropped column does not),
+  which are read one by one and summed so that no foreign table is ever read),
+  `same-on-target.ts` (one query of the catalog before a count of duplicates: each key place's operator class and collation found on the target
+  by its identity, the class's input type, and whether its equality is the default btree class's,
+  and every function, operator, type and collation a print refers to found by its signature,
+  with its candidates compared as a set), `not-counted.ts` (pure: a read that gave no rows as
+  the reason a count was not made, and a scan that failed on a row as the SQLSTATE alone, never
+  the server's message),
+  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `answer.ts` (what one
+  question came to, and a scan's row read as numbers, as of 2026-12-12), `leaf-sum.ts` (the
+  count of a question over its leaves, summed: which leaves it has and may be read, a partition
+  of a table the gate does not compare, `partition_not_compared`, the sum and the partitions
+  counted, as of 2026-12-12) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
+  `connection/watched.ts`, the rights first, then the leaves of a table with a foreign
+  descendant, then how each key compares, then the scans, the smallest table first, inside one
+  time budget; every failure a value, the server's words for a failed count kept apart from the
+  record, and the leaf a count is owed to kept apart too; as of 2026-12-12, the tables the gate
+  compares as an input (`compared`), a plain table's drop with children read in a scan of its own
+  `FROM ONLY`, and the queries a drop's count gives). Its specs run the counts on every major
+  (`count.integration.spec.ts`, the duplicates of a key and the drops included, and
+  `questions.integration.spec.ts`, the questions read from two real snapshots) and through
+  PgBouncer (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
@@ -1481,7 +1552,10 @@ this list: a change that adds, moves or removes a file updates it.
   beside a key's problem the `refused` that key gave, if it did;
   `sameNormalized`), `guards.ts` (`isList` and `isRecord`: what a normalized value is, told at run
   time, as of 2026-12-11, for the walk and for the comparison across two databases that reads
-  what it made). Test only: `header-fields.fixtures.ts` (the fields and C types of every
+  what it made), `columns-read.ts` (`columnsReadBy`: the columns of the table a stored tree
+  reads, by attribute number, whether it reads the whole row, never a column of an outer query;
+  the `rows` area asks it, as of 2026-12-11). Test only: `header-fields.fixtures.ts` (the fields
+  and C types of every
   node struct of those headers, generated by `packages/cli/scripts/node-fields-from-headers.ts`
   from headers fetched by hand at the commits it records, which no check regenerates; its
   script says how a new major is added and `scripts/header-structs.ts` is its parsing, held by
@@ -1491,7 +1565,8 @@ this list: a change that adds, moves or removes a file updates it.
   major and read back).
 - **`lib/sql-names.ts`** and **`lib/sql-keywords.ts`** (as of 2026-12-11): a name as PostgreSQL's
   `quote_ident` writes it (`quoteIdent`), a schema-qualified name (`qualified`) and a string
-  literal (`literal`), which `review` and `rows` write SQL with and `diff` tells differences with;
+  literal (`literal`, and `escapedLiteral`, an escape string that reads the same on every server,
+  as of 2026-12-11), which `review` and `rows` write SQL with and `diff` tells differences with;
   the keywords `quote_ident` quotes are a list held against `pg_get_keywords()` on 15 to 18
   (`sql-keywords.integration.spec.ts`).
 - **`lib/sql-on-one-line.ts`**: a definition PostgreSQL printed on several lines
@@ -1536,7 +1611,7 @@ keeps to the areas, but is free of the modules column.
 | `diff`                   | snapshot, lib/node-tree, lib/sql-names.ts                                                                                                                         |                                                                                                                                  |
 | `findings`               | diff                                                                                                                                                              |                                                                                                                                  |
 | `review`                 | diff, findings, snapshot, manual, lib/sql-names.ts                                                                                                                |                                                                                                                                  |
-| `rows`                   | findings, diff, snapshot, review, lib/sql-names.ts                                                                                                                | `@bfloo/database`, `@bfloo/words`                                                                                                |
+| `rows`                   | findings, diff, snapshot, review, lib/node-tree, lib/sql-names.ts                                                                                                 | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`                                                                           |
 | `report`                 | output, review, findings, diff, snapshot, acceptance, manual, version, project, lib/git.ts, lib/sql-on-one-line.ts                                                | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `program`                | project, config, manual, manual/folder.ts, version/version.ts, output, lib/utils                                                                                  | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
 | `pipeline`               | program, manual, version/version.ts, variables, replay, diff, findings, review, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/process.ts, lib/utils | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
@@ -1565,7 +1640,8 @@ keeps to the areas, but is free of the modules column.
   (`@bfloo/database/connection/session`), and lint reads every such import as the one module.
   The package keeps its own table, in `packages/database/eslint.config.js`.
 - `@bfloo/error-code` is the workspace's own package for reading the code an error carries
-  (`errorCode`) and the system's codes for a file in words (`reason`). It holds no bfloo concept,
+  (`errorCode`), the system's codes for a file in words (`reason`) and the SQLSTATE's condition
+  names (`conditionOf`, never the server's message). It holds no bfloo concept,
   so the areas that call it at runtime list it in the modules column, like `@bfloo/words`.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
@@ -1991,8 +2067,9 @@ the test harness.
 
 `packages/error-code`, bundled into the binary, moved out of the CLI's `lib/utils` (as of
 2026-11-18) so that a second program can read an error's code without a copy. One file,
-`error-code.ts` (`errorCode`, the code an error carries, read from anything thrown, and `reason`,
-the system's codes for a file in a few words), which is the package's entry (`exports` is
+`error-code.ts` (`errorCode`, the code an error carries, read from anything thrown, `reason`, the
+system's codes for a file in a few words, and `conditionOf` with its table of SQLSTATE condition
+names, the words of an error raised on a row, never the server's message), which is the package's entry (`exports` is
 `{ ".": "./src/error-code.ts" }`), so an import reads `@bfloo/error-code`. Its code imports nothing;
 its specs run with the test harness.
 
@@ -2080,7 +2157,7 @@ lanes inside one package's script run one at a time.
 script runs, what its specs share (docs/testing/), and the development scripts that try the CLI by
 hand, the playground and bfloo-dev. Its files, the script's first, in the order the work flows:
 
-- **The script**: `run.ts` (builds the binary where binary specs need it, works out the passes
+- **The script**: `run.ts` (builds the binary where a binary spec will run, works out the passes
   over the PostgreSQL majors, starts the package's PostgreSQL container for each pass in turn, runs
   the spec files in two lanes, removes the container; its overview lists the steps and the exit
   codes), `runner/plan.ts` (what it decides from facts: the spec files
@@ -2088,8 +2165,9 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   commands, the number of workers, the PostgreSQL specs found by their import of
   `describePostgres`, the path of the Dockerfile that pins the images, the skip report, the
   report of the opt-in suites skipped),
-  `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
-  the passes and the files of each, the flags of each pass, the list of waiting suites),
+  `runner/versions.ts` (which majors and which lane a run takes, the files that hold a suite for
+  every major, the passes and the files of each, the flags of each pass, the list of waiting
+  suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
   `runner/environment.ts` (the environment the build and the tests get, with no `PG*`,
   `GITHUB_ACTIONS` or `GIT_` variable, and the one the script's own git calls get, with no `GIT_`

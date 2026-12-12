@@ -49,6 +49,8 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     backing_class_options: null,
     backing_nulls_not_distinct: null,
     backing_options: null,
+    backing_printed_keys: null,
+    backing_printed_predicate: null,
     period: false,
     ...rest
   };
@@ -360,7 +362,9 @@ describe('constraintTreesOf', () => {
       backing_key_options: [0, 3],
       backing_class_options: [['siglen=64'], []],
       backing_nulls_not_distinct: true,
-      backing_options: ['fillfactor=70']
+      backing_options: ['fillfactor=70'],
+      backing_printed_keys: ['lower(n)', null],
+      backing_printed_predicate: 'n IS NOT NULL'
     });
 
     const read = constraintTreesOf(backed, null, expressions, null);
@@ -376,7 +380,8 @@ describe('constraintTreesOf', () => {
         classOptions: [['siglen=64'], []],
         options: ['fillfactor=70'],
         expressions: expressions.tree,
-        predicate: null
+        predicate: null,
+        printed: { keys: ['lower(n)', null], predicate: 'n IS NOT NULL', references: [] }
       },
       null
     ]);
@@ -386,6 +391,16 @@ describe('constraintTreesOf', () => {
     const plain = row({ backing_method: 'btree', backing_options: null });
 
     expect(constraintTreesOf(plain, null, null, null).backing?.options).toBeNull();
+  });
+
+  test('gives no printed key for a backing index whose row holds none', () => {
+    const plain = row({ backing_method: 'btree', backing_printed_keys: null });
+
+    expect(constraintTreesOf(plain, null, null, null).backing?.printed).toEqual({
+      keys: [],
+      predicate: null,
+      references: []
+    });
   });
 
   test('says whether the constraint is over a period, false where the row says so', () => {

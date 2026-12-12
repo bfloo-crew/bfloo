@@ -33,6 +33,22 @@ describe('countDisagreements', () => {
     ]);
   });
 
+  test('says nothing for a package counted at 0 that announced 0, a part with nothing to run', () => {
+    expect(
+      countDisagreements(
+        files({ '@bfloo/cli': 203, '@bfloo/words': 0 }),
+        files({ '@bfloo/cli': 203, '@bfloo/words': 0 }),
+        true
+      )
+    ).toEqual([]);
+  });
+
+  test('says a package counted at 0 that announced nothing, in a run that passed', () => {
+    expect(countDisagreements(files({ '@bfloo/words': 0 }), files({}), true)).toEqual([
+      '@bfloo/words   0 counted, none announced'
+    ]);
+  });
+
   test('leaves out a package counted that never announced a run that failed', () => {
     expect(
       countDisagreements(

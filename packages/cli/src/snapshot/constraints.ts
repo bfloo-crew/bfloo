@@ -97,7 +97,8 @@ export function constraintOf(
 }
 
 // The backing index of a primary key, unique or exclusion constraint as the snapshot holds it for a
-// comparison across two databases, or null for any other constraint
+// comparison across two databases, with its keys and condition as printed and no reference yet
+// (`readPrintedReferences` puts them in), or null for any other constraint
 function backingOf(
   row: ConstraintRow,
   expressions: StoredExpression | null,
@@ -116,7 +117,12 @@ function backingOf(
     classOptions: row.backing_class_options ?? [],
     options: row.backing_options,
     expressions: expressions?.tree ?? null,
-    predicate: predicate?.tree ?? null
+    predicate: predicate?.tree ?? null,
+    printed: {
+      keys: row.backing_printed_keys ?? [],
+      predicate: row.backing_printed_predicate,
+      references: []
+    }
   };
 }
 
@@ -124,7 +130,9 @@ function backingOf(
  * A constraint row's trees and ids as the snapshot holds them for a comparison across two
  * databases (as of 2026-12-10): whether it is over a period, the check's tree, the lists of
  * operators, the referenced columns' names and the backing index's, converted explicitly as pg
- * may type them.
+ * may type them. The backing index's printed keys and condition are carried over, with no
+ * reference yet: `readPrintedReferences` puts them in, once the trees of every table are read
+ * (as of 2026-12-11).
  *
  * @param row - A row of the constraints query (`CONSTRAINTS`).
  * @param check - The check's expression as `readExpression` read it; `null` for a constraint

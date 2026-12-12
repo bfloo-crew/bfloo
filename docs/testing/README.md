@@ -48,6 +48,11 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
     calling it but the release's, and the formula template its push checks run in bash on the formula the generator writes and on altered ones
     (`tap-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small
     examples by `tap-workflow.unit.spec.ts`);
+  - the pull request's checks (`.github/workflows/ci.yml`) against their own rules: the required
+    job `Checks` needs every other job, runs however they ended and fails on any result but
+    success, every job skips a draft, and the Tests jobs run the five parts
+    (`ci-workflow.integration.spec.ts`, in `packages/verify`; the rules are held to small examples
+    by `ci-workflow.unit.spec.ts`);
   - the WSL workflow (`.github/workflows/wsl.yml`): its triggers and `paths` filter, its runners,
     no secret, the WSL 2 proof and the exact version (`wsl-workflow.integration.spec.ts`, in
     `packages/verify`);
@@ -241,7 +246,8 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   run at the same time, so their lines interleave in the file; each package's own are in order.
   **`BFLOO_TEST_COUNT_ONLY=1`** makes the script announce those files and exit 0 before it builds,
   pulls, starts a container or runs a test (a package with no spec files exits 1 before
-  announcing), which `verify` runs on every run, right after the rule below, to know each
+  announcing; a part of the run with nothing to run announces 0 and exits 0: "Lanes and
+  workers"), which `verify` runs on every run, right after the rule below, to know each
   package's files. `verify` then holds that count to the run: the Tests check fails when the count
   could not be made (its run exited non-zero, or a package with a test script announced nothing in
   it), and when a package's real run announces another number of files than it was counted at
@@ -315,6 +321,23 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   failing lane does not stop the next pass. A suite with a `waits` option runs on 16 only, and the
   run lists it at its end. A suite with a `from` option is skipped, unlisted, on the majors before
   it.
+- **One lane alone.** **`BFLOO_TEST_LANE`**, `quick` or `container`, takes that lane only: the
+  other lane's files are left out of every pass in the plan, before anything is built or started,
+  so a count only run announces what the real run of that part runs. Unset or empty takes both
+  lanes; any other value (`Quick` too) is refused with exit code 1, as a wrong
+  `BFLOO_TEST_POSTGRES_VERSIONS` is. With the variable for the majors, each part (a lane, a major)
+  is a run of the same script, so CI can give each a job of its own. The container lane runs on 16
+  only, so `BFLOO_TEST_LANE=container` takes no other major's pass.
+- **A part with nothing to run succeeds, and announces 0 files.** A pass is made only for a major
+  that has files in the lane. So `BFLOO_TEST_LANE=container` in a package with no
+  `*.docker.spec.ts` file, or a major other than 16 in a package with no `every` suite, has no
+  pass: the script says why in a line on stdout, names the variable that made the part empty,
+  writes `0` as the files it announces to `verify` (with `BFLOO_TEST_COUNT_ONLY=1` or without),
+  and exits 0, starting nothing. A path filter that matches no file is another case, a mistake:
+  exit code 1.
+- **The binary is built only for a run that will run a binary spec.** The script builds it when one
+  of the files its passes run is a `*.binary.spec.ts`, so a part that runs the container lane
+  alone, or another major's pass, builds nothing.
 - **A guard keeps docker out of the quick lane.** The quick lane runs with a stand-in `docker` first
   on its `PATH`, made in a temporary folder for the run and removed after it, which writes "This
   spec runs docker: name it \*.docker.spec.ts, so it runs in the container lane." to stderr and
@@ -522,9 +545,9 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   - Each lane's report is deleted before the lane runs, so a stale one is never read.
 - **A failure with no test's name** (a build that broke, the runner crashing, no Docker in CI) gets
   a log too, with what it printed: `Failed tests: none named.` A wrong `BFLOO_TEST_WORKERS`, a
-  wrong `BFLOO_TEST_POSTGRES_VERSIONS`, a `--parallel`, `--reporter` or `--reporter-outfile` flag,
-  a suite for every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec
-  file ends the run with a message and writes no log.
+  wrong `BFLOO_TEST_POSTGRES_VERSIONS` or `BFLOO_TEST_LANE`, a `--parallel`, `--reporter` or
+  `--reporter-outfile` flag, a suite for every major declared outside a spec file or in a
+  `*.docker.spec.ts` one, or no spec file ends the run with a message and writes no log.
 - **One form of output.** The script runs Bun without `GITHUB_ACTIONS`, so Bun prints the same
   form on every machine (no `::group::` or `::error` lines of its own): a `(pass)` line for each
   test, unless an AI agent's variable such as `CLAUDECODE` is set, where Bun leaves those lines
@@ -580,8 +603,13 @@ the day it is found.
   Docker is running, and their TLS specs when openssl is there too; when either isn't, the specs
   that need it are skipped, and `verify`'s Tests line says how many and why even when everything
   else passes. `bun run test` lists them by name.
-- **On every pull request**, CI runs `bun run verify` with Docker and openssl, and every
-  PostgreSQL spec runs: in CI, a missing Docker or openssl fails the run instead of skipping.
+- **On every pull request**, CI runs the tests with Docker and openssl, and every PostgreSQL spec
+  runs: in CI, a missing Docker or openssl fails the run instead of skipping. It runs them in five
+  parts at the same time, a job each, `bun run verify tests` with the part's
+  `BFLOO_TEST_POSTGRES_VERSIONS` and `BFLOO_TEST_LANE`: PostgreSQL 16's quick lane, its container
+  lane, and the passes on 15, 17 and 18. Together they run what one whole run does, and each
+  counts its own spec files. `Checks` passes only when every part and the `Code` job did
+  (`.github/workflows/ci.yml`; `ci-workflow.ts` of `packages/verify` holds it).
 - **Nothing is cached**: every run runs every test.
 - **On a release tag**, the release workflow's `verify` jobs run each platform's binary before it is
   published, and `verify-install` the published one ([smoke.md](smoke.md)); a pull request that

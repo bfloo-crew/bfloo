@@ -831,15 +831,15 @@ commit's database lacks. A review record's findings have no `rows` at all, as a 
 connects to a database. [What the gate counts, and how](gate.md#rows-it-counts-in-the-target) is on
 its page. The fields of a `rows` that is not `null`:
 
-| Field            | Type           | Holds                                                                                                                                                                                                                                                   |
-| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `counted`        | string         | What the count is of, `"null"` or `"all"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                                              |
-| `count`          | number or null | The rows counted, exactly, never a sample or a cap; `null` when `not_counted` is set                                                                                                                                                                    |
-| `table_rows`     | number or null | The rows the table held, from the same read as `count`; `null` when `not_counted` is set                                                                                                                                                                |
-| `values`         | number or null | Always `null` in this version: it is for kinds of count that group rows, and there are none yet                                                                                                                                                         |
-| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table, when the change renames or moves it; `null` when the name is the same on both sides                                            |
-| `query`          | string or null | A read-only statement that lists the rows counted, to run on the target with your own access, such as `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`; `null` unless `count` is above `0`. The Bfloo CLI never runs it |
-| `not_counted`    | string or null | Why there is no number, one of [the values below](#the-values-of-not_counted); `null` when there is one                                                                                                                                                 |
+| Field            | Type           | Holds                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `counted`        | string         | What the count is of, `"null"`, `"all"`, `"duplicate"` or `"value"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                                                                                                                                     |
+| `count`          | number or null | The rows counted, exactly, never a sample or a cap; for a partitioned table the change drops, or drops a column of, the sum over its partitions; `null` when `not_counted` is set                                                                                                                                                                                        |
+| `table_rows`     | number or null | The rows the table held, from the same read as `count`, or of its local tables, when it has a foreign partition or child; for a partitioned table the change drops, or drops a column of, the sum over its partitions; `null` when `not_counted` is set                                                                                                                  |
+| `values`         | number or null | For a count of `"duplicate"`, the values held by more than one row, `count` being the rows that hold them; `null` for any other count, and when `not_counted` is set                                                                                                                                                                                                     |
+| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table or a key's table, when the change renames or moves it; `null` when the name is the same on both sides                                                                                                                                            |
+| `query`          | string or null | A read-only statement that lists the rows counted, to run on the target with your own access, such as `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`; `null` unless `count` is above `0`, and `null` for a table counted over its local tables, as a query through the table would read its foreign table. The Bfloo CLI never runs it |
+| `not_counted`    | string or null | Why there is no number, one of [the values below](#the-values-of-not_counted); `null` when there is one                                                                                                                                                                                                                                                                  |
 
 Exactly one of `count` and `not_counted` is `null`: a finding with a number has no reason, and one
 with a reason has no number. A record holds numbers and one statement to copy, never the value of a
@@ -847,27 +847,50 @@ row.
 
 #### The values of `counted`
 
-| Value    | The count is of                                              | Used for                                                                                                                    |
-| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `"null"` | the rows of the finding's table that hold NULL in its column | [`not-null-added`](findings.md#not-null-added) on a column kept, and [`not-null-validated`](findings.md#not-null-validated) |
-| `"all"`  | every row of the finding's table                             | `not-null-added` on a column the change adds: nothing fills it in the rows the table holds, so each would hold NULL         |
+| Value         | The count is of                                                                         | Used for                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"null"`      | the rows of the finding's table that hold NULL in its column                            | [`not-null-added`](findings.md#not-null-added) on a column kept, and [`not-null-validated`](findings.md#not-null-validated)                                                                                                  |
+| `"all"`       | every row of the finding's table                                                        | `not-null-added` on a column the change adds: nothing fills it in the rows the table holds, so each would hold NULL; and [`table-dropped`](findings.md#table-dropped), whose rows the drop loses                             |
+| `"duplicate"` | the rows of the finding's table that share a value of a new unique key with another row | [`unique-index-added`](findings.md#unique-index-added), and [`constraint-added`](findings.md#constraint-added) for a unique key or a primary key, over columns or expressions, with or without a condition (a partial index) |
+| `"value"`     | the rows of the finding's table that hold a value in the column the change drops        | [`column-dropped`](findings.md#column-dropped) and [`column-replaced`](findings.md#column-replaced): the column's values, which the drop loses                                                                               |
+
+A partitioned table holds no row of its own, so for a finding about one that the change drops, or
+drops a column of, `count` and `table_rows` are the sums over its local partitions, less those the
+change detaches first (and, for a dropped column, those it drops as tables), and a foreign
+partition is never in them. Each partition has a finding and a `rows` of its own. A finding's code
+tells a dropped table from a column added `NOT NULL`, as both are `"all"`.
 
 #### The values of `not_counted`
 
 Each is a fact about the run, never a failure of it: the gate goes on, and `outcome` and the exit
 code are as they would be without the count.
 
-| Value              | There is no number because                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `drift`            | the target differs from what the deployed commit makes, so nothing was counted           |
-| `no_read_right`    | the gate's role may not read the table or the column                                     |
-| `row_security`     | row security shows the role only some of the table's rows, so no smaller number is given |
-| `time_limit`       | the time all the counts of the run may take (`--rows-time-limit`) was spent              |
-| `gave_way`         | another session needed the table, so the count stopped                                   |
-| `locked`           | another session held a lock on the table, and the count does not wait for one            |
-| `replica_conflict` | the replica cancelled the read to apply changes                                          |
-| `no_watch`         | no second connection could be opened to watch the counts, so none was made               |
-| `failed`           | another reason, such as a table the target lacks; its words are in the report only       |
+| Value                    | There is no number because                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drift`                  | the target differs from what the deployed commit makes, so nothing was counted                                                                       |
+| `no_read_right`          | the gate's role may not read the table or a column the count reads                                                                                   |
+| `row_security`           | row security shows the role only some of the table's rows, so no smaller number is given                                                             |
+| `time_limit`             | the time all the counts of the run may take (`--rows-time-limit`) was spent                                                                          |
+| `gave_way`               | another session needed the table, so the count stopped                                                                                               |
+| `locked`                 | another session held a lock on the table, and the count does not wait for one                                                                        |
+| `replica_conflict`       | the replica cancelled the read to apply changes                                                                                                      |
+| `no_watch`               | no second connection could be opened to watch the counts, so none was made                                                                           |
+| `new_column`             | a column the unique key, its expression or its condition reads is new in this change, so the target has no value of it                               |
+| `renamed`                | a column the key's expression or condition reads is renamed in this change, so the print names it as the target does not                             |
+| `not_same`               | a key column is rewritten, or a class, collation, function, operator or type the key uses is unnamed, missing or other on the target                 |
+| `operator_class`         | the key's operator class has an equality of its own, which the count cannot follow                                                                   |
+| `foreign_partition`      | the key's table is partitioned and has a foreign partition, at any depth, so PostgreSQL cannot make a unique key on it                               |
+| `partition_not_compared` | a partition of the table the change drops is in a schema the gate does not compare, so its fate cannot be seen                                       |
+| `failed`                 | another reason, such as a table the target lacks, or a key's expression or condition that raises an error on a row; its words are in the report only |
+
+A table with a foreign partition or child is never read through the table: its rows are counted
+over its local tables, one at a time, and added up, so `count` and `table_rows` are of those rows (a
+foreign table's rows are never counted), and `query` is `null`. When a count is not made, the
+reason is that of the first of them not counted (`no_read_right`, `row_security`, `time_limit`,
+`gave_way`, `locked`, `replica_conflict` or `failed`), and the report names that table before the
+words, while the record holds the value alone. A partitioned table the change drops, or drops a
+column of, is counted the same way over its local partitions, a foreign one left out, with one more
+reason: `partition_not_compared`, when one of its partitions is in a schema the gate does not compare.
 
 A script should take a value it does not know as "not counted, for another reason": a later version
 may add values to both lists.

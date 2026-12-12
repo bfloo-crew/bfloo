@@ -18,9 +18,10 @@
 // passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143 when stopped
 // with SIGTERM. The pre-push hook runs it bare, before a push that sends code (not one of tags
 // alone whose commits main holds, nor one of commits this very command passed:
-// .husky/checks/push-skips-verify.sh), and CI on a pull request, with the checks that need the
-// registry or the pull request's commits. A whole pass records its tree for that hook
-// (`verified-trees.ts`, and why: CONTRIBUTING.md, "What the git hooks do"); a failure to write it
+// .husky/checks/push-skips-verify.sh), and CI on a pull request, in jobs at the same time: one runs
+// its checks but the tests, with the checks that need the registry or the pull request's commits,
+// and each part of the tests runs its Tests check (.github/workflows/ci.yml). A whole pass records
+// its tree for that hook (`verified-trees.ts`, and why: CONTRIBUTING.md, "What the git hooks do"); a failure to write it
 // is one dim line and changes neither the verdict nor the exit code. The checks themselves are
 // `CHECKS`; what it says is `report.ts`, how it is asked is `options.ts`, and what a failure shows
 // is `trim.ts` and `failure-report.ts`. A failed Tests check is followed by the log

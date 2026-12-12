@@ -5,7 +5,18 @@
 // role, the owner, a table that forces it on its owner, a role that bypasses it), a table or column
 // the target lacks, the time limit (the smallest table counted first), a table another session
 // locked, a count that gives way to a schema change, a second connection that can't be opened,
-// a target that can't be reached, and every connection ended on every path
+// a target that can't be reached, and every connection ended on every path; and the duplicates of
+// a key (as of 2026-12-11): found and none, NULL keys with and without NULLS NOT DISTINCT, a
+// nondeterministic collation, text_pattern_ops, a class with another equality, a class or
+// collation the target lacks, a right on one key column only, row security, a lock and a schema
+// change it gives way to; and the tables with a foreign partition or an inheritance child (as of
+// 2026-12-11), whose foreign table is never read (its server is down): the local partitions
+// counted leaf by leaf at any depth, a key on such a partitioned table not counted, a key on an
+// inheritance parent counted over its own rows, and a role granted the parent only; and what a
+// drop loses (as of 2026-12-12): the values of a dropped column and the rows of a dropped table,
+// an inheritance parent's own rows, the sum over a partitioned table's partitions (sub-partitioned
+// ones too), the partitions detached first or whose detach is pending, a partition in a schema
+// not compared, a foreign partition never read, and the rights and row security on a partition
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -21,9 +32,22 @@ import {
 import { plain } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
+import type { PrintedReference } from '../snapshot/types.ts';
 import { countRows } from './count.ts';
-import { changeWhileCounting, everyRow, lingeringScans, nulls, tableOf } from './rows.fixtures.ts';
-import type { RowQuestion } from './types.ts';
+import {
+  changeWhileCounting,
+  duplicates,
+  everyRow,
+  keyColumn,
+  keyExpression,
+  lingeringScans,
+  lostTable,
+  lostValues,
+  namedKeyPart,
+  nulls,
+  tableOf
+} from './rows.fixtures.ts';
+import type { KeyColumn, RowQuestion } from './types.ts';
 
 // A role's login, as `testRole` gives it
 interface Login {
@@ -44,18 +68,99 @@ async function countAs(
     login?: Login;
     limitSeconds?: number;
     open?: Parameters<typeof countRows>[0]['open'];
+    compared?: Parameters<typeof countRows>[0]['compared'];
   } = {}
 ) {
   const counted = await countRows({
     settings: settingsOf(connection, undefined, options.login),
+    environment: 'production',
     questions,
+    compared: options.compared ?? (() => true),
     limitSeconds: options.limitSeconds ?? 60,
     ...(options.open === undefined ? {} : { open: options.open })
   });
   return {
     rows: counted.rows,
-    said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)]))
+    said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)])),
+    leafNames: counted.leafNames,
+    partitions: counted.partitions
   };
+}
+
+// A key column of an integer: `int4_ops` and no collation
+function integer(name: string): KeyColumn {
+  return keyColumn(name, {
+    operatorClass: namedKeyPart('operator-class', 'int4_ops'),
+    collation: null
+  });
+}
+
+// A server for foreign tables that nothing can reach: `postgres_fdw`, pointed at a port nothing
+// listens on, so any connection to it is refused at once, with a mapping for the test's user. A
+// count that reads a foreign table of it fails, which a count that does not read one cannot
+async function unreachableServer(sql: Client): Promise<void> {
+  await sql.query('CREATE EXTENSION postgres_fdw');
+  await sql.query(
+    "CREATE SERVER far FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'none')"
+  );
+  await sql.query("CREATE USER MAPPING FOR CURRENT_USER SERVER far OPTIONS (user 'nobody')");
+}
+
+// A table `fp` of `id` and `v`, partitioned by range of `id`: a local partition `fp1` (0 to 99) and
+// a foreign one, `fp2` (100 to 199), on a server nothing can reach (`unreachableServer`)
+async function partitionedWithForeign(sql: Client): Promise<void> {
+  await unreachableServer(sql);
+  await sql.query('CREATE TABLE fp (id int, v text) PARTITION BY RANGE (id)');
+  await sql.query('CREATE TABLE fp1 PARTITION OF fp FOR VALUES FROM (0) TO (100)');
+  await sql.query(
+    'CREATE FOREIGN TABLE fp2 PARTITION OF fp FOR VALUES FROM (100) TO (200) SERVER far'
+  );
+}
+
+// Leaves the detach of a partition pending, as a `DETACH PARTITION ... CONCURRENTLY` cancelled in
+// its second step does (as of 2026-12-11): another session holds the read locks of a plan of the
+// parent (`EXPLAIN` plans it with every partition and reads none, a foreign one too), which the
+// detach waits for until its time runs out. PostgreSQL leaves such a partition
+// out of the statements it runs on the parent (`pg_inherits.inhdetachpending`), and the test says
+// the detach is pending before it goes on
+async function leavePendingDetach(
+  connection: DatabaseConnection,
+  sql: Client,
+  parent: string,
+  partition: string
+): Promise<void> {
+  await withSession(connection, async (reading) => {
+    await reading.query('BEGIN');
+    await reading.query(`EXPLAIN SELECT * FROM ${parent}`);
+    await sql.query('SET statement_timeout = 500');
+    try {
+      await expect(
+        sql.query(`ALTER TABLE ${parent} DETACH PARTITION ${partition} CONCURRENTLY`)
+      ).rejects.toThrow('statement timeout');
+    } finally {
+      await sql.query('RESET statement_timeout');
+    }
+  });
+  const { rows } = await sql.query<{ inhdetachpending: boolean }>(
+    'SELECT inhdetachpending FROM pg_inherits WHERE inhrelid = $1::regclass',
+    [partition]
+  );
+
+  expect(rows).toEqual([{ inhdetachpending: true }]);
+}
+
+// Runs the query a count gives to copy (every statement of it) and gives the rows of its SELECT; a
+// query that leaves the session's search path changed or its transaction open fails the test
+async function listed(sql: Client, query: string): Promise<Record<string, unknown>[]> {
+  const before = await sql.query<{ search_path: string }>('SHOW search_path');
+  const result = await sql.query(query);
+  const after = await sql.query<{ search_path: string }>('SHOW search_path');
+  const results = Array.isArray(result) ? result : [result];
+
+  expect(after.rows).toEqual(before.rows);
+  expect(results.at(-1)?.command).toBe('COMMIT');
+
+  return results.findLast((one) => one.command === 'SELECT')?.rows ?? [];
 }
 
 // The `rows` a count gave a finding, or the test fails
@@ -355,6 +460,741 @@ describePostgres(
       });
     });
 
+    describe('countRows, foreign partitions and inheritance children', () => {
+      test('counts the local partitions only, never reading the foreign one, whose server is down', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query("INSERT INTO fp VALUES (1, NULL), (2, 'a'), (3, NULL), (4, 'b')");
+
+        const counted = await countAs(connection, [
+          nulls(0, tableOf('fp'), 'v'),
+          everyRow(1, tableOf('fp'))
+        ]);
+
+        // The foreign partition cannot be read: a count through the table fails, which proves the
+        // count above never did
+        await expect(sql.query('SELECT count(*) FROM fp')).rejects.toThrow(
+          'could not connect to server'
+        );
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { counted: 'null', count: 2, tableRows: 4, query: null, notCounted: null },
+          { counted: 'all', count: 4, tableRows: 4, query: null, notCounted: null }
+        ]);
+        expect(counted.leafNames.size).toBe(0);
+      });
+
+      test('counts every local table below a partitioned table, at any depth, and none of the foreign ones', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE deep (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE deep_mid PARTITION OF deep FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE deep_a PARTITION OF deep_mid FOR VALUES FROM (0) TO (50)');
+        await sql.query(
+          'CREATE FOREIGN TABLE deep_b PARTITION OF deep_mid FOR VALUES FROM (50) TO (100) SERVER far'
+        );
+        await sql.query('CREATE TABLE deep_c PARTITION OF deep FOR VALUES FROM (100) TO (200)');
+        await sql.query('INSERT INTO deep VALUES (1, NULL), (2, NULL), (3, $1), (150, NULL)', [
+          'x'
+        ]);
+
+        const counted = await countAs(connection, [nulls(0, tableOf('deep'), 'v')]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 4, notCounted: null });
+      });
+
+      test('counts none of none for a partitioned table whose every partition is foreign', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE remote (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE FOREIGN TABLE remote_1 PARTITION OF remote FOR VALUES FROM (0) TO (100) SERVER far'
+        );
+
+        const counted = await countAs(connection, [nulls(0, tableOf('remote'), 'v')]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 0,
+          tableRows: 0,
+          query: null,
+          notCounted: null
+        });
+      });
+
+      test('does not count a unique key on a partitioned table with a foreign partition, which no key can be made on', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (2, NULL)');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('fp'), [integer('id')])]);
+
+        await expect(sql.query('CREATE UNIQUE INDEX fp_u ON fp (id)')).rejects.toThrow(
+          'cannot create unique index on partitioned table'
+        );
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'duplicate',
+          count: null,
+          tableRows: null,
+          values: null,
+          nameInTarget: null,
+          query: null,
+          notCounted: 'foreign_partition'
+        });
+        expect(counted.said.size).toBe(0);
+      });
+
+      test('does not count a key on a table whose foreign partition is below a partitioned partition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE deep (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE deep_mid PARTITION OF deep FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query(
+          'CREATE FOREIGN TABLE deep_b PARTITION OF deep_mid FOR VALUES FROM (0) TO (100) SERVER far'
+        );
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('deep'), [integer('id')])
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'foreign_partition']]);
+      });
+
+      test('counts a key on a partitioned table with local partitions only through the table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE local (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE local_a PARTITION OF local FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE local_b PARTITION OF local FOR VALUES FROM (100) TO (200)');
+        await sql.query("INSERT INTO local VALUES (1, 'a'), (1, 'b'), (150, 'c')");
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('local'), [integer('id')])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, tableRows: 3 });
+      });
+
+      test('counts a key on an inheritance parent over its own rows only, as its unique index covers no child', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE ip (email text)');
+        await sql.query('CREATE TABLE ic () INHERITS (ip)');
+        await sql.query("INSERT INTO ip VALUES ('a')");
+        await sql.query("INSERT INTO ic VALUES ('a')");
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('ip'), ['email'])]);
+        await sql.query('CREATE UNIQUE INDEX ip_u ON ip (email)');
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 0,
+          values: 0,
+          tableRows: 1,
+          query: null,
+          notCounted: null
+        });
+      });
+
+      test('counts the duplicates of an inheritance parent’s own rows, and gives a query that lists them FROM ONLY the parent', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE ip (email text)');
+        await sql.query('CREATE TABLE ic () INHERITS (ip)');
+        await sql.query("INSERT INTO ip VALUES ('a'), ('a'), ('b')");
+        await sql.query("INSERT INTO ic VALUES ('b')");
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('ip'), ['email'])]);
+
+        const rows = rowsOf(counted, 0);
+
+        expect(rows).toMatchObject({ count: 2, values: 1, tableRows: 3 });
+        expect(rows.query).toContain('FROM ONLY public.ip WHERE');
+        expect(await listed(sql, rows.query ?? '')).toMatchObject([
+          { email: 'a', bfloo_shared: '2' },
+          { email: 'a', bfloo_shared: '2' }
+        ]);
+        await expect(sql.query('CREATE UNIQUE INDEX ip_u ON ip (email)')).rejects.toThrow(
+          'could not create unique index'
+        );
+      });
+
+      test('counts the NULLs of an inheritance parent and of its children, which SET NOT NULL checks too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE nc (v text)');
+        await sql.query('CREATE TABLE ncc () INHERITS (nc)');
+        await sql.query("INSERT INTO nc VALUES (NULL), ('a')");
+        await sql.query('INSERT INTO ncc VALUES (NULL)');
+
+        const counted = await countAs(connection, [nulls(0, tableOf('nc'), 'v')]);
+
+        await expect(sql.query('ALTER TABLE nc ALTER COLUMN v SET NOT NULL')).rejects.toThrow(
+          'contains null values'
+        );
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+
+      test('counts the NULLs of an inheritance parent and its local children, never its foreign child', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE ip2 (v text)');
+        await sql.query('CREATE TABLE lc () INHERITS (ip2)');
+        await sql.query('CREATE FOREIGN TABLE fc () INHERITS (ip2) SERVER far');
+        await sql.query("INSERT INTO ip2 VALUES (NULL), ('a')");
+        await sql.query('INSERT INTO lc VALUES (NULL), (NULL)');
+
+        const counted = await countAs(connection, [
+          nulls(0, tableOf('ip2'), 'v'),
+          everyRow(1, tableOf('ip2'))
+        ]);
+
+        await expect(sql.query('SELECT count(*) FROM ip2')).rejects.toThrow(
+          'could not connect to server'
+        );
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { count: 3, tableRows: 4, notCounted: null },
+          { count: 4, tableRows: 4, notCounted: null }
+        ]);
+      });
+
+      test('counts a key on an inheritance parent with a foreign child over the parent’s own rows', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query('CREATE TABLE ip3 (email text)');
+        await sql.query('CREATE FOREIGN TABLE fc3 () INHERITS (ip3) SERVER far');
+        await sql.query("INSERT INTO ip3 VALUES ('a'), ('a')");
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('ip3'), ['email'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, tableRows: 2 });
+      });
+
+      test('says no_read_right, naming the leaf, for a role granted the parent only', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL)');
+        const login = await roleWith(database, 'parent_only', 'GRANT SELECT ON fp TO $role');
+
+        const counted = await countAs(connection, [nulls(0, tableOf('fp'), 'v')], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.fp1']]));
+        expect(counted.said.size).toBe(0);
+      });
+
+      test('leaves a local partition whose detach is pending out of the count, as the statement does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('CREATE TABLE fp3 PARTITION OF fp FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO fp VALUES (1, 'a'), (250, NULL), (251, NULL)");
+        await leavePendingDetach(connection, sql, 'fp', 'fp3');
+
+        const counted = await countAs(connection, [nulls(0, tableOf('fp'), 'v')]);
+
+        const altered = await sql.query('ALTER TABLE fp ALTER COLUMN v SET NOT NULL');
+
+        expect(altered.command).toBe('ALTER');
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 1, notCounted: null });
+      });
+
+      test('does not take a foreign partition whose detach is pending for one a key cannot be made on', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (1, NULL)');
+        await leavePendingDetach(connection, sql, 'fp', 'fp2');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('fp'), [integer('id')])]);
+
+        await expect(sql.query('CREATE UNIQUE INDEX fp_u ON fp (id)')).rejects.toThrow(
+          'could not create unique index'
+        );
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 2,
+          values: 1,
+          tableRows: 2,
+          notCounted: null
+        });
+      });
+
+      test('counts for a role granted the column of every local leaf', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (2, $1)', ['x']);
+        const login = await roleWith(
+          database,
+          'leaf_reader',
+          'GRANT SELECT ON fp TO $role',
+          'GRANT SELECT (v) ON fp1 TO $role'
+        );
+
+        const counted = await countAs(connection, [nulls(0, tableOf('fp'), 'v')], { login });
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2, notCounted: null });
+      });
+
+      test('says row_security, naming the leaf row security applies to', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp VALUES (1, NULL), (2, $1)', ['x']);
+        const login = await roleWith(
+          database,
+          'leaf_filtered',
+          'GRANT SELECT ON fp TO $role',
+          'GRANT SELECT (v) ON fp1 TO $role'
+        );
+        await sql.query('ALTER TABLE fp1 ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY only_one ON fp1 FOR SELECT USING (id = 1)');
+
+        const filtered = await countAs(connection, [nulls(0, tableOf('fp'), 'v')], { login });
+
+        expect(reasonsOf(filtered)).toEqual([[0, 'row_security']]);
+        expect(filtered.leafNames).toEqual(new Map([[0, 'public.fp1']]));
+      });
+    });
+
+    describe('countRows, what a drop loses', () => {
+      // A table `events` of `id` and `kind`, partitioned by range of `id`: `events_a` (0 to 99) and
+      // `events_b` (100 to 199), with two rows in the first, of which one holds a `kind`, and three
+      // in the second, all of which do
+      async function partitionedEvents(sql: Client): Promise<void> {
+        await sql.query('CREATE TABLE events (id int, kind text) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query(
+          "INSERT INTO events VALUES (1, 'x'), (2, NULL), (101, 'y'), (102, 'z'), (103, 'w')"
+        );
+      }
+
+      // How many rows a query to copy lists, which the test runs as the superuser
+      async function listedBy(sql: Client, query: string | null): Promise<number> {
+        if (query === null) throw new Error('Expected a query to copy.');
+        return (await sql.query(query)).rows.length;
+      }
+
+      test('counts the rows that hold a value in the dropped column, and lists them by the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id int, nickname text)');
+        await sql.query("INSERT INTO orders VALUES (1, 'a'), (2, NULL), (3, ''), (4, 'b')");
+
+        const counted = await countAs(connection, [
+          lostValues(0, tableOf('orders'), 'nickname', [])
+        ]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'value',
+          count: 3,
+          tableRows: 4,
+          values: null,
+          nameInTarget: null,
+          query: 'SELECT * FROM ONLY public.orders WHERE nickname IS DISTINCT FROM NULL LIMIT 100;',
+          notCounted: null
+        });
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(3);
+        expect(counted.partitions.size).toBe(0);
+      });
+
+      test('counts none, with no query, when no row holds a value in the dropped column', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id int, nickname text)');
+        await sql.query('INSERT INTO orders (id) VALUES (1), (2)');
+
+        const counted = await countAs(connection, [
+          lostValues(0, tableOf('orders'), 'nickname', [])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 2, query: null });
+      });
+
+      test('counts a composite whose fields are all NULL as a value, which the column holds', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TYPE pair AS (a int, b int)');
+        await sql.query('CREATE TABLE orders (id int, p pair)');
+        await sql.query(
+          'INSERT INTO orders VALUES (1, ROW(NULL, NULL)), (2, NULL), (3, ROW(1, 2))'
+        );
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('orders'), 'p', [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+
+      test('counts a stored generated column like any other, as it holds its values', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          'CREATE TABLE orders (id int, double int GENERATED ALWAYS AS (id * 2) STORED)'
+        );
+        await sql.query('INSERT INTO orders (id) VALUES (1), (2), (NULL)');
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('orders'), 'double', [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+
+      test('counts every row of a dropped table, with the query that lists them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE audit_log (id int)');
+        await sql.query('INSERT INTO audit_log VALUES (1), (2), (3)');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('audit_log'), [])]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'all',
+          count: 3,
+          tableRows: 3,
+          values: null,
+          nameInTarget: null,
+          query: 'SELECT * FROM ONLY public.audit_log LIMIT 100;',
+          notCounted: null
+        });
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(3);
+      });
+
+      test('counts none of a dropped table with no row, with no query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE sessions_old (id int)');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('sessions_old'), [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 0, query: null });
+      });
+
+      test('counts the own rows of an inheritance parent, never its children’s, which have findings of their own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE ip (id int, v text)');
+        await sql.query('CREATE TABLE ic () INHERITS (ip)');
+        await sql.query("INSERT INTO ip VALUES (1, 'a'), (2, NULL)");
+        await sql.query("INSERT INTO ic VALUES (3, 'b'), (4, 'c'), (5, 'd')");
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('ip'), []),
+          lostValues(1, tableOf('ip'), 'v', []),
+          lostTable(2, tableOf('ic'), [])
+        ]);
+
+        expect((await sql.query('SELECT count(*)::int AS n FROM ip')).rows).toEqual([{ n: 5 }]);
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 2 });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(rowsOf(counted, 2)).toMatchObject({ count: 3, tableRows: 3 });
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(2);
+      });
+
+      test('sums the partitions of a dropped partitioned table, which holds no row itself', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'all',
+          count: 5,
+          tableRows: 5,
+          values: null,
+          nameInTarget: null,
+          query: 'SELECT * FROM public.events LIMIT 100;',
+          notCounted: null
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(5);
+      });
+
+      test('sums the rows that hold a value in the dropped column of a partitioned table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('events'), 'kind', [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          counted: 'value',
+          count: 4,
+          tableRows: 5,
+          query: 'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(4);
+      });
+
+      test('sums a sub-partitioned table over its leaves, and a partition apart over its own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE deep (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE deep_mid PARTITION OF deep FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE deep_a PARTITION OF deep_mid FOR VALUES FROM (0) TO (50)');
+        await sql.query('CREATE TABLE deep_b PARTITION OF deep_mid FOR VALUES FROM (50) TO (100)');
+        await sql.query('CREATE TABLE deep_c PARTITION OF deep FOR VALUES FROM (100) TO (200)');
+        await sql.query("INSERT INTO deep VALUES (1, 'a'), (60, 'b'), (61, NULL), (150, 'c')");
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('deep'), []),
+          lostTable(1, tableOf('deep_mid'), []),
+          lostTable(2, tableOf('deep_a'), [])
+        ]);
+
+        expect([0, 1, 2].map((finding) => rowsOf(counted, finding).count)).toEqual([4, 3, 1]);
+        expect(counted.partitions).toEqual(
+          new Map([
+            [0, 3],
+            [1, 2]
+          ])
+        );
+      });
+
+      test('leaves out a partition the change detaches first, with its rows, and gives no query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('events'), [tableOf('events_b')]),
+          lostValues(1, tableOf('events'), 'kind', [tableOf('events_b')])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 2, query: null });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, tableRows: 2, query: null });
+        expect(counted.partitions).toEqual(
+          new Map([
+            [0, 1],
+            [1, 1]
+          ])
+        );
+      });
+
+      test('counts a partition’s own finding beside its parent’s sum, each with its own count', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('events'), []),
+          lostTable(1, tableOf('events_b'), []),
+          lostValues(2, tableOf('events_b'), 'kind', [])
+        ]);
+
+        expect([0, 1, 2].map((finding) => rowsOf(counted, finding).count)).toEqual([5, 3, 3]);
+      });
+
+      test('takes a partition whose detach is pending into a dropped table’s sum, as DROP TABLE drops it too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO events VALUES (250, 'p'), (251, 'q')");
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])]);
+
+        // The partition is gone with the table, so its rows are lost: a read through the table
+        // leaves them out, so the count has no query to copy
+        await sql.query('DROP TABLE events');
+        const gone = await sql.query('SELECT to_regclass($1) AS found', ['events_p']);
+
+        expect(gone.rows).toEqual([{ found: null }]);
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 7, tableRows: 7, query: null });
+        expect(counted.partitions).toEqual(new Map([[0, 3]]));
+      });
+
+      test('leaves a partition whose detach is pending out of a dropped column’s sum, which stays on it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO events VALUES (250, 'p'), (251, 'q')");
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('events'), 'kind', [])]);
+
+        await sql.query('ALTER TABLE events DROP COLUMN kind');
+
+        expect(await columnsOf(sql, 'events_p')).toContain('kind');
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 4,
+          tableRows: 5,
+          query: 'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+      });
+
+      test('does not count a partitioned table with a partition in a schema the gate does not compare', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('CREATE SCHEMA archive');
+        await sql.query(
+          'CREATE TABLE archive.events_2019 PARTITION OF events FOR VALUES FROM (300) TO (400)'
+        );
+        await sql.query('INSERT INTO events VALUES (350, $1)', ['old']);
+
+        const counted = await countAs(
+          connection,
+          [lostTable(0, tableOf('events'), []), lostValues(1, tableOf('events'), 'kind', [])],
+          { compared: ({ namespace }) => namespace === 'public' }
+        );
+
+        const words =
+          'archive.events_2019 is a partition of public.events in a schema the gate does not compare';
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'partition_not_compared'],
+          [1, 'partition_not_compared']
+        ]);
+        expect(counted.said).toEqual(
+          new Map([
+            [0, words],
+            [1, words]
+          ])
+        );
+        expect(counted.leafNames.size).toBe(0);
+        expect(counted.partitions.size).toBe(0);
+      });
+
+      test('counts the local partitions only, never reading a foreign one, whose server is down', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query("INSERT INTO fp VALUES (1, 'a'), (2, NULL), (3, 'b')");
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('fp'), []),
+          lostValues(1, tableOf('fp'), 'v', [])
+        ]);
+
+        await expect(sql.query('SELECT count(*) FROM fp')).rejects.toThrow(
+          'could not connect to server'
+        );
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { count: 3, tableRows: 3, query: null, notCounted: null },
+          { count: 2, tableRows: 3, query: null, notCounted: null }
+        ]);
+        expect(counted.partitions).toEqual(
+          new Map([
+            [0, 1],
+            [1, 1]
+          ])
+        );
+      });
+
+      test('says no_read_right, naming the partition, for a role granted the parent only', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedEvents(sql);
+        const login = await roleWith(
+          database,
+          'parent_only_drop',
+          'GRANT SELECT ON events TO $role'
+        );
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.events_a']]));
+      });
+
+      test('counts for a role granted the column of the table and of every partition', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedEvents(sql);
+        const login = await roleWith(
+          database,
+          'column_reader_drop',
+          'GRANT SELECT (kind) ON events TO $role',
+          'GRANT SELECT (kind) ON events_a TO $role',
+          'GRANT SELECT (kind) ON events_b TO $role'
+        );
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('events'), 'kind', [])], {
+          login
+        });
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 4, tableRows: 5, notCounted: null });
+      });
+
+      test('says no_read_right for a plain table whose dropped column the role may not read', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await sql.query('CREATE TABLE orders (id int, nickname text)');
+        const login = await roleWith(database, 'id_only', 'GRANT SELECT (id) ON orders TO $role');
+
+        const counted = await countAs(
+          connection,
+          [lostValues(0, tableOf('orders'), 'nickname', [])],
+          {
+            login
+          }
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+      });
+
+      test('says row_security, naming the partition row security applies to', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedEvents(sql);
+        const login = await roleWith(
+          database,
+          'filtered_drop',
+          'GRANT SELECT ON events, events_a, events_b TO $role'
+        );
+        await sql.query('ALTER TABLE events_b ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY only_one ON events_b FOR SELECT USING (id = 101)');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'row_security']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.events_b']]));
+      });
+
+      test('says time_limit for a count that has no time left, of a table dropped or of a column', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(
+          connection,
+          [lostTable(0, tableOf('events'), []), lostValues(1, tableOf('events'), 'kind', [])],
+          { limitSeconds: 0 }
+        );
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'time_limit'],
+          [1, 'time_limit']
+        ]);
+      });
+
+      test('gives way to a schema change that arrives during the count of a dropped table, which then goes through', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE audit_log (id int)');
+        await sql.query('INSERT INTO audit_log VALUES (1)');
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [lostTable(0, tableOf('audit_log'), [])], {
+              open: lingeringScans(30)
+            }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE audit_log ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(await columnsOf(sql, 'audit_log')).toContain('extra');
+      });
+
+      test('gives way to a schema change that arrives during the count of a partition, naming it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [lostTable(0, tableOf('events'), [])], {
+              open: lingeringScans(30)
+            }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE events_a RENAME TO events_first')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.events_a']]));
+        expect((await sql.query("SELECT to_regclass('events_first') AS found")).rows).toEqual([
+          { found: 'events_first' }
+        ]);
+      });
+    });
+
     describe('countRows, what the role may read', () => {
       test('says no_read_right for a table the role has no right on, and counts the others', async () => {
         const database = await freshDatabase();
@@ -646,6 +1486,617 @@ describePostgres(
 
         expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
         expect(await columnsOf(sql, 'orders')).toContain('extra');
+      });
+    });
+
+    describe('countRows, the duplicates of a key', () => {
+      // The integer key columns `a` and `b`, of `int4_ops` and no collation
+      const INTEGERS = ['a', 'b'].map((name) =>
+        keyColumn(name, {
+          operatorClass: namedKeyPart('operator-class', 'int4_ops'),
+          collation: null
+        })
+      );
+
+      // A table `pairs` of two integer columns, whose rows are the pairs given
+      async function pairsWith(sql: Client, rows: string): Promise<void> {
+        await sql.query('CREATE TABLE pairs (a integer, b integer)');
+        await sql.query(`INSERT INTO pairs (a, b) VALUES ${rows}`);
+      }
+
+      // A btree class `public.ci_ops` for text whose equality is its own, blind to case, so not the
+      // text type's: its five operators, each a function of the lowered texts, and its comparison
+      async function caseBlindClass(sql: Client): Promise<void> {
+        const operators = [
+          ['lt', '<'],
+          ['le', '<='],
+          ['eq', '='],
+          ['ge', '>='],
+          ['gt', '>']
+        ];
+        for (const [name, operator] of operators) {
+          await sql.query(
+            `CREATE FUNCTION ci_${name}(text, text) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT lower($1) ${operator} lower($2)'`
+          );
+          await sql.query(
+            `CREATE OPERATOR #${operator}# (LEFTARG = text, RIGHTARG = text, FUNCTION = ci_${name})`
+          );
+        }
+        await sql.query(
+          "CREATE FUNCTION ci_cmp(text, text) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT bttextcmp(lower($1), lower($2))'"
+        );
+        await sql.query(
+          'CREATE OPERATOR CLASS ci_ops FOR TYPE text USING btree AS OPERATOR 1 #<#, OPERATOR 2 #<=#, OPERATOR 3 #=#, OPERATOR 4 #>=#, OPERATOR 5 #>#, FUNCTION 1 ci_cmp(text, text)'
+        );
+      }
+
+      test('counts the values held by more than one row, with the rows that hold them and the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (id integer, code text)');
+        await sql.query(
+          "INSERT INTO codes VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'c'), (5, 'c'), (6, 'c'), (7, NULL), (8, NULL)"
+        );
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('codes'), ['code'])]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rows.map(({ id }) => id).sort()).toEqual([1, 2, 4, 5, 6]);
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'duplicate',
+          count: 5,
+          tableRows: 8,
+          values: 2,
+          nameInTarget: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+          notCounted: null
+        });
+      });
+
+      test('counts none, with no query, when no value is held by two rows, an empty table too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (code text)');
+        await sql.query("INSERT INTO codes VALUES ('a'), ('b'), (NULL), (NULL)");
+        await sql.query('CREATE TABLE empty (code text)');
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('codes'), ['code']),
+          duplicates(1, tableOf('empty'), ['code'])
+        ]);
+
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { count: 0, values: 0, tableRows: 4, query: null, notCounted: null },
+          { count: 0, values: 0, tableRows: 0, query: null, notCounted: null }
+        ]);
+      });
+
+      test('leaves out a row with a NULL in any key column, as a unique key does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, NULL), (1, NULL), (1, 2), (1, 2), (NULL, NULL), (NULL, NULL)');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 6 });
+
+        // The key itself takes the rows once the one value counted is gone
+        await sql.query('DELETE FROM pairs WHERE a = 1 AND b = 2');
+        await sql.query('CREATE UNIQUE INDEX ON pairs (a, b)');
+      });
+
+      test('counts a NULL as one value under NULLS NOT DISTINCT, as the key refuses two', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, NULL), (1, NULL), (1, 2), (1, 2), (NULL, NULL)');
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('pairs'), INTEGERS, { nullsNotDistinct: true })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 2, count: 4, tableRows: 5 });
+        expect(rowsOf(counted, 0).query).not.toContain('WHERE a IS DISTINCT');
+
+        // The query lists exactly the rows the count holds: the two (1, NULL) and the two (1, 2)
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rows).toHaveLength(4);
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON pairs (a, b) NULLS NOT DISTINCT')
+        ).rejects.toThrow('could not create unique index');
+      });
+
+      test('finds the values a nondeterministic collation takes as one, as the key does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          "CREATE COLLATION ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false)"
+        );
+        await sql.query('CREATE TABLE people (name text)');
+        await sql.query(
+          "INSERT INTO people VALUES ('Olena'), ('olena'), ('OLENA'), ('Ivan'), ('ivan'), ('Petro')"
+        );
+        const name = keyColumn('name', {
+          collation: namedKeyPart('collation', 'ci', { schema: 'public' })
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('people'), [name])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 2, count: 5, tableRows: 6 });
+        expect(rowsOf(counted, 0).query).toContain('PARTITION BY name::text COLLATE public.ci');
+
+        // The query lists the five rows of the two values, under the same collation
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rows.map(({ name: shared }) => String(shared).toLowerCase())).toEqual([
+          'ivan',
+          'ivan',
+          'olena',
+          'olena',
+          'olena'
+        ]);
+        await expect(sql.query('CREATE UNIQUE INDEX ON people (name COLLATE ci)')).rejects.toThrow(
+          'could not create unique index'
+        );
+      });
+
+      test('counts a key of text_pattern_ops, whose equality is the text type’s own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (code varchar(10))');
+        await sql.query("INSERT INTO codes VALUES ('a'), ('a'), ('b')");
+        const code = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'text_pattern_ops'),
+          collation: namedKeyPart('collation', 'default')
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('codes'), [code])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, notCounted: null });
+      });
+
+      test('counts a char(n) key by its whole value, never by its first character', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE countries (code char(2))');
+        await sql.query("INSERT INTO countries VALUES ('US'), ('UK'), ('UA'), ('UA')");
+        const code = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'bpchar_ops'),
+          collation: namedKeyPart('collation', 'default')
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('countries'), [code])]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        // Only 'UA' is held twice: cast to a bare `character`, which is `char(1)`, all four are 'U'
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 4 });
+        expect(rows).toHaveLength(2);
+      });
+
+      test('casts a key of an extension’s type to it by its schema, whatever the session’s path', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE EXTENSION citext');
+        await sql.query('CREATE TABLE people (name citext)');
+        await sql.query("INSERT INTO people VALUES ('Olena'), ('olena'), ('Ivan')");
+        const name = keyColumn('name', {
+          operatorClass: namedKeyPart('operator-class', 'citext_ops', { extension: 'citext' })
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('people'), [name])]);
+
+        // `public` is on the session's path, where the type would print as `citext` unless the read
+        // pinned the path (`SET LOCAL search_path = pg_catalog, pg_temp`)
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 3 });
+        expect(rowsOf(counted, 0).query).toContain('PARTITION BY name::public.citext');
+      });
+
+      test('counts a bit(n) key by its whole value, never by its first bit', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE flags (bits bit(3))');
+        await sql.query("INSERT INTO flags VALUES (B'101'), (B'100'), (B'111'), (B'111')");
+        const bits = keyColumn('bits', {
+          operatorClass: namedKeyPart('operator-class', 'bit_ops'),
+          collation: null
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('flags'), [bits])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ values: 1, count: 2, tableRows: 4 });
+      });
+
+      test('says operator_class for a class whose equality is not its type’s own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await caseBlindClass(sql);
+        await sql.query('CREATE TABLE codes (code text)');
+        const code = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'ci_ops', { schema: 'public' })
+        });
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('codes'), [code])]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'operator_class']]);
+        expect(counted.said.get(0)).toBe(
+          'code uses public.ci_ops, whose equality the count cannot follow'
+        );
+      });
+
+      test('says not_same for a class or a collation the target lacks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE codes (code text)');
+        const classless = keyColumn('code', {
+          operatorClass: namedKeyPart('operator-class', 'gone_ops', { schema: 'public' })
+        });
+        const collationless = keyColumn('code', {
+          collation: namedKeyPart('collation', 'gone', { extension: 'icu_ext' })
+        });
+
+        const counted = await countAs(connection, [
+          duplicates(0, tableOf('codes'), [classless]),
+          duplicates(1, tableOf('codes'), [collationless])
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'not_same'],
+          [1, 'not_same']
+        ]);
+        expect([...counted.said.values()]).toEqual([
+          'production has no public.gone_ops',
+          'production has no gone of the extension icu_ext'
+        ]);
+      });
+
+      test('says no_read_right for a role that may read one column of the key only', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await pairsWith(sql, '(1, 2), (1, 2)');
+        const login = await roleWith(database, 'onekey', 'GRANT SELECT (a) ON pairs TO $role');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)], {
+          login
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+      });
+
+      test('says row_security for a role row security shows only some rows', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await pairsWith(sql, '(1, 2), (1, 2)');
+        await sql.query('ALTER TABLE pairs ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY first_rows ON pairs FOR SELECT USING (a = 1)');
+        const login = await roleWith(database, 'keyed', 'GRANT SELECT ON pairs TO $role');
+
+        const counted = await countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)], {
+          login
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'row_security']]);
+      });
+
+      test('says locked for a key whose table another session holds a lock on', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, 2), (1, 2)');
+
+        const counted = await whileLocked(
+          connection,
+          'LOCK TABLE pairs IN ACCESS EXCLUSIVE MODE',
+          () => countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)])
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'locked']]);
+      });
+
+      test('gives way to a schema change that arrives during a count of duplicates', async () => {
+        const { connection, sql } = await freshDatabase();
+        await pairsWith(sql, '(1, 2), (1, 2)');
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [duplicates(0, tableOf('pairs'), INTEGERS)], {
+              open: lingeringScans(30)
+            }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE pairs ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(await columnsOf(sql, 'pairs')).toContain('extra');
+      });
+    });
+
+    describe('countRows, the duplicates of a key over an expression or with a condition', () => {
+      // What `lower(text)` is, as the replay's print refers to it
+      const LOWER: PrintedReference = {
+        catalog: 'function',
+        schema: 'pg_catalog',
+        name: 'lower',
+        signature: 'pg_catalog.lower(text)',
+        candidates: [
+          'pg_catalog.lower(anymultirange)',
+          'pg_catalog.lower(anyrange)',
+          'pg_catalog.lower(text)'
+        ]
+      };
+
+      // What the function `public.normalize_email(text)` is, as the replay's print refers to it
+      const NORMALIZE_EMAIL: PrintedReference = {
+        catalog: 'function',
+        schema: 'public',
+        name: 'normalize_email',
+        signature: 'public.normalize_email(text)',
+        candidates: ['public.normalize_email(text)']
+      };
+
+      // A table `people` with an email and a number, whose rows are the pairs given
+      async function peopleWith(sql: Client, rows: string): Promise<void> {
+        await sql.query('CREATE TABLE people (email text, n integer)');
+        await sql.query(`INSERT INTO people (email, n) VALUES ${rows}`);
+      }
+
+      // The key `lower(email)` as a question
+      function lowered(parts: Partial<Parameters<typeof duplicates>[3]> = {}) {
+        return duplicates(0, tableOf('people'), [keyExpression('lower(email)')], {
+          references: [LOWER],
+          reads: ['email'],
+          ...parts
+        });
+      }
+
+      test('counts the values an expression gives to more than one row, as the unique index would refuse them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(
+          sql,
+          "('A@x', 1), ('a@x', 2), ('b@x', 3), ('c@x', 4), (NULL, 5), (NULL, 6)"
+        );
+
+        const counted = await countAs(connection, [lowered()]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          counted: 'duplicate',
+          count: 2,
+          values: 1,
+          tableRows: 6,
+          notCounted: null
+        });
+        expect(rows.map(({ n }) => n)).toEqual([1, 2]);
+
+        await expect(sql.query('CREATE UNIQUE INDEX ON people (lower(email))')).rejects.toThrow(
+          'could not create unique index'
+        );
+      });
+
+      test('counts none for an expression no two rows share, and the key itself is made', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a@x', 1), ('b@x', 2)");
+
+        const counted = await countAs(connection, [lowered()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, values: 0, query: null });
+
+        await sql.query('CREATE UNIQUE INDEX ON people (lower(email))');
+      });
+
+      test('counts only the rows a condition keeps, as a partial unique index would', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a@x', 1), ('a@x', 2), ('b@x', 0), ('b@x', 0), ('c@x', 3)");
+        const question = duplicates(0, tableOf('people'), ['email'], {
+          predicate: 'n > 0',
+          reads: ['n']
+        });
+
+        const counted = await countAs(connection, [question]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, tableRows: 5 });
+        expect(rows.map(({ n }) => n)).toEqual([1, 2]);
+
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON people (email) WHERE n > 0')
+        ).rejects.toThrow('could not create unique index');
+
+        await sql.query('DELETE FROM people WHERE n = 2');
+        await sql.query('CREATE UNIQUE INDEX ON people (email) WHERE n > 0');
+      });
+
+      test('never evaluates an expression on a row the condition leaves out', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 5), ('b', 5), ('c', 0)");
+        const question = duplicates(0, tableOf('people'), [keyExpression('(100 / n)')], {
+          predicate: 'n <> 0',
+          reads: ['n']
+        });
+
+        const counted = await countAs(connection, [question]);
+        // The query to copy must not divide on the row of n = 0 either
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        // Both rows of n = 5 give 20; the row of n = 0 would divide by zero
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, notCounted: null });
+        expect(rows.map(({ n }) => n)).toEqual([5, 5]);
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON people ((100 / n)) WHERE n <> 0')
+        ).rejects.toThrow('could not create unique index');
+      });
+
+      test('says failed, by the SQLSTATE alone and with no value, for an expression that fails on a row', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('secret@x', 5), ('b', 0)");
+        // The server's own message for this cast quotes the value: `"secret@x"`
+        const question = duplicates(0, tableOf('people'), [keyExpression('(email::integer)')], {
+          reads: ['email']
+        });
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'failed']]);
+        expect(counted.said.get(0)).toBe(
+          "the key's expression fails on a row (22P02, invalid text representation): the migration fails on it too"
+        );
+        expect(rowsOf(counted, 0).query).toBeNull();
+        expect(counted.said.get(0)).not.toContain('secret');
+        expect(JSON.stringify(rowsOf(counted, 0))).not.toContain('secret');
+      });
+
+      test('counts a NULL of an expression as one value under NULLS NOT DISTINCT, and the query lists it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "(NULL, 1), (NULL, 2), ('a@x', 3), ('A@x', 4), ('b@x', 5)");
+
+        const counted = await countAs(connection, [lowered({ nullsNotDistinct: true })]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        // The two NULLs are one value, and `a@x` with `A@x` is another
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 4, values: 2, tableRows: 5 });
+        expect(rows.map(({ n }) => n).sort()).toEqual([1, 2, 3, 4]);
+        await expect(
+          sql.query('CREATE UNIQUE INDEX ON people (lower(email)) NULLS NOT DISTINCT')
+        ).rejects.toThrow('could not create unique index');
+      });
+
+      test('says no_read_right for a role that may read the key’s column but not the condition’s', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const login = await roleWith(
+          database,
+          'cond',
+          'GRANT USAGE ON SCHEMA public TO $role',
+          'GRANT SELECT (email) ON people TO $role'
+        );
+        const question = duplicates(0, tableOf('people'), ['email'], {
+          predicate: 'n > 0',
+          reads: ['n']
+        });
+
+        const counted = await countAs(connection, [question], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+      });
+
+      test('says not_same, naming the function, for one the target lacks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const normalize = NORMALIZE_EMAIL;
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('normalize_email(email)')],
+          {
+            references: [normalize],
+            reads: ['email']
+          }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe('production has no public.normalize_email(text)');
+      });
+
+      test('says not_same for a function the target has with other overloads than the replay', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text, text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        const normalize = NORMALIZE_EMAIL;
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('normalize_email(email)')],
+          {
+            references: [normalize],
+            reads: ['email']
+          }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe('production has another public.normalize_email');
+      });
+
+      test('says not_same, naming the signature, for a function the target has only with other arguments', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        // The target holds `normalize_email(text, text)` alone: no `(text)` there, but a candidate
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text, text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('normalize_email(email)')],
+          { references: [NORMALIZE_EMAIL], reads: ['email'] }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe('production has no public.normalize_email(text)');
+      });
+
+      test('says not_same, naming it, for a type or a collation the target lacks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const type: PrintedReference = {
+          catalog: 'type',
+          schema: 'public',
+          name: 'email_t',
+          signature: 'public.email_t',
+          candidates: null
+        };
+        const collation: PrintedReference = {
+          catalog: 'collation',
+          schema: 'public',
+          name: 'ci',
+          signature: 'public.ci',
+          candidates: null
+        };
+        const typed = duplicates(0, tableOf('people'), [keyExpression('(email::public.email_t)')], {
+          references: [type],
+          reads: ['email']
+        });
+        const collated = duplicates(
+          1,
+          tableOf('people'),
+          [keyExpression('(email COLLATE public.ci)')],
+          { references: [collation], reads: ['email'] }
+        );
+
+        const counted = await countAs(connection, [typed, collated]);
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'not_same'],
+          [1, 'not_same']
+        ]);
+        expect(counted.said.get(0)).toBe('production has no public.email_t');
+        expect(counted.said.get(1)).toBe('production has no public.ci');
+      });
+
+      test('counts with a function of the target’s own that the replay has the same, and runs the query to copy under a pinned path', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('A@x', 1), ('a@x', 2)");
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)'"
+        );
+        const normalize = NORMALIZE_EMAIL;
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('public.normalize_email(email)')],
+          {
+            references: [normalize],
+            reads: ['email']
+          }
+        );
+
+        const counted = await countAs(connection, [question]);
+        const rows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, notCounted: null });
+        expect(rows.map(({ n }) => n)).toEqual([1, 2]);
+        expect(rowsOf(counted, 0).query).toStartWith(
+          'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;'
+        );
       });
     });
 

@@ -1,7 +1,10 @@
 // Test only: what a snapshot made by hand holds of its stored trees, its byte order and its
-// identities, as a snapshot that read none (the specs that build a snapshot or a table literal)
+// identities, as a snapshot that read none (the specs that build a snapshot or a table literal);
+// and, for the specs that walk real trees for their ids (`identities.unit.spec.ts`,
+// `printed-references.unit.spec.ts`), a tree read from PostgreSQL 16's text and the ids listed
 
 import { emptyIdentities } from './identities.ts';
+import { readExpression, treeReaderOf } from './trees.ts';
 import type {
   BackingIndexTrees,
   ConstraintTrees,
@@ -39,6 +42,44 @@ export function treeOfText(text: string | null): StoredTree | null {
 }
 
 /**
+ * A `regclass` constant naming the relation 1259, `pg_class`, as PostgreSQL 16 stores it on a
+ * little-endian server: an id of a catalog no identity read or print refers to (as of 2026-12-11).
+ */
+export const REGCLASS_PG_CLASS =
+  '{CONST :consttype 2205 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false :location -1 :constvalue 4 [ -21 4 0 0 0 0 0 0 ]}';
+
+/**
+ * The tree a snapshot reads from a text PostgreSQL 16 stores, for the specs that walk real trees
+ * (as of 2026-12-11).
+ *
+ * @param text - The stored text, written for PostgreSQL 16's table of nodes.
+ * @returns The tree.
+ * @throws {Error} When the text reads as no expression, which fails the test.
+ */
+export function storedTreeOf(text: string): StoredTree {
+  const read = readExpression(text, treeReaderOf(16));
+  if (read === null) throw new Error('the expression is none');
+  return read.tree;
+}
+
+/**
+ * Sets of ids by catalog as plain arrays sorted by number, the catalogs with none left out, so a
+ * spec compares them with `toEqual` (as of 2026-12-11).
+ *
+ * @param sets - A set of ids for each catalog.
+ * @returns A sorted array for each catalog that holds an id.
+ */
+export function listedIds(
+  sets: Readonly<Record<string, ReadonlySet<number>>>
+): Record<string, number[]> {
+  return Object.fromEntries(
+    Object.entries(sets)
+      .filter(([, ids]) => ids.size > 0)
+      .map(([catalog, ids]) => [catalog, [...ids].toSorted((left, right) => left - right)])
+  );
+}
+
+/**
  * The trees of a hand-made table's columns (as of 2026-12-10): each column's default and generation
  * expression as the one token of its stored text (`treeOfText`), and no constraint, index or
  * partition tree.
@@ -60,7 +101,8 @@ export function treesOfColumns(columns: readonly SnapshotColumn[]): StoredTrees 
 /**
  * The index behind a hand-made primary key, unique or exclusion constraint (as of 2026-12-10): a
  * btree with no option, expression or condition, and no key column's operator class or collation
- * named, so two constraints that differ in nothing else hold the same one.
+ * named, so two constraints that differ in nothing else hold the same one; nothing printed and
+ * nothing referred to (as of 2026-12-11).
  */
 export const PLAIN_BACKING: BackingIndexTrees = {
   method: 'btree',
@@ -72,7 +114,8 @@ export const PLAIN_BACKING: BackingIndexTrees = {
   classOptions: [],
   options: null,
   expressions: null,
-  predicate: null
+  predicate: null,
+  printed: { keys: [], predicate: null, references: [] }
 };
 
 /**
@@ -102,7 +145,9 @@ export function treesOfConstraints(constraints: readonly SnapshotConstraint[]): 
 /**
  * The trees of a hand-made table's indexes (as of 2026-12-10), as a read snapshot holds an entry
  * for each: the stored text of the expressions and the condition as one token each, and for each
- * key column the operator class 0, the collation 0, no key option and no operator class option.
+ * key column the operator class 0, the collation 0, no key option and no operator class option;
+ * and a printed key of `null` for each key column, no printed condition and no reference (as of
+ * 2026-12-11).
  *
  * @param indexes - The table's indexes.
  * @returns One entry for each, in order.
@@ -115,7 +160,8 @@ export function treesOfIndexes(indexes: readonly SnapshotIndex[]): IndexTrees[] 
     operatorClasses: index.columns.map(() => 0),
     collations: index.columns.map(() => 0),
     keyOptions: index.columns.map(() => 0),
-    classOptions: index.columns.map(() => [])
+    classOptions: index.columns.map(() => []),
+    printed: { keys: index.columns.map(() => null), predicate: null, references: [] }
   }));
 }
 

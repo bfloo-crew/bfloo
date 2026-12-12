@@ -2489,14 +2489,15 @@ describePostgres(
           ).join('\n')
         );
 
-        // Thirteen statements: the transaction asked, the search_path pinned, the print settings
+        // Fourteen statements: the transaction asked, the search_path pinned, the print settings
         // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
         // types, the schemas the database has and the references onto schemas not given, then the
-        // server's byte order and the first statement that names the ids the snapshot holds, which
-        // is sent whether it holds any (as of 2026-12-10)
+        // server's byte order, the first statement that names the ids the snapshot holds and the
+        // one that names what the indexes' printed keys refer to, both sent whether it holds any
+        // (as of 2026-12-11)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 13, tables: 1, columns: 2 },
-          { queries: 13, tables: 60, columns: 600 }
+          { queries: 14, tables: 1, columns: 2 },
+          { queries: 14, tables: 60, columns: 600 }
         ]);
       });
 
@@ -2513,7 +2514,7 @@ describePostgres(
               CREATE INDEX i${i} ON t${i} USING gist (n gist_trgm_ops (siglen = 32));`
           ).join('\n')}`);
 
-        expect(await counted(connection)).toEqual({ queries: 13, tables: 61, columns: 181 });
+        expect(await counted(connection)).toEqual({ queries: 14, tables: 61, columns: 181 });
       });
 
       test('asks one more query when a constant holds ids that only the first answer lets be read, however many tables hold one', async () => {
@@ -2532,12 +2533,12 @@ describePostgres(
           ).join('\n')}`
         );
 
-        // Fourteen: the thirteen of a snapshot that holds no such constant, and the second
+        // Fifteen: the fourteen of a snapshot that holds no such constant, and the second
         // statement of the names, which names the relation and the types the arrays hold (as of
-        // 2026-12-10)
+        // 2026-12-11)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 14, tables: 1, columns: 2 },
-          { queries: 14, tables: 30, columns: 60 }
+          { queries: 15, tables: 1, columns: 2 },
+          { queries: 15, tables: 30, columns: 60 }
         ]);
       });
 
@@ -2553,23 +2554,23 @@ describePostgres(
           ).join('\n')
         );
 
-        // Sixteen: the thirteen, and the display path set, the definitions read and the pinned path
-        // put back (as of 2026-12-10)
+        // Seventeen: the fourteen, and the display path set, the definitions read and the pinned
+        // path put back (as of 2026-12-11)
         expect([
           await counted(small.connection, true),
           await counted(large.connection, true)
         ]).toEqual([
-          { queries: 16, tables: 1, columns: 2 },
-          { queries: 16, tables: 60, columns: 600 }
+          { queries: 17, tables: 1, columns: 2 },
+          { queries: 17, tables: 60, columns: 600 }
         ]);
       });
 
-      test('asks the display print with the second statement of the names, seventeen in all', async () => {
+      test('asks the display print with the second statement of the names, eighteen in all', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TYPE holder AS (kinds regtype[], n int);
           CREATE TABLE t1 (r regclass[] DEFAULT '{pg_class}', h holder DEFAULT '("{int4,text}",1)')`);
 
-        expect(await counted(connection, true)).toEqual({ queries: 17, tables: 1, columns: 2 });
+        expect(await counted(connection, true)).toEqual({ queries: 18, tables: 1, columns: 2 });
       });
 
       // The snapshot of the public schema read with the display print, in a session

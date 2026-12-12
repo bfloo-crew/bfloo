@@ -599,7 +599,8 @@ describePostgres(
               operatorClasses: [expect.any(Number), expect.any(Number)],
               collations: [0, 0],
               keyOptions: [0, 0],
-              classOptions: [[], []]
+              classOptions: [[], []],
+              printed: { keys: [null, null], predicate: null, references: [] }
             }
           ],
           partition: { bound: null, key: null }

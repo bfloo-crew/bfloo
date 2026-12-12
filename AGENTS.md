@@ -58,10 +58,11 @@ notes are made from).
   state with the harness's setup, in two lanes (the quick lane: every file that starts no
   container of its own, together in worker processes, one per core or
   `BFLOO_TEST_WORKERS`; `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major) picks the PostgreSQL
-  majors; then the container lane: the `*.docker.spec.ts` files, one at a time; a
+  majors, `BFLOO_TEST_LANE` (`quick` or `container`) one lane alone; then the container lane: the
+  `*.docker.spec.ts` files, one at a time; a
   stand-in `docker` first on the quick lane's `PATH` fails a spec that runs docker, saying to
-  rename it; `docs/testing/README.md`, "Lanes and workers"), builds the binary first where binary
-  specs need it, and starts one PostgreSQL container per pass where specs import `describePostgres`:
+  rename it; `docs/testing/README.md`, "Lanes and workers"), builds the binary first where a binary
+  spec will run, and starts one PostgreSQL container per pass where specs import `describePostgres`:
   PostgreSQL 16 for the plain suites, and on a whole run a pass for each of 15, 17 and 18 for the
   suites marked `versions: 'every'`, one server at a time; `BFLOO_TEST_POSTGRES_VERSIONS=15` picks
   the majors (`@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each do this, their test
@@ -123,10 +124,13 @@ notes are made from).
   number than counted (`8,446 passed, count differs`, with a line per package); the rule and the
   count are in `docs/testing/README.md`. The pre-push hook runs it bare, but for a commit a whole
   run passed here (push with `bun run verify && git push`: `CONTRIBUTING.md`, "What the git hooks
-  do"). CI runs it with the
-  checks that need the registry or the pull request's commits:
-  `bun audit`, the age of every package version the pull request adds, and the credential and
-  sign-off checks (`.github/workflows/ci.yml`). Its files are listed in `docs/architecture.md`.
+  do"). CI runs it as jobs at the same time (`.github/workflows/ci.yml`): `Code`, its checks but
+  the tests, with the checks that need the registry or the pull request's commits (`bun audit`,
+  the age of every package version the pull request adds, and the credential and sign-off
+  checks); `Tests`, its Tests check in five parts (16's quick lane, its container lane, 15, 17 and
+  18, by `BFLOO_TEST_POSTGRES_VERSIONS` and `BFLOO_TEST_LANE`); and `Checks`, the required one,
+  which passes only when every other job did (held by `ci-workflow.ts`). Its files are listed in
+  `docs/architecture.md`.
 - One package: `bun run --filter <name> <script>`.
 
 ## Conventions

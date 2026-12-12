@@ -1,26 +1,38 @@
-// `tableScanSql`, `rowsQuery` and `answerColumn`: the one statement that reads a table for all its
-// questions, the query to copy for NULLs and for every row, the column each answer is read from,
-// and the names written as PostgreSQL's SQL takes them, odd ones quoted
+// `tableScanSql`, `duplicateScanSql`, `rowsQuery` and `answerColumn`: the one statement that reads
+// a table for all its questions of NULLs and rows, the one that groups a table by a key (each
+// column cast to its class's input type and under its collation, the NULL keys apart unless the
+// key counts them as equal), the query to copy for NULLs, for every row and for duplicates, the
+// column each answer is read from, and the names written as PostgreSQL's SQL takes them, odd ones
+// quoted; and, as of 2026-12-12, the filter for the values a dropped column holds, `FROM ONLY` for
+// a drop and the query to copy for one
 
 import { describe, expect, test } from 'bun:test';
 
 import { at } from '../review/review.fixtures.ts';
-import { answerColumn, rowsQuery, tableScanSql } from './sql.ts';
-import type { RowQuestion } from './types.ts';
+import {
+  duplicates,
+  everyRow,
+  groupedAs,
+  keyExpression,
+  lostTable,
+  lostValues,
+  nulls,
+  readAs
+} from './rows.fixtures.ts';
+import { answerColumn, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
+import type { KeySource } from './types.ts';
 
-// A question about the NULLs of a column of a table, for the finding at a place
-function nulls(finding: number, table: RowQuestion['table'], column: string): RowQuestion {
-  return { finding, table, column, counted: 'null', nameInTarget: null };
-}
+// How the catalog says a plain table with no inheritance child is read: its own rows
+const OWN = { kind: 'own', children: false } as const;
 
-// A question about every row of a table, for the finding at a place
-function everyRow(finding: number, table: RowQuestion['table']): RowQuestion {
-  return { finding, table, column: null, counted: 'all', nameInTarget: null };
+// A key place that is a column, as a grouped key holds it
+function column(name: string): KeySource {
+  return { kind: 'column', column: name };
 }
 
 describe('tableScanSql', () => {
   test('reads a table once for the rows it holds and the NULLs of one column', () => {
-    const sql = tableScanSql(at('orders'), [nulls(0, at('orders'), 'shipped_at')]);
+    const sql = tableScanSql(at('orders'), [nulls(0, at('orders'), 'shipped_at')], false);
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q0 FROM public.orders'
@@ -28,10 +40,11 @@ describe('tableScanSql', () => {
   });
 
   test('reads a table once for all its questions: one count of NULLs for each', () => {
-    const sql = tableScanSql(at('orders'), [
-      nulls(0, at('orders'), 'shipped_at'),
-      nulls(3, at('orders'), 'paid_at')
-    ]);
+    const sql = tableScanSql(
+      at('orders'),
+      [nulls(0, at('orders'), 'shipped_at'), nulls(3, at('orders'), 'paid_at')],
+      false
+    );
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q3 FROM public.orders'
@@ -39,37 +52,76 @@ describe('tableScanSql', () => {
   });
 
   test('adds nothing for a question about every row, whose answer is the table’s rows', () => {
-    const sql = tableScanSql(at('orders'), [everyRow(1, at('orders'))]);
+    const sql = tableScanSql(at('orders'), [everyRow(1, at('orders'))], false);
 
     expect(sql).toBe('SELECT count(*) AS table_rows FROM public.orders');
   });
 
   test('adds a count of NULLs only for the questions that ask for them, among every row’s', () => {
-    const sql = tableScanSql(at('orders'), [
-      everyRow(0, at('orders')),
-      nulls(2, at('orders'), 'paid_at')
-    ]);
+    const sql = tableScanSql(
+      at('orders'),
+      [everyRow(0, at('orders')), nulls(2, at('orders'), 'paid_at')],
+      false
+    );
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q2 FROM public.orders'
     );
   });
 
+  test('reads the table’s own rows with ONLY, for a leaf of a table counted leaf by leaf', () => {
+    const sql = tableScanSql(at('fp1'), [nulls(0, at('fp'), 'v'), everyRow(1, at('fp'))], true);
+
+    expect(sql).toBe(
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp1'
+    );
+  });
+
+  test('reads through the table, partitions and children included, when ONLY is false', () => {
+    const question = nulls(0, at('fp'), 'v');
+
+    expect(tableScanSql(at('fp'), [question], false)).toEndWith('FROM public.fp');
+  });
+
+  test('counts the rows that hold a value in a dropped column, as the column holds them, beside the NULLs', () => {
+    const sql = tableScanSql(
+      at('orders'),
+      [
+        readAs(lostValues(0, at('orders'), 'nickname', []), OWN),
+        nulls(1, at('orders'), 'shipped_at'),
+        readAs(lostTable(2, at('orders'), []), OWN)
+      ],
+      false
+    );
+
+    expect(sql).toBe(
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE nickname IS DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q1 FROM public.orders'
+    );
+  });
+
+  test('reads a plain table with children FROM ONLY for a drop, so the children’s rows are not its own', () => {
+    const question = readAs(lostTable(0, at('ip'), []), { kind: 'own', children: true });
+
+    expect(tableScanSql(at('ip'), [question], true)).toBe(
+      'SELECT count(*) AS table_rows FROM ONLY public.ip'
+    );
+  });
+
   test('writes a table in another schema with its schema', () => {
     const table = at('orders', 'archive');
 
-    expect(tableScanSql(table, [nulls(0, table, 'paid_at')])).toBe(
+    expect(tableScanSql(table, [nulls(0, table, 'paid_at')], false)).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE paid_at IS NOT DISTINCT FROM NULL) AS q0 FROM archive.orders'
     );
   });
 
   test('quotes a name that needs it: capitals, spaces, a keyword, a quote mark', () => {
     const table = at('Order Items', 'Sales');
-    const sql = tableScanSql(table, [
-      nulls(0, table, 'Shipped At'),
-      nulls(1, table, 'order'),
-      nulls(2, table, 'say "hi"')
-    ]);
+    const sql = tableScanSql(
+      table,
+      [nulls(0, table, 'Shipped At'), nulls(1, table, 'order'), nulls(2, table, 'say "hi"')],
+      false
+    );
 
     expect(sql).toBe(
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE "Shipped At" IS NOT DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE "order" IS NOT DISTINCT FROM NULL) AS q1, count(*) FILTER (WHERE "say ""hi""" IS NOT DISTINCT FROM NULL) AS q2 FROM "Sales"."Order Items"'
@@ -78,7 +130,7 @@ describe('tableScanSql', () => {
 
   test('keeps a name with SQL in it inside one quoted name, so it runs as a name and nothing else', () => {
     const table = at('orders; DROP TABLE users; --');
-    const sql = tableScanSql(table, [nulls(0, table, "x'; DELETE FROM orders; --")]);
+    const sql = tableScanSql(table, [nulls(0, table, "x'; DELETE FROM orders; --")], false);
 
     expect(sql).toBe(
       `SELECT count(*) AS table_rows, count(*) FILTER (WHERE "x'; DELETE FROM orders; --" IS NOT DISTINCT FROM NULL) AS q0 FROM public."orders; DROP TABLE users; --"`
@@ -86,7 +138,217 @@ describe('tableScanSql', () => {
   });
 });
 
+describe('duplicateScanSql', () => {
+  test('groups the table by the key cast to its class’s type under its collation, the NULL keys apart', () => {
+    const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
+
+    expect(sql).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+    );
+  });
+
+  test('reads FROM ONLY a plain table, which a unique key on it covers alone, whatever children it has', () => {
+    const question = groupedAs(duplicates(0, at('ip'), ['email']), undefined, true);
+
+    expect(duplicateScanSql(question)).toContain(
+      ' FROM ONLY public.ip GROUP BY email::text COLLATE pg_catalog."default"'
+    );
+  });
+
+  test('reads through a partitioned table, whose key covers every partition', () => {
+    const question = groupedAs(duplicates(0, at('p'), ['email']), undefined, false);
+
+    const sql = duplicateScanSql(question);
+
+    expect(sql).toContain(' FROM public.p GROUP BY ');
+    expect(sql).not.toContain('ONLY');
+  });
+
+  test('starts every scan by pinning the search path for its transaction, plain keys too', () => {
+    const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
+
+    expect(sql.startsWith('SET LOCAL search_path = pg_catalog, pg_temp;\n')).toBe(true);
+  });
+
+  test('groups an expression as its print in parentheses, cast and collated, and tests it for NULL as grouped', () => {
+    const question = duplicates(0, at('customers'), [keyExpression('lower(email)')]);
+
+    expect(duplicateScanSql(groupedAs(question))).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL) AS null_key FROM public.customers GROUP BY (lower(email))::text COLLATE pg_catalog."default", (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+    );
+  });
+
+  test('mixes a column and an expression in one key, each tested for NULL in its own form', () => {
+    const question = duplicates(0, at('customers'), ['region', keyExpression('lower(email)')]);
+
+    expect(duplicateScanSql(groupedAs(question))).toContain(
+      '(region IS NOT DISTINCT FROM NULL OR ((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL) AS null_key'
+    );
+  });
+
+  test('guards each key with the condition, and groups the rows the index takes apart from the rest', () => {
+    const question = duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' });
+
+    expect(duplicateScanSql(groupedAs(question))).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND in_index AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND in_index AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (deleted_at IS NULL) IS TRUE AS in_index, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL) AS null_key FROM public.users GROUP BY CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END, (deleted_at IS NULL) IS TRUE, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+    );
+  });
+
+  test('evaluates an expression only on the rows the condition takes, as the index does', () => {
+    const question = duplicates(0, at('users'), [keyExpression('(code)::integer')], {
+      predicate: "kind = 'numeric'::text"
+    });
+
+    expect(duplicateScanSql(groupedAs(question))).toContain(
+      `GROUP BY CASE WHEN (kind = 'numeric'::text) THEN ((code)::integer)::text COLLATE pg_catalog."default" END,`
+    );
+  });
+
+  test('counts a partial key whose NULLs count as equal by the condition alone', () => {
+    const question = duplicates(0, at('users'), ['handle'], {
+      predicate: 'deleted_at IS NULL',
+      nullsNotDistinct: true
+    });
+
+    const sql = duplicateScanSql(groupedAs(question));
+
+    expect(sql).toContain('FILTER (WHERE n > 1 AND in_index) AS "values"');
+    expect(sql).not.toContain('null_key');
+  });
+
+  test('keeps the table’s rows whole: the sum of every group, those the index leaves out too', () => {
+    const question = duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' });
+
+    expect(duplicateScanSql(groupedAs(question))).toContain('coalesce(sum(n), 0) AS table_rows');
+  });
+
+  test('takes a row with a NULL in any key column as a NULL key', () => {
+    const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['a', 'b'])));
+
+    expect(sql).toContain(
+      '(a IS NOT DISTINCT FROM NULL OR b IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default", (a IS NOT DISTINCT FROM NULL OR b IS NOT DISTINCT FROM NULL)'
+    );
+  });
+
+  test('counts a NULL key as one value like any other under NULLS NOT DISTINCT', () => {
+    const question = duplicates(0, at('orders'), ['a', 'b'], { nullsNotDistinct: true });
+
+    expect(duplicateScanSql(groupedAs(question))).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1) AS "values", coalesce(sum(n) FILTER (WHERE n > 1), 0) AS count FROM (SELECT count(*) AS n FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default") AS bfloo_groups'
+    );
+  });
+
+  test('writes no cast for a polymorphic class and no collation for a type with none', () => {
+    const question = groupedAs(duplicates(0, at('orders'), ['tags', 'code']), [
+      { source: column('tags'), inputType: null, collation: null },
+      { source: column('code'), inputType: 'public.citext', collation: 'public.ci' }
+    ]);
+
+    expect(duplicateScanSql(question)).toContain(
+      'GROUP BY tags, code::public.citext COLLATE public.ci,'
+    );
+  });
+
+  test('quotes a name that needs it, and keeps SQL in a name inside it', () => {
+    const table = at('Order Items', 'Sales');
+    const question = groupedAs(duplicates(0, table, ['order', "x'; DELETE FROM t; --"]));
+
+    const sql = duplicateScanSql(question);
+
+    expect(sql).toContain('FROM "Sales"."Order Items" GROUP BY "order"::text');
+    expect(sql).toContain(`"x'; DELETE FROM t; --"::text COLLATE`);
+  });
+});
+
 describe('rowsQuery', () => {
+  test('lists the rows that share a value of a key, grouped together, the NULL keys left out', () => {
+    const question = groupedAs(duplicates(0, at('customers'), ['email', 'region']), [
+      { source: column('email'), inputType: 'text', collation: 'public.ci' },
+      { source: column('region'), inputType: 'integer', collation: null }
+    ]);
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE public.ci, region::integer) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL AND region IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY email::text COLLATE public.ci, region::integer LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('lists the rows FROM ONLY a plain table, as the scan reads them, and through a partitioned one', () => {
+    const only = groupedAs(duplicates(0, at('ip'), ['email']), undefined, true);
+    const through = groupedAs(duplicates(0, at('p'), ['email']), undefined, false);
+
+    expect(rowsQuery(only)).toContain(
+      ' FROM ONLY public.ip WHERE email IS DISTINCT FROM NULL) shared'
+    );
+    expect(rowsQuery(through)).toContain(
+      ' FROM public.p WHERE email IS DISTINCT FROM NULL) shared'
+    );
+  });
+
+  test('lists a count of NULLs and of every row through the table, even for a table counted leaf by leaf', () => {
+    expect(rowsQuery(nulls(0, at('fp'), 'v'))).not.toContain('ONLY');
+    expect(rowsQuery(everyRow(0, at('fp')))).not.toContain('ONLY');
+  });
+
+  test('keeps the rows with a NULL key for a key that counts NULLs as equal', () => {
+    const question = groupedAs(duplicates(0, at('codes'), ['code'], { nullsNotDistinct: true }), [
+      { source: column('code'), inputType: 'text', collation: null }
+    ]);
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text) AS bfloo_shared FROM public.codes) shared WHERE bfloo_shared > 1 ORDER BY code::text LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('writes an expression as its print in parentheses, and opens with the search path the print was made under', () => {
+    const question = groupedAs(duplicates(0, at('customers'), [keyExpression('lower(email)')]), [
+      {
+        source: { kind: 'expression', expression: 'lower(email)' },
+        inputType: 'text',
+        collation: 'public.ci'
+      }
+    ]);
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE public.ci) AS bfloo_shared FROM public.customers WHERE ((lower(email))::text COLLATE public.ci) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE public.ci LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('lists only the rows a condition takes, and tests the key for NULL in the CASE form', () => {
+    const question = groupedAs(
+      duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' }),
+      [{ source: column('handle'), inputType: 'text', collation: null }]
+    );
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY CASE WHEN (deleted_at IS NULL) THEN handle::text END) AS bfloo_shared FROM public.users WHERE (deleted_at IS NULL) IS TRUE AND (CASE WHEN (deleted_at IS NULL) THEN handle::text END) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY CASE WHEN (deleted_at IS NULL) THEN handle::text END LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('keeps the NULL keys of a partial key that counts them as equal, the condition alone in the WHERE', () => {
+    const question = groupedAs(
+      duplicates(0, at('users'), ['handle'], {
+        predicate: 'deleted_at IS NULL',
+        nullsNotDistinct: true
+      }),
+      [{ source: column('handle'), inputType: 'text', collation: null }]
+    );
+
+    expect(rowsQuery(question)).toContain(
+      'FROM public.users WHERE (deleted_at IS NULL) IS TRUE) shared'
+    );
+  });
+
+  test('runs in a read-only transaction under the search path for a plain key too', () => {
+    const question = groupedAs(duplicates(0, at('customers'), ['email']));
+
+    expect(
+      rowsQuery(question).startsWith(
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*)'
+      )
+    ).toBe(true);
+    expect(rowsQuery(question).endsWith(' LIMIT 100;\nCOMMIT;')).toBe(true);
+  });
+
   test('lists the rows that hold NULL in the column, a hundred at most', () => {
     expect(rowsQuery(nulls(0, at('orders'), 'shipped'))).toBe(
       'SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;'
@@ -112,6 +374,39 @@ describe('rowsQuery', () => {
       `SELECT * FROM public.orders WHERE "x'; DELETE FROM orders; --" IS NOT DISTINCT FROM NULL LIMIT 100;`
     );
   });
+
+  test('lists the rows that hold a value in a dropped column FROM ONLY a plain table', () => {
+    const question = readAs(lostValues(0, at('orders'), 'nickname', []), OWN);
+
+    expect(rowsQuery(question)).toBe(
+      'SELECT * FROM ONLY public.orders WHERE nickname IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
+
+  test('lists the rows of a dropped plain table FROM ONLY it', () => {
+    const question = readAs(lostTable(0, at('audit_log'), []), OWN);
+
+    expect(rowsQuery(question)).toBe('SELECT * FROM ONLY public.audit_log LIMIT 100;');
+  });
+
+  test('lists the rows of a dropped partitioned table through it, with the column’s WHERE for a column', () => {
+    const partitions = { kind: 'partitions', foreign: false } as const;
+
+    expect(rowsQuery(readAs(lostTable(0, at('events'), []), partitions))).toBe(
+      'SELECT * FROM public.events LIMIT 100;'
+    );
+    expect(rowsQuery(readAs(lostValues(1, at('events'), 'kind', []), partitions))).toBe(
+      'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
+
+  test('writes the names of a drop as SQL takes them, quoted where they need it', () => {
+    const question = readAs(lostValues(0, at('Order Items', 'Sales'), 'order', []), OWN);
+
+    expect(rowsQuery(question)).toBe(
+      'SELECT * FROM ONLY "Sales"."Order Items" WHERE "order" IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
 });
 
 describe('answerColumn', () => {
@@ -126,6 +421,16 @@ describe('answerColumn', () => {
   test('names a column of a scan as the scan writes it', () => {
     const question = nulls(3, at('orders'), 'paid_at');
 
-    expect(tableScanSql(at('orders'), [question])).toContain(`AS ${answerColumn(question)} FROM`);
+    expect(tableScanSql(at('orders'), [question], false)).toContain(
+      `AS ${answerColumn(question)} FROM`
+    );
+  });
+
+  test('names the column that answers a count of the rows that hold a value after its finding', () => {
+    expect(answerColumn(readAs(lostValues(5, at('orders'), 'nickname', []), OWN))).toBe('q5');
+  });
+
+  test('names the table’s rows as the column that answers the count of a dropped table', () => {
+    expect(answerColumn(readAs(lostTable(5, at('orders'), []), OWN))).toBe('table_rows');
   });
 });

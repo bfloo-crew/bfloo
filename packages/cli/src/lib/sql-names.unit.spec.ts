@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { literal, qualified, quoteIdent } from './sql-names.ts';
+import { escapedLiteral, literal, qualified, quoteIdent } from './sql-names.ts';
 
 describe('quoteIdent', () => {
   test('leaves a name of lower-case letters, digits and underscores as it is', () => {
@@ -60,5 +60,15 @@ describe('literal', () => {
 
   test('doubles a single quote inside the text', () => {
     expect(literal("won't")).toBe("'won''t'");
+  });
+});
+
+describe('escapedLiteral', () => {
+  test('puts the text in an escape string', () => {
+    expect(escapedLiteral('open')).toBe("E'open'");
+  });
+
+  test('doubles a single quote and a backslash inside the text', () => {
+    expect(escapedLiteral(String.raw`it's a\b`)).toBe(String.raw`E'it''s a\\b'`);
   });
 });

@@ -3,32 +3,48 @@
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import { rowsQuery } from './sql.ts';
-import type { RowQuestion } from './types.ts';
+import type { ReadyQuestion, RowQuestion } from './types.ts';
 
 /**
  * Makes the `rows` of a finding whose rows were counted: the number the question asked for, the
- * rows the table held, and the query that lists them when there are any. The query is the
- * question's own under the target's names (`rowsQuery`, at most `QUERY_ROW_LIMIT` rows), so it is
- * there only when `count` is above 0: a person has no rows to look at otherwise.
+ * rows the table held, the values held by more than one row for a count of duplicates, and the
+ * query that lists the rows when there are any. The query is the question's own under the
+ * target's names (`rowsQuery`, at most `QUERY_ROW_LIMIT` rows), so it is there only when `count` is
+ * above 0: a person has no rows to look at otherwise. It is never there for a count made table by
+ * table because the question's table has a foreign partition or child (as of 2026-12-11): the
+ * query reads through the table, so it would reach the foreign table and list rows the statement
+ * never checks, and a query over the local tables alone cannot be written as one (the children may
+ * have other columns, and the partitions other column orders). A count of what a drop loses
+ * (as of 2026-12-12) has the query of the rows the drop deletes: a plain table's own, `FROM ONLY`,
+ * and a partitioned table's through it when no foreign partition is below it (`rowsQuery`).
  *
- * @param question - What was asked.
+ * @param question - What was asked, ready to be counted.
  * @param counts - What the scan answered: `count` is the rows the question counts (those that hold
- * NULL, or every row), and `tableRows` the rows the table held in the same read.
+ * NULL, every row, those that hold a value in a column the change drops, or those that share a
+ * value of a key), `tableRows` the rows the table held in the same read, and `values` the values
+ * held by more than one row (as of 2026-12-11).
  * @param counts.count - The rows counted.
  * @param counts.tableRows - The rows the table held.
+ * @param counts.values - The values held by more than one row for a count of duplicates; `null`
+ * for any other count, which groups no rows.
+ * @param query - Whether the finding may have a query to copy; `false` for a count made table by
+ * table over the local tables of a table with a foreign partition or child, or of a table with no
+ * local table at all. Every caller says it (as of 2026-12-12): a count that forgot it would have a
+ * query that lists rows the count never read.
  * @returns The finding's `rows`, with no reason (`notCounted: null`).
  */
 export function countedRows(
-  question: RowQuestion,
-  counts: { count: number; tableRows: number }
+  question: ReadyQuestion,
+  counts: { count: number; tableRows: number; values: number | null },
+  query: boolean
 ): FindingRows {
   return {
     counted: question.counted,
     count: counts.count,
     tableRows: counts.tableRows,
-    values: null,
+    values: counts.values,
     nameInTarget: question.nameInTarget,
-    query: counts.count > 0 ? rowsQuery(question) : null,
+    query: query && counts.count > 0 ? rowsQuery(question) : null,
     notCounted: null
   };
 }
