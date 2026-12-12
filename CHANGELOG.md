@@ -22,8 +22,8 @@ differs, and counts the rows its findings are about.
 - The gate now reports a sequence default that names another sequence (`nextval('public.s')`
   against `nextval('app.s')`), where it passed before. That includes a sequence still named after a
   table's old name, which a project with squashed migrations sees until production matches.
-- The gate now reports a domain over another base type, and an enum and a domain of one name,
-  where it passed before.
+- The gate now reports a domain over another base type or another collation, and an enum and a
+  domain of one name, where it passed before.
 - The gate now reports a partitioned table split by another key, a new kind of change in the JSON,
   `partition-key-changed`, with a `partition_key` field.
 - `bfloo review` and `bfloo gate` no longer report a default or a check whose only change is how a
@@ -50,6 +50,9 @@ differs, and counts the rows its findings are about.
   A text default or check holding a character such as `é` was reported as drift with the same text
   on both sides. A throwaway database you give in another encoding than the target's is refused
   ([the encoding of the replay](manual/cli/gate.md#what-it-reads-and-writes)).
+- A definition PostgreSQL prints on several lines, such as a generated column's `CASE`, is shown on
+  one line in the rows of `bfloo review` and `bfloo gate`, where it showed `\u000a` for each line
+  break.
 
 ## 0.1.1 - 2026-12-09
 

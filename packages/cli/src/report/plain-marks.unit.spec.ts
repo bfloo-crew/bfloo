@@ -18,6 +18,22 @@ describe('PLAIN_MARKS', () => {
       `${'x'.repeat(DEFINITION_MAX_CHARS)}…`
     );
   });
+
+  test('shows a printed definition on one line, a name as it is', () => {
+    const printed = "CASE\n    WHEN (a = 'x\ny') THEN 1\n    ELSE 2\nEND";
+
+    expect(PLAIN_MARKS.printed(printed)).toBe("CASE WHEN (a = 'x\ny') THEN 1 ELSE 2 END");
+    expect(PLAIN_MARKS.definition(printed)).toBe("CASE WHEN (a = 'x\ny') THEN 1 ELSE 2 END");
+    // A name or a label is no definition: it is shown as it is
+    expect(PLAIN_MARKS.text('two  words')).toBe('two  words');
+  });
+
+  test('puts a definition on one line before it cuts it', () => {
+    const spaced = `${'x   '.repeat(DEFINITION_MAX_CHARS)}\n`;
+
+    // The cut counts one space between words, not the blank space the text was printed with
+    expect(PLAIN_MARKS.definition(spaced)).toBe(`${'x '.repeat(DEFINITION_MAX_CHARS / 2)}…`);
+  });
 });
 
 describe('unstopped', () => {

@@ -2390,6 +2390,99 @@ describePostgres(
       });
     });
 
+    // PostgreSQL prints a `CASE` over several lines (`pg_get_expr`), and a row of the gate's tree
+    // shows it on one, but for a line break inside a string, which is part of its value
+    describe('bfloo gate, a generated column printed on several lines', () => {
+      test('shows the expression on one line, the break in its string escaped', async () => {
+        const { repo, shell, target } = await deploy(
+          { 'migrations/001.sql': 'CREATE TABLE t (a int, g text);' },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        // Production made `g` a generated column, a `CASE` with a line break inside a string
+        await target.sql.query(`DROP TABLE t; CREATE TABLE t (a int,
+          g text GENERATED ALWAYS AS (CASE WHEN a > 0 THEN E'pos\\nitive' WHEN a < 0 THEN 'neg'
+            ELSE 'nil' END) STORED)`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stdout).toContain(
+          "└─ ✗ g   differs: expression CASE WHEN (a > 0) THEN 'pos\\u000aitive'::text WHEN (a < 0) THEN 'neg'::text ELSE 'nil'::text END on production, none expected"
+        );
+      });
+    });
+
+    // A column that names no collation of its own follows its type's, so the drift of a column
+    // says its type's change and a collation only where one is named or one type's differs
+    describe('bfloo gate, the collation of a column', () => {
+      // The gate's drift rows of a production that holds `production` where the replay of the
+      // base's migration made `base`
+      async function driftOf(base: string, production: string, ...more: string[]) {
+        const { repo, shell, target } = await deploy(
+          { 'migrations/001.sql': base },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        await target.sql.query(production);
+        return gate(argsOf(...more), repo, shell);
+      }
+
+      test('says a column moved from ltree to text by its type alone', async () => {
+        const outcome = await driftOf(
+          'CREATE EXTENSION ltree; CREATE TABLE t (path ltree);',
+          'ALTER TABLE t ALTER path TYPE text USING path::text'
+        );
+
+        // The row ends with the type's clause: no collation clause follows it
+        expect(outcome.stdout).toContain(
+          '└─ ✗ path   differs: type text on production, public.ltree expected\n'
+        );
+      });
+
+      test('says a collation the column names against the type’s own', async () => {
+        const outcome = await driftOf(
+          'CREATE TABLE t (a text);',
+          'ALTER TABLE t ALTER a TYPE text COLLATE "C"'
+        );
+
+        expect(outcome.stdout).toContain(
+          '└─ ✗ a   differs: collation "C" on production, none expected'
+        );
+      });
+
+      test('says the collation a domain gives its column, as its type’s', async () => {
+        const outcome = await driftOf(
+          'CREATE DOMAIN d AS text; CREATE TABLE t (a d);',
+          `DROP TABLE t; DROP DOMAIN d; CREATE DOMAIN d AS text COLLATE "C"; CREATE TABLE t (a d);`
+        );
+
+        expect(outcome.stdout).toContain(
+          `└─ ✗ a   differs: collation "C" (its type's) on production, default (its type's) expected`
+        );
+      });
+
+      test('gives the collation a domain gives its column in the record, the words as they are', async () => {
+        const outcome = await driftOf(
+          'CREATE DOMAIN d AS text; CREATE TABLE t (a d);',
+          `DROP TABLE t; DROP DOMAIN d; CREATE DOMAIN d AS text COLLATE "C"; CREATE TABLE t (a d);`,
+          '--json'
+        );
+
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          {
+            type: 'column-changed',
+            differences: [
+              {
+                part: 'collation',
+                kind: 'collation',
+                before: "default (its type's)",
+                after: `"C" (its type's)`
+              }
+            ]
+          }
+        ]);
+      });
+    });
+
     // A production in an encoding but UTF8 stores a text constant as that encoding's bytes (as of
     // 2026-12-11): `é` is one byte in LATIN1 and two in UTF8, and the replay's database is in the
     // target's encoding, so the bytes are the same. Here the throwaway is given, in the target's

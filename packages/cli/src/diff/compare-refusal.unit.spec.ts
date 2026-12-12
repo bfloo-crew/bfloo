@@ -220,6 +220,22 @@ describe('diffSnapshots across two databases, a part a side cannot read', () => 
   });
 
   test('refuses a column whose collation no name was read for', () => {
+    // The column names a collation of its own, `COLLATE "C"`, which the snapshot has no name for
+    const before = snapshotOf({
+      columns: [column(1, 'a', { collationOid: 950, collation: '"C"' })]
+    });
+    const after = snapshotOf({ columns: [column(1, 'a')] });
+
+    expect(problemOf(before, after)).toMatchObject({
+      side: 'before',
+      part: 'collation',
+      cause: 'the collation (id 950) was not named when the snapshot was read'
+    });
+  });
+
+  test('refuses a column of one type whose own collation no name was read for', () => {
+    // Neither column names a collation, so each follows its type's: the same type's two (a
+    // domain over `text COLLATE "C"` against one over `text`) are compared by their names
     const before = snapshotOf({ columns: [column(1, 'a', { collationOid: 950 })] });
     const after = snapshotOf({ columns: [column(1, 'a')] });
 
@@ -228,6 +244,19 @@ describe('diffSnapshots across two databases, a part a side cannot read', () => 
       part: 'collation',
       cause: 'the collation (id 950) was not named when the snapshot was read'
     });
+  });
+
+  test('reads no collation of columns of two types that name none of their own', () => {
+    // The type's change says it all, so no name is read for the ids the columns follow it by
+    const before = snapshotOf({
+      columns: [column(1, 'a', { type: 'ltree', typeOid: 26, collationOid: 950 })],
+      types: [[26, 'ltree']]
+    });
+    const after = snapshotOf({ columns: [column(1, 'a')] });
+
+    expect(changesOf(before, after)).toMatchObject([
+      { type: 'column-changed', fields: { type: { before: 'ltree', after: 'text' } } }
+    ]);
   });
 
   test('refuses a column the table’s trees hold no entry for', () => {

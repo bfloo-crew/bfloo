@@ -50,7 +50,8 @@ export default [
       // 2026-11-23); `manual` for each link to the manual, `manualPage` at the record's own
       // version, and `version` for the ref the comment's images are read at (as of 2026-12-07);
       // `project` for the config's file name (its constants.ts), which a gate's note of a key it
-      // did not follow names (as of 2026-11-27). It leaves out `version/version.ts` and
+      // did not follow names (as of 2026-11-27); `lib/sql-on-one-line.ts` for a printed definition
+      // shown on one line in the tree's rows. It leaves out `version/version.ts` and
       // `manual/folder.ts`, so it cannot read the build's version itself; a constant another area
       // builds from that version (`ACCEPTED_DANGERS_DOCS` of `acceptance`) it could still import,
       // and the follows-the-record specs of the comment and the two commands' reports catch that
@@ -65,7 +66,8 @@ export default [
         'manual',
         'version',
         'project',
-        'lib/git.ts'
+        'lib/git.ts',
+        'lib/sql-on-one-line.ts'
       ],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       // `project` and `acceptance` for the accepted dangers a run reads before it replays: the
@@ -199,6 +201,8 @@ export default [
       'lib/sql-names.ts': ['lib/sql-keywords.ts'],
       // The keywords `quote_ident` quotes, held against the server's own list (as of 2026-12-11)
       'lib/sql-keywords.ts': [],
+      // A definition PostgreSQL printed on several lines, put on one; it knows nothing of bfloo
+      'lib/sql-on-one-line.ts': [],
       'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],

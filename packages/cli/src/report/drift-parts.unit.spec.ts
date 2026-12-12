@@ -664,6 +664,145 @@ describe('driftParts', () => {
       );
     });
 
+    // The row of a unique constraint `u` of `items` whose stored definition differs by the items
+    // given
+    const uniqueTold = (differences: Difference[]) =>
+      driftParts(
+        {
+          type: 'constraint-changed',
+          table: at('items'),
+          before: constraint('u', 'UNIQUE (a)'),
+          after: constraint('u', 'UNIQUE (b)'),
+          fields: ['definition'],
+          differences
+        },
+        'production'
+      );
+
+    // A row value whose print the stored trees of two databases differ in
+    const ROW = "ROW(1, 'x'::text)::public.pair";
+
+    // The row of each part whose two prints are alike or alike but for their blank space, and the
+    // line it makes: said once, on both
+    const ALIKE: [string, () => string, string][] = [
+      [
+        'a default printed alike',
+        () =>
+          columnTold({ default: { before: ROW, after: ROW } }, [
+            { part: 'default', kind: 'shape', before: ROW, after: ROW }
+          ]),
+        `differs: default ${ROW} on both, stored differently`
+      ],
+      [
+        'a generation expression printed alike',
+        () =>
+          columnTold({ generated: { before: 'a + 1', after: 'a + 1' } }, [
+            { part: 'generated', kind: 'shape', before: 'a + 1', after: 'a + 1' }
+          ]),
+        'differs: expression a + 1 on both, stored differently'
+      ],
+      [
+        'a check printed alike',
+        () =>
+          checkTold('c', [
+            { part: 'check', kind: 'shape', before: 'CHECK (a)', after: 'CHECK (a)' }
+          ]).text,
+        'check constraint differs: definition CHECK (a) on both, stored differently'
+      ],
+      [
+        'a constraint that is no check, printed alike',
+        () =>
+          uniqueTold([
+            { part: 'constraint', kind: 'shape', before: 'UNIQUE (a)', after: 'UNIQUE (a)' }
+          ]).text,
+        'unique constraint differs: definition UNIQUE (a) on both, stored differently'
+      ],
+      [
+        'an index printed alike',
+        () =>
+          indexTold([
+            { part: 'index', kind: 'shape', before: 'CREATE INDEX a', after: 'CREATE INDEX a' }
+          ]).text,
+        'index differs: definition CREATE INDEX a on both, stored differently'
+      ],
+      [
+        'a collation printed alike',
+        () => columnTold({ collation: { before: '"C"', after: '"C"' } }, []),
+        'differs: collation "C" on both, stored differently'
+      ],
+      [
+        'a default printed alike but for its blank space',
+        () =>
+          columnTold(
+            { default: { before: 'CASE\n  WHEN a THEN 1 END', after: 'CASE WHEN a THEN 1 END' } },
+            [
+              {
+                part: 'default',
+                kind: 'shape',
+                before: 'CASE\n  WHEN a THEN 1 END',
+                after: 'CASE WHEN a THEN 1 END'
+              }
+            ]
+          ),
+        'differs: default CASE WHEN a THEN 1 END on both, stored differently'
+      ],
+      [
+        'a check printed alike but for its blank space',
+        () =>
+          checkTold('c', [
+            { part: 'check', kind: 'shape', before: 'CHECK (a\n  > 0)', after: 'CHECK (a > 0)' }
+          ]).text,
+        'check constraint differs: definition CHECK (a > 0) on both, stored differently'
+      ]
+    ];
+
+    test.each(ALIKE)('says %s once, on both, stored differently', (_what, told, line) => {
+      expect(told()).toBe(line);
+    });
+
+    test('says prints that differ as two, each on its side', () => {
+      expect(
+        columnTold({ default: { before: '1', after: '2' } }, [
+          { part: 'default', kind: 'shape', before: '1', after: '2' }
+        ])
+      ).toBe('differs: default 2 on production, 1 expected');
+    });
+
+    test('says a collation two columns follow from their one type by the type’s own, never as nothing', () => {
+      // Both columns print none, so the clause is made of the words the difference holds
+      expect(
+        columnTold({ collation: { before: null, after: null } }, [
+          {
+            part: 'collation',
+            kind: 'collation',
+            before: "default (its type's)",
+            after: `"C" (its type's)`
+          }
+        ])
+      ).toBe(`differs: collation "C" (its type's) on production, default (its type's) expected`);
+    });
+
+    test('shows a definition PostgreSQL printed on several lines on one', () => {
+      const printed = "CASE\n    WHEN (a = 'x\ny'::text) THEN 1\n    ELSE 2\nEND";
+      // The breaks outside the string go, the one inside it stays (the terminal escapes it)
+      const oneLine = "CASE WHEN (a = 'x\ny'::text) THEN 1 ELSE 2 END";
+
+      expect(columnTold({ default: { before: null, after: printed } }, [])).toBe(
+        `differs: default ${oneLine} on production, none expected`
+      );
+      expect(columnTold({ generated: { before: printed, after: null } }, [])).toBe(
+        `differs: no expression on production, ${oneLine} expected`
+      );
+      expect(
+        columnTold({ default: { before: printed, after: printed } }, [
+          { part: 'default', kind: 'shape', before: printed, after: printed }
+        ])
+      ).toBe(`differs: default ${oneLine} on both, stored differently`);
+      expect(
+        checkTold('c', [{ part: 'check', kind: 'shape', before: printed, after: 'CHECK (a)' }]).text
+      ).toBe(`check constraint differs: definition CHECK (a) on production, ${oneLine} expected`);
+    });
+
     test('says a partition key whose printed texts are alike once, on both, then each difference', () => {
       const told = (before: string, after: string, differences: Difference[]) =>
         driftParts(

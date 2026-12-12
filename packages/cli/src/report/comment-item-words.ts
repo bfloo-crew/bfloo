@@ -97,6 +97,7 @@ export function marksIn(schema: string): Marks {
     table: (table) =>
       inlineCode(table.namespace === schema ? identifierText(table.name) : tableText(table)),
     text: inlineCode,
+    printed: inlineCode,
     definition: shownDefinition
   };
 }

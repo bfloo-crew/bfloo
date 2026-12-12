@@ -3126,7 +3126,7 @@ describePostgres(
               "CREATE TABLE users (acl text DEFAULT 'postgres=r/postgres')"
             );
 
-            expect(columnChanges(changes)).toEqual([['acl', ['type', 'default', 'collation']]]);
+            expect(columnChanges(changes)).toEqual([['acl', ['type', 'default']]]);
           });
         });
 
@@ -4812,6 +4812,143 @@ describePostgres(
           expect(await across(made(lost), made(never))).toEqual([]);
         }
       );
+    });
+
+    // A column that names no collation of its own just follows its type's: `ltree` has none (the
+    // id 0) and `text` the database's default (100), and only a collation a column writes after
+    // its type is a collation of the column's own
+    describe('the collation of a column, across two databases', () => {
+      // What each column change of a diff names as changed and as differing, by part, as its
+      // table, its column, its changed fields and the parts of the differences it names
+      const columnsTold = (changes: Change[]) =>
+        changes.map((change) =>
+          change.type === 'column-changed'
+            ? [
+                change.table.name,
+                change.column.name,
+                Object.keys(change.fields),
+                (change.differences ?? []).map(({ part }) => part)
+              ]
+            : [change.type]
+        );
+
+      test('tells a column moved from `ltree` to `text` by its type alone', async () => {
+        const ltree = `CREATE EXTENSION ltree; CREATE TABLE t (path ltree)`;
+        const text = `CREATE EXTENSION ltree; CREATE TABLE t (path text)`;
+
+        expect(columnsTold(await across(ltree, text))).toEqual([['t', 'path', ['type'], ['type']]]);
+        expect(columnsTold(await across(text, ltree))).toEqual([['t', 'path', ['type'], ['type']]]);
+      });
+
+      test('tells a collation the column names against the type’s own', async () => {
+        const collated = `CREATE TABLE t (a text COLLATE "C")`;
+        const own = `CREATE TABLE t (a text)`;
+
+        expect(columnsTold(await across(collated, own))).toEqual([
+          ['t', 'a', ['collation'], ['collation']]
+        ]);
+        expect(columnsTold(await across(own, collated))).toEqual([
+          ['t', 'a', ['collation'], ['collation']]
+        ]);
+      });
+
+      test('tells one collation the column names against another', async () => {
+        const made = (collation: string) => `CREATE TABLE t (a text COLLATE "${collation}")`;
+
+        expect(columnsTold(await across(made('C'), made('POSIX')))).toEqual([
+          ['t', 'a', ['collation'], ['collation']]
+        ]);
+      });
+
+      test('tells a collation the column names on one side only, its type moved too', async () => {
+        const changes = await across(
+          `CREATE EXTENSION ltree; CREATE TABLE t (a ltree)`,
+          `CREATE EXTENSION ltree; CREATE TABLE t (a text COLLATE "C")`
+        );
+
+        expect(columnsTold(changes)).toEqual([
+          ['t', 'a', ['type', 'collation'], ['type', 'collation']]
+        ]);
+      });
+
+      test('tells the same collation the column names on both sides the same', async () => {
+        const made = `CREATE TABLE t (a text COLLATE "C")`;
+
+        expect(await across(made, made)).toEqual([]);
+      });
+
+      test('tells a column that names the default collation the same as one that follows its type', async () => {
+        // PostgreSQL stores the type's own collation for both, so it is no difference
+        const named = `CREATE TABLE t (a text COLLATE "default")`;
+        const followed = `CREATE TABLE t (a text)`;
+
+        expect(await across(named, followed)).toEqual([]);
+        expect(await across(followed, named)).toEqual([]);
+      });
+
+      test('tells the collation a domain gives its columns, whatever each column prints', async () => {
+        // A domain `d` over `text COLLATE "C"` against one over `text`: both columns store their
+        // type's collation and print none, yet the collations are not the same
+        const collated = `CREATE DOMAIN d AS text COLLATE "C"; CREATE TABLE t (a d)`;
+        const followed = `CREATE DOMAIN d AS text; CREATE TABLE t (a d)`;
+
+        expect(await across(collated, followed)).toMatchObject([
+          {
+            type: 'column-changed',
+            fields: { collation: { before: null, after: null } },
+            differences: [
+              {
+                part: 'collation',
+                kind: 'collation',
+                before: `"C" (its type's)`,
+                after: "default (its type's)"
+              }
+            ]
+          }
+        ]);
+        expect(await across(followed, collated)).toMatchObject([
+          { differences: [{ before: "default (its type's)", after: `"C" (its type's)` }] }
+        ]);
+        expect(await across(collated, collated)).toEqual([]);
+      });
+    });
+
+    // Within one database a collation is a change only where a column names one of its own, as
+    // across two: a column that follows its type's has the id its type gives it
+    describe('the collation of a column, within one database', () => {
+      // What each column change a migration makes names as changed, by table and column
+      const fieldsOf = (changes: Change[]) =>
+        changes.map((change) =>
+          change.type === 'column-changed' ? [change.column.name, Object.keys(change.fields)] : []
+        );
+
+      test.each([
+        ['ltree', 'text'],
+        ['varchar', 'text'],
+        ['text', 'ltree']
+      ])('tells a column moved from %s to %s by its type alone', async (from, to) => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE EXTENSION ltree; CREATE TABLE t (a ${from})`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t ALTER COLUMN a TYPE ${to} USING a::${to}`
+        );
+
+        expect(fieldsOf(changes)).toEqual([['a', ['type']]]);
+      });
+
+      test('tells a collation the column names, made and dropped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a text)');
+
+        const made = await migrate(sql, connection, 'ALTER TABLE t ALTER a TYPE text COLLATE "C"');
+        const dropped = await migrate(sql, connection, 'ALTER TABLE t ALTER a TYPE text');
+
+        expect(fieldsOf(made)).toEqual([['a', ['collation']]]);
+        expect(fieldsOf(dropped)).toEqual([['a', ['collation']]]);
+      });
     });
   },
   { versions: 'every' }

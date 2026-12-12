@@ -1607,9 +1607,13 @@ written as its value. The fourth is an index on another operator class. A clause
 of these words: `calls` (another function), `operator`, `type`, `collation`, `operator class`,
 `references` (another table, sequence, index or other relation), `column` (another column),
 `the constant`, `uses` (two functions that print alike and are not the same one) or `definition`,
-which shows both definitions as PostgreSQL prints them when the gate cannot say more, such as
-`definition CHECK (b) on production, CHECK (a) expected`. An object of your own is written with its
-schema, `public.norm(text)`; an extension's with the extension, `similarity(text, text) of pg_trgm`.
+which shows both definitions as PostgreSQL prints them (on one line, where PostgreSQL prints
+several, as it does a `CASE`) when the gate cannot say more, such as
+`definition CHECK (b) on production, CHECK (a) expected`. When the two definitions print alike, the
+clause says so once, `definition CHECK (a) on both, stored differently`, and so does a default or
+an expression (`default now() on both, stored differently`). An object of your own is written with
+its schema, `public.norm(text)`; an extension's with the extension,
+`similarity(text, text) of pg_trgm`.
 The record's [`drift`](#json-output) holds the same differences, each with its part, its kind and
 both sides.
 
