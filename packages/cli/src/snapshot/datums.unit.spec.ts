@@ -659,10 +659,38 @@ describe.each(WRITTEN_ORDERS)('a server that writes %s-endian', (order) => {
   });
 
   describe('what is refused', () => {
-    test('refuses a constant of the type aclitem', () => {
-      expect(problemOf(TYPE.aclitem, new Array<number>(12).fill(0), order)).toBe(
-        'a constant of the type aclitem cannot be read'
+    test('refuses a constant of the type aclitem, on purpose: it holds the ids of roles, which no name replaces', () => {
+      expect(read(TYPE.aclitem, new Array<number>(12).fill(0), order)).toStrictEqual({
+        problem: 'a constant of the type aclitem cannot be read',
+        refused: {
+          type: 'aclitem',
+          holds: 'the ids of roles',
+          byName: false,
+          valueType: identityOfType(TYPE.aclitem)
+        }
+      });
+    });
+
+    test('refuses an array of aclitem, saying the array as the value and aclitem as what holds the ids', () => {
+      const bytes = arrayOf(
+        {
+          element: TYPE.aclitem,
+          dimensions: [[1, 1]],
+          elements: [new Array<number>(12).fill(0)],
+          alignment: 4
+        },
+        order
       );
+
+      expect(read(TYPE.aclitemArray, bytes, order)).toStrictEqual({
+        problem: 'a constant of the type aclitem cannot be read',
+        refused: {
+          type: 'aclitem',
+          holds: 'the ids of roles',
+          byName: false,
+          valueType: identityOfType(TYPE.aclitemArray)
+        }
+      });
     });
 
     // An array of object ids holding the ids 5 and 6, and one holding none
@@ -677,41 +705,92 @@ describe.each(WRITTEN_ORDERS)('a server that writes %s-endian', (order) => {
         order
       );
 
-    // What a constant of an object id or a transaction id is refused with
-    const oidProblem =
-      'a value of the type oid is not read: it holds object ids, which mean nothing in another database';
+    // What a constant of a type that holds ids is refused with: the sentence, and the refusal, the
+    // type that holds the ids, what they are, whether a name can replace them, and the type of the
+    // whole value, which is the one inside only for a type alone
+    const refusedAs = (
+      held: { type: string; holds: string; byName: boolean },
+      valueType: number
+    ) => ({
+      problem: `a value of the type ${held.type} is not read: it holds ${held.holds}, which mean nothing in another database`,
+      refused: { ...held, valueType: identityOfType(valueType) }
+    });
+    const OIDS = { type: 'oid', holds: 'object ids', byName: true };
 
     test.each([
       {
         what: 'an oid',
         type: TYPE.oid,
         bytes: wordOf([5], order),
-        problem: oidProblem
+        problem: refusedAs(OIDS, TYPE.oid)
       },
       {
         what: 'an xid',
         type: TYPE.xid,
         bytes: wordOf([5], order),
-        problem:
-          'a value of the type xid is not read: it holds transaction ids, which mean nothing in another database'
+        problem: refusedAs({ type: 'xid', holds: 'transaction ids', byName: false }, TYPE.xid)
       },
       {
         what: 'an oidvector',
         type: TYPE.oidvector,
         bytes: textOf('x', order, false),
-        problem:
-          'a value of the type oidvector is not read: it holds object ids, which mean nothing in another database'
+        problem: refusedAs({ type: 'oidvector', holds: 'object ids', byName: true }, TYPE.oidvector)
       },
-      { what: 'an array of oids', type: TYPE.oidArray, bytes: oids(5, 6), problem: oidProblem },
-      { what: 'an empty array of oids', type: TYPE.oidArray, bytes: oids(), problem: oidProblem },
+      {
+        what: 'an array of oids',
+        type: TYPE.oidArray,
+        bytes: oids(5, 6),
+        problem: refusedAs(OIDS, TYPE.oidArray)
+      },
+      {
+        what: 'an empty array of oids',
+        type: TYPE.oidArray,
+        bytes: oids(),
+        problem: refusedAs(OIDS, TYPE.oidArray)
+      },
       {
         what: 'a domain over oid',
         type: TYPE.oidDomain,
         bytes: wordOf([5], order),
-        problem: oidProblem
+        problem: refusedAs(OIDS, TYPE.oidDomain)
       }
-    ])('refuses $what, whose numbers name nothing outside their database', (row) => {
-      expect(read(row.type, row.bytes, order)).toEqual({ problem: row.problem });
+    ])(
+      'refuses $what, whose numbers name nothing outside their database, saying the type and what its numbers are',
+      (row) => {
+        expect(read(row.type, row.bytes, order)).toStrictEqual(row.problem);
+      }
+    );
+
+    // A constant it cannot read for a reason that is no type of ids: a type no one read, an
+    // anonymous record (it holds attributes no catalog names, no ids of a database's own: a limit
+    // of what Bfloo reads), an array that claims too much. None is a refusal, so none says one
+    test.each([
+      {
+        what: 'a type no one read',
+        answer: () =>
+          decodeDatum(
+            { ...constantOf(TYPE.int4, wordOf([1], order)), type: TYPE.missing },
+            datumSourceOf(order)
+          )
+      },
+      {
+        what: 'an anonymous record',
+        answer: () => read(TYPE.record, wordOf([1], order), order)
+      },
+      {
+        what: 'an array that claims more elements than its bytes hold',
+        answer: () =>
+          read(
+            TYPE.int4Array,
+            arrayOf(
+              { element: TYPE.int4, dimensions: [[10_000_000, 1]], elements: [], alignment: 4 },
+              order
+            ),
+            order
+          )
+      }
+    ])('is no refusal on purpose for $what', (row) => {
+      expect(row.answer()).toStrictEqual({ problem: expect.any(String) });
     });
 
     test('refuses an array that claims more elements than its bytes can hold', () => {
@@ -825,7 +904,8 @@ describe('a constant in a tree', () => {
       id: (catalog, oid) => ({ normalized: `${catalog}:${oid}` }),
       column: (attnum) => ({ normalized: attnum }),
       datum: (part) => decodeDatum(part, datumSourceOf('little')),
-      fieldNumber: (type, number) => ({ normalized: [type, number] })
+      fieldNumber: (type, number) => ({ normalized: [type, number] }),
+      rowArguments: () => ({ all: true })
     });
   }
 

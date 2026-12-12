@@ -33,6 +33,11 @@ const PLAIN: FieldKind = 'plain';
 // A field that holds a node, a list of nodes or NULL
 const CHILD: FieldKind = 'child';
 
+// The arguments of a typed row: one for each attribute of the row's type as it was stored, the
+// place of a dropped attribute too, so they are read with the type. Its column names stay a
+// `child`: PostgreSQL stores them only for the anonymous `record`, whose arguments are all kept
+const ROW_ARGUMENTS: FieldKind = 'row-arguments';
+
 // The id of a type (`pg_type`), which most nodes hold
 const TYPE: FieldKind = { id: 'type' };
 
@@ -218,7 +223,7 @@ const NODES_15: Readonly<Record<string, NodeSpec>> = {
   ),
   ROWEXPR: node(
     {
-      args: CHILD,
+      args: ROW_ARGUMENTS,
       row_typeid: TYPE,
       row_format: COERCION_FORM,
       colnames: CHILD,

@@ -231,15 +231,20 @@ export function targetSettingsOf(
  * @param supported - The PostgreSQL versions the target may run; the ones bfloo works with when
  * left out (a spec gives others, as the run has one server only).
  * @returns `checked` when it can be reached and runs a supported PostgreSQL, with that `major`: the
- * one the replay runs on (as of 2026-11-25); or why not, with `unsupported: true` when it answered
- * and runs another version (so it is not said as a target that could not be reached).
+ * one the replay runs on (as of 2026-11-25), and the target database's `encoding`
+ * (`server_encoding`, read with the version in the same query), which the replay's database must
+ * be in (as of 2026-12-11); or why not, with `unsupported: true` when it answered and runs another
+ * version (so it is not said as a target that could not be reached).
  * @throws {Error} When `supported` holds a major bfloo has no image for (`POSTGRES_IMAGES`): a bug
  * of the range, which `SUPPORTED_VERSIONS` keeps inside the four.
  */
 export async function checkTarget(
   settings: Settings,
   supported: VersionRange = SUPPORTED_VERSIONS
-): Promise<{ checked: true; major: PostgresMajor } | { problem: Failure; unsupported?: true }> {
+): Promise<
+  | { checked: true; major: PostgresMajor; encoding: string }
+  | { problem: Failure; unsupported?: true }
+> {
   // 1. The server, reached read-only and asked what it is
   const server = await readServer(settings);
   if ('problem' in server) {
@@ -260,7 +265,7 @@ export async function checkTarget(
       `The supported versions hold PostgreSQL ${majorOf(server.server)}, which has no image.`
     );
   }
-  return { checked: true, major };
+  return { checked: true, major, encoding: server.server.encoding };
 }
 
 /**

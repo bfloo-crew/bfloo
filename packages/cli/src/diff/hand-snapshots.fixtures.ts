@@ -72,6 +72,34 @@ export const INTEGER_FACTS: TypeFacts = {
   attributes: null
 };
 
+/**
+ * The facts of a composite type with the attributes given, numbered from 1 in the order given, the
+ * dropped ones keeping their place.
+ *
+ * @param attributes - Each attribute: its name, `true` when it was dropped, and its type's id (the
+ * type `integer`, 23, unless given).
+ * @returns The facts a row of the type is read with.
+ */
+export function compositeFacts(
+  attributes: readonly (readonly [string, boolean?, number?])[]
+): TypeFacts {
+  return {
+    ...INTEGER_FACTS,
+    kind: 'composite',
+    length: -1,
+    byValue: false,
+    alignment: 8,
+    attributes: attributes.map(([name, dropped, type], at) => ({
+      number: at + 1,
+      name,
+      type: dropped === true ? 0 : (type ?? 23),
+      dropped: dropped === true,
+      length: 4,
+      alignment: 4
+    }))
+  };
+}
+
 /** A stored tree of the text given; throws, as a bug of the spec, when the text does not parse. */
 export function parsed(text: string): StoredTree {
   const read = parseNodeTree(text);
@@ -101,6 +129,31 @@ export function constant(value: number, location = -1, type = 23): string {
   return (
     `{CONST :consttype ${type} :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ` +
     `:constisnull false :location ${location} :constvalue 4 [ ${value} 0 0 0 0 0 0 0 ]}`
+  );
+}
+
+/**
+ * A NULL constant of the type given (`integer` unless said), as PostgreSQL 16 writes the
+ * placeholder of a dropped attribute and a NULL written for a live one.
+ */
+export function nullConstant(type = 23): string {
+  return (
+    `{CONST :consttype ${type} :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true ` +
+    ':constisnull true :location -1 :constvalue <>}'
+  );
+}
+
+/** A NULL constant of the type `integer`, which is `nullConstant()`. */
+export const NULL_INTEGER = nullConstant();
+
+/**
+ * A typed row of the type given, holding the arguments given (each a node's text), as PostgreSQL 16
+ * writes a `ROW(…)` cast to a named type.
+ */
+export function rowOf(type: number, args: readonly string[]): string {
+  return (
+    `{ROWEXPR :args ${args.length === 0 ? '<>' : `(${args.join(' ')})`} :row_typeid ${type} ` +
+    ':row_format 1 :colnames <> :location -1}'
   );
 }
 

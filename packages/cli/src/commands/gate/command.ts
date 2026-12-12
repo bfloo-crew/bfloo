@@ -184,7 +184,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // deploy job, which holds what deploys; it has none of the variables the target's connection
   // reads either, as a tool reading them would run the migrations on the target. bfloo's own
   // programs, docker and git, keep the process's shell whole. The throwaway must run the major the
-  // target runs (`checked.major`, as of 2026-11-25). The head is named as the report names it
+  // target runs (`checked.major`, as of 2026-11-25) and be in the encoding its database is in
+  // (`checked.encoding`, as of 2026-12-11), so that a text constant is stored as the same bytes.
+  // The head is named as the report names it
   const headName = headNameOf(root, options.head, shell);
   const { environment, given } = gateEnvironmentOf({
     shell,
@@ -194,7 +196,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   });
   const expected: ReplayExpectation = {
     major: checked.major,
-    because: { found: 'database', environment: options.environment }
+    because: {
+      found: 'database',
+      environment: options.environment,
+      encoding: checked.encoding
+    }
   };
   const replayed = await replayOrRefuse({
     options: fromConfig === undefined ? options : { ...options, engineImage: fromConfig },
@@ -392,7 +398,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
               variable: DATABASE_VARIABLE
             }
           }),
-    ...(options.noRows ? { rowsNotRead: true as const } : {})
+    ...(options.noRows ? { rowsNotRead: true as const } : {}),
+    // The footer says the encoding the replay ran in unless it is the usual one (as of 2026-12-11)
+    encoding: replayed.encoding
   };
   const unwritten =
     failures.length === 0

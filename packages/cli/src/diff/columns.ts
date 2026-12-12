@@ -6,6 +6,7 @@ import type { Normalized } from '../lib/node-tree/types.ts';
 import { byBytes } from '../snapshot/order.ts';
 import { type TreesByName, treesByName } from '../snapshot/trees-by-name.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';
+import { sideWords } from './difference-words.ts';
 import {
   type AcrossTable,
   type AcrossTables,
@@ -50,8 +51,11 @@ type NamedTold = { same: boolean } | { problem: AcrossProblem };
 // The four parts within one database: a type and a collation differ by what PostgreSQL stores,
 // and a default and a generation expression by both what it stores and the printed text, as the
 // printed text alone changes when another object is renamed and the stored form alone when a type
-// is cast again. A column moved from an enum type to the same type made again (`madeAgain`) has
-// not changed its type, nor has one moved from its array type to the later's
+// is cast again. A collation is a change only where a column names one of its own, as across two
+// databases: a column that follows its type's holds the id its type gives it, so a column moved
+// from `ltree` (0) to `text` (100) changes its type alone. A column moved from an enum type to the
+// same type made again (`madeAgain`) has not changed its type, nor has one moved from its array
+// type to the later's
 function differsWithin(
   before: SnapshotColumn,
   after: SnapshotColumn,
@@ -64,7 +68,9 @@ function differsWithin(
     default: before.defaultStored !== after.defaultStored && before.default !== after.default,
     generated:
       before.generatedStored !== after.generatedStored && before.generated !== after.generated,
-    collation: before.collationOid !== after.collationOid,
+    collation:
+      before.collationOid !== after.collationOid &&
+      (before.collation !== null || after.collation !== null),
     differences: []
   };
 }
@@ -141,6 +147,61 @@ function printedAcross(
     : differsAs(() => shapeAcross(across, { part, column: before.name }));
 }
 
+// The collation of a column told as a difference, or as the same, or why a side could not be read
+type CollationTold =
+  { same: true } | { same: false; difference: Difference } | { problem: AcrossProblem };
+
+// A collation a column follows from its type, said with its name and whose it is: the default one
+// as `default`, as the printed collation says its absence
+function followedWords(words: string): string {
+  if (words === 'none') return words;
+  return `${words === '"default"' ? 'default' : words} (its type's)`;
+}
+
+// Whether a column's collation is the same in the two databases, by the identity of each. A column
+// naming none follows its type's: two such columns of two types differ by their types alone, of
+// one type (a domain over `text COLLATE "C"` against one over `text`) by the type's collation. A
+// column written `COLLATE "default"` stores its type's own, so it names none
+function collationAcross(
+  before: SnapshotColumn,
+  after: SnapshotColumn,
+  sameType: boolean,
+  across: AcrossTables
+): CollationTold {
+  // 1. A type that differs says it all for columns that name no collation of their own
+  const named = before.collation !== null || after.collation !== null;
+  if (!named && !sameType) return { same: true };
+
+  // 2. Each side's collation by its identity
+  const was = namedAcross('before', 'collation', before, across.before);
+  if ('problem' in was) return was;
+  const is = namedAcross('after', 'collation', after, across.after);
+  if ('problem' in is) return is;
+  if (sameNormalized(was.normalized, is.normalized)) return { same: true };
+
+  // 3. What each prints where a column names one, else what its type gives it
+  if (named) return { same: false, difference: printedWords('collation', before, after) };
+  const said = sideWords('collation', was.normalized, is.normalized);
+  if (said === undefined) {
+    return unreadable(
+      'before',
+      'collation',
+      across.before.table,
+      before.name,
+      'a collation of the type could not be said in words'
+    );
+  }
+  return {
+    same: false,
+    difference: {
+      part: 'collation',
+      kind: 'collation',
+      before: followedWords(said.before),
+      after: followedWords(said.after)
+    }
+  };
+}
+
 // The default and the generation expression across two databases: by their trees when the column's
 // type is the same, by their printed text alone when it differs. A type that differs is a change
 // of the type already; the trees hold the type's identity, so they would differ with it and only
@@ -199,7 +260,7 @@ function differsAcross(
   const { defaults, generated } = parts(before, after, type.same, trees, across);
   if ('problem' in defaults) return defaults;
   if ('problem' in generated) return generated;
-  const collation = sameNamedAcross('collation', before, after, across);
+  const collation = collationAcross(before, after, type.same, across);
   if ('problem' in collation) return collation;
   return {
     type: !type.same,
@@ -212,7 +273,7 @@ function differsAcross(
       ...(type.same ? [] : [printedWords('type', before, after)]),
       ...itemsOf(defaults),
       ...itemsOf(generated),
-      ...(collation.same ? [] : [printedWords('collation', before, after)])
+      ...(collation.same ? [] : [collation.difference])
     ]
   };
 }
@@ -262,13 +323,16 @@ function fieldsChanged(
  * Within one database (`across` is `null`) columns are matched by attnum, so a renamed column is
  * told from one dropped and added again, and its type, default, generation expression and
  * collation are compared as PostgreSQL stores them (a default and an expression also have to print
- * differently). Across two databases columns are matched by name, none is renamed, and those four
- * are compared by what each database names them: a type by its identity and its modifier, a
- * collation by its identity, a default and a generation expression by their stored trees walked
- * with each database's own names (`sameStoredAcross`), so a sequence a default calls is the same
- * only by its schema and its name. A column whose type differs has its default and generation
- * expression told by their printed text alone, as the type's change already says the rest. A
- * change carries the printed text, never the trees or the names.
+ * differently). A collation is a change within one database only where a column names one of its
+ * own. Across two databases columns are matched by name, none is renamed, and those four are
+ * compared by what each database names them: a type by its identity and its modifier, a collation
+ * by its identity (two columns of two types that name none follow their types, which say it all),
+ * a default and a generation expression by their stored trees walked with each database's own
+ * names (`sameStoredAcross`), so a sequence a default calls is the same only by its schema and its
+ * name. A column whose type differs has its default and generation expression told by their
+ * printed text alone, as the type's change already says the rest. A change carries the printed
+ * text, never the trees or the names; two columns of one type that follow different collations
+ * of it (a domain's) carry the type's, as `"C" (its type's)`.
  *
  * Across two databases only a column on both sides is compared, so a column only one side has
  * is added or removed whatever it holds, and what a column holds that cannot be read stops the

@@ -1075,7 +1075,7 @@ export interface IdentityRow {
   /**
    * The attributes of a composite type as JSON, an array of `{ number, name, type, dropped,
    * length, alignment }` in `attnum` order, the dropped ones too (`alignment` is the letter of
-   * `attalign`); null for any other type.
+   * `attalign`), an empty array for a composite that has none; null for any other type.
    */
   type_attributes: unknown;
 }
@@ -1160,12 +1160,12 @@ SELECT 'type' AS catalog, t.oid, x.extname AS extension, n.nspname AS namespace,
   CASE WHEN t.typtype = 'd' THEN t.typtypmod END AS type_base_modifier,
   (SELECT r.rngsubtype FROM pg_catalog.pg_range r WHERE r.rngtypid = t.oid) AS type_subtype,
   (SELECT r.rngtypid FROM pg_catalog.pg_range r WHERE r.rngmultitypid = t.oid) AS type_range,
-  CASE WHEN t.typtype = 'c' THEN (
+  CASE WHEN t.typtype = 'c' THEN COALESCE((
     SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('number', a.attnum,
       'name', a.attname, 'type', a.atttypid::pg_catalog.int8, 'dropped', a.attisdropped, 'length', a.attlen,
       'alignment', a.attalign) ORDER BY a.attnum)
     FROM pg_catalog.pg_attribute a WHERE a.attrelid = t.typrelid AND a.attnum > 0
-  ) END AS type_attributes
+  ), '[]'::pg_catalog.jsonb) END AS type_attributes
 FROM reached r
 JOIN pg_catalog.pg_type t ON t.oid = r.oid
 JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace

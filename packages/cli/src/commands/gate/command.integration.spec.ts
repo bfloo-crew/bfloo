@@ -137,8 +137,15 @@ function urlOf(connection: DatabaseConnection, login?: { user: string; password:
 // A deploy to production: a repository whose `main~1` holds the base files (the deployed commit)
 // and `main` the head files laid over them, the throwaway database, and the target, which holds
 // what the base's migrations make because the migrator ran them on it, after the SQL a platform
-// ran on it first (`platform`), when one is given
-async function deploy(base: Files, head: Files, config = CONFIG, platform = '') {
+// ran on it first (`platform`), when one is given, and with the encoding each database is made in
+// (`encodings`, as of 2026-12-11), the server's own, UTF8, for one left out
+async function deploy(
+  base: Files,
+  head: Files,
+  config = CONFIG,
+  platform = '',
+  encodings: { target?: string; throwaway?: string } = {}
+) {
   // 1. The repository, the config committed with the base
   const repo = createRepo();
   commitFiles(repo, { 'bfloo/config.yaml': config, ...base });
@@ -146,8 +153,12 @@ async function deploy(base: Files, head: Files, config = CONFIG, platform = '') 
 
   // 2. The two databases, what the platform made on the target, and the base's migrations run on
   // the target as the team's tool would
-  const throwaway = await freshDatabase();
-  const target = await freshDatabase();
+  const throwaway = await freshDatabase(
+    encodings.throwaway === undefined ? {} : { encoding: encodings.throwaway }
+  );
+  const target = await freshDatabase(
+    encodings.target === undefined ? {} : { encoding: encodings.target }
+  );
   if (platform !== '') await target.sql.query(platform);
   const folder = tempFolder();
   writeFiles(folder, base);
@@ -968,6 +979,11 @@ describePostgres("the run's server", () => {
         'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN acl aclitem DEFAULT 'postgres=r/postgres'::aclitem;`
       };
 
+      // What the gate tells the person to do about a value of the type `oid`, as the text prints:
+      // the way out, never a report of a bug
+      const WRITE_IT_WITHOUT =
+        /Next: write it without a value of the type oid: an object named through an OID alias type, such as regclass \('public\.users'::regclass\), is compared by its name\./;
+
       test('ends with 4 and says the definition, the side and what to do, writing no record', async () => {
         const { repo, shell } = await deploy(UNREADABLE, {
           'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
@@ -978,9 +994,132 @@ describePostgres("the run's server", () => {
         expect(outcome.exitCode).toBe(4);
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toMatch(
-          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users in the replay \(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\)\n\n {2}Next: report it at https:\/\/github\.com\/bfloo-crew\/bfloo\/issues, with this message\.\n$/
+          /^✗ bfloo gate could not be made: the default of the column acl of public\.users in the replay holds a value of the type aclitem, which holds the ids of roles: they mean nothing in another database\n\n {2}Next: keep a value of the type aclitem out of the definition: no name tells what it stands for in another database\.\n$/
         );
         expect(outcome.wrote).toBe(false);
+      });
+
+      test('says the same of an aclitem, with the next step of ids no name replaces, with --json', async () => {
+        const { repo, shell } = await deploy(UNREADABLE, {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+        });
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(JSON.parse(outcome.stdout).problems).toEqual([
+          {
+            kind: 'compare_failed',
+            message:
+              'bfloo gate could not be made: the default of the column acl of public.users in the replay holds a value of the type aclitem, which holds the ids of roles: they mean nothing in another database. Keep a value of the type aclitem out of the definition: no name tells what it stands for in another database.'
+          }
+        ]);
+      });
+
+      // A default of the type `xid`: ids that no name replaces, said in the text with the type
+      test('says an xid default holds transaction ids, and to keep it out of the definition', async () => {
+        const { repo, shell } = await deploy(
+          { 'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN x xid DEFAULT '7'::xid;` },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: the default of the column x of public\.users in the replay holds a value of the type xid, which holds transaction ids: they mean nothing in another database\n\n {2}Next: keep a value of the type xid out of the definition: /
+        );
+      });
+
+      // An array of `oid`: the value's own type and the one inside it, the next step of an `oid`
+      test('says an oid[] default is made of oid, with the next step of an oid', async () => {
+        const { repo, shell } = await deploy(
+          {
+            'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN x oid[] DEFAULT '{}'::oid[];`
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: the default of the column x of public\.users in the replay holds a value of the type oid\[\], made of oid, which holds object ids: they mean nothing in another database\n/
+        );
+        expect(outcome.stderr).toMatch(WRITE_IT_WITHOUT);
+      });
+
+      // A default of the type `oid`, the plain case of the same refusal: the migrations of the
+      // project hold it, and then production's own platform does
+      describe('a default that holds a value of the type oid', () => {
+        // The default of a column of `users` that is a constant of the type `oid`, the object id
+        // 0, which names nothing (written as text cast to `oid`: a bare `0` is an integer that
+        // PostgreSQL only relabels as an `oid`, which the gate reads as the integer it is)
+        const OID_DEFAULT = {
+          'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN x oid DEFAULT '0'::oid;`
+        };
+
+        test('says the migrations hold it, and how to write it without, in the text', async () => {
+          const { repo, shell } = await deploy(OID_DEFAULT, {
+            'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+          });
+
+          const outcome = await refusedGate(argsOf(), repo, shell);
+
+          expect(outcome.exitCode).toBe(4);
+          expect(outcome.stdout).toBe('');
+          expect(outcome.stderr).toMatch(
+            /^✗ bfloo gate could not be made: the default of the column x of public\.users in the replay holds a value of the type oid, which holds object ids: they mean nothing in another database\n\n {2}Next: write it without a value of the type oid: /
+          );
+          expect(outcome.stderr).toMatch(WRITE_IT_WITHOUT);
+          expect(outcome.stderr).not.toContain('report it');
+          expect(outcome.wrote).toBe(false);
+        });
+
+        test('says the same in the message of the compare_failed problem with --json', async () => {
+          const { repo, shell } = await deploy(OID_DEFAULT, {
+            'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+          });
+
+          const outcome = await gate(argsOf('--json'), repo, shell);
+
+          expect(outcome.exitCode).toBe(4);
+          expect(JSON.parse(outcome.stdout).problems).toEqual([
+            {
+              kind: 'compare_failed',
+              message:
+                "bfloo gate could not be made: the default of the column x of public.users in the replay holds a value of the type oid, which holds object ids: they mean nothing in another database. Write it without a value of the type oid: an object named through an OID alias type, such as regclass ('public.users'::regclass), is compared by its name."
+            }
+          ]);
+        });
+
+        test('says production when the target holds it and the replay does not', async () => {
+          // The platform made `users` on the target with an `oid` default, and the migration,
+          // which creates the table only if it is missing, made it in the replay with a default
+          // of nulls (a `coalesce`, so it is no constant), which Bfloo reads
+          const table = (create: string, value: string) =>
+            `${create} users (id integer PRIMARY KEY, email text NOT NULL, x oid DEFAULT ${value});`;
+          const { repo, shell } = await deploy(
+            {
+              'migrations/001.sql': table(
+                'CREATE TABLE IF NOT EXISTS',
+                'coalesce(NULL::oid, NULL::oid)'
+              )
+            },
+            { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+            CONFIG,
+            table('CREATE TABLE', "'0'::oid")
+          );
+
+          const outcome = await refusedGate(argsOf(), repo, shell);
+
+          expect(outcome.exitCode).toBe(4);
+          expect(outcome.stderr).toMatch(
+            /^✗ bfloo gate could not be made: the default of the column x of public\.users on production holds a value of the type oid, /
+          );
+          expect(outcome.stderr).toMatch(WRITE_IT_WITHOUT);
+          expect(outcome.wrote).toBe(false);
+        });
       });
 
       // A check and an index whose rule holds an `aclitem` constant, made by a migration both
@@ -1008,7 +1147,7 @@ describePostgres("the run's server", () => {
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toMatch(
           new RegExp(
-            `^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \\d+\\.\\d+ stores ${thing} in the replay \\(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\\)\\n`
+            `^✗ bfloo gate could not be made: ${thing} in the replay holds a value of the type aclitem, `
           )
         );
         expect(outcome.wrote).toBe(false);
@@ -1047,7 +1186,7 @@ describePostgres("the run's server", () => {
 
         expect(outcome.exitCode).toBe(4);
         expect(outcome.stderr).toMatch(
-          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users on production \(/
+          /^✗ bfloo gate could not be made: the default of the column acl of public\.users on production holds a value of the type aclitem, /
         );
         expect(outcome.wrote).toBe(false);
       });
@@ -2209,6 +2348,271 @@ describePostgres(
             ]
           }
         ]);
+      });
+    });
+
+    // Production once dropped an attribute of a composite type that the migrations never made
+    // (as of 2026-12-11): a typed `ROW(…)` in its column default holds a place for it
+    describe('bfloo gate, a row of a type that production dropped an attribute of', () => {
+      // The base's first migration: the type `pair`, whole, and a table whose column defaults to a
+      // row of it
+      const PAIR_MIGRATION = `CREATE TYPE pair AS (a int, b text);
+        CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair);`;
+
+      // A deploy whose target made `pair` with the attribute `zz` and dropped it, and whose table
+      // defaults to the row given, as production's history made them
+      async function deployToADroppedAttribute(row: string) {
+        const deployed = await deploy(
+          { 'migrations/001.sql': PAIR_MIGRATION },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        await deployed.target.sql.query(`DROP TABLE t; DROP TYPE pair;
+          CREATE TYPE pair AS (zz int, a int, b text); ALTER TYPE pair DROP ATTRIBUTE zz;
+          CREATE TABLE t (id int, p pair DEFAULT ${row})`);
+        return deployed;
+      }
+
+      test('passes a target whose row holds a place for the dropped attribute', async () => {
+        const { repo, shell } = await deployToADroppedAttribute(`ROW(1, 'x')::pair`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+        expect(outcome.stdout).toContain('✓ no drift');
+      });
+
+      test('blocks the same target when its row holds another argument', async () => {
+        const { repo, shell } = await deployToADroppedAttribute(`ROW(2, 'x')::pair`);
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          { type: 'column-changed', table: { name: 't' }, column: { name: 'p' } }
+        ]);
+      });
+    });
+
+    // PostgreSQL prints a `CASE` over several lines (`pg_get_expr`), and a row of the gate's tree
+    // shows it on one, but for a line break inside a string, which is part of its value
+    describe('bfloo gate, a generated column printed on several lines', () => {
+      test('shows the expression on one line, the break in its string escaped', async () => {
+        const { repo, shell, target } = await deploy(
+          { 'migrations/001.sql': 'CREATE TABLE t (a int, g text);' },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        // Production made `g` a generated column, a `CASE` with a line break inside a string
+        await target.sql.query(`DROP TABLE t; CREATE TABLE t (a int,
+          g text GENERATED ALWAYS AS (CASE WHEN a > 0 THEN E'pos\\nitive' WHEN a < 0 THEN 'neg'
+            ELSE 'nil' END) STORED)`);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stdout).toContain(
+          "└─ ✗ g   differs: expression CASE WHEN (a > 0) THEN 'pos\\u000aitive'::text WHEN (a < 0) THEN 'neg'::text ELSE 'nil'::text END on production, none expected"
+        );
+      });
+    });
+
+    // A column that names no collation of its own follows its type's, so the drift of a column
+    // says its type's change and a collation only where one is named or one type's differs
+    describe('bfloo gate, the collation of a column', () => {
+      // The gate's drift rows of a production that holds `production` where the replay of the
+      // base's migration made `base`
+      async function driftOf(base: string, production: string, ...more: string[]) {
+        const { repo, shell, target } = await deploy(
+          { 'migrations/001.sql': base },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        await target.sql.query(production);
+        return gate(argsOf(...more), repo, shell);
+      }
+
+      test('says a column moved from ltree to text by its type alone', async () => {
+        const outcome = await driftOf(
+          'CREATE EXTENSION ltree; CREATE TABLE t (path ltree);',
+          'ALTER TABLE t ALTER path TYPE text USING path::text'
+        );
+
+        // The row ends with the type's clause: no collation clause follows it
+        expect(outcome.stdout).toContain(
+          '└─ ✗ path   differs: type text on production, public.ltree expected\n'
+        );
+      });
+
+      test('says a collation the column names against the type’s own', async () => {
+        const outcome = await driftOf(
+          'CREATE TABLE t (a text);',
+          'ALTER TABLE t ALTER a TYPE text COLLATE "C"'
+        );
+
+        expect(outcome.stdout).toContain(
+          '└─ ✗ a   differs: collation "C" on production, none expected'
+        );
+      });
+
+      test('says the collation a domain gives its column, as its type’s', async () => {
+        const outcome = await driftOf(
+          'CREATE DOMAIN d AS text; CREATE TABLE t (a d);',
+          `DROP TABLE t; DROP DOMAIN d; CREATE DOMAIN d AS text COLLATE "C"; CREATE TABLE t (a d);`
+        );
+
+        expect(outcome.stdout).toContain(
+          `└─ ✗ a   differs: collation "C" (its type's) on production, default (its type's) expected`
+        );
+      });
+
+      test('gives the collation a domain gives its column in the record, the words as they are', async () => {
+        const outcome = await driftOf(
+          'CREATE DOMAIN d AS text; CREATE TABLE t (a d);',
+          `DROP TABLE t; DROP DOMAIN d; CREATE DOMAIN d AS text COLLATE "C"; CREATE TABLE t (a d);`,
+          '--json'
+        );
+
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          {
+            type: 'column-changed',
+            differences: [
+              {
+                part: 'collation',
+                kind: 'collation',
+                before: "default (its type's)",
+                after: `"C" (its type's)`
+              }
+            ]
+          }
+        ]);
+      });
+    });
+
+    // A production in an encoding but UTF8 stores a text constant as that encoding's bytes (as of
+    // 2026-12-11): `é` is one byte in LATIN1 and two in UTF8, and the replay's database is in the
+    // target's encoding, so the bytes are the same. Here the throwaway is given, in the target's
+    // encoding; the one bfloo starts is made in it (`throwaway.docker.spec.ts`)
+    describe('bfloo gate, a target that is not in UTF8', () => {
+      // The base's first migration: a text default, a check, a `varchar` default and a `jsonb`
+      // default, each holding a character a single-byte encoding stores in one byte
+      const TEXTS = `CREATE TABLE t (
+        id int PRIMARY KEY,
+        note text DEFAULT 'héllo' CHECK (note <> 'é'),
+        tag varchar(10) DEFAULT 'é',
+        doc jsonb DEFAULT '{"k": "é"}'
+      );`;
+
+      // The head's migration, which only adds a table
+      const ADDS = { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' };
+
+      // A deploy of `TEXTS` to a target in the encoding given, to a throwaway in the encoding
+      // given (the target's own when it is left out)
+      function deployToEncoding(target: string, throwaway: string = target, head: Files = ADDS) {
+        return deploy({ 'migrations/001.sql': TEXTS }, head, CONFIG, '', { target, throwaway });
+      }
+
+      // What the default of a column holds, as the server stores it: the text of its parse tree
+      async function defaultsOf(database: { sql: Client }): Promise<string[]> {
+        const { rows } = await database.sql.query<{ tree: string }>(
+          "SELECT adbin::text AS tree FROM pg_attrdef WHERE adrelid = 't'::regclass ORDER BY adnum"
+        );
+        return rows.map(({ tree }) => tree);
+      }
+
+      test('stores `é` as one byte in a target in LATIN1 and as two in one in UTF8, so a replay in UTF8 would see drift', async () => {
+        const latin1 = await deployToEncoding('LATIN1');
+        const utf8 = await deployToEncoding('UTF8');
+
+        const inLatin1 = await defaultsOf(latin1.target);
+        const inUtf8 = await defaultsOf(utf8.target);
+
+        // A server writes each byte as a C `char`: unsigned on ARM (233), signed on x86 (-23)
+        expect(inLatin1.some((tree) => /:constvalue 5 \[ 20 0 0 0 (233|-23) \]/.test(tree))).toBe(
+          true
+        );
+        expect(
+          inUtf8.some((tree) => /:constvalue 6 \[ 24 0 0 0 (195|-61) (169|-87) \]/.test(tree))
+        ).toBe(true);
+      });
+
+      test.each(['LATIN1', 'WIN1252'])(
+        'passes a target in %s, as it is replayed in a database of the same encoding, which the footer says',
+        async (encoding) => {
+          const { repo, shell } = await deployToEncoding(encoding);
+
+          const outcome = await gate(argsOf(), repo, shell);
+
+          expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+          expect(outcome.stdout).toContain('✓ no drift');
+          expect(outcome.stdout).toContain(
+            `  Replayed on PostgreSQL ${MASKED_VERSION}, in the encoding ${encoding}.\n`
+          );
+        }
+      );
+
+      test('blocks the same target in LATIN1 when a constant differs, as it does in UTF8', async () => {
+        const { repo, shell, target } = await deployToEncoding('LATIN1');
+        await target.sql.query("ALTER TABLE t ALTER COLUMN note SET DEFAULT 'èllo'");
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          { type: 'column-changed', table: { name: 't' }, column: { name: 'note' } }
+        ]);
+      });
+
+      test('fails the replay of a migration that holds a character LATIN1 can not, as it would fail production', async () => {
+        const { repo, shell } = await deployToEncoding('LATIN1', 'LATIN1', {
+          'migrations/002.sql': "INSERT INTO t (id, note) VALUES (1, '€');"
+        });
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain('failed 002.sql: 22P05');
+      });
+
+      test('refuses a throwaway in UTF8 for a target in LATIN1, before any command runs', async () => {
+        const { repo, shell, throwaway } = await deployToEncoding('LATIN1', 'UTF8');
+        const ran = join(tempFolder(), 'ran');
+
+        const outcome = await gate(argsWith(`echo ran > "${ran}"`), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain(
+          '✗ bfloo gate could not be made: the throwaway database is in the encoding UTF8, and production is in LATIN1'
+        );
+        expect(outcome.stderr).toContain(
+          `address   ${throwaway.connection.host}:${throwaway.connection.port}/${throwaway.connection.database}`
+        );
+        expect(outcome.stderr).toContain(
+          'Next: give a database in the encoding LATIN1 in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+        );
+        expect(existsSync(ran)).toBe(false);
+      });
+
+      test('refuses a throwaway in LATIN1 for a target in UTF8 the same way', async () => {
+        const { repo, shell } = await deployToEncoding('UTF8', 'LATIN1');
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(JSON.parse(outcome.stdout).problems[0]).toMatchObject({
+          kind: 'no_database',
+          message: expect.stringContaining(
+            'the throwaway database is in the encoding LATIN1, and production is in UTF8'
+          )
+        });
+      });
+
+      test('says nothing of the encoding for a target in UTF8, whose footer is as it was', async () => {
+        const { repo, shell } = await deployToEncoding('UTF8');
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(`  Replayed on PostgreSQL ${MASKED_VERSION}.\n`);
       });
     });
   },

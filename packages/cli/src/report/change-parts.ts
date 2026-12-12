@@ -56,16 +56,16 @@ function inType(
 }
 
 // A field that can be absent, told as added, dropped or changed: `default added: 0`, its values
-// shown as the marks show them
+// shown as the marks show a printed value (a default, an expression, an identity, a collation)
 function fieldWords(
   label: string,
   before: string | null,
   after: string | null,
   marks: Marks
 ): string {
-  if (before === null) return `${label} added: ${marks.text(after ?? '')}`;
-  if (after === null) return `${label} dropped: ${marks.text(before)}`;
-  return `${label} changed: ${marks.text(before)} to ${marks.text(after)}`;
+  if (before === null) return `${label} added: ${marks.printed(after ?? '')}`;
+  if (after === null) return `${label} dropped: ${marks.printed(before)}`;
+  return `${label} changed: ${marks.printed(before)} to ${marks.printed(after)}`;
 }
 
 // What a changed column's fields come to, one part for each, in the order a column's keys are

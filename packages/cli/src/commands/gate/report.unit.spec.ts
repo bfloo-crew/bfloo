@@ -522,6 +522,27 @@ describe('renderGate: the drift', () => {
     ]);
   });
 
+  test('shows a definition PostgreSQL printed on several lines on one, a line break in a string escaped', () => {
+    const printed = "CASE\n    WHEN (a = 'x\ny'::text) THEN 1\n    ELSE 2\nEND";
+    const row = "ROW(1, 'x'::text)::public.pair";
+    const column = { type: 'column-changed', table: at('users'), column: { name: 'c' } } as const;
+
+    expect(
+      driftLines([
+        { ...column, fields: { default: { before: null, after: printed } } },
+        {
+          ...column,
+          fields: { default: { before: row, after: row } },
+          differences: [{ part: 'default', kind: 'shape', before: row, after: row }]
+        }
+      ])
+    ).toEqual([
+      '  users',
+      "  ├─ ✗ c   differs: default CASE WHEN (a = 'x\\u000ay'::text) THEN 1 ELSE 2 END on production, none expected",
+      `  └─ ✗ c   differs: default ${row} on both, stored differently`
+    ]);
+  });
+
   test('tells a constraint only on the target, one missing there, and one that differs', () => {
     const changed: Change = {
       type: 'constraint-changed',

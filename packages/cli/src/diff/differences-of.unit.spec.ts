@@ -295,6 +295,36 @@ describe('differencesOf', () => {
       ]);
     });
 
+    test('gives each argument of a row that differs, the places a row keeps lining up', () => {
+      const row = (args: Normalized[]) => nodeOf('ROWEXPR', { args });
+
+      expect(
+        differs(
+          row([integerConstant(1), { nullOf: INTEGER }, integerConstant(2)]),
+          row([integerConstant(3), { nullOf: INTEGER }, integerConstant(4)])
+        )
+      ).toEqual([
+        { kind: 'constant', before: '1', after: '3' },
+        { kind: 'constant', before: '2', after: '4' }
+      ]);
+    });
+
+    test('is undefined for a row whose argument is a NULL on one side and a value on the other, as a NULL constant against a value is', () => {
+      const row = (arg: Normalized) => nodeOf('ROWEXPR', { args: [integerConstant(1), arg] });
+
+      expect(differs(row({ nullOf: INTEGER }), row(integerConstant(2)))).toBeUndefined();
+    });
+
+    test('is undefined for a NULL constant against a value, whose flag of NULL is a plain field', () => {
+      const missing = nodeOf('CONST', {
+        consttype: INTEGER,
+        constvalue: { type: INTEGER, value: null },
+        constisnull: 'true'
+      });
+
+      expect(differs(missing, integerConstant(2))).toBeUndefined();
+    });
+
     test('says what two leaves say once, as two collations that become one pair', () => {
       const call = (collation: string) =>
         nodeOf('FUNCEXPR', { funccollid: collationOf(collation) });

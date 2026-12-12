@@ -22,7 +22,15 @@ const SETTINGS: Settings = {
 
 // What a server running the version given says of itself
 function running(versionNumber: number, version: string): ServerFacts {
-  return { versionNumber, version, role: 'app', database: 'app', superuser: false, tls: null };
+  return {
+    versionNumber,
+    version,
+    role: 'app',
+    database: 'app',
+    superuser: false,
+    tls: null,
+    encoding: 'UTF8'
+  };
 }
 
 describe('SUPPORTED_VERSIONS', () => {

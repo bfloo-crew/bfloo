@@ -91,8 +91,9 @@ function listOfIds(catalog: NamedCatalog, before: Normalized, after: Normalized)
 
 // One field that differs, by its kind
 function leafOf(kind: FieldKind, before: Normalized, after: Normalized, reading: Reading): Named {
-  // 1. A node, a list, or NULL: walked
-  if (kind === 'child') return walk(before, after, reading);
+  // 1. A node, a list, or NULL: walked. A row's arguments are a list of children whose dropped
+  // places are already left out, so two rows of one length line up place by place
+  if (kind === 'child' || kind === 'row-arguments') return walk(before, after, reading);
 
   // 2. A column of the tree's relation, or a constant. A constant whose two sides read alike (two
   // types that hold one number) has nothing to say of its value: the type's own field says what

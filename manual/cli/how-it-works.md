@@ -61,6 +61,11 @@ The throwaway database is one of two:
   gives your command says so, with `?sslmode=disable`), and is removed when the run ends by itself
   (a run that is interrupted leaves it for the next run to remove).
 
+A gate replays in the encoding its target is in, because a text constant is stored as the bytes of
+its database's encoding and the gate compares what is stored. A review compares two replays on one
+database, so it asks nothing of the encoding
+([the gate's page](gate.md#what-it-reads-and-writes) has the rest).
+
 ## What a snapshot reads
 
 A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory. The Bfloo
@@ -277,7 +282,11 @@ counts as what it is (its schema and name, or the extension that made it), never
 database gave it. Two columns are the same when their definitions refer to the same things, and
 differ when a name stands for another thing: a default that calls the sequence `a_seq` is not one
 that calls `b_seq`, and `nextval('public.s')` is not `nextval('app.s')`. A serial column made the
-same way on both is the same, whatever the numbers of its sequences. A constraint or an index is
+same way on both is the same, whatever the numbers of its sequences. A column's collation is
+compared by name where a column names one of its own (`COLLATE "C"`) or both are of one type (a
+domain over `text COLLATE "C"` against one over `text`, told as `collation "C" (its type's) on
+production, default (its type's) expected`); two columns of two types that follow their types'
+collations differ by their types alone. A constraint or an index is
 matched by its name, and is the same when its kind, its columns, its actions and flags, whether it
 is over a period (PostgreSQL 18), what it refers to (the table and columns a foreign key points at,
 the objects a check calls), and, for a key, an exclusion constraint or an index, its access method,
@@ -309,7 +318,11 @@ with the extension (`similarity(text, text) of pg_trgm`), a constant as its valu
 cannot say it with one of those, the difference is a `shape`, and shows both definitions as
 PostgreSQL prints them under a `search_path` of `pg_catalog`, the schemas that hold extensions, the
 schemas compared and `pg_temp`, so an extension's objects and your own are written alike on both
-sides. That print is only shown, never compared. The parts and the kinds are listed in
+sides. That print is only shown, never compared: when the two prints are equal, the line says so
+once (`definition CHECK (a) on both, stored differently`): the stored forms differ in what they
+refer to. A definition PostgreSQL prints on several lines (a `CASE`) is shown on one, each run of
+spaces and line breaks outside a quoted string or name as one space; a line break inside a string
+is part of its value and stays, shown as `\u000a`. The parts and the kinds are listed in
 [what differs in a change](json.md#what-differs-in-a-change).
 
 Bfloo never guesses about a definition it cannot read. If a column's type, default or generation
@@ -320,6 +333,13 @@ different order (a big-endian server against a little-endian one; ARM and x86 ar
 little-endian), or Bfloo cannot tell the order a server stores them in, the gate stops with exit
 code `4` and says which definition, in which database and why, with a next step to report it. It is
 never shown as drift, and never as no drift.
+
+One kind of definition is refused on purpose, not for a gap: one that holds a value of a type that
+holds ids, such as `oid` or `xid`. Those ids mean nothing in another database, so the value cannot
+be compared. The gate stops the same way, and says which definition holds the value, of which type
+and what that holds; the next step is not to report it but to write the definition without it, an
+object named through an OID alias type such as `regclass` being compared by its name, or, for ids no
+name replaces, to keep the value out ([the gate's exit codes](gate.md#exit-codes)).
 
 Findings and drift are separate. The findings judge what the head's migrations do to the deployed
 commit's structure. Drift compares the target with the deployed commit's structure, not with the

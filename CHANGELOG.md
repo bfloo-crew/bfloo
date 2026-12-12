@@ -22,8 +22,8 @@ differs, and counts the rows its findings are about.
 - The gate now reports a sequence default that names another sequence (`nextval('public.s')`
   against `nextval('app.s')`), where it passed before. That includes a sequence still named after a
   table's old name, which a project with squashed migrations sees until production matches.
-- The gate now reports a domain over another base type, and an enum and a domain of one name,
-  where it passed before.
+- The gate now reports a domain over another base type or another collation, and an enum and a
+  domain of one name, where it passed before.
 - The gate now reports a partitioned table split by another key, a new kind of change in the JSON,
   `partition-key-changed`, with a `partition_key` field.
 - `bfloo review` and `bfloo gate` no longer report a default or a check whose only change is how a
@@ -35,7 +35,8 @@ differs, and counts the rows its findings are about.
   `before` and `after` are not kept. The JSON page of the manual says what each one holds.
 - A definition the gate cannot read, or two servers that store numbers in a different byte order
   (a big-endian one against a little-endian one), stop it with exit code `4`, naming what and
-  where and asking you to report it.
+  where and asking you to report it. A definition that holds a value of a type that holds ids
+  (`oid`, `xid`) stops it the same way, says what the type holds, and says what to do instead.
 - `bfloo gate` counts the rows its findings are about. For a `NOT NULL` added to a column, or
   validated, it counts on the target the rows that hold NULL (or, for a column the change adds, every
   row of the table); for a unique index, a unique key or a primary key it adds, the values that more
@@ -79,6 +80,13 @@ differs, and counts the rows its findings are about.
   `foreign_partition`. A check, a foreign key, a unique key or a primary key whose rule the change
   replaces (`constraint-replaced`) is counted as one added, when its new rule is validated and
   enforced.
+- `bfloo gate` replays a target that is not in UTF-8, such as one in `LATIN1`, in its own encoding.
+  A text default or check holding a character such as `é` was reported as drift with the same text
+  on both sides. A throwaway database you give in another encoding than the target's is refused
+  ([the encoding of the replay](manual/cli/gate.md#what-it-reads-and-writes)).
+- A definition PostgreSQL prints on several lines, such as a generated column's `CASE`, is shown on
+  one line in the rows of `bfloo review` and `bfloo gate`, where it showed `\u000a` for each line
+  break.
 
 ## 0.1.1 - 2026-12-09
 

@@ -4,8 +4,9 @@
 // platform (8-byte `Datum`, `MAXALIGN` 8), which `decodeDatum`'s doc says with what a 32-bit
 // server would give
 
-import type { DatumPart, KeyResult, Normalized } from '../lib/node-tree/types.ts';
+import type { DatumPart, KeyProblem, KeyResult, Normalized } from '../lib/node-tree/types.ts';
 import {
+  ACL_ITEM_HOLDER,
   ACL_ITEM_TYPE,
   ANONYMOUS_RECORD_TYPE,
   ID_HOLDING_TYPES,
@@ -17,6 +18,7 @@ import type {
   Identity,
   IdentityCatalog,
   IdentityResult,
+  IdHolder,
   TypeFacts
 } from './types.ts';
 
@@ -44,8 +46,9 @@ export interface DatumSource {
   identity: (catalog: IdentityCatalog, id: number) => IdentityResult | undefined;
 }
 
-// What one step of the read answers: the value, or a sentence saying why not
-type Read = { value: Normalized } | { problem: string };
+// What one step of the read answers: the value, or a sentence saying why not, with the refusal of a
+// value of a type that holds ids (`refused`)
+type Read = { value: Normalized } | KeyProblem;
 
 // Where a value of a type sits in the bytes of the value that holds it
 type Place = { from: number; to: number } | { problem: string };
@@ -75,6 +78,12 @@ const RECORD = { typeId: 8, infomask2: 18, infomask: 20, headerSize: 22, nullBit
 // A problem as a read
 function problem(sentence: string): { problem: string } {
   return { problem: sentence };
+}
+
+// A read refused on purpose: the sentence, with the facts of the type that holds the ids beside it
+function refused(holder: IdHolder, sentence: string): KeyProblem {
+  const { name, holds, byName } = holder;
+  return { problem: sentence, refused: { type: name, holds, byName } };
 }
 
 // The unsigned number `size` bytes at `at` hold, as the byte order writes it, or undefined when
@@ -252,13 +261,17 @@ function factsOf(source: DatumSource, type: number): TypeFacts | { problem: stri
 }
 
 // Why no value of the type is read when its numbers are ids of the database that wrote them
-// (`ID_HOLDING_TYPES`), or undefined: a type of those, a domain over one, an array of one, a range
-// of one and a multirange of one, whatever the value, so an empty array of them is refused too
-function refusalOf(source: DatumSource, type: number): string | undefined {
+// (`ID_HOLDING_TYPES`), as the refusal of the type that holds them (`refused`), or undefined: a
+// type of those, a domain over one, an array of one, a range of one and a multirange of one,
+// whatever the value, so an empty array of them is refused too
+function refusalOf(source: DatumSource, type: number): KeyProblem | undefined {
   // 1. A type that holds ids
   const held = ID_HOLDING_TYPES.get(type);
   if (held !== undefined) {
-    return `a value of the type ${held.name} is not read: it holds ${held.holds}, which mean nothing in another database`;
+    return refused(
+      held,
+      `a value of the type ${held.name} is not read: it holds ${held.holds}, which mean nothing in another database`
+    );
   }
 
   // 2. A type made of another: the one under a domain, in an array, in a range or in a multirange
@@ -365,7 +378,7 @@ function readElements(
   element: TypeFacts,
   bytes: readonly number[],
   layout: { count: number; dataOffset: number; bitmapAt: number }
-): { elements: Normalized[] } | { problem: string } {
+): { elements: Normalized[] } | KeyProblem {
   const elements: Normalized[] = [];
   let at = layout.dataOffset === 0 ? aligned(layout.bitmapAt, 8) : layout.dataOffset;
   for (let index = 0; index < layout.count; index++) {
@@ -526,7 +539,7 @@ function readAttribute(
   attribute: CompositeAttribute,
   bytes: readonly number[],
   at: number
-): { value: Normalized | undefined; end: number } | { problem: string } {
+): { value: Normalized | undefined; end: number } | KeyProblem {
   // 1. Where the attribute's bytes are
   const place = placeOf(attribute, bytes, at, source.byteOrder, true);
   if ('problem' in place) {
@@ -551,7 +564,7 @@ function readBounds(
   bytes: readonly number[],
   start: number,
   flags: number
-): { read: Normalized; end: number } | { problem: string } {
+): { read: Normalized; end: number } | KeyProblem {
   // 1. The empty range holds no bound
   if ((flags & RANGE_FLAGS.empty) !== 0) {
     return { read: { empty: true }, end: start };
@@ -718,16 +731,19 @@ function readValue(
       : readValue(source, facts.baseType, bytes, whole);
   }
 
-  // 2. The types no value of which is read
+  // 2. The types no value of which is read. An `aclitem` holds the ids of roles, so it is refused
+  // on purpose, as the types that hold ids are. The anonymous record is not: it holds no id of a
+  // database's own, and what is missing is that no catalog names its attributes, so it is told as
+  // a gap in what is read
   if (type === ACL_ITEM_TYPE) {
-    return problem('a constant of the type aclitem cannot be read');
+    return refused(ACL_ITEM_HOLDER, 'a constant of the type aclitem cannot be read');
   }
   if (type === ANONYMOUS_RECORD_TYPE) {
     return problem('an anonymous record means nothing in another database');
   }
   const refusal = refusalOf(source, type);
   if (refusal !== undefined) {
-    return problem(refusal);
+    return refusal;
   }
 
   // 3. Any type not made of other types, as itself
@@ -789,14 +805,17 @@ function readValue(
  *   holds the number of dimensions, the data's offset and the element type's id at bytes 4, 8
  *   and 12 (`array.h`).
  *
- * **Problems** (never thrown):
+ * **Problems** (never thrown): each is `{ problem }`, the sentence. A value of a type that holds
+ * ids, refused on purpose, also carries `refused` (`KeyRefusal`): the type that holds the ids,
+ * what they are, whether a name can replace them, and the constant's own type. The rest are a
+ * limit of what is read and have none.
  *
  * | When                                                                                     |
  * | ---------------------------------------------------------------------------------------- |
  * | The byte order is unknown                                                                |
  * | The type, or a type or an id inside the bytes, was not read or has no identity            |
- * | The constant is of the type `aclitem`                                                    |
- * | The constant is of a type that holds ids, or an array, a domain or a range of one (`ID_HOLDING_TYPES`) |
+ * | The constant is of the type `aclitem`, or is made of one (`refused`)                      |
+ * | The constant is of a type that holds ids, or an array, a domain or a range of one (`ID_HOLDING_TYPES`; `refused`) |
  * | A value of variable length is compressed or kept outside the tree                        |
  * | The constant is an anonymous record (the type 2249), or a record that names another type |
  * | The bytes hold fewer than their headers and sizes say, an array names another element, or an array or a multirange claims more elements or ranges than its bytes can hold |
@@ -824,5 +843,13 @@ export function decodeDatum(part: DatumPart, source: DatumSource): KeyResult {
 
   // 4. The value, by its type
   const read = readValue(source, part.type, part.bytes, true);
-  return 'problem' in read ? read : { normalized: { type: identity.identity, value: read.value } };
+  if (!('problem' in read)) {
+    return { normalized: { type: identity.identity, value: read.value } };
+  }
+
+  // 5. A refusal of a type that holds ids says the constant's own type too, which only here is
+  // known: the type that holds the ids may be inside it
+  return read.refused === undefined
+    ? read
+    : { ...read, refused: { ...read.refused, valueType: identity.identity } };
 }

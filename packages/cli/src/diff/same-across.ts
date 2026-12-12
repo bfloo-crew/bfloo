@@ -1,10 +1,20 @@
 // The one rule that tells whether two stored expressions mean the same in two databases: each tree
 // walked with its own database's names for every id, column, constant and attribute number it
-// holds, then the two compared as plain values (as of 2026-12-10)
+// holds, and its own type's live attributes for the places of a row's arguments, then the two
+// compared as plain values (as of 2026-12-10)
 
 import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import { normalizeTree, sameNormalized } from '../lib/node-tree/normalize.ts';
-import type { Catalog, KeyResult, Normalized, NormalizeKeys } from '../lib/node-tree/types.ts';
+import type {
+  Catalog,
+  KeyProblem,
+  KeyRefusal,
+  KeyResult,
+  Normalized,
+  NormalizeKeys,
+  RowArgumentsResult
+} from '../lib/node-tree/types.ts';
+import { ANONYMOUS_RECORD_TYPE } from '../snapshot/constants.ts';
 import { decodeDatum } from '../snapshot/datums.ts';
 import { sourceOf } from '../snapshot/identities.ts';
 import { byBytes } from '../snapshot/order.ts';
@@ -36,9 +46,6 @@ export interface AcrossTree extends AcrossTable {
   tree: StoredTree;
 }
 
-// A tree's walk that went wrong, with the words of the problem
-type Problem = { problem: string };
-
 /**
  * Makes the problem of a part of a table that one side could not read (as of 2026-12-10).
  *
@@ -48,6 +55,8 @@ type Problem = { problem: string };
  * @param name - The name of what holds the part: a column's, a constraint's or an index's; `null`
  * for a partition's bound and a partition key.
  * @param cause - Why it cannot be read, as the walk or the read of the names said it.
+ * @param refused - Why the walk refused a value on purpose (`KeyProblem.refused`); left out for
+ * any other cause.
  * @returns The problem, as a comparison across two databases ends with it.
  */
 export function unreadable(
@@ -55,7 +64,8 @@ export function unreadable(
   part: UnreadablePart,
   table: SnapshotTable,
   name: string | null,
-  cause: string
+  cause: string,
+  refused?: KeyRefusal
 ): { problem: AcrossProblem } {
   return {
     problem: {
@@ -64,7 +74,8 @@ export function unreadable(
       part,
       name,
       table: { namespace: table.namespace, name: table.name },
-      cause
+      cause,
+      ...(refused === undefined ? {} : { refused })
     }
   };
 }
@@ -184,6 +195,41 @@ function attributeAcross(snapshot: Snapshot, type: number, number: number): KeyR
     };
   }
   return { normalized: attribute.name };
+}
+
+// The places of a row's `count` arguments that mean something across two databases. A typed row
+// holds an argument for each attribute of its type as the database stores it, the place of a
+// dropped attribute too, and the two databases need not have dropped the same attributes:
+// production may have dropped one that the replay never made. So only the places of live
+// attributes are kept, and `live` gives the type of each live attribute, for the walk to fill the
+// places a row stored before an attribute was added lacks. The anonymous `record` names no
+// attributes: every argument stays. A type with no attributes read, or with fewer than the row holds
+// arguments, is a problem, never a silent cut
+function rowArgumentsAcross(snapshot: Snapshot, type: number, count: number): RowArgumentsResult {
+  // 1. The anonymous record keeps every argument
+  if (type === ANONYMOUS_RECORD_TYPE) {
+    return { all: true };
+  }
+
+  // 2. The type's attributes, dropped ones included, in the order the row's places follow: a
+  // type the snapshot has no facts for, or one that is no composite, has none to read
+  const attributes = snapshot.identities.types.get(type)?.attributes;
+  if (attributes === undefined || attributes === null) {
+    return { problem: `the type (id ${type}) has no attributes to name` };
+  }
+
+  // 3. A row cannot hold more arguments than its type has places, the dropped ones counted
+  if (count > attributes.length) {
+    return {
+      problem: `the type (id ${type}) has ${attributes.length} attributes, and the row holds ${count} arguments`
+    };
+  }
+
+  // 4. A place stays where its attribute is live, and each live attribute gives its type
+  return {
+    keep: attributes.slice(0, count).map((attribute) => !attribute.dropped),
+    live: attributes.filter((attribute) => !attribute.dropped).map((attribute) => attribute.type)
+  };
 }
 
 /**
@@ -347,14 +393,16 @@ export function sameColumnNamesAcross(
 }
 
 // What a walk of the table's trees in this snapshot asks the snapshot: each id its identity, each
-// column its name, each constant its value with the ids in it named, each attribute its name
+// column its name, each constant its value with the ids in it named, each attribute its name, and
+// each row which of its places are live attributes
 function keysOf({ snapshot, table }: AcrossTable): NormalizeKeys {
   const source = sourceOf(snapshot.byteOrder, snapshot.identities);
   return {
     id: (catalog: Catalog, oid) => identityAcross(snapshot, catalog, oid),
     column: (attnum) => columnAcross(table, attnum),
     datum: (datum) => decodeDatum(datum, source),
-    fieldNumber: (type, number) => attributeAcross(snapshot, type, number)
+    fieldNumber: (type, number) => attributeAcross(snapshot, type, number),
+    rowArguments: (type, count) => rowArgumentsAcross(snapshot, type, count)
   };
 }
 
@@ -367,7 +415,7 @@ function keysOf({ snapshot, table }: AcrossTable): NormalizeKeys {
  * @returns The normalized tree, or why it cannot be read: the tree's own problem, a server with no
  * table of nodes, or the first thing the walk could not name.
  */
-export function normalizeAcross(side: AcrossTree): { normalized: Normalized } | Problem {
+export function normalizeAcross(side: AcrossTree): { normalized: Normalized } | KeyProblem {
   // 1. A tree the snapshot could not read at all
   if ('problem' in side.tree) {
     return { problem: side.tree.problem };
@@ -400,15 +448,15 @@ export function sameAcross(
 ):
   | { same: true }
   | { same: false; before: Normalized; after: Normalized }
-  | { problem: string; side: 'before' | 'after' } {
+  | (KeyProblem & { side: 'before' | 'after' }) {
   // 1. Each side walked with its own names
   const was = normalizeAcross(before);
   if ('problem' in was) {
-    return { problem: was.problem, side: 'before' };
+    return { ...was, side: 'before' };
   }
   const is = normalizeAcross(after);
   if ('problem' in is) {
-    return { problem: is.problem, side: 'after' };
+    return { ...is, side: 'after' };
   }
 
   // 2. The two values compared
@@ -499,7 +547,7 @@ export function sameStoredAcross(
   );
   if ('problem' in compared) {
     const where = compared.side === 'before' ? tables.before : tables.after;
-    return unreadable(compared.side, part, where.table, name, compared.problem);
+    return unreadable(compared.side, part, where.table, name, compared.problem, compared.refused);
   }
   if (compared.same) return { same: true };
 
