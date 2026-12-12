@@ -2,15 +2,20 @@
 // itself and never shows a backtick for, and a sentence without its closing stop for a row. The
 // code-span marks of the comment and of the record's sentence are `review/finding-marks.ts`'s
 
+import { sqlOnOneLine } from '../lib/sql-on-one-line.ts';
 import type { Marks } from '../review/finding-marks.ts';
 import { tableText } from '../review/names.ts';
 import { shownText } from '../review/shown-definition.ts';
 
-/** The marks of the terminal's tree: the text as it is, a definition cut to the same length. */
+/**
+ * The marks of the terminal's tree: a name as it is, a printed text on one line (`sqlOnOneLine`),
+ * and a definition on one line, then cut to the length a sentence carries.
+ */
 export const PLAIN_MARKS: Marks = {
   table: tableText,
   text: (text) => text,
-  definition: shownText
+  printed: sqlOnOneLine,
+  definition: (text) => shownText(sqlOnOneLine(text))
 };
 
 /**

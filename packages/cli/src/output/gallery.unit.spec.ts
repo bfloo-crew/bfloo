@@ -724,7 +724,8 @@ const SERVER_18: ServerFacts = {
   role: 'postgres',
   database: 'replay',
   superuser: true,
-  tls: null
+  tls: null,
+  encoding: 'UTF8'
 };
 
 // What a run ends with when its throwaway runs PostgreSQL 18 and the replay is expected on 16, as a
@@ -734,7 +735,9 @@ function versionRefusal(source: ThrowawaySource, command: 'review' | 'gate'): Ou
   const problem = throwawayVersionProblem(SERVER_18, GIVEN_THROWAWAY, source, {
     major: 16,
     because:
-      command === 'gate' ? { found: 'database', environment: 'production' } : { found: 'default' }
+      command === 'gate'
+        ? { found: 'database', environment: 'production', encoding: 'UTF8' }
+        : { found: 'default' }
   });
   if (problem === undefined) throw new Error('the version should be refused');
   return refusal('no_database', [problem], 'text', command);

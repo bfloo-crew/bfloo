@@ -460,12 +460,17 @@ export async function testRole(
  * test's `onTestFinished` callbacks, as it does after an `afterEach` that throws, the database
  * stays until the run's container goes.
  *
+ * @param options - What the database must be; left out: the server's own defaults.
+ * @param options.encoding - The encoding it is in, such as `LATIN1` (as of 2026-12-11): made from
+ * `template0` with the libc provider and the locale `C`, which the pinned images accept for an
+ * encoding that is not UTF8 (`CREATE DATABASE` refuses `en_US.utf8` with `LATIN1`); left out: the
+ * server's own, UTF8.
  * @returns The database: how to reach it, and the harness's own connection to it.
  * @throws {Error} When no test is running, as in a `beforeAll`; when the run bypassed the test
  * script; when it started no PostgreSQL; or what `pg` throws when the server refuses to create the
  * database or to connect.
  */
-export async function freshDatabase(): Promise<TestDatabase> {
+export async function freshDatabase(options: { encoding?: string } = {}): Promise<TestDatabase> {
   // 1. Only under the test script, inside a test, with a server to make it on
   requireHarness('freshDatabase');
   requireTest('freshDatabase', 'a database');
@@ -503,8 +508,17 @@ export async function freshDatabase(): Promise<TestDatabase> {
     });
   });
 
-  // 5. The database made, and the harness's connection opened to it
-  await asSuperuser(found, (client) => client.query(`CREATE DATABASE "${database}"`));
+  // 5. The database made, in the encoding asked for when one is (from `template0`, the only
+  // template that may be made in another encoding than its own, with the libc provider, as a
+  // template under ICU or the builtin provider refuses some encodings), and the harness's
+  // connection opened to it
+  await asSuperuser(found, (client) =>
+    client.query(
+      options.encoding === undefined
+        ? `CREATE DATABASE "${database}"`
+        : `CREATE DATABASE "${database}" TEMPLATE template0 LOCALE_PROVIDER libc ENCODING ${client.escapeLiteral(options.encoding)} LC_COLLATE 'C' LC_CTYPE 'C'`
+    )
+  );
   await sql.connect();
   return { connection: { ...found, database }, sql };
 }

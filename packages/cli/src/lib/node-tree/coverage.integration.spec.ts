@@ -22,7 +22,8 @@ const RAW_KEYS: NormalizeKeys = {
   id: (catalog, oid) => ({ normalized: [catalog, oid] }),
   column: (attnum) => ({ normalized: attnum }),
   datum: (datum) => ({ normalized: [datum.type, datum.isNull, datum.bytes] }),
-  fieldNumber: (compositeType, number) => ({ normalized: [compositeType, number] })
+  fieldNumber: (compositeType, number) => ({ normalized: [compositeType, number] }),
+  rowArguments: () => ({ all: true })
 };
 
 // Makes the tables of the server's major and reads every stored tree of its database as text

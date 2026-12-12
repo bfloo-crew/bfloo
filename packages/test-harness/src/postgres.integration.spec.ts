@@ -77,6 +77,25 @@ describePostgres(
       expect(rows).toEqual([{ major: connection.major }]);
     });
 
+    test('makes a database in UTF8 when no encoding is asked for', async () => {
+      const { sql } = await freshDatabase();
+
+      const { rows } = await sql.query("SELECT current_setting('server_encoding') AS encoding");
+
+      expect(rows).toEqual([{ encoding: 'UTF8' }]);
+    });
+
+    test.each(['LATIN1', 'WIN1252', 'SQL_ASCII'])(
+      'makes a database in the encoding asked for: %s',
+      async (encoding) => {
+        const { sql } = await freshDatabase({ encoding });
+
+        const { rows } = await sql.query("SELECT current_setting('server_encoding') AS encoding");
+
+        expect(rows).toEqual([{ encoding }]);
+      }
+    );
+
     // An idle connection whose session ends gets an `error` event, which without the harness's
     // listener would end the whole run; its next query fails instead. The query waits for that
     // event: one sent before it arrives meets the server's own words for the end instead

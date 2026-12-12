@@ -131,6 +131,16 @@ export const READY_TIME_LIMIT = 60_000;
 /** The milliseconds between two tries to reach the server. */
 export const READY_RETRY = 100;
 
+/** The name of the database an image makes and the throwaway is first reached on, `postgres`. */
+export const IMAGE_DATABASE = 'postgres';
+
+/**
+ * The name of the database bfloo makes in a throwaway it started when the encoding its image's
+ * database is in is not the target's (`replayDatabaseOf`, as of 2026-12-11), which the replay, the
+ * migrate command and the snapshots are given in place of {@link IMAGE_DATABASE}.
+ */
+export const REPLAY_DATABASE = 'bfloo_replay';
+
 /**
  * The file git keeps a repository's submodules in, at the root of a commit (as of 2026-11-23): a
  * commit that holds it has submodules, which the replay's worktrees do not check out.

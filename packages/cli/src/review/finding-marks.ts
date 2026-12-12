@@ -11,9 +11,19 @@ import { shownDefinition } from './shown-definition.ts';
 export interface Marks {
   /** Shows a table (or an enum type): `` `users` `` or `users`. */
   table: (table: TableName) => string;
-  /** Shows a name, a type, a default or a label as written. */
+  /** Shows a name, a type or a label as written. */
   text: (text: string) => string;
-  /** Shows a constraint's or index's definition, or a partition's bounds, cut to a length. */
+  /**
+   * Shows a text as PostgreSQL prints it, whole: a default's and a generation expression's (a
+   * column's, and the ones a finding names), a changed definition's, and an identity's and a
+   * collation's, which `fieldWords` shows beside them. The terminal's tree shows it on one line
+   * (`lib/sql-on-one-line.ts`), the comment in a code span with each line break written out.
+   */
+  printed: (text: string) => string;
+  /**
+   * Shows a constraint's or index's definition, or a partition's bounds, cut to a length; the
+   * terminal's tree puts it on one line first.
+   */
   definition: (text: string) => string;
 }
 
@@ -21,5 +31,6 @@ export interface Marks {
 export const CODE_MARKS: Marks = {
   table: tableCode,
   text: inlineCode,
+  printed: inlineCode,
   definition: shownDefinition
 };

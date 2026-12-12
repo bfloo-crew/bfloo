@@ -26,6 +26,7 @@ import {
   constant,
   INTEGER_FACTS,
   keyOver,
+  named,
   parsed,
   type Parts,
   READS_A,
@@ -43,6 +44,16 @@ function problemOf(before: ReturnType<typeof snapshotOf>, after: ReturnType<type
   }
   const problem: AcrossProblem = found.problem;
   return problem;
+}
+
+// The problem of the comparison of two snapshots given as the one that holds the part and the one
+// that does not, the first being the earlier or the later as `side` says
+function problemHolding(
+  side: 'before' | 'after',
+  holds: ReturnType<typeof snapshotOf>,
+  other: ReturnType<typeof snapshotOf>
+) {
+  return side === 'before' ? problemOf(holds, other) : problemOf(other, holds);
 }
 
 // The changes of a comparison across two databases that made one, or the spec fails with the problem
@@ -78,6 +89,27 @@ const INTEGER: Parts = {
   facts: [[23, INTEGER_FACTS]],
   objects: [['operator-class', 10, 'int4_ops']]
 };
+
+// The names and the facts a constant of a type that holds ids is read with (the type `oid` 26,
+// `xid` 28, `aclitem` 1033), which it is refused for, whatever its bytes, with the refusal each is
+// told by: what its ids are and whether a name replaces them (`valueType` is the type's own, as
+// the hand-built snapshots name it, `public.<name>`)
+function holding(id: number, name: string, holds: string, byName: boolean) {
+  const parts: Parts = {
+    types: [[id, name]],
+    facts: [[id, INTEGER_FACTS]],
+    objects: [['operator-class', 10, 'int4_ops']]
+  };
+  const valueType = named('type', name);
+  return { id, name, parts, refused: { type: name, holds, byName, valueType } };
+}
+
+// The type `oid`, whose ids a name replaces, and two whose ids none does
+const HOLDING = [
+  holding(26, 'oid', 'object ids', true),
+  holding(28, 'xid', 'transaction ids', false),
+  holding(1033, 'aclitem', 'the ids of roles', false)
+];
 
 // The sentence a walk of a constant of an id no name was read for ends with
 const UNNAMED_41 =
@@ -146,6 +178,35 @@ describe('diffSnapshots across two databases, a part a side cannot read', () => 
     expect(problemOf(before, after)).toMatchObject({ side: 'before', part: 'default' });
   });
 
+  // Each type that holds ids, held by the earlier side's default and by the later side's: the
+  // problem is the side's that holds it, with the refusal of the type beside the cause
+  test.each(
+    HOLDING.flatMap((kind) => (['before', 'after'] as const).map((side) => ({ ...kind, side })))
+  )(
+    'refuses a default that holds a value of the type $name on the $side side, saying what it holds beside the cause',
+    ({ id, name, parts, refused, side }) => {
+      const holds = withDefault(parsed(constant(1, -1, id)), parts);
+      const integer = withDefault(parsed(constant(1)), INTEGER);
+
+      expect(problemHolding(side, holds, integer)).toEqual({
+        kind: 'unreadable',
+        side,
+        part: 'default',
+        name: 'a',
+        table: { namespace: 'public', name: 't' },
+        cause: expect.stringContaining(`the type ${name}`),
+        refused
+      });
+    }
+  );
+
+  test('says no refusal of a default it cannot read for another reason', () => {
+    const before = withDefault({ problem: "the node 'AGGREF' is not known" });
+    const after = withDefault(parsed(constant(1)), INTEGER);
+
+    expect(problemOf(before, after)).not.toHaveProperty('refused');
+  });
+
   test('refuses a column whose type no name was read for', () => {
     const before = snapshotOf({ columns: [column(1, 'a', { typeOid: 99 })] });
     const after = snapshotOf({ columns: [column(1, 'a')] });
@@ -159,6 +220,22 @@ describe('diffSnapshots across two databases, a part a side cannot read', () => 
   });
 
   test('refuses a column whose collation no name was read for', () => {
+    // The column names a collation of its own, `COLLATE "C"`, which the snapshot has no name for
+    const before = snapshotOf({
+      columns: [column(1, 'a', { collationOid: 950, collation: '"C"' })]
+    });
+    const after = snapshotOf({ columns: [column(1, 'a')] });
+
+    expect(problemOf(before, after)).toMatchObject({
+      side: 'before',
+      part: 'collation',
+      cause: 'the collation (id 950) was not named when the snapshot was read'
+    });
+  });
+
+  test('refuses a column of one type whose own collation no name was read for', () => {
+    // Neither column names a collation, so each follows its type's: the same type's two (a
+    // domain over `text COLLATE "C"` against one over `text`) are compared by their names
     const before = snapshotOf({ columns: [column(1, 'a', { collationOid: 950 })] });
     const after = snapshotOf({ columns: [column(1, 'a')] });
 
@@ -167,6 +244,19 @@ describe('diffSnapshots across two databases, a part a side cannot read', () => 
       part: 'collation',
       cause: 'the collation (id 950) was not named when the snapshot was read'
     });
+  });
+
+  test('reads no collation of columns of two types that name none of their own', () => {
+    // The type's change says it all, so no name is read for the ids the columns follow it by
+    const before = snapshotOf({
+      columns: [column(1, 'a', { type: 'ltree', typeOid: 26, collationOid: 950 })],
+      types: [[26, 'ltree']]
+    });
+    const after = snapshotOf({ columns: [column(1, 'a')] });
+
+    expect(changesOf(before, after)).toMatchObject([
+      { type: 'column-changed', fields: { type: { before: 'ltree', after: 'text' } } }
+    ]);
   });
 
   test('refuses a column the table’s trees hold no entry for', () => {
@@ -331,6 +421,18 @@ describe('diffSnapshots across two databases, a check, a constraint or an index 
     });
   });
 
+  test.each(HOLDING)(
+    'refuses a check that holds a value of the type $name, saying what it holds beside the cause',
+    ({ id, parts, refused }) => {
+      const check = constraintOf('ck', 'check');
+      const tree = { ck: { check: parsed(constant(1, -1, id)) } };
+
+      expect(
+        problemOf(withConstraints([check], tree, parts), withConstraints([check], tree, parts))
+      ).toMatchObject({ side: 'before', part: 'check', name: 'ck', refused });
+    }
+  );
+
   test('says the earlier side’s problem before the later side’s', () => {
     const check = constraintOf('ck', 'check');
     const unreadable = { ck: { check: { problem: 'a tree the CLI cannot read' } } };
@@ -398,6 +500,18 @@ describe('diffSnapshots across two databases, a check, a constraint or an index 
       cause: 'a node the table lacks'
     });
   });
+
+  test.each(HOLDING)(
+    'refuses an index that holds a value of the type $name, saying what it holds beside the cause',
+    ({ id, parts, refused }) => {
+      const index = indexOf('i', { expressionsStored: 'x' });
+      const tree = { i: { expressions: parsed(constant(1, -1, id)) } };
+
+      expect(
+        problemOf(withIndexes([index], tree, parts), withIndexes([index], tree, parts))
+      ).toMatchObject({ side: 'before', part: 'index', name: 'i', refused });
+    }
+  );
 
   test('refuses an index whose operator class no name was read for', () => {
     const index = indexOf('i');

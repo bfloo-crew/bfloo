@@ -13,6 +13,7 @@ import type {
   PartitionDetached,
   PartitionKeyChanged
 } from '../diff/types.ts';
+import { sqlOnOneLine } from '../lib/sql-on-one-line.ts';
 import { constraintState, STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
 import { expressionNoun } from './change-words.ts';
@@ -37,6 +38,11 @@ const KIND_WORDS: Readonly<Record<Exclude<DifferenceKind, 'shape' | 'uses'>, str
   column: 'column',
   constant: 'the constant'
 };
+
+// Whether two printed definitions read alike as they are shown: on one line, they are one text
+function alike(first: string, second: string): boolean {
+  return sqlOnOneLine(first) === sqlOnOneLine(second);
+}
 
 // The owner of a function a `uses` expects, from its `before` (`similarity(text, text) of pg_trgm`):
 // the words after the last ` of `, in the possessive for an extension and for PostgreSQL
@@ -72,7 +78,7 @@ function usesClause(difference: Difference, target: string, marks: Marks): strin
  * | `relation`       | `references app.owners on production, public.owners expected`                    |
  * | `column`         | `column b on production, a expected`                                             |
  * | `constant`       | `the constant 0.4 on production, 0.3 expected`                                   |
- * | `shape`          | `definition <the target's> on production, <the base's> expected`, each shown as a definition |
+ * | `shape`          | `definition <the target's> on production, <the base's> expected`, each shown as a definition; where the two print alike, `definition <it> on both, stored differently` |
  *
  * @param difference - The difference, from the base's side (`before`) to the target's (`after`).
  * @param target - What the target is called: the environment's name, such as `production`.
@@ -82,6 +88,10 @@ function usesClause(difference: Difference, target: string, marks: Marks): strin
 export function differenceClause(difference: Difference, target: string, marks: Marks): string {
   const { kind, before, after } = difference;
   if (kind === 'shape') {
+    // Definitions that read alike say so once: the stored trees differ, which no text shows
+    if (alike(before, after)) {
+      return `definition ${marks.definition(after)} on both, stored differently`;
+    }
     return `definition ${marks.definition(after)} on ${target}, ${marks.definition(before)} expected`;
   }
   if (kind === 'uses') return usesClause(difference, target, marks);
@@ -106,8 +116,10 @@ function treeClauses(
 }
 
 // A field that can be absent, told on the target and as expected: `default x on production, none
-// expected`, `no default on production, x expected`, or both values when they differ. The expected
-// value is the base's, the target's value is the one the target holds
+// expected`, `no default on production, x expected`, or both values when they differ; alike on
+// both sides: said once (`default x on both, stored differently`). The expected value is the
+// base's, the target's value is the one the target holds; each is shown as the marks show a
+// printed value. A field that is none on both sides is no change, so it is never told
 function optionalClause(
   noun: string,
   expected: string | null,
@@ -115,9 +127,36 @@ function optionalClause(
   target: string,
   marks: Marks
 ): string {
-  if (expected === null) return `${noun} ${marks.text(held ?? '')} on ${target}, none expected`;
-  if (held === null) return `no ${noun} on ${target}, ${marks.text(expected)} expected`;
-  return `${noun} ${marks.text(held)} on ${target}, ${marks.text(expected)} expected`;
+  // 1. Alike on both sides, as shown: said once
+  if (expected !== null && held !== null && alike(expected, held)) {
+    return `${noun} ${marks.printed(held)} on both, stored differently`;
+  }
+  // 2. Only one side has a value, or both have another
+  if (expected === null) return `${noun} ${marks.printed(held ?? '')} on ${target}, none expected`;
+  if (held === null) return `no ${noun} on ${target}, ${marks.printed(expected)} expected`;
+  return `${noun} ${marks.printed(held)} on ${target}, ${marks.printed(expected)} expected`;
+}
+
+// A column's collation, told on the target and as expected. Where a column names one it is a
+// field that can be absent (`optionalClause`); two columns of one type that follow different
+// collations of it print none, and the difference across two databases holds the words
+// (`"C" (its type's)`), told under the noun
+function collationClauses(
+  collation: { before: string | null; after: string | null },
+  differences: readonly Difference[],
+  target: string,
+  marks: Marks
+): string[] {
+  const { before, after } = collation;
+  if (before !== null || after !== null) {
+    return [optionalClause('collation', before, after, target, marks)];
+  }
+  return differences
+    .filter(({ part }) => part === 'collation')
+    .map(
+      (item) =>
+        `collation ${marks.text(item.after)} on ${target}, ${marks.text(item.before)} expected`
+    );
 }
 
 /**
@@ -190,8 +229,7 @@ export function columnClauses(change: ColumnChanged, target: string, marks: Mark
     parts.push(`generation ${kinds.after} on ${target}, ${kinds.before} expected`);
   }
   if (fields.collation !== undefined) {
-    const { before, after } = fields.collation;
-    parts.push(optionalClause('collation', before, after, target, marks));
+    parts.push(...collationClauses(fields.collation, named, target, marks));
   }
   return parts;
 }

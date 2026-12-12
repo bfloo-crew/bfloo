@@ -625,6 +625,45 @@ describe('findingParts', () => {
       );
     });
 
+    // A default or an expression as PostgreSQL prints a `CASE`, and as the tree shows it
+    const PRINTED = "CASE\n    WHEN (a = 'x\ny') THEN 1\n    ELSE 2\nEND";
+    const ONE_LINE = "CASE WHEN (a = 'x\ny') THEN 1 ELSE 2 END";
+
+    test.each([
+      ['default-removed', { before: PRINTED }, `loses its default ${ONE_LINE}: `],
+      [
+        'generated-added',
+        { expression: PRINTED },
+        `becomes a generated column, computed from ${ONE_LINE}: `
+      ],
+      ['generated-removed', { expression: PRINTED }, `is no longer generated from ${ONE_LINE}: `],
+      [
+        'generated-changed',
+        { before: PRINTED, after: 'a' },
+        `changes its expression from ${ONE_LINE} to a: `
+      ],
+      ['not-null-added', { expression: PRINTED }, `gets NOT NULL, computed from ${ONE_LINE}: `],
+      [
+        'column-replaced',
+        {
+          virtual: true,
+          afterVirtual: true,
+          before: 'integer',
+          after: 'integer',
+          beforeExpression: PRINTED,
+          afterExpression: '(a + 1)'
+        },
+        `dropped and added again, computed from (a + 1) instead of ${ONE_LINE}: `
+      ]
+    ] as const)(
+      'shows the expression of %s printed on several lines on one in the tree',
+      (code, facts, start) => {
+        const finding = found(code, 'note', 'total', facts);
+
+        expect(findingParts(finding).predicate).toStartWith(start);
+      }
+    );
+
     test('keeps what a team wrote in one code span on one line, and the group and object plain', () => {
       const hostile = 'a`b\nc';
       const finding = found('column-renamed', 'warning', hostile, { before: hostile }, at(hostile));

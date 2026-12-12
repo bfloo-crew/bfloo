@@ -23,7 +23,8 @@ function serverOf(version: string): ServerFacts {
     role: 'postgres',
     database: 'replay',
     superuser: true,
-    tls: null
+    tls: null,
+    encoding: 'UTF8'
   };
 }
 
@@ -47,7 +48,7 @@ const BY_DEFAULT: ExpectedMajor = { major: 16, because: { found: 'default' } };
 // A gate's expectation: the database of `production` runs 17
 const BY_DATABASE: ExpectedMajor = {
   major: 17,
-  because: { found: 'database', environment: 'production' }
+  because: { found: 'database', environment: 'production', encoding: 'UTF8' }
 };
 
 // A review asked for 17 with `--engine-version`

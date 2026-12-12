@@ -11,13 +11,19 @@ const PASSWORD = 'ab12'.repeat(12);
 
 describe('startedAddress', () => {
   test('is the container’s user, password, localhost and port, and ends with exactly ?sslmode=disable', () => {
-    expect(startedAddress(PASSWORD, 49_152)).toBe(
+    expect(startedAddress(PASSWORD, 49_152, 'postgres')).toBe(
       `postgresql://postgres:${PASSWORD}@127.0.0.1:49152/postgres?sslmode=disable`
     );
   });
 
+  test('names the database it is given, the one bfloo made in the target’s encoding', () => {
+    expect(startedAddress(PASSWORD, 49_152, 'bfloo_replay')).toBe(
+      `postgresql://postgres:${PASSWORD}@127.0.0.1:49152/bfloo_replay?sslmode=disable`
+    );
+  });
+
   test('names the query once, as the constant says, and holds no other', () => {
-    const address = startedAddress(PASSWORD, 5);
+    const address = startedAddress(PASSWORD, 5, 'postgres');
 
     expect(STARTED_ADDRESS_QUERY).toBe('?sslmode=disable');
     expect(address.endsWith(STARTED_ADDRESS_QUERY)).toBe(true);
@@ -26,7 +32,7 @@ describe('startedAddress', () => {
   });
 
   test('reads back as one URL whose only parameter is sslmode=disable', () => {
-    const parsed = URL.parse(startedAddress(PASSWORD, 49_152));
+    const parsed = URL.parse(startedAddress(PASSWORD, 49_152, 'postgres'));
 
     expect(parsed?.username).toBe('postgres');
     expect(parsed?.password).toBe(PASSWORD);
@@ -37,7 +43,7 @@ describe('startedAddress', () => {
   });
 
   test('has the parameter cut off by the manual’s shell command, which leaves the address a team’s tool would be given without it', () => {
-    const address = startedAddress(PASSWORD, 49_152);
+    const address = startedAddress(PASSWORD, 49_152, 'postgres');
 
     // The manual's `${DATABASE_URL%\?sslmode=disable}`, as a string operation
     const cut = address.slice(0, address.length - STARTED_ADDRESS_QUERY.length);

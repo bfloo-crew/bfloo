@@ -223,6 +223,19 @@ describe('the tables against the headers', () => {
   );
 
   test.each(MAJORS)(
+    'read the arguments of a row with the row’s own type and its names as children, on PostgreSQL $major',
+    ({ major }) => {
+      const row = nodeFieldsOf(major)?.get('ROWEXPR');
+
+      expect([row?.fields.get('args'), row?.fields.get('colnames'), row?.resultType]).toEqual([
+        'row-arguments',
+        'child',
+        'row_typeid'
+      ]);
+    }
+  );
+
+  test.each(MAJORS)(
     'name a result type that is a type id of the node, on PostgreSQL $major',
     ({ major }) => {
       expect(badResultTypes(major)).toEqual([]);

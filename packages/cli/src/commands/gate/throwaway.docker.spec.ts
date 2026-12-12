@@ -90,22 +90,33 @@ function writeFiles(folder: string, files: Record<string, string>): void {
 }
 
 // A deploy that adds a table: a repository whose `main~1` holds the config and the first migration
-// (the deployed commit) and `main` the second, and a target that holds what the first makes
-async function addingATable(extraShell: Record<string, string> = {}) {
+// (the deployed commit) and `main` the second, and a target that holds what the first makes. The
+// migrations and the target's encoding can be given in `deployed` (as of 2026-12-11): the first
+// migration, the second and the encoding the target's database is made in, the server's own,
+// UTF8, when it is left out
+async function addingATable(
+  extraShell: Record<string, string> = {},
+  deployed: { first?: string; second?: string; encoding?: string } = {}
+) {
   // 1. The repository
+  const first = deployed.first ?? USERS;
   const repo = createRepo();
   const commit = (files: Record<string, string>) => {
     writeFiles(repo, files);
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'commit');
   };
-  commit({ 'bfloo/config.yaml': CONFIG, 'migrations/001.sql': USERS });
-  commit({ 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' });
+  commit({ 'bfloo/config.yaml': CONFIG, 'migrations/001.sql': first });
+  commit({
+    'migrations/002.sql': deployed.second ?? 'CREATE TABLE posts (id integer PRIMARY KEY);'
+  });
 
   // 2. The target, with the deployed commit's migrations run on it as the team's tool would
-  const target = await freshDatabase();
+  const target = await freshDatabase(
+    deployed.encoding === undefined ? {} : { encoding: deployed.encoding }
+  );
   const folder = tempFolder();
-  writeFiles(folder, { 'migrations/001.sql': USERS });
+  writeFiles(folder, { 'migrations/001.sql': first });
   await runProcess([process.execPath, MIGRATOR_FILE], {
     cwd: folder,
     env: { DATABASE_URL: urlOf(target.connection) },
@@ -126,7 +137,7 @@ async function addingATable(extraShell: Record<string, string> = {}) {
     OWNER: String(process.pid),
     PRODUCTION_DATABASE_URL: urlOf(target.connection)
   };
-  return { repo, shell, address, files };
+  return { repo, shell, address, files, target };
 }
 
 // The variables of the shell that the test migrator reads, which the gate's small environment
@@ -421,3 +432,106 @@ describePostgres('bfloo gate with no throwaway database address', () => {
     });
   });
 });
+
+// The first migration of a target that holds a text of every kind a constant is stored as: a
+// `text` default and check, a `varchar` default and a `jsonb` default, each with a character a
+// single-byte encoding stores in one byte
+const TEXTS = `CREATE TABLE t (
+  id int PRIMARY KEY,
+  note text DEFAULT 'héllo' CHECK (note <> 'é'),
+  tag varchar(10) DEFAULT 'é',
+  doc jsonb DEFAULT '{"k": "é"}'
+);`;
+
+// What a footer says of a replay in the encoding given, whatever the version
+function replayedIn(encoding: string): RegExp {
+  return new RegExp(`\\n  Replayed on PostgreSQL \\d+\\.\\d+, in the encoding ${encoding}\\.\\n`);
+}
+
+// A target in another encoding than its image's own database is replayed in a database bfloo
+// makes for it (as of 2026-12-11); one in the same is replayed in the image's own. This lane runs
+// on the primary major alone: the database is made on the image of each major in
+// `throwaway.docker.spec.ts` of the pipeline, and the gate's end to end on every major is in
+// `command.integration.spec.ts`, with a throwaway given in the target's encoding. SQL_ASCII
+// stores the bytes the client sends, so its case shows the database made and the footer's words,
+// not that the constants were compared in bytes of another encoding
+describePostgres(
+  'bfloo gate with no throwaway database address, a target in another encoding',
+  () => {
+    test.each(['LATIN1', 'WIN1252', 'SQL_ASCII'])(
+      'passes a target in %s in a database made for it, named by the address the migrate command gets, and says so',
+      async (encoding) => {
+        const { repo, shell, address } = await addingATable({}, { first: TEXTS, encoding });
+
+        const outcome = await gate(['--migrate', MIGRATE], repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain('✓ no drift');
+        expect(outcome.stdout).toMatch(replayedIn(encoding));
+        expect(textOf(address)).toMatch(/\/bfloo_replay\?sslmode=disable$/);
+        expect(await throwawayContainers()).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'blocks a target in LATIN1 whose constant differs, as it does in UTF8',
+      async () => {
+        const { repo, shell, target } = await addingATable(
+          {},
+          { first: TEXTS, encoding: 'LATIN1' }
+        );
+        await target.sql.query("ALTER TABLE t ALTER COLUMN note SET DEFAULT 'èllo'");
+
+        const outcome = await gate(['--migrate', MIGRATE, '--json'], repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(JSON.parse(outcome.stdout).drift).toMatchObject([
+          { type: 'column-changed', table: { name: 't' }, column: { name: 'note' } }
+        ]);
+      },
+      START
+    );
+
+    test(
+      'fails the replay of a migration with a character LATIN1 can not hold, as it would fail production',
+      async () => {
+        const { repo, shell } = await addingATable(
+          {},
+          {
+            first: TEXTS,
+            second: "INSERT INTO t (id, note) VALUES (1, '€');",
+            encoding: 'LATIN1'
+          }
+        );
+
+        // The migrator alone: `MIGRATE` goes on after a failed tool (its `|| true`), which hides it
+        const outcome = await gate(
+          ['--migrate', `"${process.execPath}" "${MIGRATOR_FILE}"`],
+          repo,
+          shell
+        );
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain('failed 002.sql: 22P05');
+        expect(await throwawayContainers()).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'makes no database for a target in UTF8: the migrate command gets the image’s, and the footer says nothing',
+      async () => {
+        const { repo, shell, address } = await addingATable({}, { first: TEXTS });
+
+        const outcome = await gate(['--migrate', MIGRATE], repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toMatch(/\n {2}Replayed on PostgreSQL \d+\.\d+\.\n/);
+        expect(textOf(address)).toMatch(/\/postgres\?sslmode=disable$/);
+      },
+      START
+    );
+  }
+);

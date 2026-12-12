@@ -7,8 +7,13 @@
 // given with `--engine-image` while 16 is expected, before any migration runs, and `replayShown`
 // keeping the plain words of a started throwaway whose read gets no answer in time (no lock is
 // taken on it, so no pool to blame), and the digest of the started container's image (`digest`,
-// and `imageDigestOf` with a fake docker; as of 2026-11-30). Each test removes the containers it
-// started.
+// and `imageDigestOf` with a fake docker; as of 2026-11-30), and the database it makes in the
+// encoding the target is in (as of 2026-12-11): LATIN1, WIN1252 and SQL_ASCII on every major,
+// named by the settings and the address; none when the image's own is in that encoding or a run
+// expects none; the server's words and no container left when it can not be made. The same, on
+// images of a spec's own that put the image's database in LATIN1 (a UTF8 target gets a database
+// of its own) and `template0` under ICU or the builtin provider (LATIN1 and SQL_ASCII are still
+// made). Each test removes the containers and the images it started.
 // A second part runs with a fake docker program and no daemon, for the failures a real docker
 // does not give on demand: a start that prints nothing or times out, a port never named, a server
 // that never answers, a list that fails, and the cleanup after each. A start that timed out is
@@ -16,10 +21,12 @@
 // checked in minutes
 
 import { SQL } from 'bun';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, onTestFinished, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Client } from 'pg';
 
 import { readServer } from '@bfloo/database/connection/session';
 import { describePostgres, tempFolder } from '@bfloo/test-harness';
@@ -38,9 +45,9 @@ import {
 } from '../test/docker.fixtures.ts';
 import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from './constants.ts';
 import { replayOrRefuse } from './judge.ts';
-import { replayShown } from './replaying.ts';
+import { replayShown, type ServerReader } from './replaying.ts';
 import { imageDigestOf, type StartedThrowaway, startThrowaway } from './throwaway.ts';
-import type { RunProblem } from './types.ts';
+import type { ReplayExpectation, RunProblem } from './types.ts';
 
 // The time a test that starts a container may take, which Docker's start and PostgreSQL's setup
 // fill
@@ -76,9 +83,22 @@ async function commandOf(id: string): Promise<string> {
   return run.stdout;
 }
 
-// Starts a throwaway database that is expected to start
-async function startedOn(shell: Record<string, string>, image: string): Promise<StartedThrowaway> {
-  const started = await startThrowaway(shell, image);
+// What a gate whose target is in the encoding given expects of the replay
+function targetIn(encoding: string): ReplayExpectation {
+  return {
+    major: DEFAULT_POSTGRES_MAJOR,
+    because: { found: 'database', environment: 'production', encoding }
+  };
+}
+
+// Starts a throwaway database that is expected to start, its database in the encoding given, or
+// the image's own when none is
+async function startedOn(
+  shell: Record<string, string>,
+  image: string,
+  encoding?: string
+): Promise<StartedThrowaway> {
+  const started = await startThrowaway(shell, image, encoding);
   if ('problem' in started) {
     throw new Error(textOf(started.problem));
   }
@@ -128,9 +148,10 @@ const CHECK_IMAGE =
 async function problemOf(
   shell: Record<string, string>,
   image: string,
-  limits?: { start: number; port: number; ready: number }
+  limits?: { start: number; port: number; ready: number },
+  encoding?: string
 ): Promise<string> {
-  const started = await startThrowaway(shell, image, limits);
+  const started = await startThrowaway(shell, image, encoding, limits);
   if ('problem' in started) {
     return textOf(started.problem);
   }
@@ -209,7 +230,8 @@ describePostgres('replayShown, a started throwaway on another major than expecte
               role: 'postgres',
               database: 'postgres',
               superuser: true,
-              tls: null
+              tls: null,
+              encoding: 'UTF8'
             }
           })
       );
@@ -254,7 +276,8 @@ describePostgres('replayShown, a started throwaway on another major than expecte
               role: 'postgres',
               database: 'postgres',
               superuser: true,
-              tls: null
+              tls: null,
+              encoding: 'UTF8'
             }
           })
       );
@@ -315,6 +338,293 @@ describePostgres('replayOrRefuse, --engine-image on another major than expected'
       );
       expect(text).toContain(`image   ${PINNED_IMAGES[18]}`);
       expect(text).toContain('Next: say --engine-version 18 to replay on it, use a PostgreSQL 16');
+      expect(existsSync(marker)).toBe(false);
+      expect(left).toEqual([]);
+    },
+    START
+  );
+});
+
+// The databases a started throwaway holds, templates apart, by name, asked on its `postgres`
+// database
+async function databasesOf({ settings }: StartedThrowaway): Promise<string[]> {
+  const client = new Client({ ...settings, database: 'postgres', ssl: false });
+  await client.connect();
+  const { rows } = await client.query<{ datname: string }>(
+    'SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname'
+  );
+  await client.end();
+  return rows.map(({ datname }) => datname);
+}
+
+describePostgres('startThrowaway, the database it makes in the encoding it is told', () => {
+  test.each(['LATIN1', 'WIN1252', 'SQL_ASCII'])(
+    'makes a database of its own in %s, which its settings and its address name, beside the image’s',
+    async (encoding) => {
+      const started = await startedOn(dockerShell(), PINNED_IMAGE, encoding);
+      const answered = await readServer(started.settings);
+      const databases = await databasesOf(started);
+      await started.remove();
+
+      expect(started.settings.database).toBe('bfloo_replay');
+      expect(started.url).toMatch(
+        /^postgresql:\/\/postgres:[0-9a-f]{48}@127\.0\.0\.1:\d+\/bfloo_replay\?sslmode=disable$/
+      );
+      expect('server' in answered && answered.server).toMatchObject({
+        database: 'bfloo_replay',
+        encoding
+      });
+      expect(databases).toEqual(['bfloo_replay', 'postgres']);
+    },
+    START
+  );
+
+  // The image of every major takes the statement: each is the one `startThrowaway` starts for a
+  // target of that major, and the lane runs on the primary major's server alone
+  test.each([15, 16, 17, 18] as const)(
+    'makes a database in LATIN1 on the image of PostgreSQL %i',
+    async (major) => {
+      const started = await startedOn(dockerShell(), PINNED_IMAGES[major], 'LATIN1');
+      const answered = await readServer(started.settings);
+      await started.remove();
+
+      expect('server' in answered && answered.server).toMatchObject({
+        database: 'bfloo_replay',
+        encoding: 'LATIN1'
+      });
+      expect('server' in answered && answered.server.version).toMatch(
+        new RegExp(`^${String(major)}\\.`)
+      );
+    },
+    START
+  );
+
+  test(
+    'makes no database for a target in UTF8: the image’s own, which is in UTF8, is used',
+    async () => {
+      const started = await startedOn(dockerShell(), PINNED_IMAGE, 'UTF8');
+      const answered = await readServer(started.settings);
+      const databases = await databasesOf(started);
+      await started.remove();
+
+      expect(started.settings.database).toBe('postgres');
+      expect(started.url).toMatch(/\/postgres\?sslmode=disable$/);
+      expect('server' in answered && answered.server).toMatchObject({ encoding: 'UTF8' });
+      expect(databases).toEqual(['postgres']);
+    },
+    START
+  );
+
+  test(
+    'makes no database for a run that expects no encoding',
+    async () => {
+      const started = await startedOn(dockerShell(), PINNED_IMAGE);
+      const databases = await databasesOf(started);
+      await started.remove();
+
+      expect(started.settings.database).toBe('postgres');
+      expect(databases).toEqual(['postgres']);
+    },
+    START
+  );
+
+  test(
+    'ends with the server’s words and removes the container when the database can not be made',
+    async () => {
+      const told = await problemOf(dockerShell(), PINNED_IMAGE, undefined, 'NOSUCH');
+      const left = await throwawayContainers();
+
+      expect(told.split('\n')).toEqual([
+        'the throwaway PostgreSQL could not make its database in the encoding NOSUCH',
+        expect.stringMatching(
+          /^why: 127\.0\.0\.1:\d+ answered with an error: NOSUCH is not a valid encoding name$/
+        ),
+        `image: ${PINNED_IMAGE}`,
+        'next: use an image whose role may create a database, or give a database in the encoding NOSUCH in BFLOO_REPLAY_DATABASE_URL.'
+      ]);
+      expect(left).toEqual([]);
+    },
+    START
+  );
+});
+
+// Builds an image of the spec's own: `base` initialised with the arguments given to `initdb`, so
+// that what the image's own database and `template0` are is not what the stock image's are. It is
+// removed when the test ends
+function imageInitializedWith(base: string, initdb: string): string {
+  const tag = `bfloo-test-image-${randomUUID()}`;
+  const built = spawnSync('docker', ['build', '--quiet', '--tag', tag, '-'], {
+    input: `FROM ${base}\nENV POSTGRES_INITDB_ARGS="${initdb}"\n`,
+    env: dockerShell(),
+    encoding: 'utf8'
+  });
+  if (built.status !== 0) {
+    throw new Error(`The image was not built: ${built.stderr}`);
+  }
+  onTestFinished(() => {
+    spawnSync('docker', ['rmi', '--force', tag], { env: dockerShell() });
+  });
+  return tag;
+}
+
+describePostgres(
+  'startThrowaway, an image whose own database is not in the target’s encoding',
+  () => {
+    // The image of PostgreSQL 16 whose own database and templates are in LATIN1, locale C
+    const LATIN1_IMAGE = '--encoding=LATIN1 --locale=C';
+
+    test(
+      'makes a database in UTF8 for a UTF8 target, whichever the image’s own is in',
+      async () => {
+        const image = imageInitializedWith(PINNED_IMAGE, LATIN1_IMAGE);
+
+        const started = await startedOn(dockerShell(), image, 'UTF8');
+        const answered = await readServer(started.settings);
+        const databases = await databasesOf(started);
+        await started.remove();
+
+        expect(started.settings.database).toBe('bfloo_replay');
+        expect(started.url).toMatch(/\/bfloo_replay\?sslmode=disable$/);
+        expect('server' in answered && answered.server).toMatchObject({
+          database: 'bfloo_replay',
+          encoding: 'UTF8'
+        });
+        expect(databases).toEqual(['bfloo_replay', 'postgres']);
+      },
+      START
+    );
+
+    test(
+      'makes no database for a LATIN1 target: the image’s own is in LATIN1',
+      async () => {
+        const image = imageInitializedWith(PINNED_IMAGE, LATIN1_IMAGE);
+
+        const started = await startedOn(dockerShell(), image, 'LATIN1');
+        const answered = await readServer(started.settings);
+        const databases = await databasesOf(started);
+        await started.remove();
+
+        expect(started.settings.database).toBe('postgres');
+        expect('server' in answered && answered.server).toMatchObject({ encoding: 'LATIN1' });
+        expect(databases).toEqual(['postgres']);
+      },
+      START
+    );
+
+    test(
+      'makes a database in WIN1252 for a WIN1252 target, as the image’s own is LATIN1',
+      async () => {
+        const image = imageInitializedWith(PINNED_IMAGE, LATIN1_IMAGE);
+
+        const started = await startedOn(dockerShell(), image, 'WIN1252');
+        const answered = await readServer(started.settings);
+        await started.remove();
+
+        expect('server' in answered && answered.server).toMatchObject({
+          database: 'bfloo_replay',
+          encoding: 'WIN1252'
+        });
+      },
+      START
+    );
+
+    test(
+      'makes no database for a run that expects no encoding, whatever the image’s own is in',
+      async () => {
+        const image = imageInitializedWith(PINNED_IMAGE, LATIN1_IMAGE);
+
+        const started = await startedOn(dockerShell(), image);
+        const databases = await databasesOf(started);
+        await started.remove();
+
+        expect(started.settings.database).toBe('postgres');
+        expect(databases).toEqual(['postgres']);
+      },
+      START
+    );
+  }
+);
+
+// An image whose `template0` the stock `CREATE DATABASE` would copy the locale provider of: ICU on
+// every major, which refuses SQL_ASCII, and the builtin provider on 17 and 18, which refuses every
+// encoding but UTF8
+describePostgres('startThrowaway, an image whose templates do not use the libc provider', () => {
+  test.each([15, 16, 17, 18] as const)(
+    'makes a database in SQL_ASCII on PostgreSQL %i whose templates use ICU',
+    async (major) => {
+      const image = imageInitializedWith(
+        PINNED_IMAGES[major],
+        '--locale-provider=icu --icu-locale=en-US'
+      );
+
+      const started = await startedOn(dockerShell(), image, 'SQL_ASCII');
+      const answered = await readServer(started.settings);
+      await started.remove();
+
+      expect('server' in answered && answered.server).toMatchObject({
+        database: 'bfloo_replay',
+        encoding: 'SQL_ASCII'
+      });
+    },
+    START
+  );
+
+  test.each([17, 18] as const)(
+    'makes a database in LATIN1 on PostgreSQL %i whose templates use the builtin provider',
+    async (major) => {
+      const image = imageInitializedWith(
+        PINNED_IMAGES[major],
+        '--locale-provider=builtin --encoding=UTF8 --locale=C.UTF-8 --builtin-locale=C.UTF-8'
+      );
+
+      const started = await startedOn(dockerShell(), image, 'LATIN1');
+      const answered = await readServer(started.settings);
+      await started.remove();
+
+      expect('server' in answered && answered.server).toMatchObject({
+        database: 'bfloo_replay',
+        encoding: 'LATIN1'
+      });
+    },
+    START
+  );
+});
+
+// What reads the started server as it is, but in UTF8 whatever the database it reaches is in
+const readsInUtf8: ServerReader = async (settings) => {
+  const read = await readServer(settings);
+  return 'server' in read ? { server: { ...read.server, encoding: 'UTF8' } } : read;
+};
+
+describePostgres('replayShown, a started throwaway in another encoding than the target', () => {
+  test(
+    'is refused as a database given is, if it is ever found so, with the container removed and no command run',
+    async () => {
+      const marker = join(tempFolder(), 'ran');
+
+      const replayed = await replayShown(
+        {
+          repo: '/',
+          base: 'a',
+          head: 'b',
+          schemas: ['public'],
+          command: `touch ${marker}`,
+          shell: dockerShell(),
+          environment: {},
+          timeLimit: 5000
+        },
+        { start: true },
+        { image: PINNED_IMAGE, expected: targetIn('LATIN1') },
+        undefined,
+        { base: 'main', startWord: 'base', head: 'feature' },
+        readsInUtf8
+      );
+      const left = await throwawayContainers();
+
+      expect('problem' in replayed && replayed.kind).toBe('no_database');
+      expect('problem' in replayed && plain(replayed.problem.what)).toBe(
+        'the throwaway database is in the encoding UTF8, and production is in LATIN1'
+      );
       expect(existsSync(marker)).toBe(false);
       expect(left).toEqual([]);
     },

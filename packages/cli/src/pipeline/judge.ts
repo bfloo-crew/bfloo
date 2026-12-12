@@ -220,7 +220,9 @@ export function noTablesRefusal(input: {
  * @param input.expected - What the replay is told of the PostgreSQL major the throwaway must run,
  * and why (`ReplayExpectation`): the database a gate checks, or for a review what
  * `chooseReviewMajor` chose, which a database given may leave to that database's own major. It
- * chooses the image bfloo starts and is what the throwaway's own major is held to.
+ * chooses the image bfloo starts and is what the throwaway's own major is held to; for a gate it
+ * also carries the encoding of the database the gate checks, which the throwaway is held to too
+ * (`ExpectedMajor`, as of 2026-12-11).
  * @param input.schemas - The schemas to compare: the config's list for the database the run
  * checks, which every snapshot of the replay reads and the emptiness check counts the tables of
  * (as of 2026-11-28).

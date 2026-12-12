@@ -1,6 +1,6 @@
 // What a server says of itself, read in a transaction that can change nothing: its version, the
-// role and database the connection has, whether the role is a superuser, and the TLS in use; and
-// whether bfloo works with that version
+// role and database the connection has, the database's encoding, whether the role is a superuser,
+// and the TLS in use; and whether bfloo works with that version
 
 import type { Client } from 'pg';
 
@@ -30,6 +30,11 @@ export interface ServerFacts {
    * connection is unencrypted: its TLS mode does.
    */
   tls: string | null;
+  /**
+   * The encoding of the database the connection is on, as PostgreSQL names it (`UTF8`, `LATIN1`,
+   * `SQL_ASCII`): `server_encoding` (as of 2026-12-11).
+   */
+  encoding: string;
 }
 
 // The row the server answers with, each field as PostgreSQL types it
@@ -38,6 +43,7 @@ interface FactsRow {
   version: string;
   role: string;
   database: string;
+  encoding: string;
   superuser: string;
   ssl: boolean | null;
   tls: string | null;
@@ -49,6 +55,7 @@ const FACTS = `SELECT current_setting('server_version_num')::int AS version_numb
        current_setting('server_version') AS version,
        current_user AS role,
        current_database() AS database,
+       current_setting('server_encoding') AS encoding,
        current_setting('is_superuser') AS superuser,
        (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS ssl,
        (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls`;
@@ -244,7 +251,8 @@ export async function readServer(
       role: row.role,
       database: row.database,
       superuser: row.superuser === 'on',
-      tls: row.ssl === true ? row.tls : null
+      tls: row.ssl === true ? row.tls : null,
+      encoding: row.encoding
     }
   };
 }

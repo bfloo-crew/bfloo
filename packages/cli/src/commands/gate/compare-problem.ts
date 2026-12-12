@@ -1,13 +1,18 @@
 // The error `bfloo gate` ends with when it cannot compare the target with the replay: a definition
-// it cannot read, or two servers that store numbers differently, said as a problem of the run,
-// pure (as of 2026-12-10)
+// it cannot read or a value it refuses on purpose, or two servers that store numbers differently,
+// said as a problem of the run, pure (as of 2026-12-10)
 
-import { asName, say, type Words } from '@bfloo/words';
+import { asCommand, asName, say, type Words } from '@bfloo/words';
 
+import { typeWords } from '../../diff/difference-words.ts';
 import type { AcrossProblem, Unreadable, UnreadablePart } from '../../diff/types.ts';
 import type { RunProblem } from '../../pipeline/types.ts';
 import type { ByteOrder, Snapshot } from '../../snapshot/types.ts';
 import { ISSUES_URL } from './constants.ts';
+
+// Why a value was refused on purpose: the type that holds the ids, what they are, whether a name
+// replaces them and the value's own type
+type Refused = NonNullable<Unreadable['refused']>;
 
 // The words of each part a comparison reads, and what holds it: a column, a partition, a
 // constraint or an index of the table (named, as a table may hold several), or the table itself,
@@ -45,6 +50,29 @@ function thingOf(problem: Unreadable): Words {
   return say`${words} of ${table}`;
 }
 
+// What the refused value is: a value of the type that holds the ids, or of its own type when that
+// is another (an array, a domain or a composite made of it), and a value made of the type that
+// holds them when its own type has no words (a multirange)
+function valueWords(refused: Refused): Words {
+  const type = asName(refused.type);
+  const own = refused.valueType === undefined ? undefined : typeWords(refused.valueType);
+  if (refused.valueType === undefined || own === refused.type) {
+    return say`a value of the type ${type}`;
+  }
+  return own === undefined
+    ? say`a value made of the type ${type}`
+    : say`a value of the type ${asName(own)}, made of ${type}`;
+}
+
+// What to do about it: write it another way when a name replaces the ids (every OID alias type of
+// `REGISTERED_TYPES` is compared by the object's name), else keep it out of the definition
+function refusedNext(refused: Refused): Words {
+  const type = asName(refused.type);
+  return refused.byName
+    ? say`write it without a value of the type ${type}: an object named through an OID alias type, such as ${asName('regclass')} (${asCommand("'public.users'::regclass")}), is compared by its name.`
+    : say`keep a value of the type ${type} out of the definition: no name tells what it stands for in another database.`;
+}
+
 // The server a byte order is of, as a person reads it: the order Bfloo read, or that it could not
 // tell (a server whose byte order is not known is refused as one that differs)
 function serverWords(order: ByteOrder): string {
@@ -61,11 +89,17 @@ function serverWords(order: ByteOrder): string {
  *   default of a column, the bound of a partition, a check, a constraint, an index or the partition
  *   key, with the table), whose it is (the target's, by the environment's name, or the replay's)
  *   and why, in the words of the walk that stopped.
+ * - **A definition that holds a value of a type that holds ids** (`oid`, `xid`, `aclitem`:
+ *   `Unreadable.refused`) is refused on purpose, so it says what holds it, whose it is, the type
+ *   and what its numbers are (an array, a domain or a composite made of one says its own type
+ *   and the one inside it). The next step is to write the value another way when a name replaces
+ *   the ids (`oid`: an object named through an OID alias type), else to keep it out of the definition;
+ *   it never suggests accepting it or passing it by `--deployed`.
  * - **Two servers that write numbers differently**, or one it cannot tell, says the kind of
  *   server each is (`a big-endian server`).
  * - **Two servers of two PostgreSQL majors** says both.
  *
- * Either way the next step is to report it, with the message.
+ * The next step of every other form is to report it, with the message.
  *
  * @param problem - What the comparison could not do (`diffSnapshots` across two databases).
  * @param snapshots - The two snapshots it compared: the replay's, which it takes as the earlier,
@@ -104,6 +138,18 @@ export function compareProblem(
   const earlier = problem.side === 'before';
   const version = (earlier ? snapshots.replay : snapshots.target).server.version;
   const where = earlier ? say`in the replay` : say`on ${target}`;
+
+  // 4. A definition that holds a value of a type that holds ids: refused on purpose, as a limit
+  // with its way out, never as a gap to report
+  if (problem.refused !== undefined) {
+    const { refused } = problem;
+    return {
+      what: say`${thingOf(problem)} ${where} holds ${valueWords(refused)}, which holds ${refused.holds}: they mean nothing in another database`,
+      next: refusedNext(refused)
+    };
+  }
+
+  // 5. Any other: a gap in what the CLI reads, said with its cause
   return {
     what: say`Bfloo cannot read how PostgreSQL ${version} stores ${thingOf(problem)} ${where} (${problem.cause})`,
     next

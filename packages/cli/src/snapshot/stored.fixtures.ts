@@ -175,6 +175,22 @@ function namedAs(kind: 'type' | 'collation', name: string): IdentityResult {
   return { identity };
 }
 
+// What names a collation a hand-made column follows from its type, which prints none: the schema
+// `pg_catalog` and the name PostgreSQL gives the id (100 is the default one, 950 `C`), as the
+// snapshot reads them
+function namedFollowed(oid: number): IdentityResult {
+  const name = oid === 100 ? 'default' : oid === 950 ? 'C' : `collation_${oid}`;
+  return {
+    identity: {
+      kind: 'collation',
+      owner: { schema: 'pg_catalog' },
+      name,
+      arguments: null,
+      accessMethod: null
+    }
+  };
+}
+
 // What names the table a hand-made foreign key points at: its schema and its name
 function namedRelation(namespace: string, name: string): IdentityResult {
   return {
@@ -192,6 +208,8 @@ function namedRelation(namespace: string, name: string): IdentityResult {
  * The identities of the types and collations the columns of hand-made tables hold (as of
  * 2026-12-10): each id is named by the column's printed type or collation, so one printed text is
  * one object in every snapshot of a spec whatever its id there, and another text is another object.
+ * A collation a column follows from its type (printed as none) is named by its id: 100 is the
+ * default, 950 is `C`.
  *
  * The table a foreign key points at is named too, by the schema and name its reference holds.
  *
@@ -205,8 +223,11 @@ export function identitiesOfTables(tables: readonly SnapshotTable[]): Identities
   for (const table of tables) {
     for (const column of table.columns) {
       types.set(column.typeOid, namedAs('type', column.type));
+      // A column that prints a collation is named by it; one that follows its type's, by the id
       if (column.collation !== null) {
         collations.set(column.collationOid, namedAs('collation', column.collation));
+      } else if (column.collationOid !== 0 && !collations.has(column.collationOid)) {
+        collations.set(column.collationOid, namedFollowed(column.collationOid));
       }
     }
     for (const { references } of table.constraints) {

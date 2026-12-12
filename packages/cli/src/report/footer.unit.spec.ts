@@ -141,6 +141,22 @@ describe('reportFooter', () => {
     );
   });
 
+  test('says the encoding of a replay that was not in UTF8, after the version', () => {
+    const lines = render(reportFooter([], [], '16.16', false, [], { encoding: 'LATIN1' }), 0).split(
+      '\n'
+    );
+
+    expect(lines[0]).toBe('Replayed on PostgreSQL 16.16, in the encoding LATIN1.');
+    expect(lines[2]).toStartWith('Checked:');
+  });
+
+  test('says nothing of the encoding when the command gives none or gives UTF8', () => {
+    expect(render(reportFooter([], [], VERSION, false, [], {}), 0)).not.toContain('encoding');
+    expect(
+      render(reportFooter([], [], VERSION, false, [], { encoding: 'UTF8' }), 0).split('\n')[0]
+    ).toBe(`Replayed on PostgreSQL ${VERSION}.`);
+  });
+
   test('says no word of an image when the command gives none', () => {
     expect(render(reportFooter([], [], VERSION, false, [], {}), 0)).not.toContain('the image');
   });

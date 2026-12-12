@@ -523,6 +523,50 @@ describe('changeParts, from the words of a change', () => {
       });
     });
 
+    test('shows a default, an expression and a definition printed on several lines on one', () => {
+      const printed = "CASE\n    WHEN (a = 'x\ny') THEN 1\n    ELSE 2\nEND";
+      const oneLine = "CASE WHEN (a = 'x\ny') THEN 1 ELSE 2 END";
+
+      expect(
+        told({
+          type: 'column-changed',
+          table: at('t'),
+          column: { name: 'c' },
+          fields: { default: { before: null, after: printed } }
+        })
+      ).toBe(`default added: ${oneLine}`);
+      expect(
+        told({
+          type: 'column-changed',
+          table: at('t'),
+          column: { name: 'c' },
+          fields: { generated: { before: printed, after: 'a' } }
+        })
+      ).toBe(`expression changed: ${oneLine} to a`);
+      expect(
+        told({
+          type: 'column-added',
+          table: at('t'),
+          column: { ...column('c'), default: printed }
+        })
+      ).toContain(`default ${oneLine}`);
+      expect(told(samePrinted(['definition'], { definition: printed }, { definition: 'E' }))).toBe(
+        `unique constraint changes: definition changes from ${oneLine} to E`
+      );
+      // The comment keeps its own form, the line breaks written out in the code span
+      expect(
+        changeParts(
+          {
+            type: 'column-changed',
+            table: at('t'),
+            column: { name: 'c' },
+            fields: { default: { before: null, after: printed } }
+          },
+          CODE_MARKS
+        ).text
+      ).toContain('\\n');
+    });
+
     test('keeps the hostile fields of a changed column in code spans', () => {
       const change: Change = {
         type: 'column-changed',

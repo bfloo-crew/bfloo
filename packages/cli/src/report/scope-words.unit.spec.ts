@@ -125,6 +125,39 @@ describe('replayedWords with a source', () => {
   });
 });
 
+describe('replayedWords with an encoding', () => {
+  test('says the encoding of a database that is not UTF8, after the version', () => {
+    expect(plain(replayedWords('16.16', undefined, undefined, 'LATIN1'))).toBe(
+      'Replayed on PostgreSQL 16.16, in the encoding LATIN1.'
+    );
+    expect(plain(replayedWords('17.4', undefined, undefined, 'SQL_ASCII'))).toBe(
+      'Replayed on PostgreSQL 17.4, in the encoding SQL_ASCII.'
+    );
+  });
+
+  test('says nothing of UTF8 or of none given, the words as they were', () => {
+    expect(plain(replayedWords('16.16', undefined, undefined, 'UTF8'))).toBe(
+      'Replayed on PostgreSQL 16.16.'
+    );
+    expect(plain(replayedWords('16.16'))).toBe('Replayed on PostgreSQL 16.16.');
+  });
+
+  test('says it after where the major came from and before the image', () => {
+    expect(
+      plain(
+        replayedWords(
+          '17.12',
+          say`(${asPath('bfloo/config.yaml')})`,
+          'supabase/postgres:17.12.0.002',
+          'LATIN1'
+        )
+      )
+    ).toBe(
+      'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), in the encoding LATIN1, on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+});
+
 describe('replayedWords with an image', () => {
   test('says the image and where it came from after the version and where it came from', () => {
     expect(

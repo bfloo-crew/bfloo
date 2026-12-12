@@ -60,6 +60,13 @@ describe('marksIn', () => {
     expect(marks.text('integer')).toBe('`integer`');
     expect(marks.definition('UNIQUE (email)')).toBe('`UNIQUE (email)`');
   });
+
+  test('shows a printed text and a definition with their line breaks written out', () => {
+    const marks = marksIn('public');
+
+    expect(marks.printed('CASE\n  WHEN a THEN 1 END')).toBe('`CASE\\n  WHEN a THEN 1 END`');
+    expect(marks.definition('CHECK (a\n  > 0)')).toBe('`CHECK (a\\n  > 0)`');
+  });
 });
 
 describe('findingWords', () => {
