@@ -55,8 +55,9 @@ src/
 ├── rows/            the rows of the target a gate's findings name, counted (as of
 │                    2026-12-11): the questions under the target's names, what the role may
 │                    read and how a key compares (and what its expressions refer to) asked
-│                    first, one scan per table and one per unique key, over columns,
-│                    expressions or a condition, the smallest first, in a read that gives way
+│                    first, one scan per table, one per unique key, over columns,
+│                    expressions or a condition, and one per check added (as of
+│                    2026-12-12), the smallest first, in a read that gives way
 ├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
 │                    the pull request comment: the tree of findings, changes or drift by table,
 │                    their parts and marks, how it is cut, the counts, the footer, how the parts
@@ -1414,8 +1415,13 @@ this list: a change that adds, moves or removes a file updates it.
   and a condition, as of 2026-12-11; and, as of 2026-12-12, what a drop loses: the values a
   dropped column holds, every row of a dropped table, each with the partitions the count leaves
   out and, once read, how it is read, `DropReading`: `FROM ONLY` the table, or over its
-  partitions), `question-guards.ts` (as of 2026-12-12: `isDropQuestion` and `isDroppedTable`, each
-  kind of drop told by a required tag, never by a field that happens to be there),
+  partitions; and the rows a new check refuses, `CheckQuestion`, with its print, what it refers
+  to, the columns it reads and the name its table is read under, and, once the catalog has said
+  how the table is read, `CheckReading`: through the table, `FROM ONLY` it, or over its
+  partitions or tables, as of 2026-12-12), `question-guards.ts` (as of 2026-12-12:
+  `isDropQuestion` and `isDroppedTable`, each kind of drop told by a required tag, never by a
+  field that happens to be there, and `isCheckQuestion` and `isReferringQuestion`, a check, and a
+  key or a check whose prints the target is asked about, told by their tags the same way),
   `table-name.ts` (a table as one key and as a name, as of 2026-12-12), `questions.ts` (pure: `questionsOf`, a question for each finding a count settles, a rename or
   move walked back through the diff's `table-renamed`, `table-moved` and `column-renamed` to the
   deployed commit's names, which are the target's when there is no drift; a key's columns,
@@ -1426,15 +1432,22 @@ this list: a change that adds, moves or removes a file updates it.
   trees could not be read; and, as of 2026-12-12, the drop questions: a dropped column by its own
   name and a dropped table by its own, neither walked back through a rename of its name, a
   virtual column skipped, and the partitions a count leaves out, those the change detaches and,
-  for a column, those it drops as tables of their own), `sql.ts` (pure: one scan per table for all
-  its NULL questions, one per key for its duplicates, each under a pinned search path with the
+  for a column, those it drops as tables of their own; and, as of 2026-12-12, the check
+  questions: a check added, validated or enforced, by the head's print of it and the columns its
+  stored tree reads, under the head's name of its table, with the reasons it is not asked, a new
+  column, a renamed one, a column given another type or generation expression, or a tree that
+  could not be trusted), `sql.ts` (pure: one scan per table for all
+  its NULL questions, one per key for its duplicates, one per check for the rows whose print is
+  false (as of 2026-12-12), each under a pinned search path with the
   key's expressions and condition guarded by `CASE`, `FROM ONLY` a plain table for a key and for a
   leaf, as of 2026-12-11, and the query a person copies, which always pins the path first; as of
   2026-12-12, a value counted as `IS DISTINCT FROM NULL`, so a composite of NULL fields is one, a
-  plain table's drop read `FROM ONLY`, and a partitioned table's drop listed through the table),
+  plain table's drop read `FROM ONLY`, and a partitioned table's drop listed through the table;
+  a check's table read `AS` the head's name of it, which its print has for the whole row),
   `rights.ts` (one query of the
   catalog before any count: the tables and columns the target has, each column a question reads,
-  a key's own and those its expressions and condition read, what the role may read, whether row
+  a key's own, those its expressions and condition read and, as of 2026-12-12, those a check
+  reads, what the role may read, whether row
   security applies, each table's estimated size, its kind and whether a foreign table is among its
   partitions or children at any depth, and whether a plain table has children), `leaves.ts` (a
   second query of the catalog, only when a question of NULLs or of every row is about a table with
@@ -1442,13 +1455,16 @@ this list: a change that adds, moves or removes a file updates it.
   of 2026-12-12: the table's local tables, itself and its partitions and children at any depth,
   each with the role's rights on it, row security and size, and whether its detach is pending
   (read only for a dropped table, which loses such a partition with it; a dropped column does not),
-  which are read one by one and summed so that no foreign table is ever read),
-  `same-on-target.ts` (one query of the catalog before a count of duplicates: each key place's operator class and collation found on the target
-  by its identity, the class's input type, and whether its equality is the default btree class's,
-  and every function, operator, type and collation a print refers to found by its signature,
-  with its candidates compared as a set), `not-counted.ts` (pure: a read that gave no rows as
-  the reason a count was not made, and a scan that failed on a row as the SQLSTATE alone, never
-  the server's message),
+  which are read one by one and summed so that no foreign table is ever read; a check on such a
+  table is read the same way, as of 2026-12-12, each leaf with the role's right on every column
+  the check reads),
+  `same-on-target.ts` (one query of the catalog before a count of duplicates or of a check that
+  refers to something, as of 2026-12-12: each key place's operator class and collation found on
+  the target by its identity, the class's input type, and whether its equality is the default
+  btree class's, and every function, operator, type and collation a print, a key's or a check's,
+  refers to found by its signature, with its candidates compared as a set), `not-counted.ts`
+  (pure: a read that gave no rows as the reason a count was not made, and a scan that failed on a
+  row as the SQLSTATE alone, never the server's message, a check's too as of 2026-12-12),
   `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `answer.ts` (what one
   question came to, and a scan's row read as numbers, as of 2026-12-12), `leaf-sum.ts` (the
   count of a question over its leaves, summed: which leaves it has and may be read, a partition
@@ -1459,7 +1475,9 @@ this list: a change that adds, moves or removes a file updates it.
   time budget; every failure a value, the server's words for a failed count kept apart from the
   record, and the leaf a count is owed to kept apart too; as of 2026-12-12, the tables the gate
   compares as an input (`compared`), a plain table's drop with children read in a scan of its own
-  `FROM ONLY`, and the queries a drop's count gives). Its specs run the counts on every major
+  `FROM ONLY`, and the queries a drop's count gives; and, as of 2026-12-12, one scan for each
+  check, a check on a table with a foreign descendant summed over its local tables, which says
+  how many it summed, `partitions` or `tables`). Its specs run the counts on every major
   (`count.integration.spec.ts`, the duplicates of a key and the drops included, and
   `questions.integration.spec.ts`, the questions read from two real snapshots) and through
   PgBouncer (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.

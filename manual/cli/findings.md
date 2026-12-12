@@ -573,6 +573,10 @@ measured on PostgreSQL 16). The wait depends on the kind:
 - Exclusion constraint: fails if two rows conflict, and reads and writes wait while its index is
   built. `USING INDEX` takes only a primary key or a unique constraint, so it has no such form.
 
+`bfloo gate` counts the rows a unique key or a check would refuse, on the target, and shows the
+number beside the finding ([the rows it counts](gate.md#rows-it-counts-in-the-target)): for a
+check, the rows whose expression is false.
+
 Safe ways, as conditions on how the step is written:
 
 - Primary key: first make the columns NOT NULL as in `not-null-added`, then
@@ -667,7 +671,8 @@ from dropping and adding the constraint again, the table was locked instead: see
 again unchanged. A change that moves both validation and deferral gives both findings. If a rule
 field also changed, only `constraint-replaced` is raised. A constraint that was NOT ENFORCED and is
 now enforced and valid is [`constraint-enforced`](#constraint-enforced), not this: PostgreSQL has
-no `VALIDATE CONSTRAINT` for it.
+no `VALIDATE CONSTRAINT` for it. For a check, `bfloo gate` counts the rows whose expression is
+false ([the rows it counts](gate.md#rows-it-counts-in-the-target)).
 
 ### `constraint-enforced`
 
@@ -681,7 +686,8 @@ reads and writes of that table wait for the whole check. A failing row fails the
 error 23503, and the key stays NOT ENFORCED. If the migration drops and adds the key again, the
 locks are those of the drop and the add (see [`constraint-added`](#constraint-added)). A check
 cannot be turned on with `ALTER CONSTRAINT`, so it is dropped and added again, which checks every
-row too under the locks of `constraint-added`. Safe way: check, before the migration, that no row
+row too under the locks of `constraint-added`. For a check, `bfloo gate` counts the rows whose
+expression is false ([the rows it counts](gate.md#rows-it-counts-in-the-target)). Safe way: check, before the migration, that no row
 breaks it (for a foreign key, a query for rows whose key has no row in the referenced table), and
 fix those rows first. For a foreign key with many rows the locks matter: the wait lasts as long as
 the check, on both tables, and the table that holds the key waits for reads too, so run it in a

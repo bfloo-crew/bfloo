@@ -2,7 +2,8 @@
 // the rights, the leaves, the check of a key on the target, the SQL, the findings' rows, the
 // questions and the count (rights.unit.spec.ts, leaves.unit.spec.ts, same-on-target.unit.spec.ts,
 // sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
-// count.integration.spec.ts, count-pooler.docker.spec.ts)
+// count.integration.spec.ts, count-pooler.docker.spec.ts), among them, as of 2026-12-12, the
+// questions about a check
 
 import { expect } from 'bun:test';
 
@@ -14,6 +15,8 @@ import type { NamedIdentity } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
+  CheckQuestion,
+  CheckReading,
   DroppedTableQuestion,
   DropQuestion,
   DropReading,
@@ -22,14 +25,20 @@ import type {
   GroupedQuestion,
   KeyColumn,
   NullQuestion,
+  ReadyCheckQuestion,
   ReadyDropQuestion,
   ValueQuestion
 } from './types.ts';
 
-// How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`, after
-// the statement that pins the search path), as against the reads of the catalog, which start with
-// the same statement and go on with `WITH`
-const SCAN_STARTS = ['SELECT count(*)', `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`];
+// How a scan of the rows starts, a table's (`tableScanSql`), a key's (`duplicateScanSql`, after
+// the statement that pins the search path) or a check's (`checkScanSql`, as of 2026-12-12, the same
+// way), as against the reads of the catalog, which start with the same statement and go on with
+// `WITH`
+const SCAN_STARTS = [
+  'SELECT count(*)',
+  `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`,
+  `${PIN_SEARCH_PATH}\nSELECT count(*) AS table_rows`
+];
 
 /**
  * Runs a schema change while a count that lingers (`lingeringScans`) holds its lock, as one
@@ -363,5 +372,53 @@ export function lostTable(
  * @returns The question, ready to be counted.
  */
 export function readAs(question: DropQuestion, reading: DropReading): ReadyDropQuestion {
+  return { ...question, reading };
+}
+
+/**
+ * A question about a check the change adds, for the finding at a place (as of 2026-12-12).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table the check is on, by the names the target has.
+ * @param expression - The check's print (`price > 0::numeric`).
+ * @param parts - The other fields to give instead: the constraint's name (`<table>_check` by
+ * default), `references` (none), `reads` (none), `noInherit` (false), `alias` (the table's name),
+ * `nameInTarget` (null) or `unasked` (null).
+ * @returns The question.
+ */
+export function checking(
+  finding: number,
+  table: TableName,
+  expression: string,
+  parts: Partial<CheckQuestion> = {}
+): CheckQuestion {
+  return {
+    finding,
+    table,
+    counted: 'failing_check',
+    constraint: `${table.name}_check`,
+    expression,
+    references: [],
+    reads: [],
+    noInherit: false,
+    alias: table.name,
+    nameInTarget: null,
+    unasked: null,
+    ...parts
+  };
+}
+
+/**
+ * A question about a check, made ready by how the catalog says its table is read (as of
+ * 2026-12-12).
+ *
+ * @param question - The question about a check.
+ * @param reading - How the table is read; through it when left out.
+ * @returns The question, ready to be counted.
+ */
+export function checkedAs(
+  question: CheckQuestion,
+  reading: CheckReading = 'through'
+): ReadyCheckQuestion {
   return { ...question, reading };
 }

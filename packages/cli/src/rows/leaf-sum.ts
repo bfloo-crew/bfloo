@@ -1,8 +1,8 @@
 // The count of a question over its leaves, summed (as of 2026-12-12): the questions of NULLs and of
 // every row on a table with a foreign partition or child (as of 2026-12-11), and what the drop of a
 // partitioned table loses, each read table by table, `FROM ONLY`, with the numbers added as the
-// scans give them. Which leaves a question has and may be read, and the answer the sum comes to.
-// What reads them is `count.ts`
+// scans give them, and a check on such a table the same (as of 2026-12-12). Which leaves a
+// question has and may be read, and the answer the sum comes to. What reads them is `count.ts`
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
 import { asName, say, type Words } from '@bfloo/words';
@@ -13,19 +13,19 @@ import { type Answer, notANumber, numbersOf } from './answer.ts';
 import { countedRows } from './finding-rows.ts';
 import { type Leaf, readLeaves } from './leaves.ts';
 import { ANSWER_NOT_UNDERSTOOD, type NotCounted, type Unanswered } from './not-counted.ts';
-import { isDropQuestion } from './question-guards.ts';
+import { isCheckQuestion, isDropQuestion } from './question-guards.ts';
 import { nameOfTable } from './table-name.ts';
-import type { RowQuestion, ScanQuestion } from './types.ts';
+import type { LeafQuestion, RowQuestion } from './types.ts';
 
 /**
  * A question that is counted leaf by leaf and may be scanned: the question, its table's estimated
  * rows, and the local tables to read for it, each of which the role may read. It never covers the
- * rows of a key (`ownRowsOnly` is `false`), as only a question of NULLs, of every row or of a drop
- * is counted leaf by leaf.
+ * rows of a key (`ownRowsOnly` is `false`), as only a question of NULLs, of every row, of a drop
+ * or of a check is counted leaf by leaf.
  */
 export interface LeafReadable {
   /** The question. */
-  question: ScanQuestion;
+  question: LeafQuestion;
   /** The table's estimated rows (`pg_class.reltuples`); `null` for none. */
   tuples: number | null;
   /** Always `false`: no key is counted leaf by leaf. */
@@ -58,7 +58,7 @@ export interface Sum {
 // partition whose detach is pending, which a dropped table's sum holds, so only the drop of a
 // partitioned table with none of these has one, the rows of the table's partitions all listed
 // through it. The count of a table with a foreign descendant has none (as of 2026-12-11)
-function hasQueryThroughTable(question: ScanQuestion, leaves: readonly Leaf[]): boolean {
+function hasQueryThroughTable(question: LeafQuestion, leaves: readonly Leaf[]): boolean {
   return (
     isDropQuestion(question) &&
     question.reading.kind === 'partitions' &&
@@ -76,7 +76,7 @@ function hasQueryThroughTable(question: ScanQuestion, leaves: readonly Leaf[]): 
  * @param leaves - The local tables read for it.
  * @returns The sum, with whether its answer has a query to copy.
  */
-export function sumOf(question: ScanQuestion, leaves: readonly Leaf[]): Sum {
+export function sumOf(question: LeafQuestion, leaves: readonly Leaf[]): Sum {
   return {
     count: 0,
     tableRows: 0,
@@ -86,11 +86,23 @@ export function sumOf(question: ScanQuestion, leaves: readonly Leaf[]): Sum {
   };
 }
 
-// How many partitions the sum of a question counted leaf by leaf is over, told only for the drop of
-// a partitioned table that has some (as of 2026-12-12), whose words say it; none for any other
-// question, and none for a table with no local partition at all, which has nothing to say it of
-function partitionsOf(question: ScanQuestion, leaves: number): { partitions?: number } {
-  return isDropQuestion(question) && leaves > 0 ? { partitions: leaves } : {};
+// How many partitions, or tables, the sum of a question counted leaf by leaf is over, told only for
+// the drop of a partitioned table that has some and for a check on a table counted leaf by leaf (as
+// of 2026-12-12), whose words say it: partitions for a partitioned table, tables for a plain table
+// with a foreign child, the table's own among them; none for any other question, and none for a
+// table with no local table at all, which has nothing to say it of
+function summedOf(
+  question: LeafQuestion,
+  leaves: number
+): { partitions?: number; tables?: number } {
+  if (leaves === 0) return {};
+  if (
+    isDropQuestion(question) ||
+    (isCheckQuestion(question) && question.reading === 'partitions')
+  ) {
+    return { partitions: leaves };
+  }
+  return isCheckQuestion(question) && question.reading === 'tables' ? { tables: leaves } : {};
 }
 
 /**
@@ -109,7 +121,7 @@ function partitionsOf(question: ScanQuestion, leaves: number): { partitions?: nu
  */
 export function addLeaf(
   answers: Map<number, Answer>,
-  question: ScanQuestion,
+  question: LeafQuestion,
   sum: Sum,
   read: { row: Record<string, unknown> | undefined; leaf: string | undefined }
 ): void {
@@ -134,7 +146,7 @@ export function addLeaf(
   if (sum.left === 0) {
     const counts = { count, tableRows, values: null };
     const rows = countedRows(question, counts, sum.query);
-    answers.set(question.finding, { rows, ...partitionsOf(question, sum.leaves) });
+    answers.set(question.finding, { rows, ...summedOf(question, sum.leaves) });
   }
 }
 
@@ -174,7 +186,7 @@ function notComparedWords(leaf: TableName, table: TableName): Words {
  */
 export async function leafQuestions(
   session: WatchedSession,
-  summed: readonly { question: ScanQuestion; tuples: number | null }[],
+  summed: readonly { question: LeafQuestion; tuples: number | null }[],
   context: {
     left: () => number;
     limits: () => ReadLimits;
@@ -223,7 +235,7 @@ export async function leafQuestions(
     if (first === undefined && found.leaves.length === 0) {
       const counts = { count: 0, tableRows: 0, values: null };
       const rows = countedRows(question, counts, false);
-      context.settle(question, { rows, ...partitionsOf(question, 0) });
+      context.settle(question, { rows, ...summedOf(question, 0) });
     } else if (first === undefined) {
       ready.push({ question, tuples, ownRowsOnly: false, leaves: found.leaves });
     } else if (first.reason === 'partition_not_compared') {

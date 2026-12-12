@@ -4034,6 +4034,36 @@ describePostgres("the run's server", () => {
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });
 
+    test('counts the rows a new check refuses, as a line and a record, the exit code unchanged', async () => {
+      const { repo, shell, target } = await deployingToFiveUsers(
+        'ALTER TABLE users ADD CONSTRAINT users_id_small CHECK (id < 5);'
+      );
+      await target.sql.query("INSERT INTO users (id, email, nick) VALUES (6, 'f@x.test', 'bee')");
+
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'failing_check',
+          count: 2,
+          table_rows: 6,
+          values: null,
+          name_in_target: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users\.users_id_small +2 of 6 rows break the check: the migration fails unless they change first/
+      );
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
     test('counts none of the findings that no count settles, giving them no rows', async () => {
       const { repo, shell } = await deployingToFiveUsers(
         'ALTER TABLE users RENAME COLUMN email TO mail; ALTER TABLE users ALTER COLUMN nick SET NOT NULL;'

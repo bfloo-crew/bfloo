@@ -3,7 +3,8 @@
 // adds asks for its duplicates, read through the head's snapshot, over columns, expressions and a
 // condition alike (as of 2026-12-11). A column or a table the change drops asks what the drop
 // loses, under the name the finding gives it, never walked back through a rename of a column or
-// of a table's name (as of 2026-12-12)
+// of a table's name (as of 2026-12-12). A check the change adds, validates or enforces asks for the
+// rows that break it, read through the head's snapshot as a key is (as of 2026-12-12)
 
 import { asName, say, type Words } from '@bfloo/words';
 
@@ -12,6 +13,7 @@ import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
 import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import type { NodeValue } from '../lib/node-tree/types.ts';
+import { tableText } from '../review/names.ts';
 import { IDENTITY_CATALOGS } from '../snapshot/constants.ts';
 import { idsOfTrees } from '../snapshot/identities.ts';
 import { treesByName } from '../snapshot/trees-by-name.ts';
@@ -28,6 +30,7 @@ import type {
 } from '../snapshot/types.ts';
 import { tableKey } from './table-name.ts';
 import type {
+  CheckQuestion,
   DropQuestion,
   DuplicateQuestion,
   KeyColumn,
@@ -47,13 +50,14 @@ function columnKey(table: TableName, column: string): string {
 // none of; the target's names for the columns the change renamed, by the table's later name and
 // the column's; the columns the change adds, even under the name of one it drops or renames; and
 // the columns whose values the change rewrites (as of 2026-12-11), by the table's later name and the
-// column's later name
+// column's later name, each with what the change rewrites of it: its `type`, or else its
+// `generation expression` (as of 2026-12-12), which the words of a count not made say
 interface Renames {
   tables: Map<string, TableName>;
   added: Set<string>;
   columns: Map<string, string>;
   newColumns: Set<string>;
-  rewritten: Set<string>;
+  rewritten: Map<string, 'type' | 'generation expression'>;
 }
 
 // A partition the change takes out of its partitioned table (as of 2026-12-12), by the names the
@@ -88,7 +92,7 @@ function renamesOf(changes: readonly Change[]): Renames {
     added: new Set(),
     columns: new Map(),
     newColumns: new Set(),
-    rewritten: new Set()
+    rewritten: new Map()
   };
   for (const change of changes) {
     if (change.type === 'table-renamed' || change.type === 'table-moved') {
@@ -103,7 +107,9 @@ function renamesOf(changes: readonly Change[]): Renames {
       change.type === 'column-changed' &&
       (change.fields.type !== undefined || change.fields.generated !== undefined)
     ) {
-      renames.rewritten.add(columnKey(change.table, change.column.name));
+      // A new type is told before a new generation expression, when the change gives both
+      const what = change.fields.type === undefined ? 'generation expression' : 'type';
+      renames.rewritten.set(columnKey(change.table, change.column.name), what);
     }
   }
   return renames;
@@ -371,19 +377,22 @@ function unaskedOf(reason: Unasked['reason'], problem: Words): { unasked: Unaske
 }
 
 // Where a column is read: by the key itself, which a rename is followed through, or by an
-// expression or the condition of the key, whose print is SQL text that no rename rewrites
+// expression or the condition of the key or by a check, whose print is SQL text that no rename
+// rewrites
 type Reading = 'key' | TreeReading;
 
-// What a key keeps as a tree, and a column is read by: its expressions or its condition
-type TreeReading = 'expression' | 'condition';
+// What a key or a constraint keeps as a tree, and a column is read by: a key's expressions or its
+// condition, or a check's expression (as of 2026-12-12)
+type TreeReading = 'expression' | 'condition' | 'check';
 
 // A column of the head's table as the target has it, or why the question cannot be asked: the head's
 // name walked back through a rename (a key reads it by that name on the target). A column the
 // change adds is new, though the target has a column of its name when the change drops or renames
-// that one; one the change renames and an expression or the condition reads is told apart, as
-// the print reads it by its new name, which the target lacks; one the change gives another type or
-// another generation expression holds other values after it than the target's rows do, which a
-// count of them would not be of
+// that one; one the change renames and an expression, the condition or a check reads is told apart,
+// as the print reads it by its new name, which the target lacks; one the change gives another type
+// or another generation expression holds other values after it than the target's rows do, which a
+// count of them would not be of, and its words say which of the two the change gives it, with the
+// table's name (as of 2026-12-12)
 function targetColumnOf(
   column: SnapshotColumn,
   head: SnapshotTable,
@@ -399,31 +408,32 @@ function targetColumnOf(
   }
   if (reading !== 'key' && renamed !== undefined) {
     const renamedBy = say`${asName(column.name)} is renamed in this change`;
-    return unaskedOf(
-      'renamed',
-      say`${renamedBy}, and the key's ${reading} reads it by its new name`
-    );
+    const reads = reading === 'check' ? 'the check' : `the key's ${reading}`;
+    return unaskedOf('renamed', say`${renamedBy}, and ${reads} reads it by its new name`);
   }
   if (!target.columns.has(name)) {
     return unaskedOf('new_column', say`${asName(column.name)} is new in this change`);
   }
-  if (asking.renames.rewritten.has(here)) {
-    return unaskedOf('not_same', say`${asName(column.name)} is rewritten in this change`);
+  const rewritten = asking.renames.rewritten.get(here);
+  if (rewritten !== undefined) {
+    const place = asName(`${tableText(head)}.${column.name}`);
+    return unaskedOf('not_same', say`${place}'s ${rewritten} changes in this change`);
   }
   return { name };
 }
 
-// The stored tree of the key's expressions or condition when it can be trusted: read whole, with
-// every id in it named by the head's identities; else the words of why not. A tree that is a
-// problem, or one that holds an id the identities could not name, cannot be (the key's printed
-// references leave such an id out, so this check keeps the count honest)
+// The stored tree of a key's expressions or condition, or of a check, when it can be trusted: read
+// whole, with every id in it named by the head's identities; else the words of why not. A tree
+// that is a problem, or one that holds an id the identities could not name, cannot be (the printed
+// references leave such an id out, so this check keeps the count honest). `name` is the key's or
+// the constraint's, which the words say
 function trustedTreeOf(
   tree: StoredTree,
   reading: TreeReading,
-  key: HeadKey,
+  name: string,
   head: Snapshot
 ): { tree: NodeValue } | { problem: Words } {
-  const unread = { problem: say`the ${reading} of ${asName(key.name)} could not be read` };
+  const unread = { problem: say`the ${reading} of ${asName(name)} could not be read` };
   if ('problem' in tree) return unread;
   const fields = nodeFieldsOf(head.server.major);
   if (fields === undefined) return unread;
@@ -482,7 +492,7 @@ function keyOf(
   ];
   for (const { reading, tree } of stored) {
     if (tree === null) continue;
-    const trusted = trustedTreeOf(tree, reading, key, asking.head);
+    const trusted = trustedTreeOf(tree, reading, key.name, asking.head);
     if ('problem' in trusted) return unaskedOf('not_same', trusted.problem);
     trees.push({ reading, tree: trusted.tree });
   }
@@ -605,6 +615,86 @@ function duplicateQuestionOf(
     : { ...asked, ...read, nullsNotDistinct, unasked: null };
 }
 
+// The question of a finding about a check the change adds, validates or enforces (as of
+// 2026-12-12), or undefined when the finding is none, or its table is one the target lacks. A check
+// added NOT VALID or NOT ENFORCED, or made again as the same rule or retyped, has a finding of
+// another code, which asks nothing: no row the statement checks is a row not checked before
+function checkQuestionOf(
+  finding: Finding,
+  place: number,
+  asking: Asking
+): CheckQuestion | undefined {
+  // 1. Only a check whose rows the statement checks: added validated, validated or enforced
+  const checked =
+    finding.code === 'constraint-added' ||
+    finding.code === 'constraint-validated' ||
+    finding.code === 'constraint-enforced';
+  if (!checked || finding.facts.kind !== 'check' || !('constraint' in finding)) return undefined;
+
+  // 2. The check's table on the target; a table the change adds asks nothing. The question as far
+  // as the finding gives it: its print, references and reads are placeholders that step 5 fills
+  // when the check is read, and that stay as they are when the question is `unasked`
+  const target = targetTableOf(finding.table, asking);
+  if (target === undefined) return undefined;
+  const name = finding.constraint;
+  const asked = {
+    finding: place,
+    table: target.table,
+    nameInTarget: target.moved,
+    counted: 'failing_check' as const,
+    constraint: name,
+    expression: '',
+    references: [],
+    reads: [],
+    noInherit: false,
+    alias: finding.table.name
+  };
+
+  // 3. The check as the head's table holds it, with its stored tree and its print
+  const head = asking.head.tables.find(
+    ({ namespace, name: table }) =>
+      namespace === finding.table.namespace && table === finding.table.name
+  );
+  const constraint = head?.constraints.find((held) => held.name === name);
+  const trees = head === undefined ? undefined : treesByName(head).constraints.get(name);
+  if (head === undefined || constraint === undefined || trees === undefined) {
+    const problem = say`${asName(name)} is not in the head's snapshot`;
+    return { ...asked, unasked: { reason: 'not_same', problem } };
+  }
+  const { noInherit } = constraint;
+  const unread = {
+    reason: 'not_same' as const,
+    problem: say`the check of ${asName(name)} could not be read`
+  };
+  const expression = trees.printed.check;
+  if (trees.check === null || expression === null) return { ...asked, noInherit, unasked: unread };
+  const trusted = trustedTreeOf(trees.check, 'check', name, asking.head);
+  if ('problem' in trusted) {
+    return { ...asked, noInherit, unasked: { reason: 'not_same', problem: trusted.problem } };
+  }
+
+  // 4. The columns the check reads, each by its name on the target; the whole row reads every
+  // column of the table
+  const read = columnsReadBy(trusted.tree);
+  if ('problem' in read) return { ...asked, noInherit, unasked: unread };
+  const attnums = read.wholeRow ? head.columns.map(({ attnum }) => attnum) : read.attnums;
+  const reads: string[] = [];
+  for (const attnum of attnums) {
+    const column = head.columns.find((held) => held.attnum === attnum);
+    if (column === undefined) {
+      const unknown = say`the check of ${asName(name)} reads a column the head does not hold`;
+      return { ...asked, noInherit, unasked: { reason: 'not_same', problem: unknown } };
+    }
+    const found = targetColumnOf(column, head, target, asking, 'check');
+    if ('unasked' in found) return { ...asked, noInherit, unasked: found.unasked };
+    if (!reads.includes(found.name)) reads.push(found.name);
+  }
+
+  // 5. The question, with what its print refers to
+  const { references } = trees.printed;
+  return { ...asked, expression, references, reads, noInherit, unasked: null };
+}
+
 /**
  * Makes the questions the target's rows answer, one for each finding a count can settle, under the
  * names the target has. The findings name the head's tables and columns, and the target has the
@@ -624,6 +714,16 @@ function duplicateQuestionOf(
  * | `constraint-added` of a unique key or a primary key | the rows that share a value of the key (`duplicate`), a key added `USING INDEX` or deferrable too |
  * | `column-dropped`, `column-replaced` (as of 2026-12-12) | the rows that hold a value in the column (`value`), which dropping it loses |
  * | `table-dropped` (as of 2026-12-12) | every row the drop deletes (`all`) |
+ * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a check (as of 2026-12-12) | the rows whose expression is false (`failing_check`) |
+ *
+ * **A check** (as of 2026-12-12) is asked as a key's expression is: by the head's print of its
+ * expression (`printed.check`) and what it refers to, the columns its stored tree reads (a
+ * whole-row reference reading every column, a renamed one `renamed`, a new one `new_column`, one
+ * given another type or generation expression `not_same` with words that say which), under the
+ * head's name of its table (`alias`) with the target's name for the table it reads, and whether it
+ * is `NO INHERIT`. A table the change adds asks nothing; a check the head's snapshot lacks, or
+ * whose tree or print could not be read, is asked with its reason. Never asked: a check added NOT
+ * VALID or NOT ENFORCED, one made again as the same rule or retyped, an exclusion constraint.
  *
  * **What a drop loses** (as of 2026-12-12) is asked by the names the deployed commit's database
  * has, which the finding gives: a dropped table by its own name, which the table renames never
@@ -669,7 +769,7 @@ function duplicateQuestionOf(
  * which the findings were made from, and which tell what was renamed, moved and added.
  * @param input.deployed - The snapshot of the database the deployed commit's migrations make.
  * @param input.head - The snapshot of the database the head's migrations make, which holds each
- * key the change adds.
+ * key and check the change adds.
  * @returns The questions, in the findings' order.
  */
 export function questionsOf(input: {
@@ -700,7 +800,8 @@ export function questionsOf(input: {
     const question =
       nullQuestionOf(finding, place, asking) ??
       dropQuestionOf(finding, place, asking) ??
-      duplicateQuestionOf(finding, place, asking);
+      duplicateQuestionOf(finding, place, asking) ??
+      checkQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

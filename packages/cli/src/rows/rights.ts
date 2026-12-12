@@ -74,12 +74,16 @@ export type Right =
  * row (a dropped table's included), and for a count of duplicates (as of
  * 2026-12-11) the key's own columns, then every other column its expressions and its condition
  * read, each once; `[null]` for a key that reads none (an expression of constants), as the scan's
- * `count(*)` asks for any one.
+ * `count(*)` asks for any one. A count of the rows that break a check (as of 2026-12-12) reads the
+ * columns its expression reads, `[null]` for a check that reads none (`CHECK (true)`).
  *
  * @param question - What is asked.
  * @returns The columns by the names the target has; `[null]` for a question that names none.
  */
 export function columnsRead(question: RowQuestion): (string | null)[] {
+  if (question.counted === 'failing_check') {
+    return question.reads.length === 0 ? [null] : question.reads;
+  }
   if (question.counted !== 'duplicate') return [question.column];
   const own = question.columns.flatMap(({ source }) =>
     source.kind === 'column' ? [source.column] : []
@@ -124,8 +128,9 @@ export function columnsRead(question: RowQuestion): (string | null)[] {
  *
  * The right to read is the right the count's own statement needs: `SELECT` on the table or on the
  * column for a count of NULLs or of values, on each column the key, its expressions and its
- * condition read for a count of duplicates, and `SELECT` on the table or on any one column for a
- * count of every row (`count(*)` names no column, and PostgreSQL asks for any), so a role granted
+ * condition read for a count of duplicates, on each column a check's expression reads for a count
+ * of the rows that break it (as of 2026-12-12), and `SELECT` on the table or on any one column for
+ * a count of every row (`count(*)` names no column, and PostgreSQL asks for any), so a role granted
  * one column may count over it.
  *
  * @param questions - What is asked, at least one, none of them `unasked`.

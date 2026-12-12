@@ -16,7 +16,13 @@
 // drop loses (as of 2026-12-12): the values of a dropped column and the rows of a dropped table,
 // an inheritance parent's own rows, the sum over a partitioned table's partitions (sub-partitioned
 // ones too), the partitions detached first or whose detach is pending, a partition in a schema
-// not compared, a foreign partition never read, and the rights and row security on a partition
+// not compared, a foreign partition never read, and the rights and row security on a partition;
+// and the rows a check would refuse (as of 2026-12-12), each count held against PostgreSQL's own
+// verdict on the same `ADD CONSTRAINT` or `VALIDATE CONSTRAINT`: NULL passing, an inheritance
+// child, `NO INHERIT`, partitions at any depth, a foreign partition never read, a pending detach,
+// a check added NOT VALID, a renamed table and a whole-row reference, a function of `public` the
+// target has or lacks, an error on a row, the rights, row security, the time limit and a schema
+// change it gives way to
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -36,6 +42,7 @@ import type { PrintedReference } from '../snapshot/types.ts';
 import { countRows } from './count.ts';
 import {
   changeWhileCounting,
+  checking,
   duplicates,
   everyRow,
   keyColumn,
@@ -83,7 +90,8 @@ async function countAs(
     rows: counted.rows,
     said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)])),
     leafNames: counted.leafNames,
-    partitions: counted.partitions
+    partitions: counted.partitions,
+    tables: counted.tables
   };
 }
 
@@ -2171,6 +2179,498 @@ describePostgres(
         );
 
         expect(rows).toEqual([{ n: 0 }]);
+      });
+    });
+
+    describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
+      // The SQLSTATE PostgreSQL ends the statements with, run in a transaction that is rolled back
+      // whatever they do, or null for statements that go through: the verdict each count is held
+      // against
+      async function verdictOf(sql: Client, statements: string[]): Promise<string | null> {
+        await sql.query('BEGIN');
+        try {
+          for (const statement of statements) await sql.query(statement);
+          return null;
+        } catch (error) {
+          const code = typeof error === 'object' && error !== null && 'code' in error && error.code;
+          return typeof code === 'string' ? code : 'unknown';
+        } finally {
+          await sql.query('ROLLBACK');
+        }
+      }
+
+      // The statement that adds the check `price > 0` to `products`, as the migration would
+      const ADD_POSITIVE = 'ALTER TABLE products ADD CONSTRAINT price_positive CHECK (price > 0)';
+
+      // What the function `public.positive(integer)` is, as the replay's print refers to it
+      const POSITIVE: PrintedReference = {
+        catalog: 'function',
+        schema: 'public',
+        name: 'positive',
+        signature: 'public.positive(integer)',
+        candidates: ['public.positive(integer)']
+      };
+
+      // The check `price > 0` of `products` as a question, over the column `price`
+      function positive(parts: Partial<Parameters<typeof checking>[3]> = {}) {
+        return checking(0, tableOf('products'), 'price > 0', { reads: ['price'], ...parts });
+      }
+
+      // A table `products` with a price and a stock, whose rows are the pairs given
+      async function productsWith(sql: Client, rows: string): Promise<void> {
+        await sql.query('CREATE TABLE products (price int, stock int)');
+        await sql.query(`INSERT INTO products VALUES ${rows}`);
+      }
+
+      // A table `events` partitioned by range of `id` in two partitions, `events_a` partitioned
+      // again in two, with a row in each
+      async function partitionedEvents(sql: Client): Promise<void> {
+        await sql.query('CREATE TABLE events (id int, kind int) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE events_a1 PARTITION OF events_a FOR VALUES FROM (0) TO (50)');
+        await sql.query(
+          'CREATE TABLE events_a2 PARTITION OF events_a FOR VALUES FROM (50) TO (100)'
+        );
+        await sql.query('CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query(
+          'INSERT INTO events VALUES (1, 1), (60, 0), (101, 1), (102, 0), (103, 0), (104, NULL)'
+        );
+      }
+
+      test('counts the rows whose expression is false, NULL passing, and lists them by the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1), (0, 2), (-3, 3), (NULL, 4), (7, 5), (-1, NULL)');
+
+        const counted = await countAs(connection, [positive()]);
+        const listedRows = await listed(sql, rowsOf(counted, 0).query ?? '');
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'failing_check',
+          count: 3,
+          tableRows: 6,
+          values: null,
+          nameInTarget: null,
+          query:
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;',
+          notCounted: null
+        });
+        expect(listedRows.map(({ stock }) => stock)).toEqual([2, 3, null]);
+        expect(await verdictOf(sql, [ADD_POSITIVE])).toBe('23514');
+      });
+
+      test('counts none, with no query, when every row passes, and the check is added', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1), (NULL, 2), (7, 3)');
+
+        const counted = await countAs(connection, [positive()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 3, query: null });
+        expect(await verdictOf(sql, [ADD_POSITIVE])).toBeNull();
+      });
+
+      test('counts none for an empty table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(1, 1)');
+        await sql.query('DELETE FROM products');
+
+        const counted = await countAs(connection, [positive()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 0, query: null });
+        expect(await verdictOf(sql, [ADD_POSITIVE])).toBeNull();
+      });
+
+      test('counts a check that refers to no column, as PostgreSQL does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(1, 1), (2, 2)');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('products'), 'false', { reads: [] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 2 });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE products ADD CONSTRAINT never CHECK (false)'])
+        ).toBe('23514');
+      });
+
+      test('counts the rows of an inheritance child through its parent, as the new check is held on them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1)');
+        await sql.query('CREATE TABLE sale_products () INHERITS (products)');
+        await sql.query('INSERT INTO sale_products VALUES (-2, 1), (-4, 2)');
+
+        const counted = await countAs(connection, [positive()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3, notCounted: null });
+        expect(await verdictOf(sql, [ADD_POSITIVE])).toBe('23514');
+      });
+
+      test('counts a NO INHERIT check over the table’s own rows alone, which no child’s row breaks', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1)');
+        await sql.query('CREATE TABLE sale_products () INHERITS (products)');
+        await sql.query('INSERT INTO sale_products VALUES (-2, 1)');
+
+        const counted = await countAs(connection, [positive({ noInherit: true })]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 1, query: null });
+        expect(await verdictOf(sql, [`${ADD_POSITIVE} NO INHERIT`])).toBeNull();
+      });
+
+      test('counts a partitioned table through its partitions, sub-partitioned ones too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('events'), 'kind > 0', { reads: ['kind'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 6, notCounted: null });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE events ADD CONSTRAINT kind_positive CHECK (kind > 0)'])
+        ).toBe('23514');
+      });
+
+      test('sums the local partitions of a table with a foreign partition, which is never read', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('INSERT INTO fp1 VALUES (1, NULL), (2, NULL), (3, $$x$$)');
+        await sql.query('INSERT INTO fp1 VALUES (4, NULL)');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('fp'), 'v IS NOT NULL', { reads: ['v'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          counted: 'failing_check',
+          count: 3,
+          tableRows: 4,
+          query: null,
+          notCounted: null
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 1]]));
+        expect(
+          await verdictOf(sql, ['ALTER TABLE fp ADD CONSTRAINT has_v CHECK (v IS NOT NULL)'])
+        ).toBe('23514');
+      });
+
+      test('counts none when only a foreign partition could break the check, which is never verified', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query('CREATE TABLE fp3 PARTITION OF fp FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO fp1 VALUES (1, 'a'), (2, 'b')");
+        await sql.query("INSERT INTO fp3 VALUES (201, 'c')");
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('fp'), 'v IS NOT NULL', { reads: ['v'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 3, notCounted: null });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+        expect(
+          await verdictOf(sql, ['ALTER TABLE fp ADD CONSTRAINT has_v CHECK (v IS NOT NULL)'])
+        ).toBeNull();
+      });
+
+      test('sums the tables of a plain table with a foreign child, its own among them, as PostgreSQL checks them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await productsWith(sql, '(5, 1), (-1, 2)');
+        await sql.query('CREATE TABLE sale_products () INHERITS (products)');
+        await sql.query('INSERT INTO sale_products VALUES (-2, 1), (3, 2)');
+        await sql.query('CREATE FOREIGN TABLE far_products () INHERITS (products) SERVER far');
+
+        const counted = await countAs(connection, [positive()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 2,
+          tableRows: 4,
+          query: null,
+          notCounted: null
+        });
+        expect(counted.tables).toEqual(new Map([[0, 2]]));
+        expect(counted.partitions.size).toBe(0);
+        expect(await verdictOf(sql, [ADD_POSITIVE])).toBe('23514');
+      });
+
+      test('counts none of the rows of a pending-detach partition, which the statement leaves out, and the add passes', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE events (id int, kind int) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query('INSERT INTO events VALUES (1, 1), (2, 3), (101, 0), (102, 0)');
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('events'), 'kind > 0', { reads: ['kind'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 2, notCounted: null });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE events ADD CONSTRAINT kind_positive CHECK (kind > 0)'])
+        ).toBeNull();
+      });
+
+      test('counts the breaking row of the other partitions beside a pending-detach one, and the add fails', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE events (id int, kind int) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query('INSERT INTO events VALUES (1, 1), (2, 0), (101, 0), (102, 0)');
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('events'), 'kind > 0', { reads: ['kind'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2, notCounted: null });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE events ADD CONSTRAINT kind_positive CHECK (kind > 0)'])
+        ).toBe('23514');
+      });
+
+      test('counts a partition as a question of its own, under its own name, a whole-row print too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('INSERT INTO events VALUES (2, NULL)');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('events_a1'), 'events_a1.* IS NOT NULL', {
+            alias: 'events_a1',
+            reads: ['id', 'kind']
+          }),
+          checking(1, tableOf('events_a2'), 'events_a2.* IS NOT NULL', {
+            alias: 'events_a2',
+            reads: ['id', 'kind']
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2, notCounted: null });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 0, tableRows: 1, notCounted: null });
+        expect(
+          await verdictOf(sql, [
+            'ALTER TABLE events_a1 ADD CONSTRAINT whole CHECK (events_a1 IS NOT NULL)'
+          ])
+        ).toBe('23514');
+        expect(
+          await verdictOf(sql, [
+            'ALTER TABLE events_a2 ADD CONSTRAINT whole CHECK (events_a2 IS NOT NULL)'
+          ])
+        ).toBeNull();
+      });
+
+      test('leaves out a partition whose detach is pending, as PostgreSQL leaves it out', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE events (id int, kind int) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query('INSERT INTO events VALUES (1, 1), (2, 0), (101, 0), (102, 0)');
+        await unreachableServer(sql);
+        await sql.query(
+          'CREATE FOREIGN TABLE events_f PARTITION OF events FOR VALUES FROM (200) TO (300) SERVER far'
+        );
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('events'), 'kind > 0', { reads: ['kind'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2, notCounted: null });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE events ADD CONSTRAINT kind_positive CHECK (kind > 0)'])
+        ).toBe('23514');
+      });
+
+      test('counts the rows that break a check made valid after it was added NOT VALID', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1), (-1, 2)');
+        await sql.query(`${ADD_POSITIVE} NOT VALID`);
+
+        const counted = await countAs(connection, [positive()]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE products VALIDATE CONSTRAINT price_positive'])
+        ).toBe('23514');
+      });
+
+      test('counts the check of a table renamed by its earlier name, a whole-row reference under the head’s', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE old_w (a int, b int)');
+        await sql.query('INSERT INTO old_w VALUES (1, 2), (1, NULL), (NULL, NULL)');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('old_w'), 'w.* IS NOT NULL', {
+            alias: 'w',
+            reads: ['a', 'b'],
+            nameInTarget: 'public.old_w'
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 2,
+          tableRows: 3,
+          nameInTarget: 'public.old_w',
+          notCounted: null
+        });
+        expect(
+          await verdictOf(sql, [
+            'ALTER TABLE old_w RENAME TO w',
+            'ALTER TABLE w ADD CONSTRAINT whole CHECK (w IS NOT NULL)'
+          ])
+        ).toBe('23514');
+      });
+
+      test('counts a whole-row check of a leaf under its parent’s name, as PostgreSQL checks the parent’s tables', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        const whole = 'ALTER TABLE w ADD CONSTRAINT whole CHECK (w IS NOT NULL)';
+        await sql.query('CREATE TABLE w (a int, b text)');
+        await sql.query("INSERT INTO w VALUES (1, 'x'), (2, NULL), (3, NULL)");
+        // PostgreSQL's verdict, asked before the table has a child: it reads the table's name again
+        // in each child, where it is no column (42703), so a whole-row check cannot be added to a
+        // table that has any
+        const verdict = await verdictOf(sql, [whole]);
+        await sql.query('CREATE TABLE w_local () INHERITS (w)');
+        await sql.query('CREATE FOREIGN TABLE w_far () INHERITS (w) SERVER far');
+        await sql.query("INSERT INTO w_local VALUES (4, 'y')");
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('w'), 'w.* IS NOT NULL', { reads: ['a', 'b'] })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 4, notCounted: null });
+        expect(counted.tables).toEqual(new Map([[0, 2]]));
+        expect(verdict).toBe('23514');
+        expect(await verdictOf(sql, [whole])).toBe('42703');
+      });
+
+      test('counts a check that calls a function of public, which the target has as the head does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1), (-1, 2), (-2, 3)');
+        await sql.query(
+          'CREATE FUNCTION positive(int) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT $1 > 0 $$'
+        );
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('products'), 'public.positive(price)', {
+            reads: ['price'],
+            references: [POSITIVE]
+          })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3, notCounted: null });
+        expect(
+          await verdictOf(sql, [
+            'ALTER TABLE products ADD CONSTRAINT p CHECK (public.positive(price))'
+          ])
+        ).toBe('23514');
+      });
+
+      test('says not_same for a check that calls a function the target lacks, and counts no row', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1), (-1, 2)');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('products'), 'public.positive(price)', {
+            reads: ['price'],
+            references: [POSITIVE]
+          })
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.size).toBe(1);
+        expect(
+          await verdictOf(sql, [
+            'ALTER TABLE products ADD CONSTRAINT p CHECK (public.positive(price))'
+          ])
+        ).toBe('42883');
+      });
+
+      test('says failed by the SQLSTATE alone for a check that errors on a row, as PostgreSQL does', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 0), (1, 2)');
+
+        const counted = await countAs(connection, [
+          checking(0, tableOf('products'), '10 / stock > 1', { reads: ['stock'] })
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'failed']]);
+        expect(counted.said).toEqual(
+          new Map([
+            [0, 'the check fails on a row (22012, division by zero): the migration fails on it too']
+          ])
+        );
+        expect(
+          await verdictOf(sql, ['ALTER TABLE products ADD CONSTRAINT e CHECK (10 / stock > 1)'])
+        ).toBe('22012');
+      });
+
+      test('says no_read_right for a column the role may not read, and no other count is lost', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await productsWith(sql, '(5, 1), (-1, 2)');
+        const login = await roleWith(
+          database,
+          'one_column',
+          'GRANT SELECT (stock) ON products TO $role'
+        );
+
+        const counted = await countAs(
+          connection,
+          [positive(), checking(1, tableOf('products'), 'stock > 1', { reads: ['stock'] })],
+          { login }
+        );
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'no_read_right'],
+          [1, null]
+        ]);
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, tableRows: 2 });
+      });
+
+      test('says row_security for a role that row security shows only some rows', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await productsWith(sql, '(5, 1), (-1, 2)');
+        const login = await roleWith(
+          database,
+          'filtered_check',
+          'GRANT SELECT ON products TO $role'
+        );
+        await sql.query('ALTER TABLE products ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY only_one ON products FOR SELECT USING (stock = 1)');
+
+        const counted = await countAs(connection, [positive()], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'row_security']]);
+      });
+
+      test('says time_limit for a count that has no time left', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1)');
+
+        const counted = await countAs(connection, [positive()], { limitSeconds: 0 });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'time_limit']]);
+      });
+
+      test('gives way to a schema change that arrives during the count, which then goes through', async () => {
+        const { connection, sql } = await freshDatabase();
+        await productsWith(sql, '(5, 1)');
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [positive()], { open: lingeringScans(30) }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE products ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(await columnsOf(sql, 'products')).toContain('extra');
       });
     });
   },

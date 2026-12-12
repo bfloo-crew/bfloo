@@ -57,7 +57,14 @@ differs, and counts the rows its findings are about.
   inheritance children counts that table's own rows. A partitioned table's drop is summed over its
   partitions, less those the change detaches first, and each partition has a line of its own too;
   a partition in a schema the gate does not compare makes the count `not counted`
-  (`partition_not_compared`).
+  (`partition_not_compared`). For a check the change adds, validates or enforces, it counts the
+  rows whose expression is false (`"counted": "failing_check"`), as PostgreSQL would check them
+  (through a table's partitions and children, `NO INHERIT` over the table alone, a table with a
+  foreign partition or child over its local tables, with how many it summed), with a query that
+  lists them. A check that calls a function the target lacks, or reads a column the change adds or
+  renames, or one whose type or generation expression the change gives another, is not counted
+  (`not_same`, `new_column`, `renamed`); the words for a key over such a column are now
+  `orders.number's type changes in this change`, where they said `is rewritten in this change`.
 
 ## 0.1.1 - 2026-12-09
 

@@ -10,6 +10,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { at } from '../review/review.fixtures.ts';
 import {
+  checkedAs,
+  checking,
   duplicates,
   everyRow,
   groupedAs,
@@ -19,7 +21,7 @@ import {
   nulls,
   readAs
 } from './rows.fixtures.ts';
-import { answerColumn, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
+import { answerColumn, checkScanSql, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
 import type { KeySource } from './types.ts';
 
 // How the catalog says a plain table with no inheritance child is read: its own rows
@@ -406,6 +408,62 @@ describe('rowsQuery', () => {
     expect(rowsQuery(question)).toBe(
       'SELECT * FROM ONLY "Sales"."Order Items" WHERE "order" IS DISTINCT FROM NULL LIMIT 100;'
     );
+  });
+});
+
+describe('checkScanSql', () => {
+  test('counts the rows and the rows whose check is false, under the pinned path and the head’s name', () => {
+    const sql = checkScanSql(at('products'), false, {
+      expression: 'price > 0::numeric',
+      alias: 'products'
+    });
+
+    expect(sql).toBe(
+      'SET LOCAL search_path = pg_catalog, pg_temp;\n' +
+        'SELECT count(*) AS table_rows, count(*) FILTER (WHERE (price > 0::numeric) IS FALSE) AS count FROM public.products AS products'
+    );
+  });
+
+  test('reads FROM ONLY a table for a NO INHERIT check or a leaf', () => {
+    const sql = checkScanSql(at('products_a'), true, { expression: 'x > 0', alias: 'products' });
+
+    expect(sql).toEndWith('FROM ONLY public.products_a AS products');
+  });
+
+  test('reads a table under the alias a whole-row reference prints, quoted when odd', () => {
+    const sql = checkScanSql(at('Order Items', 'Sales'), false, {
+      expression: '("Order Items".*) IS NOT NULL',
+      alias: 'Order Items'
+    });
+
+    expect(sql).toContain('FROM "Sales"."Order Items" AS "Order Items"');
+  });
+});
+
+describe('rowsQuery, a check', () => {
+  test('lists the rows that break the check, in a read-only transaction under the pinned path', () => {
+    const question = checkedAs(checking(0, at('products'), 'price > 0'), 'through');
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\n' +
+        'SELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('reads a table renamed by its earlier name AS the head’s name, which the print has for it', () => {
+    const question = checkedAs(
+      checking(0, at('old_products'), '(products.*) IS NOT NULL', { alias: 'products' })
+    );
+
+    expect(rowsQuery(question)).toContain(
+      'SELECT * FROM public.old_products AS products WHERE ((products.*) IS NOT NULL) IS FALSE'
+    );
+  });
+
+  test('lists the rows of the table alone for a NO INHERIT check', () => {
+    const question = checkedAs(checking(0, at('products'), 'price > 0'), 'only');
+
+    expect(rowsQuery(question)).toContain('FROM ONLY public.products AS products');
   });
 });
 

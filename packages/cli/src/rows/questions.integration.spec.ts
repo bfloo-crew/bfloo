@@ -1,7 +1,8 @@
 // `questionsOf` over two real snapshots of a generated column (as of 2026-12-12): a VIRTUAL one
 // (PostgreSQL 18, so on 18 only) stores nothing, so dropping it, or dropping it and adding it
 // again, asks the target nothing, while a STORED one holds values and is asked about like any
-// other column, on every major
+// other column, on every major; and, as of 2026-12-12, of a check: its print, the columns it reads
+// and what it refers to (a function), a whole-row check of a partition, `NO INHERIT`, NOT VALID
 
 import { expect, test } from 'bun:test';
 
@@ -14,7 +15,7 @@ import { diffSnapshots } from '../diff/compare.ts';
 import { findingsOf } from '../findings/rules.ts';
 import type { Snapshot } from '../snapshot/types.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
-import { isDropQuestion } from './question-guards.ts';
+import { isCheckQuestion, isDropQuestion } from './question-guards.ts';
 import { questionsOf } from './questions.ts';
 import type { RowQuestion } from './types.ts';
 
@@ -54,6 +55,24 @@ function leftOutBetween(before: Snapshot, after: Snapshot): [string, string, str
     if (!isDropQuestion(question)) return [];
     return [[question.counted, question.table.name, question.detached.map(({ name }) => name)]];
   });
+}
+
+// What a gate asks about checks between two snapshots: each question's table, the name it is read
+// under, print and the columns it reads, in the findings' order
+function aliasedChecksBetween(
+  before: Snapshot,
+  after: Snapshot
+): [string, string, string, string[]][] {
+  return questionsBetween(before, after).flatMap((question) => {
+    if (!isCheckQuestion(question)) return [];
+    return [[question.table.name, question.alias, question.expression, question.reads]];
+  });
+}
+
+// What the first check asked between two snapshots refers to, as `[catalog, signature]` pairs
+function referencesBetween(before: Snapshot, after: Snapshot): [string, string][] {
+  const asked = questionsBetween(before, after).find(isCheckQuestion);
+  return asked ? asked.references.map(({ catalog, signature }) => [catalog, signature]) : [];
 }
 
 // A virtual column exists from PostgreSQL 18, so this suite runs on 18 and later only
@@ -127,6 +146,142 @@ describePostgres(
 
       expect(asked).toContainEqual(['value', 'events', ['events_b']]);
       expect(asked).toContainEqual(['all', 'events_b', []]);
+    });
+  },
+  { versions: 'every' }
+);
+
+// What a gate asks about a check, between two snapshots: each question's table, constraint, print
+// and the columns it reads, in the findings' order
+function checksBetween(before: Snapshot, after: Snapshot): [string, string, string, string[]][] {
+  return questionsBetween(before, after).flatMap((question) =>
+    question.counted === 'failing_check'
+      ? [[question.table.name, question.constraint, question.expression, question.reads]]
+      : []
+  );
+}
+
+// Whether each check a gate asks about between two snapshots is `NO INHERIT`, in the findings'
+// order
+function noInheritBetween(before: Snapshot, after: Snapshot): boolean[] {
+  return questionsBetween(before, after).flatMap((question) =>
+    question.counted === 'failing_check' ? [question.noInherit] : []
+  );
+}
+
+// The questions of a check, read from the replay's own print and the stored tree of the head's
+// snapshot, on every major
+describePostgres(
+  'the questions of a check, from two snapshots',
+  () => {
+    test('asks for a check added, by the print the server made and the column it reads', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE products (id int, price int, stock int)');
+      const before = await snapshotOf(connection);
+
+      await sql.query('ALTER TABLE products ADD CONSTRAINT price_positive CHECK (price > 0)');
+      const after = await snapshotOf(connection);
+
+      expect(checksBetween(before, after)).toEqual([
+        ['products', 'price_positive', 'price > 0', ['price']]
+      ]);
+    });
+
+    test('asks for a whole-row check, which reads every column, by the table’s own name', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE w (a int, b int)');
+      const before = await snapshotOf(connection);
+
+      await sql.query('ALTER TABLE w ADD CONSTRAINT whole CHECK (w IS NOT NULL)');
+      const after = await snapshotOf(connection);
+
+      expect(checksBetween(before, after)).toEqual([['w', 'whole', 'w.* IS NOT NULL', ['a', 'b']]]);
+    });
+
+    test('asks for a check validated, and nothing of one added NOT VALID', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE products (id int, price int)');
+      const before = await snapshotOf(connection);
+
+      await sql.query(
+        'ALTER TABLE products ADD CONSTRAINT price_positive CHECK (price > 0) NOT VALID'
+      );
+      const notValid = await snapshotOf(connection);
+      await sql.query('ALTER TABLE products VALIDATE CONSTRAINT price_positive');
+      const validated = await snapshotOf(connection);
+
+      expect(checksBetween(before, notValid)).toEqual([]);
+      expect(checksBetween(notValid, validated)).toEqual([
+        ['products', 'price_positive', 'price > 0', ['price']]
+      ]);
+    });
+
+    test('asks for the parent and the partitions of a check added to a partitioned table', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE events (id int, kind int) PARTITION BY RANGE (id)');
+      await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+      const before = await snapshotOf(connection);
+
+      await sql.query('ALTER TABLE events ADD CONSTRAINT kind_positive CHECK (kind > 0)');
+      const after = await snapshotOf(connection);
+
+      expect(checksBetween(before, after)).toEqual([
+        ['events', 'kind_positive', 'kind > 0', ['kind']],
+        ['events_a', 'kind_positive', 'kind > 0', ['kind']]
+      ]);
+    });
+
+    test('asks for a check that calls a function, with the print and the function it refers to', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(`CREATE FUNCTION public.positive(v int) RETURNS boolean
+        LANGUAGE sql IMMUTABLE AS 'SELECT v > 0'`);
+      await sql.query('CREATE TABLE products (id int, price int)');
+      const before = await snapshotOf(connection);
+
+      await sql.query('ALTER TABLE products ADD CONSTRAINT price_positive CHECK (positive(price))');
+      const after = await snapshotOf(connection);
+
+      const [asked] = questionsBetween(before, after);
+
+      expect(asked).toMatchObject({
+        counted: 'failing_check',
+        expression: 'public.positive(price)',
+        reads: ['price']
+      });
+
+      expect(referencesBetween(before, after)).toContainEqual([
+        'function',
+        'public.positive(integer)'
+      ]);
+    });
+
+    test('asks for the whole-row check of a partition under the partition’s own name', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE w (a int, b int) PARTITION BY RANGE (a)');
+      await sql.query('CREATE TABLE w_1 PARTITION OF w FOR VALUES FROM (0) TO (100)');
+      const before = await snapshotOf(connection);
+
+      // The parent's own whole-row check cannot be made on a partition (its name is no column
+      // there), so the check is the partition's alone
+      await sql.query('ALTER TABLE w_1 ADD CONSTRAINT whole CHECK (w_1 IS NOT NULL)');
+      const after = await snapshotOf(connection);
+
+      expect(aliasedChecksBetween(before, after)).toEqual([
+        ['w_1', 'w_1', 'w_1.* IS NOT NULL', ['a', 'b']]
+      ]);
+    });
+
+    test('reads a NO INHERIT check as one of the table alone', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE products (id int, price int)');
+      const before = await snapshotOf(connection);
+
+      await sql.query(
+        'ALTER TABLE products ADD CONSTRAINT price_positive CHECK (price > 0) NO INHERIT'
+      );
+      const after = await snapshotOf(connection);
+
+      expect(noInheritBetween(before, after)).toEqual([true]);
     });
   },
   { versions: 'every' }

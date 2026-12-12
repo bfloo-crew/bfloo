@@ -1,21 +1,23 @@
 // What one question came to, and how a scan's row becomes it: the finding's `rows`, with the words
 // and the leaf of a count that was not made, and the sums over a partitioned table's partitions
-// (as of 2026-12-12). Pure: nothing here connects. Split out of the count, whose scans and whose
-// sums over leaves (`leaf-sum.ts`) both make answers
+// (as of 2026-12-12), and the rows a check refuses, whose scan answers by the count of its own
+// column (as of 2026-12-12). Pure: nothing here connects. Split out of the count, whose scans and
+// whose sums over leaves (`leaf-sum.ts`) both make answers
 
 import type { Words } from '@bfloo/words';
 
 import type { FindingRows } from '../review/types.ts';
-import { TABLE_ROWS_COLUMN } from './constants.ts';
+import { CHECK_COUNT_COLUMN, TABLE_ROWS_COLUMN } from './constants.ts';
 import { countedRows, notCountedRows } from './finding-rows.ts';
 import type { NotCounted } from './not-counted.ts';
 import { answerColumn } from './sql.ts';
-import type { GroupedQuestion, RowQuestion, ScanQuestion } from './types.ts';
+import type { GroupedQuestion, LeafQuestion, RowQuestion } from './types.ts';
 
 /**
  * What one question came to: the finding's `rows`, for a count that failed or names what it lacks
  * its words, for a count not made because of one leaf of its table, that leaf's name, and for the
- * sum over a partitioned table's partitions (as of 2026-12-12), how many were summed.
+ * sum over a partitioned table's partitions (as of 2026-12-12), or over a plain table's local
+ * tables for a check, how many were summed.
  */
 export interface Answer {
   /** What the finding's `rows` is in the record. */
@@ -24,8 +26,16 @@ export interface Answer {
   problem?: Words;
   /** The leaf the count was not made because of, as `schema.table`. */
   leaf?: string;
-  /** How many partitions the sum of a partitioned table's drop was over (`CountedRows`). */
+  /**
+   * How many partitions the sum of a partitioned table's drop, or of a check on one, was over
+   * (`CountedRows`).
+   */
   partitions?: number;
+  /**
+   * How many local tables the sum of a check on a plain table with a foreign child was over, the
+   * table's own among them (`CountedRows`).
+   */
+  tables?: number;
 }
 
 /**
@@ -68,6 +78,19 @@ export function notANumber(question: RowQuestion): Answer {
   };
 }
 
+// The count a scan's row holds for a question, given the table's rows in it: those of the table
+// for a count of every row, the check's own column (`CHECK_COUNT_COLUMN`) for a check, and the
+// question's own column (`answerColumn`) for any other
+function countOf(
+  question: LeafQuestion,
+  row: Record<string, unknown> | undefined,
+  tableRows: number | undefined
+): number | undefined {
+  if (question.counted === 'all') return tableRows;
+  if (question.counted === 'failing_check') return numberOf(row?.[CHECK_COUNT_COLUMN]);
+  return numberOf(row?.[answerColumn(question)]);
+}
+
 /**
  * Reads the numbers a table's scan gave for a question: its count and the table's rows (the same
  * for a count of every row).
@@ -77,11 +100,11 @@ export function notANumber(question: RowQuestion): Answer {
  * @returns The two numbers, or `undefined` when the row holds no number the record can hold.
  */
 export function numbersOf(
-  question: ScanQuestion,
+  question: LeafQuestion,
   row: Record<string, unknown> | undefined
 ): { count: number; tableRows: number } | undefined {
   const tableRows = numberOf(row?.[TABLE_ROWS_COLUMN]);
-  const count = question.counted === 'all' ? tableRows : numberOf(row?.[answerColumn(question)]);
+  const count = countOf(question, row, tableRows);
   return tableRows === undefined || count === undefined ? undefined : { count, tableRows };
 }
 
@@ -93,7 +116,7 @@ export function numbersOf(
  * @returns Its count and the table's rows, with the query to copy; or a count that failed when the
  * row holds no number the record can hold.
  */
-export function answerOf(question: ScanQuestion, row: Record<string, unknown> | undefined): Answer {
+export function answerOf(question: LeafQuestion, row: Record<string, unknown> | undefined): Answer {
   const numbers = numbersOf(question, row);
   if (numbers === undefined) return notANumber(question);
   return { rows: countedRows(question, { ...numbers, values: null }, true) };
