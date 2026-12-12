@@ -40,14 +40,24 @@ differs, and counts the rows its findings are about.
   validated, it counts on the target the rows that hold NULL (or, for a column the change adds, every
   row of the table); for a unique index, a unique key or a primary key it adds, the values that more
   than one row holds (a key over an expression such as `lower(email)` and a partial key included),
-  how many values and rows, and a query that lists them; it shows the numbers under the findings
-  in a block headed `Rows in <environment>`, and gives each finding a `rows` in the JSON record (a
-  finding it does not count has `rows` `null`).
+  how many values and rows, and a query that lists them; for a column it drops (or drops and adds
+  again) the rows that hold a value in it, and for a table it drops every row, a partitioned table
+  summed over its partitions (`"counted": "value"` for the column, `"all"` for the table, and a
+  virtual generated column, which stores nothing, is not counted); it shows the numbers under the
+  findings in a block headed `Rows in <environment>`, and gives each finding a `rows` in the JSON
+  record (a finding it does not count has `rows` `null`).
   A count never changes a verdict or an exit code; one that cannot be made says why
   (`not_counted`). `--no-rows` turns it off, and `--rows-time-limit <seconds>` (60 when left out,
   1 to 3600) bounds the time all the counts may take. The counts are exact and read-only, and give
   way to any other session that waits on them
-  ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)).
+  ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)). A count never reads a
+  foreign table (a partition or an inheritance child on another server): a table with one is
+  counted over its local tables, and a unique key on a partitioned table with a foreign partition,
+  which PostgreSQL cannot make, is not counted (`foreign_partition`); a key on a table with
+  inheritance children counts that table's own rows. A partitioned table's drop is summed over its
+  partitions, less those the change detaches first, and each partition has a line of its own too;
+  a partition in a schema the gate does not compare makes the count `not counted`
+  (`partition_not_compared`).
 
 ## 0.1.1 - 2026-12-09
 

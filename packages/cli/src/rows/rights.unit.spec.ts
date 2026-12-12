@@ -1,19 +1,22 @@
-// `rightsSql` and `rightsOf`: the one query that asks the catalog what the role may read of the
+// `rightsSql`, `withheldOf` and `rightsOf`: the one query that asks the catalog what the role may read of the
 // tables the questions name, written with every name as a literal, a row for each column a
 // question reads (each of a key's), and the answer read as what each question comes to, in the
 // order the checks go (a table or column the target lacks, no right on any column, row security),
-// and `readRights` given the session's answers
+// and `readRights` given the session's answers; and, as of 2026-12-12, whether a table has
+// children and the columns a drop's question reads
 
 import { describe, expect, test } from 'bun:test';
 
 import type { WatchedRead, WatchedSession } from '@bfloo/database/connection/watched';
 import { plain } from '@bfloo/words';
 
-import { readRights, type Right, rightsOf, rightsSql } from './rights.ts';
+import { columnsRead, readRights, type Right, rightsOf, rightsSql, withheldOf } from './rights.ts';
 import {
   duplicates,
   everyRow,
   keyExpression,
+  lostTable,
+  lostValues,
   nulls,
   rightsRow as row,
   tableOf
@@ -22,6 +25,22 @@ import {
 // What `rightsOf` says of one question, as a string for a problem's words
 function shown(right: Right | undefined): unknown {
   return right?.found === 'failed' ? { found: 'failed', problem: plain(right.problem) } : right;
+}
+
+// What `rightsOf` says of a table the role may read: a plain table with no foreign descendant,
+// unless the test says otherwise
+function readable(
+  tuples: number | null,
+  parts: { relkind?: 'r' | 'p'; foreignBelow?: boolean; hasChildren?: boolean } = {}
+): Right {
+  return {
+    found: 'readable',
+    tuples,
+    relkind: 'r',
+    foreignBelow: false,
+    hasChildren: false,
+    ...parts
+  };
 }
 
 describe('rightsSql', () => {
@@ -103,25 +122,69 @@ describe('rightsSql', () => {
   test('refuses no questions, which a caller never asks of the catalog', () => {
     expect(() => rightsSql([])).toThrow('at least one question');
   });
+
+  test('asks the table’s kind, and whether a foreign table is among its descendants at any depth', () => {
+    const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
+
+    expect(sql).toContain('c.relkind::text AS relkind');
+    expect(sql).toContain('WITH RECURSIVE below (oid) AS (');
+    expect(sql).toContain(
+      'SELECT i.inhrelid FROM pg_inherits i JOIN below ON i.inhparent = below.oid'
+    );
+    expect(sql).toContain("WHERE d.relkind = 'f'");
+    expect(sql).toContain(') AS foreign_below');
+  });
+
+  test('leaves out a partition whose detach is pending, as PostgreSQL leaves it out of the statement', () => {
+    const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
+
+    expect(sql).toContain(
+      'SELECT i.inhrelid FROM pg_inherits i JOIN below ON i.inhparent = below.oid\n      WHERE NOT i.inhdetachpending'
+    );
+  });
+
+  test('still reads only the catalog, no table of the target', () => {
+    const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
+
+    expect(sql).not.toMatch(/FROM (public\.)?orders/);
+    expect([...sql.matchAll(/\bFROM (\w+)/g)].map(([, from]) => from)).toEqual([
+      'pg_inherits',
+      'below',
+      'pg_inherits',
+      'asked'
+    ]);
+  });
+});
+
+describe('withheldOf', () => {
+  test.each([
+    [{ canUseSchema: true, canRead: true, rowSecurity: false }, null],
+    [{ canUseSchema: false, canRead: true, rowSecurity: false }, 'no_read_right'],
+    [{ canUseSchema: true, canRead: false, rowSecurity: false }, 'no_read_right'],
+    [{ canUseSchema: true, canRead: true, rowSecurity: true }, 'row_security'],
+    [{ canUseSchema: false, canRead: false, rowSecurity: true }, 'no_read_right']
+  ] as const)('says %o withholds %p, a right lacking before row security', (facts, expected) => {
+    expect(withheldOf(facts)).toBe(expected);
+  });
 });
 
 describe('rightsOf', () => {
   const questions = [nulls(0, tableOf('orders'), 'shipped_at')];
 
   test('says a table the role may read, with its estimated rows', () => {
-    expect(shown(rightsOf(questions, [row(0)]).get(0))).toEqual({ found: 'readable', tuples: 120 });
+    expect(shown(rightsOf(questions, [row(0)]).get(0))).toEqual(readable(120));
   });
 
   test('has no estimate for a table the server never analyzed, which it reports as −1', () => {
     const right = rightsOf(questions, [row(0, { tuples: -1 })]).get(0);
 
-    expect(right).toEqual({ found: 'readable', tuples: null });
+    expect(right).toEqual(readable(null));
   });
 
   test('takes an estimate of 0 for a table with no rows, never for an unknown one', () => {
     const right = rightsOf(questions, [row(0, { tuples: 0 })]).get(0);
 
-    expect(right).toEqual({ found: 'readable', tuples: 0 });
+    expect(right).toEqual(readable(0));
   });
 
   test('says no_read_right for a role that may not read the table or column', () => {
@@ -178,7 +241,63 @@ describe('rightsOf', () => {
 
     const right = rightsOf(everything, [row(0, { column_found: true, can_read: true })]).get(0);
 
-    expect(right).toEqual({ found: 'readable', tuples: 120 });
+    expect(right).toEqual(readable(120));
+  });
+
+  test('says a partitioned table, and a foreign table among its descendants, as the row says them', () => {
+    const right = rightsOf(questions, [row(0, { relkind: 'p', foreign_below: true })]).get(0);
+
+    expect(right).toEqual(readable(120, { relkind: 'p', foreignBelow: true }));
+  });
+
+  test('asks whether the table has any child, a pending detach included, from the catalog alone', () => {
+    const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
+
+    expect(sql).toContain(
+      'EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhparent = c.oid) AS has_children'
+    );
+  });
+
+  test('says a table with a child as the row says it', () => {
+    const right = rightsOf(questions, [row(0, { has_children: true })]).get(0);
+
+    expect(right).toEqual(readable(120, { hasChildren: true }));
+  });
+
+  test('says failed for a row whose child flag is no boolean', () => {
+    const right = rightsOf(questions, [row(0, { has_children: 'yes' })]).get(0);
+
+    expect(right?.found).toBe('failed');
+  });
+
+  test('asks the same rights of a count of the rows that hold a value, as of a count of NULLs', () => {
+    const column = lostValues(0, tableOf('orders'), 'nickname', []);
+    const table = lostTable(1, tableOf('log'), []);
+
+    expect(columnsRead(column)).toEqual(['nickname']);
+    expect(columnsRead(table)).toEqual([null]);
+    expect(rightsSql([column, table])).toContain(
+      "VALUES (0, 0, E'public', E'orders', E'nickname'), (1, 0, E'public', E'log', NULL::text)"
+    );
+  });
+
+  test('says failed for a row whose kind is no table the query reads or whose foreign flag is no boolean', () => {
+    const odd = [
+      row(0, { relkind: 'f' }),
+      row(1, { relkind: null }),
+      row(2, { foreign_below: 'no' }),
+      row(3, { foreign_below: null })
+    ];
+    const four = [0, 1, 2, 3].map((finding) => nulls(finding, tableOf('t'), 'x'));
+
+    const rights = rightsOf(four, odd);
+
+    expect([0, 1, 2, 3].map((finding) => rights.get(finding)?.found)).toEqual([
+      'failed',
+      'failed',
+      'failed',
+      'failed'
+    ]);
   });
 
   test('says each question by its own row, whatever order the rows of different questions come in', () => {
@@ -195,7 +314,7 @@ describe('rightsOf', () => {
     ]);
 
     expect([0, 1, 2].map((finding) => rights.get(finding))).toEqual([
-      { found: 'readable', tuples: 5 },
+      readable(5),
       { found: 'withheld', notCounted: 'no_read_right' },
       { found: 'withheld', notCounted: 'row_security' }
     ]);
@@ -235,7 +354,7 @@ describe('rightsOf, a key of several columns', () => {
   const key = [duplicates(0, tableOf('orders'), ['region', 'number'])];
 
   test('says readable when the role may read every column of the key', () => {
-    expect(rightsOf(key, [row(0), row(0)]).get(0)).toEqual({ found: 'readable', tuples: 120 });
+    expect(rightsOf(key, [row(0), row(0)]).get(0)).toEqual(readable(120));
   });
 
   test('says no_read_right when the role may read some of the key’s columns only', () => {
@@ -294,7 +413,7 @@ describe('readRights', () => {
 
     expect(asked).toEqual([rightsSql(questions)]);
     expect(answered).toEqual({
-      rights: new Map([[0, { found: 'readable', tuples: 120 }]])
+      rights: new Map([[0, readable(120)]])
     });
   });
 

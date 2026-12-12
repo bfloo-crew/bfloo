@@ -1,7 +1,7 @@
 // Test only: the questions of a count, built by hand under the names a target has, for the specs of
-// the rights, the check of a key on the target, the SQL, the findings' rows, the questions and the
-// count (rights.unit.spec.ts, same-on-target.unit.spec.ts, sql.unit.spec.ts,
-// finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
+// the rights, the leaves, the check of a key on the target, the SQL, the findings' rows, the
+// questions and the count (rights.unit.spec.ts, leaves.unit.spec.ts, same-on-target.unit.spec.ts,
+// sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
 // count.integration.spec.ts, count-pooler.docker.spec.ts)
 
 import { expect } from 'bun:test';
@@ -14,11 +14,16 @@ import type { NamedIdentity } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
+  DroppedTableQuestion,
+  DropQuestion,
+  DropReading,
   DuplicateQuestion,
   GroupedKey,
   GroupedQuestion,
   KeyColumn,
-  NullQuestion
+  NullQuestion,
+  ReadyDropQuestion,
+  ValueQuestion
 } from './types.ts';
 
 // How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`, after
@@ -120,6 +125,37 @@ export function rightsRow(
     can_read: true,
     row_security: false,
     tuples: 120,
+    relkind: 'r',
+    foreign_below: false,
+    has_children: false,
+    ...parts
+  };
+}
+
+/**
+ * A row of the leaves' query (`leavesSql`), as `pg` gives it, for a local table the role may read:
+ * every right, no row security and an estimate of 120 rows; each field can be overridden by its
+ * column's name.
+ *
+ * @param finding - The finding the row answers.
+ * @param name - The leaf's name, in the schema `public` (`leaf_namespace` can be overridden).
+ * @param parts - The columns to give another value.
+ * @returns The row.
+ */
+export function leafRow(
+  finding: number,
+  name: string,
+  parts: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    finding,
+    leaf_namespace: 'public',
+    leaf_name: name,
+    can_use_schema: true,
+    can_read: true,
+    row_security: false,
+    tuples: 120,
+    detach_pending: false,
     ...parts
   };
 }
@@ -241,6 +277,8 @@ export function duplicates(
  * @param question - The question about duplicates.
  * @param grouped - How each key column is grouped; by default as above, for each of the key's
  * columns.
+ * @param ownRowsOnly - Whether the key covers the table's own rows only (a plain table); `false`
+ * (through the table) when left out.
  * @returns The question, ready to be counted.
  */
 export function groupedAs(
@@ -249,9 +287,10 @@ export function groupedAs(
     source,
     inputType: 'text',
     collation: 'pg_catalog."default"'
-  }))
+  })),
+  ownRowsOnly = false
 ): GroupedQuestion {
-  return { ...question, grouped };
+  return { ...question, grouped, ownRowsOnly };
 }
 
 /**
@@ -268,5 +307,61 @@ export function everyRow(
   table: TableName,
   nameInTarget: string | null = null
 ): AllQuestion {
-  return { finding, table, column: null, counted: 'all', nameInTarget };
+  return { finding, table, column: null, counted: 'all', dropped: false, nameInTarget };
+}
+
+/**
+ * A question about the rows that hold a value in a column the change drops, for the finding at a
+ * place (as of 2026-12-12).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table, by the names the target has.
+ * @param column - The column, by the name the target has.
+ * @param detached - The partitions the change detaches first, by the names the target has.
+ * @returns The question, named in the target as the finding names it.
+ */
+export function lostValues(
+  finding: number,
+  table: TableName,
+  column: string,
+  detached: TableName[]
+): ValueQuestion {
+  return { finding, table, column, counted: 'value', nameInTarget: null, detached };
+}
+
+/**
+ * A question about every row of a table the change drops, for the finding at a place (as of
+ * 2026-12-12).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table, by the names the target has.
+ * @param detached - The partitions the change detaches first, by the names the target has.
+ * @returns The question, named in the target as the finding names it.
+ */
+export function lostTable(
+  finding: number,
+  table: TableName,
+  detached: TableName[]
+): DroppedTableQuestion {
+  return {
+    finding,
+    table,
+    column: null,
+    counted: 'all',
+    dropped: true,
+    nameInTarget: null,
+    detached
+  };
+}
+
+/**
+ * A question about what a drop loses, made ready by how the catalog says its table is read (as of
+ * 2026-12-12).
+ *
+ * @param question - The question about a dropped column or table.
+ * @param reading - How the table is read.
+ * @returns The question, ready to be counted.
+ */
+export function readAs(question: DropQuestion, reading: DropReading): ReadyDropQuestion {
+  return { ...question, reading };
 }

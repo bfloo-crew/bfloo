@@ -16,25 +16,25 @@ import {
   QUERY_ROW_LIMIT,
   TABLE_ROWS_COLUMN
 } from './constants.ts';
+import { isDropQuestion } from './question-guards.ts';
 import type {
-  AllQuestion,
   GroupedKey,
   GroupedQuestion,
   KeySource,
-  NullQuestion,
-  ReadyQuestion
+  ReadyQuestion,
+  ScanQuestion
 } from './types.ts';
 
 /**
  * Names the column of a table's scan that answers a question: `table_rows`
  * (`TABLE_ROWS_COLUMN`) for a question that counts every row, and `q` and the question's finding
- * for one that counts NULLs (`q3` for the finding at place 3), so an answer is found by the
- * question alone, whatever else the scan holds.
+ * for one that counts NULLs or the rows that hold a value (`q3` for the finding at place 3), so an
+ * answer is found by the question alone, whatever else the scan holds.
  *
  * @param question - A question about the table that was scanned.
  * @returns The name of the column that holds its answer.
  */
-export function answerColumn(question: NullQuestion | AllQuestion): string {
+export function answerColumn(question: ScanQuestion): string {
   return question.counted === 'all' ? TABLE_ROWS_COLUMN : `q${question.finding}`;
 }
 
@@ -46,11 +46,20 @@ function nullTest(column: string): string {
   return `${quoteIdent(column)} IS NOT DISTINCT FROM NULL`;
 }
 
+// The test of a column's value that a row holds a value in it, which dropping the column loses: the
+// opposite of `nullTest`, so a composite whose fields are all NULL (`ROW(NULL, NULL)`) is a value,
+// as the column holds it (as of 2026-12-12, on PostgreSQL 15 to 18)
+function valueTest(column: string): string {
+  return `${quoteIdent(column)} IS DISTINCT FROM NULL`;
+}
+
 /**
- * Writes the one statement that reads a table for all the questions about its NULLs and rows: its
- * rows (`table_rows`) and, for each question that counts NULLs, the rows that hold NULL in its
- * column, in one pass over the table, as in `SELECT count(*) AS table_rows, count(*) FILTER (WHERE
- * shipped IS NOT DISTINCT FROM NULL) AS q0 FROM public.orders`.
+ * Writes the one statement that reads a table for all the questions about its NULLs, values and
+ * rows: its rows (`table_rows`) and, for each question that counts NULLs, the rows that hold NULL
+ * in its column, and for each that counts values (as of 2026-12-12), the rows that hold a value in
+ * it, in one pass over the table, as in `SELECT count(*) AS table_rows, count(*) FILTER (WHERE
+ * shipped IS NOT DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE nickname IS DISTINCT FROM NULL)
+ * AS q1 FROM public.orders`.
  *
  * A question that counts every row adds nothing: `table_rows` is its answer. The statement is one
  * `SELECT` that reads the table and nothing else, and every name in it is written as `quoteIdent`
@@ -59,23 +68,36 @@ function nullTest(column: string): string {
  * @param table - The table to scan, by the names the target has.
  * @param questions - The questions about that table, in the order their answers are wanted; each
  * has its own column in the answer (`answerColumn`).
+ * @param only - Whether to read the table's own rows only, `FROM ONLY public.orders`, which the
+ * rows of a partition or an inheritance child are not (as of 2026-12-11): a leaf of a table that
+ * has a foreign descendant, which is read table by table so no foreign table is, or (as of
+ * 2026-12-12) a plain table with inheritance children whose own rows a drop deletes. Through the
+ * table, partitions and children included, when `false`.
  * @returns The statement, without a closing `;`.
  */
 export function tableScanSql(
   table: TableName,
-  questions: readonly (NullQuestion | AllQuestion)[]
+  questions: readonly ScanQuestion[],
+  only: boolean
 ): string {
-  // 1. The rows of the table, which every question reads, then each count of NULLs
+  // 1. The rows of the table, which every question reads, then each count of NULLs and of values
   const columns = [`count(*) AS ${TABLE_ROWS_COLUMN}`];
   for (const question of questions) {
-    if (question.counted === 'null') {
-      const filter = `count(*) FILTER (WHERE ${nullTest(question.column)})`;
+    if (question.counted === 'null' || question.counted === 'value') {
+      const test = question.counted === 'null' ? nullTest : valueTest;
+      const filter = `count(*) FILTER (WHERE ${test(question.column)})`;
       columns.push(`${filter} AS ${answerColumn(question)}`);
     }
   }
 
   // 2. The scan
-  return `SELECT ${columns.join(', ')} FROM ${qualified(table)}`;
+  return `SELECT ${columns.join(', ')} FROM ${fromOf(table, only)}`;
+}
+
+// What follows `FROM`: the table, qualified and quoted, with `ONLY` before it for the rows the table
+// itself holds, none of its partitions' or its inheritance children's (as of 2026-12-11)
+function fromOf(table: TableName, only: boolean): string {
+  return only ? `ONLY ${qualified(table)}` : qualified(table);
 }
 
 // A key place as SQL: a column quoted, or an expression as the replay printed it, in parentheses
@@ -140,6 +162,10 @@ function nullTests(question: GroupedQuestion, distinct: boolean): string[] {
  * fail on such a row), and the groups also carry `(<condition>) IS TRUE AS in_index`; a group is
  * shared only when `in_index` and `n > 1` (and no NULL key unless `NULLS NOT DISTINCT`).
  *
+ * **The rows it reads** are those the key covers (as of 2026-12-11): `FROM ONLY <table>` for a plain
+ * table (`ownRowsOnly`), as a unique key on it never covers the rows of the tables that inherit
+ * from it, and `FROM <table>` for a partitioned one, whose key covers every partition.
+ *
  * Every name is written as `quoteIdent` and `qualified` write it; the type and the collation as
  * the target printed them (`sameOnTargetOf`); a print as the replay made it.
  *
@@ -160,7 +186,8 @@ export function duplicateScanSql(question: GroupedQuestion): string {
   ];
   const groups =
     `SELECT ${selected.join(', ')}` +
-    ` FROM ${qualified(question.table)} GROUP BY ${[...keys, ...inIndex, ...nulls].join(', ')}`;
+    ` FROM ${fromOf(question.table, question.ownRowsOnly)}` +
+    ` GROUP BY ${[...keys, ...inIndex, ...nulls].join(', ')}`;
 
   // 2. The counts over the groups: a group of more than one row is a value held by several, if the
   // index takes it and, unless the key counts NULLs as equal, its key holds no NULL
@@ -186,7 +213,8 @@ export function duplicateScanSql(question: GroupedQuestion): string {
 // `AND` of a `WHERE` has no order of evaluation. Every query runs in a read-only transaction under
 // the path the prints were made under, which a person's own path could change: a plain key carries
 // `::<type>` and `COLLATE` names that their path can capture too (a `public.text` with the path
-// `public, pg_catalog`)
+// `public, pg_catalog`). It reads the rows the key covers, as the scan does (`duplicateScanSql`:
+// `FROM ONLY` a plain table, as of 2026-12-11)
 function duplicatesQuery(question: GroupedQuestion): string {
   const keys = keysOf(question).join(', ');
   const { predicate } = question;
@@ -198,7 +226,7 @@ function duplicatesQuery(question: GroupedQuestion): string {
   return (
     `${OPEN_PINNED_READ}\n` +
     `SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY ${keys}) AS bfloo_shared` +
-    ` FROM ${qualified(question.table)}${where}) shared` +
+    ` FROM ${fromOf(question.table, question.ownRowsOnly)}${where}) shared` +
     ` WHERE bfloo_shared > 1 ORDER BY ${keys} LIMIT ${QUERY_ROW_LIMIT};\n` +
     CLOSE_PINNED_READ
   );
@@ -209,11 +237,19 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * their own access, under the target's names, listing at most `QUERY_ROW_LIMIT` rows. The Bfloo
  * CLI never runs it, and shows no row.
  *
- * | Question     | The query                                                                        |
- * | ------------ | -------------------------------------------------------------------------------- |
- * | `null`       | `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;` |
- * | `all`        | `SELECT * FROM public.orders LIMIT 100;`                                         |
- * | `duplicate`  | the rows that share a value, grouped together (below)                            |
+ * | Question                 | The query                                                                          |
+ * | ------------------------ | ---------------------------------------------------------------------------------- |
+ * | `null`                   | `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`   |
+ * | `all`                    | `SELECT * FROM public.orders LIMIT 100;`                                           |
+ * | `value`                  | `SELECT * FROM ONLY public.orders WHERE nickname IS DISTINCT FROM NULL LIMIT 100;` |
+ * | `all` of a dropped table | `SELECT * FROM ONLY public.audit_log LIMIT 100;`                                   |
+ * | `duplicate`              | the rows that share a value, grouped together (below)                              |
+ *
+ * The queries of what a drop loses (as of 2026-12-12) list the rows the drop deletes: `FROM ONLY`
+ * for a plain table (`reading` `own`), whose children are other tables, and through the table for
+ * a partitioned one (`reading` `partitions`), which holds no row itself and whose partitions are
+ * all dropped with it (`SELECT * FROM public.events LIMIT 100;`, with the column's `WHERE` for a
+ * column).
  *
  * For duplicates: `SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE
  * public.ci) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL) shared WHERE
@@ -224,13 +260,26 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * `BEGIN READ ONLY;` with `SET LOCAL search_path = pg_catalog, pg_temp;`, the `SELECT`, then
  * `COMMIT;`, so the prints resolve for a person as they did in the replay (with their own path a
  * `public.lower(text)` could stand in for `lower(email)`, and a `public.text` for the key's
- * `::text`), the path ends with the transaction, and the query writes nothing.
+ * `::text`), the path ends with the transaction, and the query writes nothing. It lists the rows
+ * the key covers: `FROM ONLY public.customers` for a plain table (`ownRowsOnly`, as of
+ * 2026-12-11). The query of a count of NULLs or of every row reads through the table, so a count
+ * made leaf by leaf because the table has a foreign partition or child has none (`countedRows`
+ * leaves it out): through the table it would reach the foreign table and list rows the statement
+ * never checks.
  *
  * @param question - The question whose rows are to be listed.
  * @returns The query, its last statement ending with `;`.
  */
 export function rowsQuery(question: ReadyQuestion): string {
+  // 1. A key's duplicates are grouped together
   if (question.counted === 'duplicate') return duplicatesQuery(question);
-  const where = question.counted === 'null' ? ` WHERE ${nullTest(question.column)}` : '';
-  return `SELECT * FROM ${qualified(question.table)}${where} LIMIT ${QUERY_ROW_LIMIT};`;
+
+  // 2. The rows a drop deletes: a plain table's own, a partitioned table's through the table
+  const only = isDropQuestion(question) && question.reading.kind === 'own';
+  const tests = { null: nullTest, value: valueTest };
+  const where =
+    question.counted === 'null' || question.counted === 'value'
+      ? ` WHERE ${tests[question.counted](question.column)}`
+      : '';
+  return `SELECT * FROM ${fromOf(question.table, only)}${where} LIMIT ${QUERY_ROW_LIMIT};`;
 }

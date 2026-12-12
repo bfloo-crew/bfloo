@@ -18,6 +18,15 @@ interface Answered {
 /** A watched read that gave no rows: it gave way, or it failed. */
 export type Unanswered = Exclude<WatchedRead, Answered>;
 
+/**
+ * The words of a question the catalog's answer cannot be read for (as of 2026-12-11): too few rows,
+ * or a row that is not what the query gives. Both catalog reads use it, the rights query
+ * (`rightsOf`) and the leaves' (`leavesOf`).
+ */
+export const ANSWER_NOT_UNDERSTOOD: Words = [
+  `the server's answer to what the role may read was not understood`
+];
+
 /** What a read that gave no rows says of the finding it was for. */
 export interface NotCounted {
   /** The reason the record gives. */
@@ -31,6 +40,12 @@ export interface NotCounted {
    * reason, which the record's code says whole.
    */
   problem?: Words;
+  /**
+   * The leaf table the read was of, `public.fp1`, when the question is counted leaf by leaf
+   * because its table has a foreign partition or child (as of 2026-12-11); the text names it
+   * before the reason. Left out for any other read; `notCountedOf` never sets it.
+   */
+  leaf?: string;
   /**
    * Whether the session can be read no more: the failure has no code of the server's, so it is of
    * the connection or of the client's own wait (a connection lost, a server that said nothing), and

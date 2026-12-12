@@ -347,36 +347,39 @@ export type GateOutcome = 'passed' | 'blocked';
 /**
  * What a count of rows is of (as of 2026-12-10), as a finding's `rows.counted` says it.
  *
- * | Value       | The count is of                                                                |
- * | ----------- | ------------------------------------------------------------------------------ |
- * | `null`      | the rows of the finding's table that hold NULL in its column                   |
- * | `all`       | every row of the finding's table                                               |
- * | `duplicate` | the rows that share a value of a unique key the change adds (as of 2026-12-11) |
+ * | Value       | The count is of                                                                                  |
+ * | ----------- | ------------------------------------------------------------------------------------------------ |
+ * | `null`      | the rows of the finding's table that hold NULL in its column                                     |
+ * | `all`       | every row of the finding's table: a column added NOT NULL, or a table dropped (as of 2026-12-12) |
+ * | `duplicate` | the rows that share a value of a unique key the change adds (as of 2026-12-11)                   |
+ * | `value`     | the rows that hold a value in a column the change drops or replaces (as of 2026-12-12)           |
  *
  * Later kinds of count add their own values (rows that fail a check, and so on).
  */
-export type RowsCounted = 'null' | 'all' | 'duplicate';
+export type RowsCounted = 'null' | 'all' | 'duplicate' | 'value';
 
 /**
  * Why a finding has no number (as of 2026-12-10), as a finding's `rows.notCounted` says it. Each
  * is a fact of the run, never a failure of it: the gate goes on, and a count never changes the
  * verdict.
  *
- * | Code               | There is no number because                                       |
- * | ------------------ | ---------------------------------------------------------------- |
- * | `drift`            | the target differs from what the deployed commit makes           |
- * | `no_read_right`    | the gate's role may not read the table or the column             |
- * | `row_security`     | row security shows the role only some of the rows                |
- * | `time_limit`       | the time all the counts of the run may take was spent            |
- * | `gave_way`         | another session needed the table, and the count stopped          |
- * | `locked`           | another session held a lock on the table                         |
- * | `replica_conflict` | the replica cancelled the read to apply changes                  |
- * | `no_watch`         | no second connection could watch the counts, so none ran         |
- * | `new_column`       | a column of the key is new in the change, so the target lacks it |
- * | `renamed`          | an expression or condition of the key reads a renamed column     |
- * | `not_same`         | what the key uses is not on the target, or could not be named    |
- * | `operator_class`   | the key's operator class has an equality the count cannot follow |
- * | `failed`           | the server said something else (its message is in the text only) |
+ * | Code                     | There is no number because                                                |
+ * | ------------------------ | ------------------------------------------------------------------------- |
+ * | `drift`                  | the target differs from what the deployed commit makes                    |
+ * | `no_read_right`          | the gate's role may not read the table or the column                      |
+ * | `row_security`           | row security shows the role only some of the rows                         |
+ * | `time_limit`             | the time all the counts of the run may take was spent                     |
+ * | `gave_way`               | another session needed the table, and the count stopped                   |
+ * | `locked`                 | another session held a lock on the table                                  |
+ * | `replica_conflict`       | the replica cancelled the read to apply changes                           |
+ * | `no_watch`               | no second connection could watch the counts, so none ran                  |
+ * | `new_column`             | a column of the key is new in the change, so the target lacks it          |
+ * | `renamed`                | an expression or condition of the key reads a renamed column              |
+ * | `not_same`               | what the key uses is not on the target, or could not be named             |
+ * | `operator_class`         | the key's operator class has an equality the count cannot follow          |
+ * | `foreign_partition`      | the key's table has a foreign partition, so no key can be made            |
+ * | `partition_not_compared` | a partition of the dropped table is in a schema the gate does not compare |
+ * | `failed`                 | the server said something else (its message is in the text only)          |
  *
  * Under `drift` a count would be of names the target may not have, as the finding's names come
  * from the deployed commit's migrations; under `row_security` it would be of fewer rows than the
@@ -385,8 +388,15 @@ export type RowsCounted = 'null' | 'all' | 'duplicate';
  * which name the column, the function, the class or the collation, are in the text only. A key
  * column the change renames is counted under the target's name, so `renamed` is of a column that
  * only an expression or the condition of the key reads: the print of either is SQL text in the
- * head's names, which the target does not have. Every code is listed for users in
- * `manual/cli/json.md`.
+ * head's names, which the target does not have. `foreign_partition` is of a count of duplicates
+ * (as of 2026-12-11): PostgreSQL makes no unique key on a partitioned table that has a foreign
+ * partition, so there is nothing to count. A table counted leaf by leaf (it has a foreign
+ * partition or child, which no count reads) has the reason of the first leaf not counted
+ * (`no_read_right`, `row_security`, `time_limit`, and so on), which the text names (`CountedRows`).
+ * `partition_not_compared` is of a count of what dropping a partitioned table or one of its columns
+ * loses (as of 2026-12-12): a partition of it is in a schema the gate does not compare, so the
+ * change's own fate for it (dropped with the table, or detached first) cannot be seen, and the
+ * text names the partition. Every code is listed for users in `manual/cli/json.md`.
  */
 export type NotCountedReason =
   | 'drift'
@@ -401,6 +411,8 @@ export type NotCountedReason =
   | 'renamed'
   | 'not_same'
   | 'operator_class'
+  | 'foreign_partition'
+  | 'partition_not_compared'
   | 'failed';
 
 /**
@@ -414,11 +426,16 @@ export interface FindingRows {
   counted: RowsCounted;
   /**
    * The rows counted, as `counted` says: those that hold NULL in the column, every row of the
-   * table, or those that share a value of the key with another row. An exact count, never a cap
-   * or a sample; `null` when `notCounted` is set.
+   * table, those that share a value of the key with another row, or those that hold a value in the
+   * column the change drops (as of 2026-12-12). An exact count, never a cap or a sample; `null`
+   * when `notCounted` is set. For a partitioned table that the change drops, or drops a column
+   * of, it is the sum over the table's local partitions, less those the change detaches first.
    */
   count: number | null;
-  /** The rows the table held when the count was made; `null` when `notCounted` is set. */
+  /**
+   * The rows the table held when the count was made (a partitioned table's: the sum over the
+   * partitions counted, as of 2026-12-12); `null` when `notCounted` is set.
+   */
   tableRows: number | null;
   /**
    * How many values are held by more than one row, for a count of duplicates (as of 2026-12-11);

@@ -404,7 +404,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     stdout:
       format === 'json'
         ? json(recordJson(record))
-        : renderGate(record, written, headName, accepting, majorNote, imageNotes, counted.problems),
+        : renderGate(record, written, headName, accepting, majorNote, imageNotes, counted),
     stderr: unwritten?.stderr ?? []
   };
 }

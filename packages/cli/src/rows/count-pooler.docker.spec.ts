@@ -37,12 +37,14 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
         settings: settingsOf(pooled),
         environment: 'production',
         questions: SHIPPED,
+        compared: () => true,
         limitSeconds: 60
       });
       const straight = await countRows({
         settings: settingsOf(direct),
         environment: 'production',
         questions: SHIPPED,
+        compared: () => true,
         limitSeconds: 60
       });
 
@@ -72,6 +74,7 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
           settings: settingsOf(pooled),
           environment: 'production',
           questions: SHIPPED,
+          compared: () => true,
           limitSeconds: 60,
           open: lingeringScans(30)
         }),
@@ -108,6 +111,7 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
         settings: settingsOf(pooled),
         environment: 'production',
         questions: SHIPPED,
+        compared: () => true,
         limitSeconds: 60
       });
       const left = await pooler.query(

@@ -344,7 +344,8 @@ this list: a change that adds, moves or removes a file updates it.
   when the target has drifted, else `rows`' `countRows` as a line of the checklist),
   `rows-block.ts` (the block of the text under the findings, `Rows in <environment>`: a line for
   each finding counted, its mark, its name (a key's by its index or constraint alone) and what was
-  found, or why nothing was counted; the
+  found (the values a drop loses and a partitioned table's partitions, as of 2026-12-12), or why
+  nothing was counted; the
   gate's own, as a review reads no row), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
   lines, the counts, the drift as a tree, the findings, the block of rows counted (`rows-block.ts`),
@@ -1398,33 +1399,58 @@ this list: a change that adds, moves or removes a file updates it.
   limit of all the counts and its range, how long a count waits for a lock, how often the watcher
   asks), `types.ts` (`RowQuestion`: what one finding asks, under the target's names: the NULLs of a
   column, every row of a table, or the duplicates of a new unique key over columns, expressions
-  and a condition, as of 2026-12-11),
-  `questions.ts` (pure: `questionsOf`, a question for each finding a count settles, a rename or
+  and a condition, as of 2026-12-11; and, as of 2026-12-12, what a drop loses: the values a
+  dropped column holds, every row of a dropped table, each with the partitions the count leaves
+  out and, once read, how it is read, `DropReading`: `FROM ONLY` the table, or over its
+  partitions), `question-guards.ts` (as of 2026-12-12: `isDropQuestion` and `isDroppedTable`, each
+  kind of drop told by a required tag, never by a field that happens to be there),
+  `table-name.ts` (a table as one key and as a name, as of 2026-12-12), `questions.ts` (pure: `questionsOf`, a question for each finding a count settles, a rename or
   move walked back through the diff's `table-renamed`, `table-moved` and `column-renamed` to the
   deployed commit's names, which are the target's when there is no drift; a key's columns,
   operator classes, collations, expressions, condition and NULL rule read from the head's
   snapshot, with the objects its prints refer to and the columns they read (`lib/node-tree`'s
   `columnsReadBy`), and the reason a key is not asked: a new column, a column its expression or
   condition reads that the change renames, or what the head's identities could not name or the
-  trees could not be read), `sql.ts` (pure: one scan per table for all its NULL questions, one per
-  key for its duplicates, each under a pinned search path with the key's expressions and condition
-  guarded by `CASE`, and the query a person copies, which always pins the path first),
+  trees could not be read; and, as of 2026-12-12, the drop questions: a dropped column by its own
+  name and a dropped table by its own, neither walked back through a rename of its name, a
+  virtual column skipped, and the partitions a count leaves out, those the change detaches and,
+  for a column, those it drops as tables of their own), `sql.ts` (pure: one scan per table for all
+  its NULL questions, one per key for its duplicates, each under a pinned search path with the
+  key's expressions and condition guarded by `CASE`, `FROM ONLY` a plain table for a key and for a
+  leaf, as of 2026-12-11, and the query a person copies, which always pins the path first; as of
+  2026-12-12, a value counted as `IS DISTINCT FROM NULL`, so a composite of NULL fields is one, a
+  plain table's drop read `FROM ONLY`, and a partitioned table's drop listed through the table),
   `rights.ts` (one query of the
   catalog before any count: the tables and columns the target has, each column a question reads,
   a key's own and those its expressions and condition read, what the role may read, whether row
-  security applies, each table's estimated size), `same-on-target.ts` (one query of the catalog
-  before a count of duplicates: each key place's operator class and collation found on the target
+  security applies, each table's estimated size, its kind and whether a foreign table is among its
+  partitions or children at any depth, and whether a plain table has children), `leaves.ts` (a
+  second query of the catalog, only when a question of NULLs or of every row is about a table with
+  a foreign descendant, as of 2026-12-11, or a question of a drop is about a partitioned table, as
+  of 2026-12-12: the table's local tables, itself and its partitions and children at any depth,
+  each with the role's rights on it, row security and size, and whether its detach is pending
+  (read only for a dropped table, which loses such a partition with it; a dropped column does not),
+  which are read one by one and summed so that no foreign table is ever read),
+  `same-on-target.ts` (one query of the catalog before a count of duplicates: each key place's operator class and collation found on the target
   by its identity, the class's input type, and whether its equality is the default btree class's,
   and every function, operator, type and collation a print refers to found by its signature,
   with its candidates compared as a set), `not-counted.ts` (pure: a read that gave no rows as
   the reason a count was not made, and a scan that failed on a row as the SQLSTATE alone, never
   the server's message),
-  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not) and `count.ts`
-  (`countRows`: one session of `@bfloo/database`'s `connection/watched.ts`, the rights first, then
-  how each key compares, then the scans, the smallest table first, inside one time budget; every
-  failure a value, the server's words for a failed count kept apart from the record). Its specs
-  run the counts on every major (`count.integration.spec.ts`, the duplicates of a key included)
-  and through PgBouncer (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
+  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `answer.ts` (what one
+  question came to, and a scan's row read as numbers, as of 2026-12-12), `leaf-sum.ts` (the
+  count of a question over its leaves, summed: which leaves it has and may be read, a partition
+  of a table the gate does not compare, `partition_not_compared`, the sum and the partitions
+  counted, as of 2026-12-12) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
+  `connection/watched.ts`, the rights first, then the leaves of a table with a foreign
+  descendant, then how each key compares, then the scans, the smallest table first, inside one
+  time budget; every failure a value, the server's words for a failed count kept apart from the
+  record, and the leaf a count is owed to kept apart too; as of 2026-12-12, the tables the gate
+  compares as an input (`compared`), a plain table's drop with children read in a scan of its own
+  `FROM ONLY`, and the queries a drop's count gives). Its specs run the counts on every major
+  (`count.integration.spec.ts`, the duplicates of a key and the drops included, and
+  `questions.integration.spec.ts`, the questions read from two real snapshots) and through
+  PgBouncer (`count-pooler.docker.spec.ts`); `rows.fixtures.ts` is test only.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
