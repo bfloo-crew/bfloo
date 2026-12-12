@@ -175,13 +175,15 @@ export interface SnapshotConstraint {
   definition: string;
   /**
    * The attnums of the table's columns it covers (`conkey`), in the key's order; 0 stands for an
-   * expression of an exclusion constraint. Empty for a check over no column.
+   * expression of an exclusion constraint, or a check's reference to the whole row. Empty for a
+   * check over no column.
    */
   columns: number[];
   /**
    * The names of `columns`, one for each in the same order, read with them from the same catalog
-   * row: a column's own name, and for an exclusion constraint's expression (0 in `columns`) the
-   * expression as PostgreSQL prints it alone. The record writes these in place of `columns`, so a
+   * row: a column's own name, for an exclusion constraint's expression (0 in `columns`) the
+   * expression as PostgreSQL prints it alone, and for a check's reference to the whole row (0 too)
+   * the table's name and `.*`, as PostgreSQL prints that reference (`t.*`). The record writes these in place of `columns`, so a
    * reader never needs a column's number.
    */
   columnNames: string[];

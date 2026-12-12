@@ -14,16 +14,16 @@ import { plain } from '@bfloo/words';
 import { readSnapshot } from './read.ts';
 import type { SnapshotTable } from './types.ts';
 
-// The table `t` of the schema `public` as the CLI reads it, which is the only schema compared, or
-// the test fails with why not
-async function tableT(connection: DatabaseConnection): Promise<SnapshotTable> {
+// The table `t`, or the one named, of the schema `public` as the CLI reads it, which is the only
+// schema compared, or the test fails with why not
+async function tableT(connection: DatabaseConnection, name = 't'): Promise<SnapshotTable> {
   const read = await readSnapshot(settingsOf(connection), ['public']);
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }
-  const found = read.snapshot.tables.find((table) => table.name === 't');
+  const found = read.snapshot.tables.find((table) => table.name === name);
   if (found === undefined) {
-    throw new Error("no table 't' in the snapshot");
+    throw new Error(`no table '${name}' in the snapshot`);
   }
   return found;
 }
@@ -96,6 +96,34 @@ describePostgres(
         columns: [3, 0],
         columnNames: ['r', 'int4range(a, b)']
       });
+    });
+
+    test('reads a check’s reference to the whole row as the table’s name and .*, as printed', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(`CREATE TABLE t (a int, b int,
+        CONSTRAINT t_whole CHECK (t IS NOT NULL),
+        CONSTRAINT t_mixed CHECK (b > 0 AND t IS DISTINCT FROM NULL))`);
+
+      const { constraints } = await tableT(connection);
+
+      // The definition prints the reference the same way
+      expect(constraints.map((c) => [c.name, c.columns, c.columnNames, c.definition])).toEqual([
+        ['t_mixed', [2, 0], ['b', 't.*'], 'CHECK (((b > 0) AND (t.* IS DISTINCT FROM NULL)))'],
+        ['t_whole', [0], ['t.*'], 'CHECK ((t.* IS NOT NULL))']
+      ]);
+    });
+
+    test('quotes a table’s name that needs it in a check’s reference to the whole row', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(`CREATE TABLE "Order Lines" (a int,
+        CONSTRAINT whole CHECK ("Order Lines" IS NOT NULL))`);
+
+      const [found] = (await tableT(connection, 'Order Lines')).constraints;
+
+      expect([found?.columnNames, found?.definition]).toEqual([
+        ['"Order Lines".*'],
+        'CHECK (("Order Lines".* IS NOT NULL))'
+      ]);
     });
 
     test('reads a foreign key’s own and referenced columns, the table in a schema not compared', async () => {
