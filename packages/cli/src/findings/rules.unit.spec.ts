@@ -62,7 +62,9 @@ function indexWith(definition: string, parts: Partial<SnapshotIndex> = {}): Snap
     method: 'btree',
     unique: false,
     columns: [1],
+    keyNames: ['a'],
     includes: [],
+    includeNames: [],
     expressionsStored: null,
     predicateStored: null,
     nullsNotDistinct: false,
@@ -84,6 +86,7 @@ function constraintWith(
     kind: 'check',
     definition,
     columns: [1],
+    columnNames: ['a'],
     deferrable: false,
     deferred: false,
     validated: true,
@@ -1167,9 +1170,11 @@ describe('findingsOf', () => {
         namespace: 'audit',
         name: 'teams',
         columns: [1],
+        columnNames: ['id'],
         onUpdate: 'no action',
         onDelete: 'no action',
         onDeleteColumns: [],
+        onDeleteColumnNames: [],
         match: 'simple'
       };
       const change = constraintAdded({ kind: 'foreign-key', references });
@@ -1225,9 +1230,11 @@ describe('findingsOf', () => {
         namespace: 'audit',
         name: 'teams',
         columns: [1],
+        columnNames: ['id'],
         onUpdate: 'no action',
         onDelete: 'no action',
         onDeleteColumns: [],
+        onDeleteColumnNames: [],
         match: 'simple'
       };
       const change = constraintAdded({ kind: 'foreign-key', definition: 'DEF', references });
@@ -1646,9 +1653,11 @@ describe('findingsOf', () => {
         namespace: 'audit',
         name: 'teams',
         columns: [1],
+        columnNames: ['id'],
         onUpdate: 'no action',
         onDelete: 'no action',
         onDeleteColumns: [],
+        onDeleteColumnNames: [],
         match: 'simple'
       };
       const parts: Partial<SnapshotConstraint> = { kind: 'foreign-key', references };
@@ -1729,9 +1738,11 @@ describe('findingsOf', () => {
                   namespace: 'public',
                   name: 'parent',
                   columns: [1],
+                  columnNames: ['id'],
                   onUpdate: 'no action',
                   onDelete: 'no action',
                   onDeleteColumns: [],
+                  onDeleteColumnNames: [],
                   match: 'simple'
                 }
               })
@@ -1833,9 +1844,11 @@ describe('findingsOf', () => {
           namespace: 'audit',
           name: 'teams',
           columns: [1],
+          columnNames: ['id'],
           onUpdate: 'no action',
           onDelete: 'no action',
           onDeleteColumns: [],
+          onDeleteColumnNames: [],
           match: 'simple'
         };
 
@@ -2173,9 +2186,11 @@ describe('findingsOf', () => {
           namespace: to.namespace,
           name: to.name,
           columns: referenced,
+          columnNames: referenced.map((attnum) => `c${attnum}`),
           onUpdate: 'no action',
           onDelete: 'no action',
           onDeleteColumns: [],
+          onDeleteColumnNames: [],
           match: 'simple'
         }
       })

@@ -4,6 +4,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Change } from '../diff/types.ts';
+import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { recordJson, recordText, snakeCase, snakeKeys } from './record-json.ts';
 import {
   at,
@@ -53,8 +55,6 @@ const KEYS = [
   'after_name',
   'after_namespace',
   'after_virtual',
-  'attnum',
-  'backing_index_oid',
   'base',
   'before',
   'before_expression',
@@ -65,11 +65,9 @@ const KEYS = [
   'by',
   'can_lose_data',
   'changes',
-  'check_stored',
   'checked',
   'code',
   'collation',
-  'collation_oid',
   'column',
   'columns',
   'commit',
@@ -79,7 +77,6 @@ const KEYS = [
   'danger',
   'database',
   'default',
-  'default_stored',
   'deferrable',
   'deferrable_after',
   'deferrable_before',
@@ -94,7 +91,6 @@ const KEYS = [
   'entry',
   'enum_type',
   'expression',
-  'expressions_stored',
   'extension',
   'facts',
   'fields',
@@ -103,7 +99,6 @@ const KEYS = [
   'from',
   'generated',
   'generated_kind',
-  'generated_stored',
   'generation',
   'head',
   'identity',
@@ -130,7 +125,6 @@ const KEYS = [
   'not_null_validated',
   'note',
   'nulls_not_distinct',
-  'oid',
   'on_delete',
   'on_delete_columns',
   'on_update',
@@ -142,7 +136,6 @@ const KEYS = [
   'partition_key',
   'path',
   'preceded_by',
-  'predicate_stored',
   'reads_can_fail',
   'reason',
   'ref',
@@ -161,12 +154,9 @@ const KEYS = [
   'submodules_moved',
   'table',
   'table_kind',
-  'table_oid',
   'target',
   'tool',
   'type',
-  'type_modifier',
-  'type_oid',
   'unique',
   'unique_before',
   'valid',
@@ -176,6 +166,60 @@ const KEYS = [
   'was_not_enforced',
   'why'
 ];
+
+// The keys a record leaves out wherever a column, a constraint or an index is: the ids and column
+// numbers of one database, the stored trees, and the fields only the code reads beside the names
+// (`column_names`, `key_names`, `include_names`, `on_delete_column_names`, which the record writes
+// as `columns`, `includes` and `on_delete_columns`)
+const LEFT_OUT = [
+  'attnum',
+  'oid',
+  'type_oid',
+  'type_modifier',
+  'collation_oid',
+  'default_stored',
+  'generated_stored',
+  'check_stored',
+  'backing_index_oid',
+  'table_oid',
+  'expressions_stored',
+  'predicate_stored',
+  'column_names',
+  'key_names',
+  'include_names',
+  'on_delete_column_names'
+];
+
+// A foreign key of `orders` onto `users`, with the names its columns have in each place a test
+// wants to tell apart: its own column, the referenced ones (`id` unless given) and the
+// `ON DELETE SET NULL` column `note`; the numbers are another column's on purpose, so a name made
+// of them would show
+function foreignKeyNamed(
+  name: string,
+  own: string,
+  referenced: string[] = ['id']
+): SnapshotConstraint {
+  return constraint(name, 'FOREIGN KEY (user_id) REFERENCES users', {
+    oid: 41,
+    kind: 'foreign-key',
+    columns: [7],
+    columnNames: [own],
+    checkStored: null,
+    backingIndexOid: null,
+    references: {
+      tableOid: 2,
+      namespace: 'public',
+      name: 'users',
+      columns: [9],
+      columnNames: referenced,
+      onUpdate: 'no action',
+      onDelete: 'set null',
+      onDeleteColumns: [8],
+      onDeleteColumnNames: ['note'],
+      match: 'simple'
+    }
+  });
+}
 
 // Every key of a value, at any depth, each once, sorted
 function keysOf(value: unknown): string[] {
@@ -207,9 +251,11 @@ function documents(): { review: unknown; gate: unknown } {
       namespace: 'public',
       name: 'users',
       columns: [1],
+      columnNames: ['id'],
       onUpdate: 'no action',
       onDelete: 'cascade',
       onDeleteColumns: [],
+      onDeleteColumnNames: [],
       match: 'simple'
     }
   });
@@ -771,12 +817,30 @@ describe('recordJson', () => {
         {
           type: 'column-renamed',
           table: { namespace: 'Public', name: 'UserAccounts' },
-          attnum: 2,
           before: 'userId',
           after: 'accountId'
         }
       ]
     });
+  });
+
+  test('leaves the column number out of a column-renamed change', () => {
+    const record = recordOf({
+      changes: [
+        {
+          type: 'column-renamed',
+          table: at('users'),
+          attnum: 2,
+          before: 'full_name',
+          after: 'name'
+        }
+      ]
+    });
+
+    expect(recordJson(record)).toMatchObject({
+      changes: [{ type: 'column-renamed', before: 'full_name', after: 'name' }]
+    });
+    expect(recordJson(record)).not.toHaveProperty('changes.0.attnum');
   });
 
   test('writes the field names a constraint-changed change lists as the keys are', () => {
@@ -930,6 +994,297 @@ describe('recordJson', () => {
     recordJson(record);
 
     expect(record).toEqual(before);
+  });
+});
+
+// A gate record holding the change in each of the three places a change is, with the paths to it
+// in the document: the record's `changes`, a finding's `changes` and the gate's `drift`
+function inEachPlace(change: Change): { document: unknown; paths: (string | number)[][] } {
+  const finding = { ...foundConstraint('constraint-replaced', 'danger'), changes: [change] };
+  const record = gateRecordWith({
+    changes: [change],
+    findings: [finding],
+    drift: [change],
+    acceptDanger: true
+  });
+  return {
+    document: recordJson(record),
+    paths: [
+      ['changes', 0],
+      ['findings', 0, 'changes', 0],
+      ['drift', 0]
+    ]
+  };
+}
+
+// What the document holds at `path`, or undefined where a step finds nothing
+function readAt(document: unknown, path: readonly (string | number)[]): unknown {
+  return path.reduce<unknown>(
+    (inner, step) =>
+      typeof inner === 'object' && inner !== null ? Reflect.get(inner, step) : undefined,
+    document
+  );
+}
+
+// What the change holds at `key` in each of the three places it is: the record's `changes`, a
+// finding's `changes` and the gate's `drift`, in that order
+function valuesAt(change: Change, key: string[]): unknown[] {
+  const { document, paths } = inEachPlace(change);
+  return paths.map((path) => readAt(document, [...path, ...key]));
+}
+
+// A value as it is expected in each of the three places a change is
+function thrice(value: unknown): unknown[] {
+  return [value, value, value];
+}
+
+describe('the column, the constraint and the index a change holds, in the record', () => {
+  // A column with every number and stored tree set, so one that slips in shows
+  const stored = {
+    ...column('price', 'numeric(10,2)'),
+    attnum: 3,
+    default: '0',
+    typeOid: 1700,
+    typeModifier: 655_366,
+    collationOid: 100,
+    defaultStored: '{CONST :consttype 23}',
+    generatedStored: '{OPEXPR :opno 514}'
+  };
+  // What the record writes of that column
+  const storedWritten = {
+    name: 'price',
+    type: 'numeric(10,2)',
+    not_null: false,
+    not_null_validated: true,
+    default: '0',
+    identity: null,
+    generated: null,
+    generated_kind: null,
+    collation: null
+  };
+
+  test.each(['column-added', 'column-removed'] as const)(
+    'writes the column of a %s change by its printed fields, with no number, oid or tree',
+    (type) => {
+      const change = { type, table: at('products'), column: stored };
+
+      expect(valuesAt(change, ['column'])).toEqual(thrice(storedWritten));
+    }
+  );
+
+  test('writes a check with its columns by name and only the fields the record holds', () => {
+    const check = constraint('orders_total_check', 'CHECK ((total > 0))', {
+      oid: 17,
+      kind: 'check',
+      columns: [4],
+      columnNames: ['total'],
+      checkStored: '{"tag":"OPEXPR"}',
+      backingIndexOid: 12
+    });
+    const change = { type: 'constraint-added' as const, table: at('orders'), constraint: check };
+
+    expect(valuesAt(change, ['constraint'])).toEqual(
+      thrice({
+        name: 'orders_total_check',
+        kind: 'check',
+        definition: 'CHECK ((total > 0))',
+        columns: ['total'],
+        deferrable: false,
+        deferred: false,
+        validated: true,
+        enforced: true,
+        references: null,
+        no_inherit: false
+      })
+    );
+  });
+
+  test('writes a foreign key’s own, referenced and ON DELETE columns by name, and not the table’s oid', () => {
+    const change = {
+      type: 'constraint-removed' as const,
+      table: at('orders'),
+      constraint: foreignKeyNamed('orders_user_id_fkey', 'user_id')
+    };
+
+    expect(valuesAt(change, ['constraint'])).toEqual(
+      thrice({
+        name: 'orders_user_id_fkey',
+        kind: 'foreign-key',
+        definition: 'FOREIGN KEY (user_id) REFERENCES users',
+        columns: ['user_id'],
+        deferrable: false,
+        deferred: false,
+        validated: true,
+        enforced: true,
+        references: {
+          namespace: 'public',
+          name: 'users',
+          columns: ['id'],
+          on_update: 'no action',
+          on_delete: 'set null',
+          on_delete_columns: ['note'],
+          match: 'simple'
+        },
+        no_inherit: false
+      })
+    );
+  });
+
+  test.each<{ type: string; change: Change }>([
+    {
+      type: 'constraint-changed',
+      change: {
+        type: 'constraint-changed',
+        table: at('orders'),
+        before: foreignKeyNamed('orders_fk', 'user_id', ['id']),
+        after: foreignKeyNamed('orders_fk', 'account_id', ['key']),
+        fields: ['columns']
+      }
+    },
+    {
+      type: 'constraint-made-again',
+      change: {
+        type: 'constraint-made-again',
+        table: at('orders'),
+        before: foreignKeyNamed('orders_fk', 'user_id', ['id']),
+        after: foreignKeyNamed('orders_fk', 'account_id', ['key'])
+      }
+    }
+  ])('writes each side of a $type change with its own names', ({ change }) => {
+    expect({
+      before: valuesAt(change, ['before', 'columns']),
+      after: valuesAt(change, ['after', 'columns']),
+      beforeReferenced: valuesAt(change, ['before', 'references', 'columns']),
+      afterReferenced: valuesAt(change, ['after', 'references', 'columns'])
+    }).toEqual({
+      before: thrice(['user_id']),
+      after: thrice(['account_id']),
+      beforeReferenced: thrice(['id']),
+      afterReferenced: thrice(['key'])
+    });
+  });
+
+  test('writes an index’s key and INCLUDE columns by name, an expression as printed, and no id or tree', () => {
+    const index = indexOf('orders_status_idx', 'CREATE INDEX orders_status_idx ON orders', {
+      oid: 31,
+      columns: [4, 0],
+      keyNames: ['status', 'lower(note)'],
+      includes: [6],
+      includeNames: ['total'],
+      expressionsStored: '[{"tag":"FUNCEXPR"}]',
+      predicateStored: '{"tag":"NULLTEST"}',
+      options: ['fillfactor=50']
+    });
+    const change = { type: 'index-removed' as const, table: at('orders'), index };
+
+    expect(valuesAt(change, ['index'])).toEqual(
+      thrice({
+        name: 'orders_status_idx',
+        definition: 'CREATE INDEX orders_status_idx ON orders',
+        method: 'btree',
+        unique: false,
+        columns: ['status', 'lower(note)'],
+        includes: ['total'],
+        nulls_not_distinct: false,
+        valid: true,
+        options: ['fillfactor=50']
+      })
+    );
+  });
+
+  test('writes each side of an index-changed change with its own names', () => {
+    const before = indexOf('orders_idx', 'CREATE INDEX orders_idx ON orders (a)', {
+      columns: [1],
+      keyNames: ['a'],
+      includes: [3],
+      includeNames: ['c']
+    });
+    const after = indexOf('orders_idx', 'CREATE INDEX orders_idx ON orders (a, b)', {
+      columns: [1, 2],
+      keyNames: ['a', 'b'],
+      includes: [],
+      includeNames: []
+    });
+    const change = {
+      type: 'index-changed' as const,
+      table: at('orders'),
+      before,
+      after,
+      fields: ['columns' as const, 'includes' as const]
+    };
+
+    expect({
+      beforeColumns: valuesAt(change, ['before', 'columns']),
+      beforeIncludes: valuesAt(change, ['before', 'includes']),
+      afterColumns: valuesAt(change, ['after', 'columns']),
+      afterIncludes: valuesAt(change, ['after', 'includes'])
+    }).toEqual({
+      beforeColumns: thrice(['a']),
+      beforeIncludes: thrice(['c']),
+      afterColumns: thrice(['a', 'b']),
+      afterIncludes: thrice([])
+    });
+  });
+
+  test.each([
+    {
+      change: {
+        type: 'constraint-renamed' as const,
+        table: at('pet'),
+        oid: 3,
+        before: 'pet_fk',
+        after: 'pet_clinic_fkey'
+      },
+      written: { type: 'constraint-renamed', before: 'pet_fk', after: 'pet_clinic_fkey' }
+    },
+    {
+      change: {
+        type: 'index-renamed' as const,
+        table: at('pet'),
+        oid: 4,
+        before: 'pet_sku_idx',
+        after: 'pet_code_idx'
+      },
+      written: { type: 'index-renamed', before: 'pet_sku_idx', after: 'pet_code_idx' }
+    },
+    {
+      change: {
+        type: 'enum-label-renamed' as const,
+        enumType: { namespace: 'public', name: 'status' },
+        oid: 5,
+        before: 'Flea bite',
+        after: 'Flea bites'
+      },
+      written: { type: 'enum-label-renamed', before: 'Flea bite', after: 'Flea bites' }
+    }
+  ])('writes a $written.type change without its oid', ({ change, written }) => {
+    expect({
+      type: valuesAt(change, ['type']),
+      before: valuesAt(change, ['before']),
+      after: valuesAt(change, ['after']),
+      oid: valuesAt(change, ['oid'])
+    }).toEqual({
+      type: thrice(written.type),
+      before: thrice(written.before),
+      after: thrice(written.after),
+      oid: thrice(undefined)
+    });
+  });
+
+  test('has no key of the left-out list at any depth of a record that holds every kind of change', () => {
+    const { review, gate } = documents();
+
+    expect(keysOf(review).filter((key) => LEFT_OUT.includes(key))).toEqual([]);
+    expect(keysOf(gate).filter((key) => LEFT_OUT.includes(key))).toEqual([]);
+  });
+
+  test('leaves a change kind that holds none of them as it is', () => {
+    const kept = CHANGES['table-renamed'];
+
+    expect([valuesAt(kept, ['before']), valuesAt(kept, ['after'])]).toEqual([
+      thrice({ namespace: 'public', name: 'users' }),
+      thrice({ namespace: 'public', name: 'people' })
+    ]);
   });
 });
 

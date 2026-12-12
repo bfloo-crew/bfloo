@@ -2,6 +2,7 @@
 // into numbers
 
 import type { IndexRow } from './catalog.ts';
+import { namesOf } from './column-names.ts';
 import type { StoredExpression } from './trees.ts';
 import type { IndexTrees, SnapshotIndex } from './types.ts';
 
@@ -13,20 +14,27 @@ import type { IndexTrees, SnapshotIndex } from './types.ts';
  * over columns only.
  * @param predicate - The `WHERE` condition as `readExpression` read it; `null` for none.
  * @returns The index.
+ * @throws {Error} When a list of names does not fit its numbers one for one (a bug: both come from
+ * one catalog row).
  */
 export function indexOf(
   row: IndexRow,
   expressions: StoredExpression | null,
   predicate: StoredExpression | null
 ): SnapshotIndex {
+  // The key's and the INCLUDE columns' numbers, which their names of the same row must fit
+  const columns = row.columns.map(Number);
+  const includes = row.includes.map(Number);
   return {
     oid: Number(row.oid),
     name: row.name,
     definition: row.definition,
     method: row.method,
     unique: row.is_unique,
-    columns: row.columns.map(Number),
-    includes: row.includes.map(Number),
+    columns,
+    keyNames: namesOf(row.key_names, columns, `the key columns of index ${row.name}`),
+    includes,
+    includeNames: namesOf(row.include_names, includes, `the INCLUDE columns of index ${row.name}`),
     expressionsStored: expressions?.review ?? null,
     predicateStored: predicate?.review ?? null,
     nullsNotDistinct: row.nulls_not_distinct,

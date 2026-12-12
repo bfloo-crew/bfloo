@@ -1101,7 +1101,6 @@ that drops one column, formatted here for reading:
       "type": "column-removed",
       "table": { "namespace": "public", "name": "users" },
       "column": {
-        "attnum": 3,
         "name": "nickname",
         "type": "text",
         "not_null": false,
@@ -1110,12 +1109,7 @@ that drops one column, formatted here for reading:
         "identity": null,
         "generated": null,
         "generated_kind": null,
-        "collation": null,
-        "type_oid": 25,
-        "type_modifier": -1,
-        "collation_oid": 100,
-        "default_stored": null,
-        "generated_stored": null
+        "collation": null
       },
       "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
     }
@@ -1131,7 +1125,6 @@ that drops one column, formatted here for reading:
           "type": "column-removed",
           "table": { "namespace": "public", "name": "users" },
           "column": {
-            "attnum": 3,
             "name": "nickname",
             "type": "text",
             "not_null": false,
@@ -1140,12 +1133,7 @@ that drops one column, formatted here for reading:
             "identity": null,
             "generated": null,
             "generated_kind": null,
-            "collation": null,
-            "type_oid": 25,
-            "type_modifier": -1,
-            "collation_oid": 100,
-            "default_stored": null,
-            "generated_stored": null
+            "collation": null
           },
           "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
         }

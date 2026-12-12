@@ -19,9 +19,11 @@ const POINTS_AT_A = constraint('z_a_fkey', 'FOREIGN KEY (a_id) REFERENCES public
     namespace: 'public',
     name: 'a',
     columns: [1],
+    columnNames: ['id'],
     onUpdate: 'no action',
     onDelete: 'no action',
     onDeleteColumns: [],
+    onDeleteColumnNames: [],
     match: 'simple'
   }
 });
@@ -251,9 +253,11 @@ describe('sqlScript', () => {
           namespace: 'public',
           name: 'o',
           columns: [1],
+          columnNames: ['id'],
           onUpdate: 'no action',
           onDelete: 'no action',
           onDeleteColumns: [],
+          onDeleteColumnNames: [],
           match: 'simple'
         }
       });

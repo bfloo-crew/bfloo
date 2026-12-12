@@ -19,7 +19,9 @@ function row(rest: Partial<IndexRow> = {}): IndexRow {
     method: 'btree',
     is_unique: false,
     columns: [1],
+    key_names: ['a'],
     includes: [],
+    include_names: [],
     expressions_tree: null,
     predicate_tree: null,
     nulls_not_distinct: false,
@@ -79,7 +81,9 @@ describe('indexOf', () => {
       method: 'hash',
       unique: true,
       columns: [1],
+      keyNames: ['a'],
       includes: [],
+      includeNames: [],
       expressionsStored: expressions.review,
       predicateStored: predicate.review,
       nullsNotDistinct: true,
@@ -97,9 +101,44 @@ describe('indexOf', () => {
   });
 
   test('turns the key and INCLUDE attnums pg typed as strings into numbers', () => {
-    const found = indexWithoutTrees(Object.assign(row(), { columns: ['2', '0'], includes: ['3'] }));
+    const found = indexWithoutTrees(
+      Object.assign(row(), {
+        columns: ['2', '0'],
+        key_names: ['b', 'lower(x)'],
+        includes: ['3'],
+        include_names: ['c']
+      })
+    );
 
     expect([found.columns, found.includes]).toEqual([[2, 0], [3]]);
+  });
+
+  test('gives the names of the key and of the INCLUDE columns, in order, beside their numbers', () => {
+    const found = indexWithoutTrees(
+      row({
+        columns: [3, 0, 1],
+        key_names: ['c', 'lower(email)', 'a'],
+        includes: [5, 4],
+        include_names: ['e', 'd']
+      })
+    );
+
+    expect([found.keyNames, found.includeNames]).toEqual([
+      ['c', 'lower(email)', 'a'],
+      ['e', 'd']
+    ]);
+  });
+
+  test('throws when the key names are not as many as the key numbers', () => {
+    expect(() => indexWithoutTrees(row({ columns: [1, 2], key_names: ['a'] }))).toThrow(
+      'the key columns of index i'
+    );
+  });
+
+  test('throws when the INCLUDE names are not as many as the INCLUDE numbers', () => {
+    expect(() => indexWithoutTrees(row({ includes: [2], include_names: [] }))).toThrow(
+      'the INCLUDE columns of index i'
+    );
   });
 
   test('carries the storage options over, and null for none', () => {
@@ -110,7 +149,9 @@ describe('indexOf', () => {
   });
 
   test('keeps a 0 in the key for an expression', () => {
-    const found = indexWithoutTrees(row({ columns: [1, 0, 0] }));
+    const found = indexWithoutTrees(
+      row({ columns: [1, 0, 0], key_names: ['a', 'lower(b)', 'upper(c)'] })
+    );
 
     expect(found.columns).toEqual([1, 0, 0]);
   });

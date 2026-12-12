@@ -1023,6 +1023,38 @@ describePostgres(
         expect(printed.findings).toMatchObject([{ code: 'column-renamed', severity: 'warning' }]);
       });
 
+      test('changes no constraint and no index when a column they use is renamed, and names the column as it is now', async () => {
+        const { connection } = await freshDatabase();
+        // A unique constraint, a check and an index over `email`, kept by the rename; the pull
+        // request also adds an index over the new name, with an INCLUDE column
+        const repo = repoWith(
+          {
+            'migrations/001.sql': `${USERS}
+              ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);
+              ALTER TABLE users ADD CONSTRAINT users_email_ck CHECK (email <> '');
+              CREATE INDEX users_email_idx ON users (email);`
+          },
+          {
+            'migrations/002.sql': `ALTER TABLE users RENAME COLUMN email TO mail;
+              CREATE INDEX users_mail_idx ON users (mail) INCLUDE (id);`
+          }
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = JSON.parse(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(printed.changes).toMatchObject([
+          { type: 'column-renamed', before: 'email', after: 'mail' },
+          {
+            type: 'index-added',
+            index: { name: 'users_mail_idx', columns: ['mail'], includes: ['id'] }
+          }
+        ]);
+        expect(printed.changes).toHaveLength(2);
+        expect(outcome.stdout).not.toMatch(/"(oid|expressions_stored|key_names|include_names)"/);
+      });
+
       test('passes a pull request that only renames a table, with a warning', async () => {
         const { connection } = await freshDatabase();
         const repo = changingWith('ALTER TABLE users RENAME TO members;');

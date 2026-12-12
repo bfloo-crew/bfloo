@@ -881,7 +881,10 @@ this list: a change that adds, moves or removes a file updates it.
   two databases reads and the JSON record never shows; and, since 2026-12-11, each index's keys
   and condition printed under the pinned path with what they refer to (`printed`, `PrintedKeys`
   and `PrintedReference`, with `PrintedCatalog` and `PrintedIds`), which a later run sends to
-  another database and no comparison reads; a constraint and an index are compared by
+  another database and no comparison reads; and, since 2026-12-12, the names of the columns a
+  constraint, a reference and an index hold, beside their numbers (`columnNames`,
+  `onDeleteColumnNames`, `keyNames`, `includeNames`), which the JSON record writes in place of the
+  numbers; a constraint and an index are compared by
   these trees and by what each database names what they refer to, never by their printed
   definitions), the server's `byteOrder` and `server` (its major and its version,
   `SnapshotServer`, which picks the table of nodes a tree is read by and which the refusal's
@@ -962,9 +965,12 @@ this list: a change that adds, moves or removes a file updates it.
   lacks, matched by name, for a review's "added"), `references.fixtures.ts` (test only: the
   objects of the schemas not compared and a reference said as a line, which the references' specs
   share),
-  `constraints.ts` (a constraint row made into the snapshot's constraint and its trees), `indexes.ts` (an index
-  row made into the snapshot's index and its trees), `enums.ts` (the enum rows, one per label, made into the
-  snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists,
+  `column-names.ts` (`namesOf`: the names a catalog row gives beside its column numbers, one for
+  each and in their order, refused as a bug when they do not fit), `constraints.ts` (a constraint
+  row made into the snapshot's constraint and its trees, with the names of its columns beside
+  their numbers), `indexes.ts` (an index row made into the snapshot's index and its trees, with
+  the names of its key and `INCLUDE` columns beside their numbers), `enums.ts` (the enum rows, one
+  per label, made into the snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists,
   `SNAPSHOT_CHECKED` (5 items) and `SNAPSHOT_NOT_CHECKED` (29 items, one for each group of kinds,
   by theme), each item with the word a person reads, a stable machine name (the word with
   underscores) and what it covers, which the terminal says as words only, the comment and the
@@ -1304,7 +1310,9 @@ this list: a change that adds, moves or removes a file updates it.
   the snapshots left out, what the snapshot checks and does not check (`checked` and `notChecked`,
   the names of `SNAPSHOT_CHECKED` and `SNAPSHOT_NOT_CHECKED`, as of 2026-12-04), the counts per
   severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record
-  and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase; and the forms
+  a change's column, constraint, foreign key's reference and index take in the JSON record:
+  `ColumnRecord`, `ConstraintRecord`, `ReferenceRecord`, `IndexRecord`), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
   and link: the one place the words of a finding are made, which the comment and the terminal
   text read; and the dangers the file accepts, each finding saying so itself with how it matched
@@ -1318,9 +1326,12 @@ this list: a change that adds, moves or removes a file updates it.
   `references.ts` (`recordReferencesOf`: the head's references in the record's shape, `added` true or
   false in a review and `null` in a gate, as of 2026-11-28), `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
-  every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
-  format version stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code
-  span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
+  every depth in snake_case, `formatVersion` as `format_version`, values untouched but for a
+  change's column, constraint and index, written as `ColumnRecord`, `ConstraintRecord`,
+  `ReferenceRecord` and `IndexRecord` of `types.ts` with their columns by name and no ids, column
+  numbers or stored trees, and a rename without its `oid` or `attnum`; the record's format version
+  stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code span nothing can break
+  out of), `names.ts` (a table, column or enum type as the comment names it,
   without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
   the finding's facts are read by `finding-facts.ts`),

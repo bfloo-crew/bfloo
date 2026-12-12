@@ -989,9 +989,11 @@ describe('changeSql, a key a foreign key points at', () => {
         namespace: 'trading',
         name: 'orders',
         columns,
+        columnNames: columns.map((attnum) => `c${attnum}`),
         onUpdate: 'no action',
         onDelete: 'no action',
         onDeleteColumns: [],
+        onDeleteColumnNames: [],
         match: 'simple'
       }
     });
