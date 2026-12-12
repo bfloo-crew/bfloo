@@ -750,18 +750,18 @@ A column has these fields:
 
 A constraint has these fields:
 
-| Field        | Type           | Holds                                                                                                                                         |
-| ------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string         | The constraint's name                                                                                                                         |
-| `kind`       | string         | `primary-key`, `unique`, `foreign-key`, `check` or `exclusion`                                                                                |
-| `definition` | string         | The constraint as PostgreSQL prints it, `NOT VALID` or `NOT ENFORCED` included                                                                |
-| `columns`    | list           | The names of the columns it covers, in the key's order; empty for a check over no column; an expression of an exclusion constraint as printed |
-| `deferrable` | boolean        | Whether it may be deferred to the end of a transaction                                                                                        |
-| `deferred`   | boolean        | Whether it is deferred until then by default                                                                                                  |
-| `validated`  | boolean        | Whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                   |
-| `enforced`   | boolean        | Whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                |
-| `references` | object or null | The table a foreign key points at; `null` for any other kind                                                                                  |
-| `no_inherit` | boolean        | Whether a check is `NO INHERIT`; `false` for any other kind                                                                                   |
+| Field        | Type           | Holds                                                                                                                                                                                                                         |
+| ------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string         | The constraint's name                                                                                                                                                                                                         |
+| `kind`       | string         | `primary-key`, `unique`, `foreign-key`, `check` or `exclusion`                                                                                                                                                                |
+| `definition` | string         | The constraint as PostgreSQL prints it, `NOT VALID` or `NOT ENFORCED` included                                                                                                                                                |
+| `columns`    | list           | The names of the columns it covers, in the key's order; empty for a check over no column; an expression of an exclusion constraint as printed; a check's reference to the whole row as the table's name and `.*` (`orders.*`) |
+| `deferrable` | boolean        | Whether it may be deferred to the end of a transaction                                                                                                                                                                        |
+| `deferred`   | boolean        | Whether it is deferred until then by default                                                                                                                                                                                  |
+| `validated`  | boolean        | Whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                                                                                                   |
+| `enforced`   | boolean        | Whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                                                                                                |
+| `references` | object or null | The table a foreign key points at; `null` for any other kind                                                                                                                                                                  |
+| `no_inherit` | boolean        | Whether a check is `NO INHERIT`; `false` for any other kind                                                                                                                                                                   |
 
 The `references` of a foreign key has these fields:
 

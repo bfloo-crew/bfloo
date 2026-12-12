@@ -90,7 +90,8 @@ differs, and counts the rows its findings are about.
 - The JSON record names the columns a constraint and an index use, and no longer carries
   PostgreSQL's ids or the forms it stores. A constraint's, a foreign key's and an index's
   `columns`, a foreign key's `on_delete_columns` and an index's `includes` are lists of names
-  (a key that is an expression, as PostgreSQL prints it), not column numbers. Removed from a
+  (a key that is an expression, as PostgreSQL prints it, and a check's reference to the whole row
+  as the table's name and `.*`), not column numbers. Removed from a
   column: `attnum`, `type_oid`, `type_modifier`, `collation_oid`, `default_stored` and
   `generated_stored`; from a constraint: `oid`, `check_stored` and `backing_index_oid`, and
   `table_oid` from a foreign key's `references`; from an index: `oid`, `expressions_stored` and

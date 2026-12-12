@@ -318,8 +318,10 @@ export interface ConstraintRow {
   ref_column_names: string[] | null;
   /**
    * The names of the columns `conkey` lists, in the key's order, from the same row as `columns`:
-   * a column's name, and for the 0 an exclusion constraint's expression has the expression as the
-   * backing index prints it; null where `columns` is.
+   * a column's name, for the 0 an exclusion constraint's expression has the expression as the
+   * backing index prints it, and for the 0 a check's reference to the whole row has the table's
+   * name and `.*`, quoted where needed, as `pg_get_expr` prints that reference (`t.*`, as of
+   * 2026-12-12); null where `columns` is.
    */
   column_names: (string | null)[] | null;
   /**
@@ -484,7 +486,8 @@ export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS 
     FROM unnest(k.confkey) WITH ORDINALITY AS rk(attnum, position)
     JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = rk.attnum
   ) AS ref_column_names,
-  (SELECT array_agg(CASE WHEN ck.attnum = 0 THEN pg_get_indexdef(k.conindid, ck.position::int, true)
+  (SELECT array_agg(CASE WHEN ck.attnum = 0 AND k.contype = 'c' THEN format('%I.*', c.relname)
+      WHEN ck.attnum = 0 THEN pg_get_indexdef(k.conindid, ck.position::int, true)
       ELSE ca.attname::text END ORDER BY ck.position)
     FROM unnest(k.conkey) WITH ORDINALITY AS ck(attnum, position)
     LEFT JOIN pg_attribute ca ON ca.attrelid = k.conrelid AND ca.attnum = ck.attnum
