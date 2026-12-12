@@ -1,7 +1,8 @@
-// `printedIdsOf`, `printedReferencesFrom` and `readPrintedReferences` on hand-made trees and rows:
-// which ids an index's printed keys refer to, how the rows become references in their order, and
-// the one statement the read makes of a client that answers from rows made by hand, its answer
-// put on every index and every index behind a constraint (as of 2026-12-11)
+// `printedIdsOf`, `printedIdsOfConstraint`, `printedReferencesFrom` and `readPrintedReferences` on
+// hand-made trees and rows: which ids an index's printed keys and a constraint's printed check and
+// equality refer to, how the rows become references in their order, and the one statement the
+// read makes of a client that answers from rows made by hand, its answer put on every index,
+// every index behind a constraint and every constraint (as of 2026-12-12)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -11,6 +12,7 @@ import type { PrintedReferenceRow } from './catalog.ts';
 import { emptyIdentities } from './identities.ts';
 import {
   printedIdsOf,
+  printedIdsOfConstraint,
   printedReferencesFrom,
   readPrintedReferences
 } from './printed-references.ts';
@@ -21,7 +23,7 @@ import {
   REGCLASS_PG_CLASS,
   storedTreeOf
 } from './stored.fixtures.ts';
-import type { IndexKeys, IndexTrees, PrintedIds } from './types.ts';
+import type { ConstraintTrees, IndexKeys, IndexTrees, PrintedIds } from './types.ts';
 
 // The table of nodes of PostgreSQL 16, which the texts below are written for
 const FIELDS = nodeFieldsOf(16);
@@ -270,7 +272,102 @@ function indexWith(name: string, keys: IndexKeys): IndexTrees {
   return { ...keys, name, printed: { keys: [null], predicate: null, references: [] } };
 }
 
+// A constraint of a table with the trees given and nothing printed or referred to yet
+function constraintWith(name: string, rest: Partial<ConstraintTrees> = {}): ConstraintTrees {
+  return {
+    name,
+    period: false,
+    check: null,
+    referencedColumns: [],
+    backing: null,
+    primaryForeignEquality: [],
+    primaryEquality: [],
+    foreignEquality: [],
+    exclusion: [],
+    printed: { check: null, equality: [], references: [] },
+    ...rest
+  };
+}
+
+describe('printedIdsOfConstraint', () => {
+  test('lists the functions, operators, types and collations of a check’s tree', () => {
+    const trees = constraintWith('ck', { check: storedTreeOf(A_GREATER_THAN_5) });
+
+    expect(listedIds(printedIdsOfConstraint(trees, FIELDS, 'little', emptyIdentities()))).toEqual({
+      operator: [521],
+      type: [16, 23]
+    });
+  });
+
+  test('lists the equality operator of each key column of a foreign key, but the 0 of none', () => {
+    const trees = constraintWith('fk', { primaryForeignEquality: [96, 0, 1752] });
+
+    expect(listedIds(printedIdsOfConstraint(trees, FIELDS, 'little', emptyIdentities()))).toEqual({
+      operator: [96, 1752]
+    });
+  });
+
+  test('finds nothing in a check that could not be read, nor with no table of nodes', () => {
+    const unread = constraintWith('ck', { check: { problem: 'unread' } });
+    const unknown = constraintWith('ck', { check: storedTreeOf(A_GREATER_THAN_5) });
+
+    expect([
+      listedIds(printedIdsOfConstraint(unread, FIELDS, 'little', emptyIdentities())),
+      listedIds(printedIdsOfConstraint(unknown, undefined, 'little', emptyIdentities()))
+    ]).toEqual([{}, {}]);
+  });
+});
+
 describe('readPrintedReferences', () => {
+  test('puts the references of a check and of a foreign key’s equality on its constraint, in the same statement as the indexes’', async () => {
+    const client = clientHolding([
+      ...ROWS,
+      row('operator', 96, '=', {
+        signature: 'pg_catalog.=(bigint,integer)',
+        candidates: ['pg_catalog.=(bigint,integer)']
+      })
+    ]);
+    const lowered = indexWith('lowered', keysOf({ expressions: storedTreeOf(LOWER_EMAIL) }));
+    const checked = constraintWith('ck', {
+      check: storedTreeOf(A_GREATER_THAN_5),
+      printed: { check: 'a > 5', equality: [], references: [] }
+    });
+    const foreign = constraintWith('fk', {
+      primaryForeignEquality: [96],
+      printed: {
+        check: null,
+        equality: [{ referenced: 'bigint', referencing: 'integer' }],
+        references: []
+      }
+    });
+    const table = tableOf(1, 't', [], {
+      trees: { ...NO_TREES, indexes: [lowered], constraints: [checked, foreign] }
+    });
+
+    const [read] = await readPrintedReferences(
+      client,
+      [table],
+      FIELDS,
+      'little',
+      emptyIdentities()
+    );
+
+    expect([
+      client.asked.map((parameters) => parameters.map((ids) => ids.toSorted((a, b) => a - b))),
+      read?.trees.constraints.map(({ printed }) => [
+        printed.check,
+        printed.equality,
+        printed.references.map((one) => one.signature)
+      ])
+    ]).toEqual([
+      [[[870], [96, 521], [16, 23, 25], [100]]],
+      [
+        ['a > 5', [], ['pg_catalog.>(integer,integer)', 'pg_catalog.bool', 'pg_catalog.int4']],
+        [null, [{ referenced: 'bigint', referencing: 'integer' }], ['pg_catalog.=(bigint,integer)']]
+      ]
+    ]);
+  });
+
   test('sends one statement for a snapshot whose indexes refer to nothing, an empty list for each catalog', async () => {
     const client = clientHolding([]);
 
@@ -316,18 +413,8 @@ describe('readPrintedReferences', () => {
   test('puts the references of the index behind a constraint on it, and leaves a constraint with none as it is', async () => {
     const client = clientHolding(ROWS);
     const backing = { ...PLAIN_BACKING, collations: [100] };
-    const keyed = {
-      name: 'k',
-      period: false,
-      check: null,
-      referencedColumns: [],
-      backing,
-      primaryForeignEquality: [],
-      primaryEquality: [],
-      foreignEquality: [],
-      exclusion: []
-    };
-    const checked = { ...keyed, name: 'c', backing: null };
+    const keyed = constraintWith('k', { backing });
+    const checked = constraintWith('c');
     const table = tableOf(1, 't', [], { trees: { ...NO_TREES, constraints: [keyed, checked] } });
 
     const [read] = await readPrintedReferences(

@@ -286,6 +286,22 @@ export interface ConstraintRow {
    * a key `WITHOUT OVERLAPS` on PostgreSQL 18; null for any other constraint.
    */
   exclusion: number[] | null;
+  /**
+   * A check's expression as `pg_get_expr(conbin, conrelid, true)` prints it under the pinned path
+   * (as of 2026-12-12), such as `price > 0::numeric`, `public.positive(v)` or, for a reference to
+   * the table's whole row, `w.* IS NOT NULL`; null for any other constraint.
+   */
+  check_printed: string | null;
+  /**
+   * A foreign key's equality operators (`conpfeqop`, "PK = FK") by the types on each side (as of
+   * 2026-12-12): a `jsonb` array pg parses, one object `{ referenced, referencing }` for each key
+   * column in key order, each side `format_type` of the operator's `oprleft` (the referenced
+   * column's) or `oprright` (the referencing column's), or null for a pseudo-type (`anyenum`,
+   * `anyarray`, ...: the operator takes the column's own type, so a count casts nothing) and for
+   * an operator `pg_operator` has no row for. Null for any other constraint. Typed `unknown`: it
+   * is narrowed at run time, by `printedEqualityOf`.
+   */
+  equality_types: unknown;
   /** Whether a check is NO INHERIT (`connoinherit`); false for any other constraint. */
   no_inherit: boolean;
   /**
@@ -370,6 +386,23 @@ function printedKeys(index: string): string {
     FROM generate_series(1, ${index}.indnkeyatts) AS k ORDER BY k)`;
 }
 
+// The input types of a foreign key's equality operators (as of 2026-12-12), as one `jsonb` array
+// with an object `{referenced, referencing}` for each key column in key order, NULL for a
+// constraint that is not a foreign key. A side is `format_type` of `oprleft` (the referenced
+// column's) or `oprright` (the referencing one's) under the path the caller pinned, so a type
+// outside `pg_catalog` has its schema; and NULL for a pseudo-type (`typtype = 'p'`), which a cast
+// cannot name, and for an operator with no row (a `LEFT JOIN` keeps the position). `k` is the SQL
+// alias of the caller's `pg_constraint` row
+const EQUALITY_TYPES = `CASE WHEN k.contype = 'f' THEN (
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'referenced', CASE WHEN lt.typtype <> 'p' THEN format_type(o.oprleft, NULL) END,
+      'referencing', CASE WHEN rt.typtype <> 'p' THEN format_type(o.oprright, NULL) END
+    ) ORDER BY e.position), '[]'::jsonb)
+    FROM unnest(k.conpfeqop) WITH ORDINALITY AS e(operator, position)
+    LEFT JOIN pg_operator o ON o.oid = e.operator
+    LEFT JOIN pg_type lt ON lt.oid = o.oprleft
+    LEFT JOIN pg_type rt ON rt.oid = o.oprright) END`;
+
 // The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
 // `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
 // (`conparentid`)
@@ -390,7 +423,9 @@ const READ_CONSTRAINTS = `WHERE ${COVERED}
  * constraint's backing index by what it stores (its access method, expressions, condition,
  * operator classes, collations, key options, operator class options and storage options,
  * `INCLUDE` columns and `NULLS NOT DISTINCT`) and by its keys and condition as printed (as of
- * 2026-12-11), as an index of its own is read ({@link INDEXES}).
+ * 2026-12-11), as an index of its own is read ({@link INDEXES}). A check's expression is also read
+ * as printed (`pg_get_expr`), and a foreign key's equality operators by the types on each side of
+ * them (`format_type` of `oprleft` and `oprright`, as of 2026-12-12).
  * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
  * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or
  * foreign key, and the foreign key a referencing table gets for each partition of the table it
@@ -409,6 +444,8 @@ export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS 
   CASE WHEN k.contype = 'c' THEN k.conbin::text END AS check_tree,
   k.conpfeqop AS primary_foreign_equality, k.conppeqop AS primary_equality,
   k.conffeqop AS foreign_equality, k.conexclop AS exclusion,
+  CASE WHEN k.contype = 'c' THEN pg_get_expr(k.conbin, k.conrelid, true) END AS check_printed,
+  ${EQUALITY_TYPES} AS equality_types,
   (k.contype = 'c' AND k.connoinherit) AS no_inherit,
   CASE WHEN k.contype IN ('p', 'u', 'x') THEN k.conindid END AS backing_index_oid,
   (SELECT array_agg(ra.attname::text ORDER BY rk.position)
@@ -1297,9 +1334,10 @@ export function operatorSignature(operator: string): string {
 }
 
 /**
- * What the objects an index's printed keys and condition refer to are named (as of 2026-12-11),
- * in one statement: four parameters, each an array of `oid`, `$1` functions, `$2` operators, `$3`
- * types and `$4` collations. One row for each id found, none for one the database lacks.
+ * What the objects an index's printed keys and condition, a check's printed expression and a
+ * foreign key's equality operators refer to are named (as of 2026-12-12), in one statement: four
+ * parameters, each an array of `oid`, `$1` functions, `$2` operators, `$3` types and `$4`
+ * collations. One row for each id found, none for one the database lacks.
  *
  * | Catalog   | `signature`                                 | `candidates`                                       |
  * | --------- | ------------------------------------------- | -------------------------------------------------- |

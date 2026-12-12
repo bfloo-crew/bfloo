@@ -372,17 +372,23 @@ export interface IndexKeys {
   predicate: StoredTree | null;
 }
 
-/** The catalog an object a printed key or condition refers to is from (as of 2026-12-11). */
+/**
+ * The catalog an object a printed key, condition, check or equality refers to is from (as of
+ * 2026-12-11; a constraint's too since 2026-12-12).
+ */
 export type PrintedCatalog = 'function' | 'operator' | 'type' | 'collation';
 
-/** The ids of what an index's printed keys and condition refer to, a set for each catalog. */
+/**
+ * The ids of what an index's printed keys and condition, or a constraint's printed check and
+ * equality, refer to, a set for each catalog (as of 2026-12-12).
+ */
 export type PrintedIds = Record<PrintedCatalog, Set<number>>;
 
 /**
- * One object an index's printed keys or condition refer to, named as the snapshot's pinned
- * `search_path` (`pg_catalog, pg_temp`) prints it, so two databases of one major compare it as
- * text (as of 2026-12-11). A replay's snapshot keeps it for the target to check that each name
- * resolves there as it did in the replay.
+ * One object an index's printed keys or condition, or a constraint's printed check or equality,
+ * refer to (as of 2026-12-12), named as the snapshot's pinned `search_path` (`pg_catalog,
+ * pg_temp`) prints it, so two databases of one major compare it as text. A replay's snapshot keeps
+ * it for the target to check that each name resolves there as it did in the replay.
  *
  * | Field        | Holds                                                                                          |
  * | ------------ | ---------------------------------------------------------------------------------------------- |
@@ -473,9 +479,62 @@ export interface BackingIndexTrees extends IndexKeys {
 }
 
 /**
+ * The input types of one foreign key column's equality operator (`conpfeqop`, "PK = FK"), each
+ * written by `format_type` under the pinned `search_path` (as of 2026-12-12). For an integer column
+ * that points at a bigint key the operator is `=(bigint,integer)`: `referenced` is `bigint` and
+ * `referencing` is `integer`. A side is `null` where the operator's input is a pseudo-type
+ * (`anyenum` for an enum column, `anyarray` for an array, `anyrange`, `anyelement`, `record`, ...):
+ * a count casts nothing there, the operator taking the column's own type. A side is `null` too for
+ * an operator the catalog has no row for, a bug of the catalog.
+ */
+export interface PrintedEquality {
+  /** The type on the operator's left, the referenced column's side; `null` for no cast. */
+  referenced: string | null;
+  /** The type on the operator's right, the referencing column's side; `null` for no cast. */
+  referencing: string | null;
+}
+
+/**
+ * What a constraint's check and a foreign key's equality are, printed under the snapshot's pinned
+ * `search_path`, and what they refer to (as of 2026-12-12): the form a later run sends to another
+ * database, as the stored trees are only ever compared. Never compared itself, as the text depends
+ * on the path, and never in the JSON record, like `PrintedKeys`.
+ *
+ * | Field        | Holds                                                                                       |
+ * | ------------ | ------------------------------------------------------------------------------------------- |
+ * | `check`      | A check's expression as printed; `null` for any other constraint                            |
+ * | `equality`   | A foreign key's equality operator types, one entry per key column; empty for any other kind |
+ * | `references` | Each function, operator, type and collation the check's tree and the equality refer to      |
+ *
+ * A check prints as `pg_get_expr(conbin, conrelid, true)` prints it (`price > 0::numeric`,
+ * `public.positive(v)`, `w.* IS NOT NULL` for a reference to the table's whole row), every object
+ * outside `pg_catalog` with its schema.
+ */
+export interface PrintedConstraint {
+  /** A check's expression as printed; `null` for a constraint that is no check. */
+  check: string | null;
+  /**
+   * The types of each equality operator of a foreign key (`conpfeqop`), one entry for each key
+   * column in key order; empty for any other constraint.
+   */
+  equality: PrintedEquality[];
+  /**
+   * Every function, operator, type and collation the check's stored tree holds, and the equality
+   * operators of a foreign key (`conpfeqop`), each once, ordered by catalog (function, operator,
+   * type, collation) and then by `signature` in byte order. The equality's types are not listed
+   * as type references: an operator's signature names them (`=(public.citext,public.citext)`),
+   * which these references hold. An id the read could not name is left out: the snapshot's
+   * `identities` hold the problem for it. A tree that could not be read gives none (its `problem`
+   * says why).
+   */
+  references: PrintedReference[];
+}
+
+/**
  * The trees and the ids of one constraint, tied to its `SnapshotConstraint` by `name`. The four
  * lists of operators are `pg_constraint`'s own columns, each as the ids of the operators in order:
- * empty for a constraint that has none.
+ * empty for a constraint that has none. Its check and equality as printed under the pinned path
+ * come with it (`printed`, as of 2026-12-12), which no comparison reads but the gate's count.
  */
 export interface ConstraintTrees {
   /** The constraint's name. */
@@ -518,6 +577,11 @@ export interface ConstraintTrees {
    * PostgreSQL 18, one for each column.
    */
   exclusion: number[];
+  /**
+   * Its check and its foreign key's equality as printed under the pinned path, and what they refer
+   * to. `readPrintedReferences` puts the references in.
+   */
+  printed: PrintedConstraint;
 }
 
 /**
@@ -569,8 +633,9 @@ export interface PartitionTrees {
  * 2026-12-10): each stored expression as a parsed tree, and the ids of the operator classes,
  * collations and operators the rows keep, with the options of the operator classes and, for a
  * constraint, what its backing index and its referenced columns hold; and each index's keys and
- * condition as printed under the pinned path with what they refer to (`PrintedKeys`, as of
- * 2026-12-11), which a later run sends to another database and no comparison reads. Never shown
+ * condition, and each constraint's check and foreign key equality, as printed under the pinned
+ * path with what they refer to (`PrintedKeys`, as of 2026-12-11; `PrintedConstraint`, as of
+ * 2026-12-12), which a later run sends to another database and no comparison reads. Never shown
  * to a person and never in the JSON record; the ids compare only within one database until
  * `Snapshot.identities` names them.
  */

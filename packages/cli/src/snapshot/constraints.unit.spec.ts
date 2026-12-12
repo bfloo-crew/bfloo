@@ -32,6 +32,8 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     on_delete_columns: null,
     match_type: null,
     check_tree: null,
+    check_printed: null,
+    equality_types: null,
     no_inherit: false,
     backing_index_oid: 9,
     primary_foreign_equality: null,
@@ -399,6 +401,75 @@ describe('constraintTreesOf', () => {
     expect(constraintTreesOf(plain, null, null, null).backing?.printed).toEqual({
       keys: [],
       predicate: null,
+      references: []
+    });
+  });
+
+  test('carries a check’s print, a foreign key’s equality types per column and no reference yet', () => {
+    const check = constraintTreesOf(
+      row({ contype: 'c', check_printed: 'public.positive(v)' }),
+      null,
+      null,
+      null
+    );
+    const foreign = constraintTreesOf(
+      foreignKeyRow({
+        equality_types: [
+          { referenced: 'bigint', referencing: 'integer' },
+          { referenced: 'text', referencing: 'character varying' }
+        ]
+      }),
+      null,
+      null,
+      null
+    );
+
+    expect([check.printed, foreign.printed]).toEqual([
+      { check: 'public.positive(v)', equality: [], references: [] },
+      {
+        check: null,
+        equality: [
+          { referenced: 'bigint', referencing: 'integer' },
+          { referenced: 'text', referencing: 'character varying' }
+        ],
+        references: []
+      }
+    ]);
+  });
+
+  test('keeps a null side of an equality, the pseudo-type or the operator the catalog lacks', () => {
+    const foreign = constraintTreesOf(
+      foreignKeyRow({
+        equality_types: [
+          { referenced: null, referencing: null },
+          { referenced: 'text', referencing: null }
+        ]
+      }),
+      null,
+      null,
+      null
+    );
+
+    expect(foreign.printed.equality).toEqual([
+      { referenced: null, referencing: null },
+      { referenced: 'text', referencing: null }
+    ]);
+  });
+
+  test('refuses an equality the query could not have made, as a bug', () => {
+    const notAnArray = foreignKeyRow({ equality_types: 'bigint' });
+    const notAnObject = foreignKeyRow({ equality_types: ['bigint'] });
+    const notText = foreignKeyRow({ equality_types: [{ referenced: 5, referencing: null }] });
+
+    expect(() => constraintTreesOf(notAnArray, null, null, null)).toThrow('no array');
+    expect(() => constraintTreesOf(notAnObject, null, null, null)).toThrow('no object');
+    expect(() => constraintTreesOf(notText, null, null, null)).toThrow('no text');
+  });
+
+  test('prints nothing for a constraint that is neither a check nor a foreign key', () => {
+    expect(constraintTreesOf(row(), null, null, null).printed).toEqual({
+      check: null,
+      equality: [],
       references: []
     });
   });

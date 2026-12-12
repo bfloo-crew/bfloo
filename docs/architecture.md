@@ -881,7 +881,10 @@ this list: a change that adds, moves or removes a file updates it.
   two databases reads and the JSON record never shows; and, since 2026-12-11, each index's keys
   and condition printed under the pinned path with what they refer to (`printed`, `PrintedKeys`
   and `PrintedReference`, with `PrintedCatalog` and `PrintedIds`), which a later run sends to
-  another database and no comparison reads; a constraint and an index are compared by
+  another database and no comparison reads; and, since 2026-12-12, each constraint's check
+  printed and each foreign key's equality types per key column, with what they refer to
+  (`printed`, `PrintedConstraint` and `PrintedEquality`), never compared either, and in no JSON
+  record; a constraint and an index are compared by
   these trees and by what each database names what they refer to, never by their printed
   definitions), the server's `byteOrder` and `server` (its major and its version,
   `SnapshotServer`, which picks the table of nodes a tree is read by and which the refusal's
@@ -909,11 +912,15 @@ this list: a change that adds, moves or removes a file updates it.
   text runs on 15 to 18, false before), as of 2026-12-10; for an index and the index behind a
   constraint, each key expression printed alone (`pg_get_indexdef(index, n, true)`, null for a
   plain column) and the condition printed (`pg_get_expr`), under the path the read pins, as of
-  2026-12-11; and three more, `BYTE_ORDER`, the stored rule of the system view `pg_roles`,
+  2026-12-11; for a check its expression printed (`pg_get_expr(conbin, conrelid, true)`) and for a
+  foreign key the types on each side of each equality operator of `conpfeqop` (`format_type` of
+  `oprleft`, the referenced column's, and `oprright`, the referencing column's), as of 2026-12-12;
+  and three more, `BYTE_ORDER`, the stored rule of the system view `pg_roles`,
   `IDENTITIES`, which names every id asked for, by catalog, as of 2026-12-10, and
   `PRINTED_REFERENCES`, which names the functions, operators, types and collations an index's
-  printed keys refer to, each by its real schema, its signature and, for a function or an
-  operator, every candidate of its schema and name, as of 2026-12-11),
+  printed keys and a constraint's printed check and foreign key equality refer to, each by its
+  real schema, its signature and, for a function or an operator, every candidate of its schema
+  and name, as of 2026-12-11 and, for a constraint's, 2026-12-12),
   `byte-order.ts` (`readByteOrder`: the server's byte order, told from the header of the one
   `text` constant that rule holds, `BYTE_ORDER_PROBE`, `unknown` when it is neither, which no
   constant is then read under) with `byte-order.unit.spec.ts`,
@@ -940,12 +947,16 @@ this list: a change that adds, moves or removes a file updates it.
   `printed-references.ts` (`readPrintedReferences`, as of 2026-12-11: what each index's printed
   keys and condition refer to, an index's own and the one behind a primary key, unique or
   exclusion constraint, `printed` of its trees: the functions, operators, types and collations
-  its trees hold and its key columns' collations (`printedIdsOf`), named in one statement,
-  `PRINTED_REFERENCES`, under the pinned path, each with its real schema, its signature and, for a
-  function or an operator, every candidate of its schema and name (`printedReferencesFrom`, the
-  pure half; `PrintedReferenceClient`); the gate's count reads them (as of 2026-12-11), and no
-  comparison does) with `printed-references.unit.spec.ts` and
-  `printed-references.integration.spec.ts`,
+  its trees hold and its key columns' collations (`printedIdsOf`), and, as of 2026-12-12, what each
+  constraint's printed check and foreign key equality refer to, `printed` of the constraint's
+  trees: the functions, operators, types and collations its check's tree holds and the operators of
+  `conpfeqop` (`printedIdsOfConstraint`), all named in one statement, `PRINTED_REFERENCES`, under
+  the pinned path, each with its real schema, its signature and, for a function or an operator,
+  every candidate of its schema and name (`printedReferencesFrom`, the pure half;
+  `PrintedReferenceClient`); the gate's count reads them (as of 2026-12-11), and no comparison
+  does) with `printed-references.unit.spec.ts` and `printed-references.integration.spec.ts`,
+  `printed-constraints.integration.spec.ts` (what a check and a foreign key print on every major,
+  partitions and `INHERITS` children included),
   `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
   byte order and memory layout (8-byte `Datum`, `MAXALIGN` 8), with the ids in it named, which
   `identities.ts` calls for every constant to find the ids it holds; a type whose values are ids
@@ -998,7 +1009,8 @@ this list: a change that adds, moves or removes a file updates it.
   `readSnapshot` and `readSnapshotIn` have no every-schema path: the list is their argument; a
   name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
   snapshot's `byteOrder`, `server` and `identities`, and since 2026-12-11 each index's printed
-  keys and what they refer to: fourteen statements however many tables there are (the eleven of
+  keys and what they refer to, and since 2026-12-12 each constraint's printed check and foreign
+  key equality too: fourteen statements however many tables there are (the eleven of
   a snapshot without them, the byte order's, the identities' first and the printed references',
   both always sent), and a fifteenth and a sixteenth only when an answer brought more ids to
   light; with `options.display`, three more, seventeen, eighteen or nineteen in all, as of

@@ -575,7 +575,8 @@ function headWith(
               primaryForeignEquality: [],
               primaryEquality: [],
               foreignEquality: [],
-              exclusion: []
+              exclusion: [],
+              printed: { check: null, equality: [], references: [] }
             }
           ]
         };

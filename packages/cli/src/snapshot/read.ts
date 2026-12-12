@@ -232,7 +232,9 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * comparison across two databases (`trees`, `readExpression`); each index's key expressions and
  * condition printed alone under the pinned path, and the functions, operators, types and
  * collations they refer to (`printed` of each index's trees and of the index behind a constraint,
- * `readPrintedReferences`, as of 2026-12-11), which a later run sends to another database; the
+ * `readPrintedReferences`, as of 2026-12-11), and each constraint's check printed and each foreign
+ * key's equality types, with what they refer to (`printed` of its trees, as of 2026-12-12), which
+ * a later run sends to another database; the
  * server's byte order, from a constant the server stored itself (`byteOrder`, `readByteOrder`);
  * and the names of the ids the trees, the rows and the constants hold (`identities`,
  * `readIdentities`); and the server's major version and encoding (`server`), asked with the first
@@ -428,8 +430,9 @@ export async function readSnapshotIn(
   // always sent, and a second and a third only for what the answer before brought to light
   const identities = await readIdentities(client, kept, reader.fields, byteOrder);
 
-  // 13. What each index's printed keys and condition refer to, named in one statement under the
-  // pinned path, which the display print put back
+  // 13. What each index's printed keys and condition, and each constraint's printed check and
+  // foreign key equality, refer to, named in one statement under the pinned path, which the
+  // display print put back
   const printed = await readPrintedReferences(client, kept, reader.fields, byteOrder, identities);
 
   // 14. The references of the kept tables, named by their tables

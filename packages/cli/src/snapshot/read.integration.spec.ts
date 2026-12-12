@@ -2493,8 +2493,8 @@ describePostgres(
         // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
         // types, the schemas the database has and the references onto schemas not given, then the
         // server's byte order, the first statement that names the ids the snapshot holds and the
-        // one that names what the indexes' printed keys refer to, both sent whether it holds any
-        // (as of 2026-12-11)
+        // one that names what the indexes' printed keys and the constraints' printed checks and
+        // equalities refer to, both sent whether it holds any (as of 2026-12-12)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
           { queries: 14, tables: 1, columns: 2 },
           { queries: 14, tables: 60, columns: 600 }

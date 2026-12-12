@@ -19,6 +19,7 @@ import type {
   ConstraintReference,
   ConstraintTrees,
   GeneratedKind,
+  PrintedConstraint,
   PrintedKeys,
   Snapshot,
   SnapshotColumn,
@@ -4084,6 +4085,29 @@ describe('diffSnapshots', () => {
         expect(
           diffSnapshots(printedAs(PRINTED_LOWER), printedAs(PRINTED_OTHERWISE), apart)
         ).toEqual([]);
+      });
+
+      test('tells no change for a check and a foreign key alike but for what they print and refer to', () => {
+        // The same check printed with another function and another reference, and the same key
+        // with another equality: what a path, or an object of another schema, would print
+        const printedAs = (printed: PrintedConstraint) => ({ printed });
+        const checked = check(7, 'ck', '{A}');
+        const foreign = foreignKey(8, 'fk', [1]);
+        const was = printedAs({
+          check: 'price > 0::numeric',
+          equality: [{ referenced: 'bigint', referencing: 'integer' }],
+          references: PRINTED_LOWER.references
+        });
+        const is = printedAs({
+          check: 'ext.positive(price)',
+          equality: [{ referenced: 'text', referencing: 'text' }],
+          references: PRINTED_OTHERWISE.references
+        });
+
+        expect([
+          diffSnapshots(withTrees(checked, was), withTrees(checked, is), apart),
+          diffSnapshots(withTrees(foreign, was), withTrees(foreign, is), apart)
+        ]).toEqual([[], []]);
       });
 
       test('tells the storage options of the index behind a key', () => {

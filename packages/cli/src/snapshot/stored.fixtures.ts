@@ -122,7 +122,8 @@ export const PLAIN_BACKING: BackingIndexTrees = {
  * The trees of a hand-made table's constraints (as of 2026-12-10), as a read snapshot holds an
  * entry for each: over no period, a check's stored text as its one token, the referenced columns
  * of a foreign key all named `id`, the plain index behind a primary key, unique or exclusion
- * constraint (`PLAIN_BACKING`), and no operator.
+ * constraint (`PLAIN_BACKING`), no operator, and no printed check, equality or reference (as of
+ * 2026-12-12).
  *
  * @param constraints - The table's constraints.
  * @returns One entry for each, in order.
@@ -138,7 +139,8 @@ export function treesOfConstraints(constraints: readonly SnapshotConstraint[]): 
     primaryForeignEquality: [],
     primaryEquality: [],
     foreignEquality: [],
-    exclusion: []
+    exclusion: [],
+    printed: { check: null, equality: [], references: [] }
   }));
 }
 

@@ -423,7 +423,8 @@ export const IDENTITY_CATALOGS: readonly IdentityCatalog[] = [
 
 /**
  * The catalogs of `PrintedCatalog` in the order `PRINTED_REFERENCES` takes them as its parameters,
- * `$1` to `$4`, and the order an index's printed references are listed in (as of 2026-12-11).
+ * `$1` to `$4`, and the order the printed references of an index or a constraint are listed in (as
+ * of 2026-12-12).
  */
 export const PRINTED_CATALOGS: readonly PrintedCatalog[] = [
   'function',
