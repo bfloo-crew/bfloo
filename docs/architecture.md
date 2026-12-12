@@ -350,9 +350,11 @@ this list: a change that adds, moves or removes a file updates it.
   the comparison cannot read, or two servers it cannot compare, ends the run with exit code 4 and
   `compare-problem.ts`'s error, `compareProblem`, as of 2026-12-10, which names the part (a
   column's default or type, a partition's bound, a check, a constraint, an index, or a table's
-  partition key) and the table, with `compare-problem.unit.spec.ts`), the findings of the deployed
-  commit to the head (the replay and the judgment as the review's, `pipeline`'s `judge.ts`, which
-  take their start commit without knowing which command named it), the record,
+  partition key) and the table, and for a definition that holds a value of a type that holds ids
+  (`Unreadable.refused`) the type, what it holds and what to do instead, where any other
+  definition is told as a gap to report, with `compare-problem.unit.spec.ts`), the findings of the
+  deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
+  `judge.ts`, which take their start commit without knowing which command named it), the record,
   whose `deployed` takes the place of the review record's `base`, each finding with its `rows`
   from the count of the rows the findings name (`counting.ts`, after the findings are judged, the
   last line of the checklist; as of 2026-12-10); a `version` the config
@@ -933,8 +935,10 @@ this list: a change that adds, moves or removes a file updates it.
   `datums.ts` (`decodeDatum`: a constant's bytes read as the value they hold under the server's
   byte order and memory layout (8-byte `Datum`, `MAXALIGN` 8), with the ids in it named, which
   `identities.ts` calls for every constant to find the ids it holds; a type whose values are ids
-  or attribute numbers is refused, `ID_HOLDING_TYPES`) with `datums.unit.spec.ts` and
-  `datums.fixtures.ts` (test only: the constants that spec writes by hand, in both byte orders),
+  or attribute numbers is refused, `ID_HOLDING_TYPES`, as is `aclitem`, each with `refused`
+  beside the sentence: the type that holds the ids, what they are, whether a name can replace
+  them and the constant's own type) with `datums.unit.spec.ts` and `datums.fixtures.ts` (test
+  only: the constants that spec writes by hand, in both byte orders),
   `stored.fixtures.ts` (test only: for the specs that build a snapshot by hand, the trees of a
   table's columns from the printed text its columns hold (`treesOfColumns`), those of its
   constraints and indexes (`treesOfConstraints`, `treesOfIndexes`, with the plain index behind a
@@ -960,8 +964,9 @@ this list: a change that adds, moves or removes a file updates it.
   of 2026-12-10, `BYTE_ORDER_PROBE` (the constant a
   server's byte order is told from), `REGISTERED_TYPES` (the types whose values are one object's
   id, each with its catalog), `ANONYMOUS_RECORD_TYPE` and `ACL_ITEM_TYPE` (the two types a constant
-  is read by rules of their own), `ID_HOLDING_TYPES` (the types whose values are ids or attribute
-  numbers a database does not share, which a constant is refused for, each with why),
+  is read by rules of their own, `aclitem` with its `ACL_ITEM_HOLDER`), `ID_HOLDING_TYPES` (the
+  types whose values are ids or attribute numbers a database does not share, which a constant is
+  refused for, each an `IdHolder`: what its numbers are and whether a name can replace them),
   `IDENTITY_CATALOGS` (the catalogs an id is named from) and `MAX_IDENTITY_READS` (the most
   statements that name the ids of one snapshot)),
   `catalogs.fixtures.ts` (test only: every catalog of PostgreSQL 15 to 18, each with the names of
@@ -1076,10 +1081,11 @@ this list: a change that adds, moves or removes a file updates it.
   that compares the stored tree of a part on both sides, treating a part one side lacks as
   different without reading the other, and makes the problem of the side that cannot be read into
   the `Unreadable` a comparison ends with, naming the part, the column or none, the table and the
-  side, with `unreadable`; `sameIdentitiesAcross` tells two lists of ids of one catalog the same
-  by identity, and `sameColumnNamesAcross` two lists of column numbers by the names of the
-  columns; every rule answers `Told`, `same` or `same: false` with the `differences` it names, or
-  a problem, and `differsAs` answers a part told by its whole definition; each takes a `shape`
+  side, and the `refused` of a constant refused on purpose, with `unreadable`;
+  `sameIdentitiesAcross` tells two lists of ids of one catalog the same by identity, and
+  `sameColumnNamesAcross` two lists of column numbers by the names of the columns; every rule
+  answers `Told`, `same` or `same: false` with the `differences` it names, or a problem, and
+  `differsAs` answers a part told by its whole definition; each takes a `shape`
   parameter, the `Shape` that makes the part's `shape` difference (`shapeAcross`) and is called
   only where the part differs, whose `part` every item of the rule is stamped with) with
   `same-across.unit.spec.ts` (hand-made snapshots: what the rule tells the same and the way a
@@ -1447,8 +1453,9 @@ this list: a change that adds, moves or removes a file updates it.
   `indpred`, `pg_class.relpartbound`, `pg_partitioned_table.partexprs`), and knows nothing of
   bfloo; the snapshot reads each stored expression with it (`snapshot/trees.ts`). In the order the work flows: `constants.ts` (the depths it reads),
   `types.ts` (a parsed tree, the kind of each field, the table, what a normalized tree is made
-  of, the keys a caller gives, and what the key of a row's arguments answers: every place, or the
-  live ones with the type of each live attribute), `parse.ts` (`parseNodeTree`: the text read as `outfuncs.c`
+  of, the keys a caller gives, why a key refuses a value on purpose (`KeyRefusal`), and what the
+  key of a row's arguments answers: every place, or the live ones with the type of each live
+  attribute), `parse.ts` (`parseNodeTree`: the text read as `outfuncs.c`
   writes it and `pg_strtok` cuts it, bytes taken modulo 256 so an x86 server's `-1` and an ARM
   server's `255` read alike, a problem and never a throw for a text that is no tree),
   `fields.ts` (`nodeFieldsOf`: for each of PostgreSQL 15, 16, 17 and 18 every node a stored
@@ -1461,7 +1468,8 @@ this list: a change that adds, moves or removes a file updates it.
   field number and the places of a row's arguments mean, drops what is ignored, leaves out the
   places of a row the key says are dropped attributes, fills the live places a row lacks and
   reads a NULL written for a live place (a NULL constant, or one inside casts) as the same record,
-  `{ nullOf }` the attribute's type, and refuses a node or field the table lacks;
+  `{ nullOf }` the attribute's type, and refuses a node or field the table lacks, carrying out
+  beside a key's problem the `refused` that key gave, if it did;
   `sameNormalized`), `guards.ts` (`isList` and `isRecord`: what a normalized value is, told at run
   time, as of 2026-12-11, for the walk and for the comparison across two databases that reads
   what it made). Test only: `header-fields.fixtures.ts` (the fields and C types of every

@@ -35,7 +35,8 @@ differs, and counts the rows its findings are about.
   `before` and `after` are not kept. The JSON page of the manual says what each one holds.
 - A definition the gate cannot read, or two servers that store numbers in a different byte order
   (a big-endian one against a little-endian one), stop it with exit code `4`, naming what and
-  where and asking you to report it.
+  where and asking you to report it. A definition that holds a value of a type that holds ids
+  (`oid`, `xid`) stops it the same way, says what the type holds, and says what to do instead.
 - `bfloo gate` counts the rows its findings are about. For a `NOT NULL` added to a column, or
   validated, it counts on the target the rows that hold NULL (or, for a column the change adds, every
   row of the table), shows the numbers under the findings in a block headed `Rows in <environment>`,

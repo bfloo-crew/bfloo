@@ -7,6 +7,8 @@ import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import { normalizeTree, sameNormalized } from '../lib/node-tree/normalize.ts';
 import type {
   Catalog,
+  KeyProblem,
+  KeyRefusal,
   KeyResult,
   Normalized,
   NormalizeKeys,
@@ -44,9 +46,6 @@ export interface AcrossTree extends AcrossTable {
   tree: StoredTree;
 }
 
-// A tree's walk that went wrong, with the words of the problem
-type Problem = { problem: string };
-
 /**
  * Makes the problem of a part of a table that one side could not read (as of 2026-12-10).
  *
@@ -56,6 +55,8 @@ type Problem = { problem: string };
  * @param name - The name of what holds the part: a column's, a constraint's or an index's; `null`
  * for a partition's bound and a partition key.
  * @param cause - Why it cannot be read, as the walk or the read of the names said it.
+ * @param refused - Why the walk refused a value on purpose (`KeyProblem.refused`); left out for
+ * any other cause.
  * @returns The problem, as a comparison across two databases ends with it.
  */
 export function unreadable(
@@ -63,7 +64,8 @@ export function unreadable(
   part: UnreadablePart,
   table: SnapshotTable,
   name: string | null,
-  cause: string
+  cause: string,
+  refused?: KeyRefusal
 ): { problem: AcrossProblem } {
   return {
     problem: {
@@ -72,7 +74,8 @@ export function unreadable(
       part,
       name,
       table: { namespace: table.namespace, name: table.name },
-      cause
+      cause,
+      ...(refused === undefined ? {} : { refused })
     }
   };
 }
@@ -412,7 +415,7 @@ function keysOf({ snapshot, table }: AcrossTable): NormalizeKeys {
  * @returns The normalized tree, or why it cannot be read: the tree's own problem, a server with no
  * table of nodes, or the first thing the walk could not name.
  */
-export function normalizeAcross(side: AcrossTree): { normalized: Normalized } | Problem {
+export function normalizeAcross(side: AcrossTree): { normalized: Normalized } | KeyProblem {
   // 1. A tree the snapshot could not read at all
   if ('problem' in side.tree) {
     return { problem: side.tree.problem };
@@ -445,15 +448,15 @@ export function sameAcross(
 ):
   | { same: true }
   | { same: false; before: Normalized; after: Normalized }
-  | { problem: string; side: 'before' | 'after' } {
+  | (KeyProblem & { side: 'before' | 'after' }) {
   // 1. Each side walked with its own names
   const was = normalizeAcross(before);
   if ('problem' in was) {
-    return { problem: was.problem, side: 'before' };
+    return { ...was, side: 'before' };
   }
   const is = normalizeAcross(after);
   if ('problem' in is) {
-    return { problem: is.problem, side: 'after' };
+    return { ...is, side: 'after' };
   }
 
   // 2. The two values compared
@@ -544,7 +547,7 @@ export function sameStoredAcross(
   );
   if ('problem' in compared) {
     const where = compared.side === 'before' ? tables.before : tables.after;
-    return unreadable(compared.side, part, where.table, name, compared.problem);
+    return unreadable(compared.side, part, where.table, name, compared.problem, compared.refused);
   }
   if (compared.same) return { same: true };
 

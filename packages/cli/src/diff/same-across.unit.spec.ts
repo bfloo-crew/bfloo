@@ -53,6 +53,12 @@ function storedAcross(before: StoredTree | null | undefined, after: StoredTree |
   );
 }
 
+// The two things given as the earlier and the later side, the one that holds the part being the
+// earlier when `side` is `before`
+function onSide<T>(side: 'before' | 'after', holds: T, other: T): { before: T; after: T } {
+  return side === 'before' ? { before: holds, after: other } : { before: other, after: holds };
+}
+
 // The whole definition of the part `sameStoredAcross` compares, on each side, which tells a part no
 // leaf can be named for, and the part every item it names is under
 const SHAPE = { part: 'default', kind: 'shape', before: '1', after: '2' } as const;
@@ -63,6 +69,21 @@ const DIFFERS_BY_SHAPE = { same: false, differences: [SHAPE] };
 // The sentence a walk of a constant of an id no name was read for ends with, for the type 41
 const UNNAMED_41 =
   "the field 'consttype' of the node 'CONST' cannot be read: the type (id 41) was not named when the snapshot was read";
+
+// What a constant of each kind of type that holds ids is refused with, on each side that may hold
+// it: an `oid` (which a name replaces), an `xid` (which none does) and an `aclitem` (refused apart
+// from the types of `ID_HOLDING_TYPES`), by the type's id as PostgreSQL gives it
+const REFUSED_ON_A_SIDE = (
+  [
+    { id: 26, name: 'oid', refused: { type: 'oid', holds: 'object ids', byName: true } },
+    { id: 28, name: 'xid', refused: { type: 'xid', holds: 'transaction ids', byName: false } },
+    {
+      id: 1033,
+      name: 'aclitem',
+      refused: { type: 'aclitem', holds: 'the ids of roles', byName: false }
+    }
+  ] as const
+).flatMap((kind) => (['before', 'after'] as const).map((side) => ({ ...kind, side })));
 
 describe('identityAcross', () => {
   test('gives the id 0 as no object in any catalog', () => {
@@ -150,8 +171,35 @@ describe('sameAcross', () => {
       { tree: { problem: 'another node is not known' } }
     );
 
-    expect(found).toEqual({ problem: 'the node is not known', side: 'before' });
+    expect(found).toStrictEqual({ problem: 'the node is not known', side: 'before' });
   });
+
+  test.each(REFUSED_ON_A_SIDE)(
+    'says what the constant of $name on the $side side was refused for, beside the side',
+    ({ id, name, refused, side }) => {
+      // One side holds a constant of the type, which is refused on purpose; the other holds an
+      // integer
+      const types: [number, string][] = [
+        [23, 'integer'],
+        [id, name]
+      ];
+      const facts: [number, TypeFacts][] = [
+        [23, INTEGER_FACTS],
+        [id, INTEGER_FACTS]
+      ];
+      const holds = { tree: parsed(constant(1, -1, id)), types, facts };
+      const integer = { tree: parsed(constant(1)), types, facts };
+
+      const { before, after } = onSide(side, holds, integer);
+      const found = compared(before, after);
+
+      expect(found).toStrictEqual({
+        problem: expect.any(String),
+        side,
+        refused: { ...refused, valueType: named('type', name) }
+      });
+    }
+  );
 
   test('gives the later side’s problem when the earlier one can be read', () => {
     const found = compared(
@@ -565,7 +613,7 @@ describe('sameStoredAcross', () => {
   });
 
   test('names the side, the part, the holder and the cause of a tree that cannot be read', () => {
-    expect(storedAcross(parsed(constant(1)), { problem: 'the text did not parse' })).toEqual({
+    expect(storedAcross(parsed(constant(1)), { problem: 'the text did not parse' })).toStrictEqual({
       problem: {
         kind: 'unreadable',
         side: 'after',
@@ -576,4 +624,47 @@ describe('sameStoredAcross', () => {
       }
     });
   });
+
+  test.each(REFUSED_ON_A_SIDE)(
+    'names what the constant of $name was refused for, beside the cause, on the $side side',
+    ({ id, name, refused, side }) => {
+      // The default of one side holds a constant of the type, the other's an integer: the problem
+      // is the side's that holds it, with the refusal the walk made
+      const types: [number, string][] = [
+        [23, 'integer'],
+        [id, name]
+      ];
+      const facts: [number, TypeFacts][] = [
+        [23, INTEGER_FACTS],
+        [id, INTEGER_FACTS]
+      ];
+      const one = snapshotOf({ types, facts });
+      const other = snapshotOf({ types, facts });
+      const holds = parsed(constant(1, -1, id));
+      const integer = parsed(constant(1));
+
+      const told = sameStoredAcross(
+        'default',
+        'a',
+        onSide(side, holds, integer),
+        {
+          before: { snapshot: one, table: tableOf(one) },
+          after: { snapshot: other, table: tableOf(other) }
+        },
+        () => SHAPE
+      );
+
+      expect(told).toStrictEqual({
+        problem: {
+          kind: 'unreadable',
+          side,
+          part: 'default',
+          name: 'a',
+          table: { namespace: 'public', name: 't' },
+          cause: expect.stringContaining(`the type ${name}`),
+          refused: { ...refused, valueType: named('type', name) }
+        }
+      });
+    }
+  );
 });

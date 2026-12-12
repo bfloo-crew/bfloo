@@ -22,7 +22,13 @@ import { plain } from '@bfloo/words';
 
 import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import { normalizeTree } from '../lib/node-tree/normalize.ts';
-import type { Catalog, DatumPart, KeyResult, NodeValue } from '../lib/node-tree/types.ts';
+import type {
+  Catalog,
+  DatumPart,
+  KeyResult,
+  NodeValue,
+  Normalized
+} from '../lib/node-tree/types.ts';
 import { tableOf } from '../review/sql.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { readByteOrder } from './byte-order.ts';
@@ -388,6 +394,24 @@ function builtIn(name: string, typeKind: TypeKind = 'base'): Identity {
     name,
     typeKind,
     base: null
+  };
+}
+
+// What a constant of a type that holds ids is refused with: the sentence, and the refusal that
+// says the type that holds the ids, what they are, whether a name replaces them and the type of
+// the whole value (`expect.objectContaining` for an identity a spec need not spell out)
+function refusal(type: string, holds: string, byName: boolean, valueType: Normalized) {
+  return {
+    problem: `a value of the type ${type} is not read: it holds ${holds}, which mean nothing in another database`,
+    refused: { type, holds, byName, valueType }
+  };
+}
+
+// What a constant of the type `aclitem`, or an array of it, is refused with
+function aclitemRefusal(valueType: Normalized) {
+  return {
+    problem: 'a constant of the type aclitem cannot be read',
+    refused: { type: 'aclitem', holds: 'the ids of roles', byName: false, valueType }
   };
 }
 
@@ -1212,18 +1236,50 @@ describePostgres(
           constantOf(snapshot, 't', column, connection.major)
         );
 
-        const mean = 'which mean nothing in another database';
+        // Each says the type that holds the ids, what they are, whether a name replaces them, and
+        // the type of the whole value: the one under an array, a domain or a composite is `type`,
+        // the column's own is `valueType`
+        expect(read).toStrictEqual([
+          refusal('oid', 'object ids', true, builtIn('oid')),
+          refusal('xid', 'transaction ids', false, builtIn('xid')),
+          refusal('oidvector', 'object ids', true, builtIn('oidvector')),
+          refusal('int2vector', 'column numbers', false, builtIn('int2vector')),
+          refusal('oid', 'object ids', true, { kind: 'array', of: builtIn('oid') }),
+          // A constant of a domain is stored as the base type's, under a coercion to the domain
+          refusal('oid', 'object ids', true, builtIn('oid')),
+          refusal('oid', 'object ids', true, expect.objectContaining({ name: 'with_oid' }))
+        ]);
+      });
 
-        expect(read).toEqual([
-          { problem: `a value of the type oid is not read: it holds object ids, ${mean}` },
-          { problem: `a value of the type xid is not read: it holds transaction ids, ${mean}` },
-          { problem: `a value of the type oidvector is not read: it holds object ids, ${mean}` },
-          {
-            problem: `a value of the type int2vector is not read: it holds column numbers, ${mean}`
-          },
-          { problem: `a value of the type oid is not read: it holds object ids, ${mean}` },
-          { problem: `a value of the type oid is not read: it holds object ids, ${mean}` },
-          { problem: `a value of the type oid is not read: it holds object ids, ${mean}` }
+      test('of every other type that holds ids SQL can store is refused, empty arrays, ranges and multiranges of them too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE oid_range AS RANGE (subtype = oid);
+        CREATE TABLE t (c cid DEFAULT '3'::cid, x8 xid8 DEFAULT '7'::xid8,
+          ps pg_snapshot DEFAULT '10:20:'::pg_snapshot,
+          ts txid_snapshot DEFAULT '10:20:'::txid_snapshot,
+          e oid[] DEFAULT '{}'::oid[], x xid[] DEFAULT '{}'::xid[],
+          r oid_range DEFAULT '[1,5)'::oid_range,
+          m oid_multirange DEFAULT '{[1,5)}'::oid_multirange,
+          er oid_range DEFAULT 'empty'::oid_range, a aclitem[] DEFAULT '{postgres=r/postgres}')`);
+        const snapshot = await snapshotOf(connection);
+
+        const read = ['c', 'x8', 'ps', 'ts', 'e', 'x', 'r', 'm', 'er', 'a'].map((column) =>
+          constantOf(snapshot, 't', column, connection.major)
+        );
+
+        // The type that holds the ids is the one under the range, the array and the multirange; a
+        // multirange's own name is the range's, which the identity says
+        expect(read).toStrictEqual([
+          refusal('cid', 'command ids', false, builtIn('cid')),
+          refusal('xid8', 'transaction ids', false, builtIn('xid8')),
+          refusal('pg_snapshot', 'transaction ids', false, builtIn('pg_snapshot')),
+          refusal('txid_snapshot', 'transaction ids', false, builtIn('txid_snapshot')),
+          refusal('oid', 'object ids', true, { kind: 'array', of: builtIn('oid') }),
+          refusal('xid', 'transaction ids', false, { kind: 'array', of: builtIn('xid') }),
+          refusal('oid', 'object ids', true, expect.objectContaining({ name: 'oid_range' })),
+          refusal('oid', 'object ids', true, expect.objectContaining({ kind: 'multirange' })),
+          refusal('oid', 'object ids', true, expect.objectContaining({ name: 'oid_range' })),
+          aclitemRefusal({ kind: 'array', of: builtIn('aclitem') })
         ]);
       });
 

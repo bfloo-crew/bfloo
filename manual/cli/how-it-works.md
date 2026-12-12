@@ -325,6 +325,13 @@ little-endian), or Bfloo cannot tell the order a server stores them in, the gate
 code `4` and says which definition, in which database and why, with a next step to report it. It is
 never shown as drift, and never as no drift.
 
+One kind of definition is refused on purpose, not for a gap: one that holds a value of a type that
+holds ids, such as `oid` or `xid`. Those ids mean nothing in another database, so the value cannot
+be compared. The gate stops the same way, and says which definition holds the value, of which type
+and what that holds; the next step is not to report it but to write the definition without it, an
+object named through an OID alias type such as `regclass` being compared by its name, or, for ids no
+name replaces, to keep the value out ([the gate's exit codes](gate.md#exit-codes)).
+
 Findings and drift are separate. The findings judge what the head's migrations do to the deployed
 commit's structure. Drift compares the target with the deployed commit's structure, not with the
 head. Because both lean on `--deployed`, it must be the commit the target is at: a wrong one reads

@@ -6,6 +6,7 @@
 import type {
   BookkeepingTable,
   IdentityCatalog,
+  IdHolder,
   PrintSetting,
   ReferenceKindRow,
   SnapshotScopeItem
@@ -367,38 +368,45 @@ export const REGISTERED_TYPES: ReadonlyMap<number, IdentityCatalog> = new Map([
 export const ANONYMOUS_RECORD_TYPE = 2249;
 
 /**
- * The access control list entry type (`aclitem`, `pg_type.dat`'s 1033): it holds the `oid` of a
- * role inside bytes whose layout a reader of constants does not decode, so a constant of it is
+ * The access control list entry type (`aclitem`, `pg_type.dat`'s 1033): it holds the ids of
+ * roles inside bytes whose layout a reader of constants does not decode, so a constant of it is
  * refused (as of 2026-12-10).
  */
 export const ACL_ITEM_TYPE = 1033;
 
+/** What a refused constant of the type `aclitem` is told with: it holds ids no name replaces. */
+export const ACL_ITEM_HOLDER: IdHolder = {
+  name: 'aclitem',
+  holds: 'the ids of roles',
+  byName: false
+};
+
 /**
- * The types whose values are numbers a database hands out, by the type's id (`pg_type.dat`'s own,
- * held to the server's names by `trees.integration.spec.ts`; as of 2026-12-10): a constant of one
- * of these, or of an array, a domain or a range of one, is refused, since the same number means
- * another object, transaction or column in another database and no catalog names it. Each holds
- * the type's name and what its numbers are.
+ * The types that hold ids, by the type's id (`pg_type.dat`'s own, held to the server's names by
+ * `trees.integration.spec.ts`; as of 2026-12-10): a constant of one of these, or of an array, a
+ * domain or a range of one, is refused, since the same number means another object, transaction
+ * or column in another database and no catalog names it. Each says what its numbers are and
+ * whether a name can be written for what they stand for (`IdHolder`).
  *
  * Every other type of `pg_catalog` was looked through: the registered objects (`reg…`) are named
- * by `REGISTERED_TYPES`, `aclitem` and the anonymous `record` are refused on their own, and the
- * rest hold values that are the same wherever they were written, `tid` (a position the person
- * typed) and `pg_lsn` (a log position the person typed) among them, which stay read as their
- * bytes.
+ * by `REGISTERED_TYPES`, `aclitem` (`ACL_ITEM_HOLDER`) and the anonymous `record` are refused on
+ * their own, and the rest hold values that are the same wherever they were written, `tid` (a
+ * position the person typed) and `pg_lsn` (a log position the person typed) among them, which
+ * stay read as their bytes.
  */
-export const ID_HOLDING_TYPES: ReadonlyMap<number, { name: string; holds: string }> = new Map([
-  [22, { name: 'int2vector', holds: 'column numbers' }],
-  [26, { name: 'oid', holds: 'object ids' }],
-  [28, { name: 'xid', holds: 'transaction ids' }],
-  [29, { name: 'cid', holds: 'command ids' }],
-  [30, { name: 'oidvector', holds: 'object ids' }],
-  [194, { name: 'pg_node_tree', holds: 'the ids of objects inside a tree' }],
-  [2970, { name: 'txid_snapshot', holds: 'transaction ids' }],
-  [3361, { name: 'pg_ndistinct', holds: 'column numbers' }],
-  [3402, { name: 'pg_dependencies', holds: 'column numbers' }],
-  [5017, { name: 'pg_mcv_list', holds: 'column numbers and the ids of types' }],
-  [5038, { name: 'pg_snapshot', holds: 'transaction ids' }],
-  [5069, { name: 'xid8', holds: 'transaction ids' }]
+export const ID_HOLDING_TYPES: ReadonlyMap<number, IdHolder> = new Map([
+  [22, { name: 'int2vector', holds: 'column numbers', byName: false }],
+  [26, { name: 'oid', holds: 'object ids', byName: true }],
+  [28, { name: 'xid', holds: 'transaction ids', byName: false }],
+  [29, { name: 'cid', holds: 'command ids', byName: false }],
+  [30, { name: 'oidvector', holds: 'object ids', byName: true }],
+  [194, { name: 'pg_node_tree', holds: 'the ids of objects inside a tree', byName: false }],
+  [2970, { name: 'txid_snapshot', holds: 'transaction ids', byName: false }],
+  [3361, { name: 'pg_ndistinct', holds: 'column numbers', byName: false }],
+  [3402, { name: 'pg_dependencies', holds: 'column numbers', byName: false }],
+  [5017, { name: 'pg_mcv_list', holds: 'column numbers and the ids of types', byName: false }],
+  [5038, { name: 'pg_snapshot', holds: 'transaction ids', byName: false }],
+  [5069, { name: 'xid8', holds: 'transaction ids', byName: false }]
 ]);
 
 /**

@@ -976,6 +976,11 @@ describePostgres("the run's server", () => {
         'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN acl aclitem DEFAULT 'postgres=r/postgres'::aclitem;`
       };
 
+      // What the gate tells the person to do about a value of the type `oid`, as the text prints:
+      // the way out, never a report of a bug
+      const WRITE_IT_WITHOUT =
+        /Next: write it without a value of the type oid: an object named through an OID alias type, such as regclass \('public\.users'::regclass\), is compared by its name\./;
+
       test('ends with 4 and says the definition, the side and what to do, writing no record', async () => {
         const { repo, shell } = await deploy(UNREADABLE, {
           'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
@@ -986,9 +991,132 @@ describePostgres("the run's server", () => {
         expect(outcome.exitCode).toBe(4);
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toMatch(
-          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users in the replay \(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\)\n\n {2}Next: report it at https:\/\/github\.com\/bfloo-crew\/bfloo\/issues, with this message\.\n$/
+          /^✗ bfloo gate could not be made: the default of the column acl of public\.users in the replay holds a value of the type aclitem, which holds the ids of roles: they mean nothing in another database\n\n {2}Next: keep a value of the type aclitem out of the definition: no name tells what it stands for in another database\.\n$/
         );
         expect(outcome.wrote).toBe(false);
+      });
+
+      test('says the same of an aclitem, with the next step of ids no name replaces, with --json', async () => {
+        const { repo, shell } = await deploy(UNREADABLE, {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+        });
+
+        const outcome = await gate(argsOf('--json'), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(JSON.parse(outcome.stdout).problems).toEqual([
+          {
+            kind: 'compare_failed',
+            message:
+              'bfloo gate could not be made: the default of the column acl of public.users in the replay holds a value of the type aclitem, which holds the ids of roles: they mean nothing in another database. Keep a value of the type aclitem out of the definition: no name tells what it stands for in another database.'
+          }
+        ]);
+      });
+
+      // A default of the type `xid`: ids that no name replaces, said in the text with the type
+      test('says an xid default holds transaction ids, and to keep it out of the definition', async () => {
+        const { repo, shell } = await deploy(
+          { 'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN x xid DEFAULT '7'::xid;` },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: the default of the column x of public\.users in the replay holds a value of the type xid, which holds transaction ids: they mean nothing in another database\n\n {2}Next: keep a value of the type xid out of the definition: /
+        );
+      });
+
+      // An array of `oid`: the value's own type and the one inside it, the next step of an `oid`
+      test('says an oid[] default is made of oid, with the next step of an oid', async () => {
+        const { repo, shell } = await deploy(
+          {
+            'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN x oid[] DEFAULT '{}'::oid[];`
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await refusedGate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toMatch(
+          /^✗ bfloo gate could not be made: the default of the column x of public\.users in the replay holds a value of the type oid\[\], made of oid, which holds object ids: they mean nothing in another database\n/
+        );
+        expect(outcome.stderr).toMatch(WRITE_IT_WITHOUT);
+      });
+
+      // A default of the type `oid`, the plain case of the same refusal: the migrations of the
+      // project hold it, and then production's own platform does
+      describe('a default that holds a value of the type oid', () => {
+        // The default of a column of `users` that is a constant of the type `oid`, the object id
+        // 0, which names nothing (written as text cast to `oid`: a bare `0` is an integer that
+        // PostgreSQL only relabels as an `oid`, which the gate reads as the integer it is)
+        const OID_DEFAULT = {
+          'migrations/001.sql': `${USERS} ALTER TABLE users ADD COLUMN x oid DEFAULT '0'::oid;`
+        };
+
+        test('says the migrations hold it, and how to write it without, in the text', async () => {
+          const { repo, shell } = await deploy(OID_DEFAULT, {
+            'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+          });
+
+          const outcome = await refusedGate(argsOf(), repo, shell);
+
+          expect(outcome.exitCode).toBe(4);
+          expect(outcome.stdout).toBe('');
+          expect(outcome.stderr).toMatch(
+            /^✗ bfloo gate could not be made: the default of the column x of public\.users in the replay holds a value of the type oid, which holds object ids: they mean nothing in another database\n\n {2}Next: write it without a value of the type oid: /
+          );
+          expect(outcome.stderr).toMatch(WRITE_IT_WITHOUT);
+          expect(outcome.stderr).not.toContain('report it');
+          expect(outcome.wrote).toBe(false);
+        });
+
+        test('says the same in the message of the compare_failed problem with --json', async () => {
+          const { repo, shell } = await deploy(OID_DEFAULT, {
+            'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);'
+          });
+
+          const outcome = await gate(argsOf('--json'), repo, shell);
+
+          expect(outcome.exitCode).toBe(4);
+          expect(JSON.parse(outcome.stdout).problems).toEqual([
+            {
+              kind: 'compare_failed',
+              message:
+                "bfloo gate could not be made: the default of the column x of public.users in the replay holds a value of the type oid, which holds object ids: they mean nothing in another database. Write it without a value of the type oid: an object named through an OID alias type, such as regclass ('public.users'::regclass), is compared by its name."
+            }
+          ]);
+        });
+
+        test('says production when the target holds it and the replay does not', async () => {
+          // The platform made `users` on the target with an `oid` default, and the migration,
+          // which creates the table only if it is missing, made it in the replay with a default
+          // of nulls (a `coalesce`, so it is no constant), which Bfloo reads
+          const table = (create: string, value: string) =>
+            `${create} users (id integer PRIMARY KEY, email text NOT NULL, x oid DEFAULT ${value});`;
+          const { repo, shell } = await deploy(
+            {
+              'migrations/001.sql': table(
+                'CREATE TABLE IF NOT EXISTS',
+                'coalesce(NULL::oid, NULL::oid)'
+              )
+            },
+            { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+            CONFIG,
+            table('CREATE TABLE', "'0'::oid")
+          );
+
+          const outcome = await refusedGate(argsOf(), repo, shell);
+
+          expect(outcome.exitCode).toBe(4);
+          expect(outcome.stderr).toMatch(
+            /^✗ bfloo gate could not be made: the default of the column x of public\.users on production holds a value of the type oid, /
+          );
+          expect(outcome.stderr).toMatch(WRITE_IT_WITHOUT);
+          expect(outcome.wrote).toBe(false);
+        });
       });
 
       // A check and an index whose rule holds an `aclitem` constant, made by a migration both
@@ -1016,7 +1144,7 @@ describePostgres("the run's server", () => {
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toMatch(
           new RegExp(
-            `^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \\d+\\.\\d+ stores ${thing} in the replay \\(the field 'constvalue' of the node 'CONST' cannot be read: a constant of the type aclitem cannot be read\\)\\n`
+            `^✗ bfloo gate could not be made: ${thing} in the replay holds a value of the type aclitem, `
           )
         );
         expect(outcome.wrote).toBe(false);
@@ -1055,7 +1183,7 @@ describePostgres("the run's server", () => {
 
         expect(outcome.exitCode).toBe(4);
         expect(outcome.stderr).toMatch(
-          /^✗ bfloo gate could not be made: Bfloo cannot read how PostgreSQL \d+\.\d+ stores the default of the column acl of public\.users on production \(/
+          /^✗ bfloo gate could not be made: the default of the column acl of public\.users on production holds a value of the type aclitem, /
         );
         expect(outcome.wrote).toBe(false);
       });

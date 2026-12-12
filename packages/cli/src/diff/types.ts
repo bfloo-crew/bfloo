@@ -4,6 +4,7 @@
 // record; and the problem a comparison across two databases ends with when it cannot read what it
 // compares, which no record holds
 
+import type { KeyRefusal } from '../lib/node-tree/types.ts';
 import type {
   ByteOrder,
   GeneratedKind,
@@ -849,6 +850,8 @@ export interface Unreadable {
   table: TableName;
   /** Why it cannot be read, in the words of the walk that met it. */
   cause: string;
+  /** Why a value was refused on purpose (`KeyProblem.refused`); absent means a gap in what is read. */
+  refused?: KeyRefusal;
 }
 
 /**

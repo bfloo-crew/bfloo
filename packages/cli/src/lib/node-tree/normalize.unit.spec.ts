@@ -10,6 +10,8 @@ import { parseNodeTree } from './parse.ts';
 import type {
   Catalog,
   DatumPart,
+  KeyProblem,
+  KeyRefusal,
   KeyResult,
   NodeFields,
   NodeSpec,
@@ -631,9 +633,29 @@ describe('normalizeTree', () => {
     test('refuses a key’s problem, naming the node and the field it was asked for', () => {
       const keys = { ...recordingKeys(), id: () => ({ problem: 'oid 5 names nothing' }) };
 
-      expect(walk(CONST, keys)).toEqual({
+      expect(walk(CONST, keys)).toStrictEqual({
         problem: "the field 'consttype' of the node 'CONST' cannot be read: oid 5 names nothing"
       });
+    });
+
+    // What a key refuses on purpose, as each kind of type of ids says it: the type that holds them,
+    // what they are, whether a name replaces them and the type of the whole value
+    test.each<KeyRefusal>([
+      { type: 'oid', holds: 'object ids', byName: true, valueType: { kind: 'array' } },
+      { type: 'xid', holds: 'transaction ids', byName: false },
+      { type: 'aclitem', holds: 'the ids of roles', byName: false }
+    ])('keeps what a key refused on purpose, whole, beside its words: $type', (refused) => {
+      const keys = {
+        ...recordingKeys(),
+        id: () => ({ problem: `a value of the type ${refused.type} is not read`, refused })
+      };
+
+      const kept: KeyProblem = {
+        problem: `the field 'consttype' of the node 'CONST' cannot be read: a value of the type ${refused.type} is not read`,
+        refused
+      };
+
+      expect(walk(CONST, keys)).toStrictEqual(kept);
     });
 
     test('refuses a column that is no number', () => {

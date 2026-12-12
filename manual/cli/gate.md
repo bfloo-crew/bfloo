@@ -1129,7 +1129,12 @@ The gate could not be made (`4`) when:
   or `the check users_score_check of public.users`, `the index users_email_idx of public.users`,
   `the partition key of public.events`),
   or which servers, and asks you to report it (`compare_failed` with `--json`). The gate never
-  calls such a definition drift or no drift;
+  calls such a definition drift or no drift. One kind it refuses on purpose, not for a gap: a
+  definition that holds a value of a type that holds ids (`oid`, `xid` and the others), which
+  mean nothing in another database. The error names the type and what it holds, and says what to
+  do instead: name an object through an OID alias type such as `regclass`
+  (`'public.users'::regclass`), compared by the object's name, or keep the value out of the
+  definition. No option lets it through, neither `--accept-danger` nor `--deployed`;
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
 A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it

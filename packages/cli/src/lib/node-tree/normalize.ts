@@ -7,6 +7,7 @@ import type {
   Catalog,
   DatumPart,
   FieldKind,
+  KeyProblem,
   KeyResult,
   NodeFields,
   NodeValue,
@@ -16,8 +17,9 @@ import type {
   TreeNode
 } from './types.ts';
 
-// What every step of the walk answers: the normalized value, or a sentence saying why not
-type Walk = { normalized: Normalized } | { problem: string };
+// What every step of the walk answers: the normalized value, or a sentence saying why not, with
+// the refusal of a key that refused on purpose
+type Walk = { normalized: Normalized } | KeyProblem;
 
 // What the walk carries to every node: the table and the keys it was given
 interface Walker {
@@ -75,7 +77,7 @@ const COERCION_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 // Whether a step of the walk failed
-function failed(walk: Walk): walk is { problem: string } {
+function failed(walk: Walk): walk is KeyProblem {
   return 'problem' in walk;
 }
 
@@ -110,11 +112,14 @@ function integerOf(value: NodeValue | undefined): number | undefined {
   return Number(value.text);
 }
 
-// What a key answered, with the field it was asked for named when it was a problem
+// What a key answered, with the field it was asked for named when it was a problem, and what it
+// refused on purpose (`KeyProblem.refused`) carried out beside the sentence as the key gave it
 function keyed(node: TreeNode, name: string, result: KeyResult): Walk {
-  return 'problem' in result
-    ? fieldProblem(node, name, `cannot be read: ${result.problem}`)
-    : result;
+  if (!('problem' in result)) {
+    return result;
+  }
+  const { problem, ...rest } = result;
+  return { ...fieldProblem(node, name, `cannot be read: ${problem}`), ...rest };
 }
 
 // The ids of a list of numbers of the kind `oid`, or of NULL, which is an empty one
@@ -607,7 +612,7 @@ export function normalizeTree(
   tree: NodeValue,
   fields: NodeFields,
   keys: NormalizeKeys
-): { normalized: Normalized } | { problem: string } {
+): { normalized: Normalized } | KeyProblem {
   return normalizeChild(tree, { fields, keys });
 }
 

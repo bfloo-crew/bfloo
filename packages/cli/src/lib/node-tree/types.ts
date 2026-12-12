@@ -180,6 +180,27 @@ export interface KeyNormalized {
 export interface KeyProblem {
   /** A sentence saying why, which the walk puts after the node and field it was asked for. */
   problem: string;
+  /** Why the key refuses on purpose; absent means a gap in what the key reads, never a refusal. */
+  refused?: KeyRefusal;
+}
+
+/**
+ * Why a key refuses a value on purpose: it holds ids that mean nothing outside their database. The
+ * walk carries it out beside the sentence, so a caller tells the refusal from a gap in what the
+ * key reads without reading words.
+ */
+export interface KeyRefusal {
+  /** The name of the type that holds the ids (`oid`): the one inside an array or a composite. */
+  type: string;
+  /** What its numbers are, in the words that follow "holds" (`object ids`). */
+  holds: string;
+  /** Whether what a value of it stands for can be written by its name instead of a number. */
+  byName: boolean;
+  /**
+   * The identity of the type of the whole value, which differs from `type` for an array, a domain, a
+   * range or a composite made of it; set by the key that knows it, absent where it does not.
+   */
+  valueType?: Normalized;
 }
 
 /** What a key answers: the normalized value, or why it could not make one. */
