@@ -166,6 +166,7 @@ function constraint(
   kind: SnapshotConstraint['kind'],
   definition: string,
   columns: number[],
+  columnNames: string[],
   rest: Partial<SnapshotConstraint> = {}
 ) {
   return {
@@ -174,6 +175,7 @@ function constraint(
     kind,
     definition,
     columns,
+    columnNames,
     deferrable: false,
     deferred: false,
     validated: true,
@@ -194,6 +196,7 @@ function index(
   name: string,
   definition: string,
   columns: number[],
+  keyNames: string[],
   rest: Partial<SnapshotIndex> = {}
 ) {
   return {
@@ -203,7 +206,9 @@ function index(
     method: 'btree',
     unique: false,
     columns,
+    keyNames,
     includes: [],
+    includeNames: [],
     expressionsStored: null,
     predicateStored: null,
     nullsNotDistinct: false,
@@ -729,7 +734,7 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(tableNamed(snapshot, 't').constraints).toEqual([
-            constraint('pk', 'primary-key', 'PRIMARY KEY (c, a)', [3, 1])
+            constraint('pk', 'primary-key', 'PRIMARY KEY (c, a)', [3, 1], ['c', 'a'])
           ]);
         });
 
@@ -740,7 +745,7 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(tableNamed(snapshot, 't').constraints).toEqual([
-            constraint('u', 'unique', 'UNIQUE (a, b)', [1, 2])
+            constraint('u', 'unique', 'UNIQUE (a, b)', [1, 2], ['a', 'b'])
           ]);
         });
 
@@ -760,15 +765,18 @@ describePostgres(
               'foreign-key',
               'FOREIGN KEY (a, b) REFERENCES other.parent(y, x) MATCH FULL ON UPDATE SET NULL ON DELETE CASCADE',
               [1, 2],
+              ['a', 'b'],
               {
                 references: {
                   tableOid: Number(parent.rows[0].o),
                   namespace: 'other',
                   name: 'parent',
                   columns: [2, 1],
+                  columnNames: ['y', 'x'],
                   onUpdate: 'set null',
                   onDelete: 'cascade',
                   onDeleteColumns: [],
+                  onDeleteColumnNames: [],
                   match: 'full'
                 }
               }
@@ -850,11 +858,11 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(tableNamed(snapshot, 't').constraints).toEqual([
-            constraint('d1', 'unique', 'UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', [1], {
+            constraint('d1', 'unique', 'UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', [1], ['a'], {
               deferrable: true,
               deferred: true
             }),
-            constraint('d2', 'unique', 'UNIQUE (a) DEFERRABLE', [1], { deferrable: true })
+            constraint('d2', 'unique', 'UNIQUE (a) DEFERRABLE', [1], ['a'], { deferrable: true })
           ]);
         });
 
@@ -866,7 +874,9 @@ describePostgres(
 
           expect<unknown>(tableNamed(snapshot, 't').constraints).toEqual(
             onServer(connection, [
-              constraint('ck', 'check', 'CHECK ((a > 0))', [2], { checkStored: aGreaterThan0(2) })
+              constraint('ck', 'check', 'CHECK ((a > 0))', [2], ['a'], {
+                checkStored: aGreaterThan0(2)
+              })
             ])
           );
         });
@@ -880,7 +890,7 @@ describePostgres(
 
           expect<unknown>(tableNamed(snapshot, 't').constraints).toEqual(
             onServer(connection, [
-              constraint('nv', 'check', 'CHECK ((a > 0)) NOT VALID', [1], {
+              constraint('nv', 'check', 'CHECK ((a > 0)) NOT VALID', [1], ['a'], {
                 validated: false,
                 checkStored: aGreaterThan0(1)
               })
@@ -897,7 +907,7 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(tableNamed(snapshot, 't').constraints).toEqual([
-            constraint('ex', 'exclusion', 'EXCLUDE USING gist (r WITH &&)', [2])
+            constraint('ex', 'exclusion', 'EXCLUDE USING gist (r WITH &&)', [2], ['r'])
           ]);
         });
 
@@ -909,7 +919,13 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(tableNamed(snapshot, 't').constraints).toEqual([
-            constraint('ex', 'exclusion', 'EXCLUDE USING gist (int4range(a, b) WITH &&)', [0])
+            constraint(
+              'ex',
+              'exclusion',
+              'EXCLUDE USING gist (int4range(a, b) WITH &&)',
+              [0],
+              ['int4range(a, b)']
+            )
           ]);
         });
 
@@ -1088,7 +1104,7 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(indexesOf(snapshot, 't')).toEqual([
-            index('t_b', 'CREATE INDEX t_b ON public.t USING btree (b)', [2])
+            index('t_b', 'CREATE INDEX t_b ON public.t USING btree (b)', [2], ['b'])
           ]);
         });
 
@@ -1099,9 +1115,15 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(indexesOf(snapshot, 't')).toEqual([
-            index('t_ba', 'CREATE UNIQUE INDEX t_ba ON public.t USING btree (b, a)', [2, 1], {
-              unique: true
-            })
+            index(
+              't_ba',
+              'CREATE UNIQUE INDEX t_ba ON public.t USING btree (b, a)',
+              [2, 1],
+              ['b', 'a'],
+              {
+                unique: true
+              }
+            )
           ]);
         });
 
@@ -1132,7 +1154,7 @@ describePostgres(
           const [found] = indexesOf(await snapshotOf(connection), 't');
 
           expect(found).toEqual(
-            index('t_p', 'CREATE INDEX t_p ON public.t USING btree (a) WHERE (b > 3)', [1], {
+            index('t_p', 'CREATE INDEX t_p ON public.t USING btree (a) WHERE (b > 3)', [1], ['a'], {
               predicateStored: expect.stringMatching(/^\{"tag":"OPEXPR".*"varattno":2,.*\}$/)
             })
           );
@@ -1147,9 +1169,16 @@ describePostgres(
           const snapshot = await snapshotOf(connection);
 
           expect(indexesOf(snapshot, 't')).toEqual([
-            index('t_i', 'CREATE INDEX t_i ON public.t USING btree (a) INCLUDE (c, b)', [1], {
-              includes: [3, 2]
-            })
+            index(
+              't_i',
+              'CREATE INDEX t_i ON public.t USING btree (a) INCLUDE (c, b)',
+              [1],
+              ['a'],
+              {
+                includes: [3, 2],
+                includeNames: ['c', 'b']
+              }
+            )
           ]);
         });
 

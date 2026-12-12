@@ -80,6 +80,7 @@ export function constraint(
     kind: 'unique',
     definition,
     columns: [1],
+    columnNames: ['id'],
     deferrable: false,
     deferred: false,
     validated: true,
@@ -105,7 +106,9 @@ export function indexOf(
     method: 'btree',
     unique: false,
     columns: [1],
+    keyNames: ['id'],
     includes: [],
+    includeNames: [],
     expressionsStored: null,
     predicateStored: null,
     nullsNotDistinct: false,
@@ -535,7 +538,7 @@ export const CHANGES: Record<Change['type'], Change> = {
     after: indexOf(
       'pet_species_idx',
       'CREATE INDEX pet_species_idx ON public.pet USING btree (species, name)',
-      { columns: [1, 2] }
+      { columns: [1, 2], keyNames: ['species', 'name'] }
     ),
     fields: ['columns', 'definition']
   }

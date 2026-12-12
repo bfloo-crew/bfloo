@@ -2096,9 +2096,11 @@ describe('questionsOf, the rows a check would refuse (as of 2026-12-12)', () => 
               namespace: 'public',
               name: 'customers',
               columns: [1],
+              columnNames: ['id'],
               onUpdate: 'no action',
               onDelete: 'no action',
               onDeleteColumns: [],
+              onDeleteColumnNames: [],
               match: 'simple'
             }
           }
@@ -2176,9 +2178,11 @@ function keyPointing(
       namespace: schema,
       name: pointsAt,
       columns: [1],
+      columnNames: ['id'],
       onUpdate: 'no action',
       onDelete: 'no action',
       onDeleteColumns: [],
+      onDeleteColumnNames: [],
       match: parts.match ?? 'simple'
     },
     ...parts.constraint

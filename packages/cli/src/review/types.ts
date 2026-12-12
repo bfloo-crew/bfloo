@@ -8,10 +8,14 @@
 import type { Change } from '../diff/types.ts';
 import type { Finding, FindingSeverity } from '../findings/types.ts';
 import type {
+  ConstraintReference,
   ReferenceKind,
   ReferenceReferrer,
   ReferenceTarget,
   Snapshot,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex,
   SnapshotLeftOut
 } from '../snapshot/types.ts';
 
@@ -23,6 +27,126 @@ import type {
 export type RecordChange = Change & {
   /** The statements that make the change, joined by a newline. */
   sql: string;
+};
+
+/**
+ * A column as the JSON record writes it: the snapshot's column without what is only for the
+ * comparison, which belongs to one database. Made in `recordJson`; the record in memory holds the
+ * column whole.
+ *
+ * | Field              | Written | What it is                                            |
+ * | ------------------ | ------- | ----------------------------------------------------- |
+ * | `name`             | yes     | The column's name                                     |
+ * | `type`             | yes     | Its type as PostgreSQL prints it, a modifier included |
+ * | `notNull`          | yes     | Whether it refuses null                               |
+ * | `notNullValidated` | yes     | Whether PostgreSQL has checked rows against it        |
+ * | `default`          | yes     | The default as printed; `null` for none               |
+ * | `identity`         | yes     | How it is an identity column; `null` for none         |
+ * | `generated`        | yes     | The generation expression as printed; `null` for none |
+ * | `generatedKind`    | yes     | `stored` or `virtual`; `null` for none                |
+ * | `collation`        | yes     | The collation, where it differs from the type's       |
+ * | `attnum`           | no      | The column's number in its table                      |
+ * | `typeOid`          | no      | The type's oid                                        |
+ * | `typeModifier`     | no      | The type's modifier, which `type` prints              |
+ * | `collationOid`     | no      | The collation's oid                                   |
+ * | `defaultStored`    | no      | The default's stored tree                             |
+ * | `generatedStored`  | no      | The generation expression's stored tree               |
+ */
+export type ColumnRecord = Omit<
+  SnapshotColumn,
+  'attnum' | 'typeOid' | 'typeModifier' | 'collationOid' | 'defaultStored' | 'generatedStored'
+>;
+
+/**
+ * The table a foreign key points at as the JSON record writes it: the snapshot's reference with its
+ * columns by name and without the table's oid. Made in `recordJson`.
+ *
+ * | Field                 | Written | What it is                                                  |
+ * | --------------------- | ------- | ----------------------------------------------------------- |
+ * | `namespace`, `name`   | yes     | The referenced table's schema and name                      |
+ * | `columns`             | names   | The referenced columns' names, in the key's order           |
+ * | `onUpdate`            | yes     | What `ON UPDATE` does                                       |
+ * | `onDelete`            | yes     | What `ON DELETE` does                                       |
+ * | `onDeleteColumns`     | names   | The columns of `ON DELETE SET NULL (...)`, none for none    |
+ * | `match`               | yes     | How a null in a composite key is matched                    |
+ * | `tableOid`            | no      | The referenced table's oid                                  |
+ * | `columnNames`         | no      | Read beside `columns`; written as `columns`                 |
+ * | `onDeleteColumnNames` | no      | Read beside `onDeleteColumns`; written as `onDeleteColumns` |
+ */
+export type ReferenceRecord = Omit<
+  ConstraintReference,
+  'tableOid' | 'columns' | 'columnNames' | 'onDeleteColumns' | 'onDeleteColumnNames'
+> & {
+  /** The referenced columns' names, in the key's order. */
+  columns: string[];
+  /** The names of the columns `ON DELETE SET NULL (...)` or `SET DEFAULT (...)` acts on. */
+  onDeleteColumns: string[];
+};
+
+/**
+ * A constraint as the JSON record writes it: the snapshot's constraint with its columns by name and
+ * without what is only for the comparison. Made in `recordJson`.
+ *
+ * | Field                    | Written | What it is                                                             |
+ * | ------------------------ | ------- | ---------------------------------------------------------------------- |
+ * | `name`                   | yes     | The constraint's name                                                  |
+ * | `kind`                   | yes     | Its kind                                                               |
+ * | `definition`             | yes     | `pg_get_constraintdef`'s print                                         |
+ * | `columns`                | names   | The covered columns' names, in the key's order                         |
+ * | `deferrable`, `deferred` | yes     | Whether it may be deferred, and is by default                          |
+ * | `validated`, `enforced`  | yes     | Whether rows were checked, and whether it is checked                   |
+ * | `references`             | yes     | The foreign key's table (`ReferenceRecord`); `null` for any other kind |
+ * | `noInherit`              | yes     | Whether a check is NO INHERIT                                          |
+ * | `oid`                    | no      | The constraint's oid                                                   |
+ * | `columnNames`            | no      | Read beside `columns`; written as `columns`                            |
+ * | `checkStored`            | no      | The check's stored tree                                                |
+ * | `backingIndexOid`        | no      | The oid of the index that backs it                                     |
+ */
+export type ConstraintRecord = Omit<
+  SnapshotConstraint,
+  'oid' | 'columns' | 'columnNames' | 'references' | 'checkStored' | 'backingIndexOid'
+> & {
+  /** The covered columns' names, in the key's order; an exclusion's expression as printed. */
+  columns: string[];
+  /** The foreign key's table; `null` for any other kind. */
+  references: ReferenceRecord | null;
+};
+
+/**
+ * An index as the JSON record writes it: the snapshot's index with its columns by name and without
+ * what is only for the comparison. Made in `recordJson`.
+ *
+ * | Field                | Written | What it is                                                    |
+ * | -------------------- | ------- | ------------------------------------------------------------- |
+ * | `name`               | yes     | The index's name                                              |
+ * | `definition`         | yes     | `pg_get_indexdef`'s print                                     |
+ * | `method`             | yes     | The access method                                             |
+ * | `unique`             | yes     | Whether it refuses duplicates                                 |
+ * | `columns`            | names   | The key's names; an expression as PostgreSQL prints it        |
+ * | `includes`           | names   | The `INCLUDE` columns' names, none for none                   |
+ * | `nullsNotDistinct`   | yes     | Whether a unique index counts nulls as equal                  |
+ * | `valid`              | yes     | Whether the index is usable                                   |
+ * | `options`            | yes     | The storage options; `null` for none                          |
+ * | `oid`                | no      | The index's oid                                               |
+ * | `keyNames`           | no      | Read beside `columns`; written as `columns`                   |
+ * | `includeNames`       | no      | Read beside `includes`; written as `includes`                 |
+ * | `expressionsStored`  | no      | The key expressions' stored tree                              |
+ * | `predicateStored`    | no      | The `WHERE` condition's stored tree                           |
+ */
+export type IndexRecord = Omit<
+  SnapshotIndex,
+  | 'oid'
+  | 'columns'
+  | 'keyNames'
+  | 'includes'
+  | 'includeNames'
+  | 'expressionsStored'
+  | 'predicateStored'
+> & {
+  /** The key's names, in key order; an expression as PostgreSQL prints it. */
+  columns: string[];
+  /** The `INCLUDE` columns' names, in order; empty for none. */
+  includes: string[];
 };
 
 /**

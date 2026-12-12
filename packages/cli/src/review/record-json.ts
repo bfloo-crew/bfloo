@@ -1,10 +1,24 @@
 // The review and gate records as the JSON document `--json` prints and `--record` writes: the same
-// data with every key in snake_case (the TypeScript fields stay camelCase), made once, here, at the
-// edge where a record leaves the program
+// data with every key in snake_case (the TypeScript fields stay camelCase), and a change's column,
+// constraint and index in the form a reader needs (names, no ids or stored trees), made once, here,
+// at the edge where a record leaves the program
 
 import type { Change } from '../diff/types.ts';
 import type { Finding } from '../findings/types.ts';
-import type { GateRecord, ReviewRecord } from './types.ts';
+import type {
+  ConstraintReference,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex
+} from '../snapshot/types.ts';
+import type {
+  ColumnRecord,
+  ConstraintRecord,
+  GateRecord,
+  IndexRecord,
+  ReferenceRecord,
+  ReviewRecord
+} from './types.ts';
 
 // A name's lowercase letter or digit followed by a capital: where `snakeCase` puts an underscore
 const WORD_BOUNDARY = /([a-z0-9])([A-Z])/g;
@@ -57,14 +71,140 @@ export function snakeKeys(value: unknown): unknown {
   return Object.fromEntries(converted);
 }
 
-// A change with the field names it lists as values written as the keys are: a constraint's or an
-// index's `fields` (`['onDelete']` is `['on_delete']`). Any other change is returned as it is;
-// a column-changed change names its fields as keys, which `snakeKeys` converts
+// A column as the record writes it: its printed fields, without the numbers, oids and stored trees
+// the comparison within one database reads
+function columnRecord(column: SnapshotColumn): ColumnRecord {
+  return {
+    name: column.name,
+    type: column.type,
+    notNull: column.notNull,
+    notNullValidated: column.notNullValidated,
+    default: column.default,
+    identity: column.identity,
+    generated: column.generated,
+    generatedKind: column.generatedKind,
+    collation: column.collation
+  };
+}
+
+// A foreign key's reference as the record writes it: the referenced columns and the `ON DELETE`
+// columns by name, and not the table's oid
+function referenceRecord(reference: ConstraintReference): ReferenceRecord {
+  return {
+    namespace: reference.namespace,
+    name: reference.name,
+    columns: reference.columnNames,
+    onUpdate: reference.onUpdate,
+    onDelete: reference.onDelete,
+    onDeleteColumns: reference.onDeleteColumnNames,
+    match: reference.match
+  };
+}
+
+// A constraint as the record writes it: its columns by name, and not its oid, a check's stored
+// tree or the oid of its backing index
+function constraintRecord(constraint: SnapshotConstraint): ConstraintRecord {
+  return {
+    name: constraint.name,
+    kind: constraint.kind,
+    definition: constraint.definition,
+    columns: constraint.columnNames,
+    deferrable: constraint.deferrable,
+    deferred: constraint.deferred,
+    validated: constraint.validated,
+    enforced: constraint.enforced,
+    references: constraint.references === null ? null : referenceRecord(constraint.references),
+    noInherit: constraint.noInherit
+  };
+}
+
+// An index as the record writes it: its key and `INCLUDE` columns by name, and not its oid or the
+// stored trees of its expressions and condition
+function indexRecord(index: SnapshotIndex): IndexRecord {
+  return {
+    name: index.name,
+    definition: index.definition,
+    method: index.method,
+    unique: index.unique,
+    columns: index.keyNames,
+    includes: index.includeNames,
+    nullsNotDistinct: index.nullsNotDistinct,
+    valid: index.valid,
+    options: index.options
+  };
+}
+
+// A change as the record writes it, wherever the change is (the record's, a finding's, a gate's
+// drift): its column, constraint or index in the record's form, the oid or column number of a
+// rename left out, and
+// the field names it lists as values written as the keys are (a constraint's or an index's
+// `fields`: `['onDelete']` is `['on_delete']`). Every kind is named, so a kind the diff gains
+// is a type error here until someone decides what it holds; a column-changed change names its
+// fields as keys, which `snakeKeys` converts
 function changeNamed(change: Change): unknown {
-  if (change.type === 'constraint-changed' || change.type === 'index-changed') {
-    return { ...change, fields: change.fields.map(snakeCase) };
+  switch (change.type) {
+    case 'column-added':
+    case 'column-removed':
+      return { ...change, column: columnRecord(change.column) };
+    case 'constraint-added':
+    case 'constraint-removed':
+      return { ...change, constraint: constraintRecord(change.constraint) };
+    case 'constraint-made-again':
+      return {
+        ...change,
+        before: constraintRecord(change.before),
+        after: constraintRecord(change.after)
+      };
+    case 'constraint-changed':
+      return {
+        ...change,
+        before: constraintRecord(change.before),
+        after: constraintRecord(change.after),
+        fields: change.fields.map(snakeCase)
+      };
+    case 'index-added':
+    case 'index-removed':
+      return { ...change, index: indexRecord(change.index) };
+    case 'index-changed':
+      return {
+        ...change,
+        before: indexRecord(change.before),
+        after: indexRecord(change.after),
+        fields: change.fields.map(snakeCase)
+      };
+    case 'constraint-renamed':
+    case 'index-renamed':
+    case 'enum-label-renamed': {
+      const { oid: _oid, ...renamed } = change;
+      return renamed;
+    }
+    case 'column-renamed': {
+      const { attnum: _attnum, ...renamed } = change;
+      return renamed;
+    }
+    case 'table-added':
+    case 'table-removed':
+    case 'table-renamed':
+    case 'table-moved':
+    case 'table-kind-changed':
+    case 'partition-key-changed':
+    case 'partition-attached':
+    case 'partition-bound-changed':
+    case 'partition-detached':
+    case 'column-changed':
+    case 'enum-added':
+    case 'enum-removed':
+    case 'enum-renamed':
+    case 'enum-moved':
+    case 'enum-label-added':
+    case 'enum-label-removed':
+    case 'enum-labels-reordered':
+      return change;
+    default: {
+      const unreachable: never = change;
+      return unreachable;
+    }
   }
-  return change;
 }
 
 // A finding with its changes and its `facts.fields` (a comma list such as `'onDelete,validated'`,
@@ -100,11 +240,20 @@ function fieldNamesNamed(record: ReviewRecord | GateRecord): unknown {
  * in the changes, a gate's drift and a finding's changes, and a finding's `facts.fields`
  * (`'onDelete,validated'` is `'on_delete,validated'`). No other value is touched: a reference's
  * `kind` is a value written in snake_case already (`foreign_key`), and its names are the
- * database's, never converted (as of 2026-11-28). The comment and the terminal text are built from
- * the record itself, so they are not touched by it. Every object in a record has keys the code
- * named (`counts` has the severities and `accepted`, a finding's `facts` the names the finding
- * rules give, its `accepted` `by`, `match` and `entry`, the entry's `new` and its `from`), so all
- * of them are converted, none skipped.
+ * database's, never converted (as of 2026-11-28).
+ *
+ * It leaves out of every change, wherever the change is, what belongs to one database or to the
+ * comparison and means nothing to a reader: the ids, column numbers and stored trees that
+ * `ColumnRecord`, `ConstraintRecord`, `ReferenceRecord` and `IndexRecord` list, and the `oid` of a
+ * `constraint-renamed`, `index-renamed` and `enum-label-renamed` change and the `attnum` of a
+ * `column-renamed` one. A column number becomes the column's name (the `columns`, `on_delete_columns`
+ * and `includes` of those records are lists of names, an expression written as PostgreSQL prints
+ * it), so a rename keeps `before` and `after`, the names. The mapping names every kind of change,
+ * so a kind the diff adds is a type error until it is decided what it holds. The comment and the
+ * terminal text are built from the record itself, so they are not touched by it. Every object in a
+ * record has keys the code named (`counts` has the severities and `accepted`, a finding's `facts`
+ * the names the finding rules give, its `accepted` `by`, `match` and `entry`, the entry's `new` and
+ * its `from`), so all of them are converted, none skipped.
  *
  * @param record - The review record or the gate record.
  * @returns The document, plain data to give to `JSON.stringify`.

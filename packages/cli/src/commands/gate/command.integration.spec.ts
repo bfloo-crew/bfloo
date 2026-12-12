@@ -2264,22 +2264,19 @@ describePostgres(
 
         const outcome = await gate(argsOf('--json'), repo, shell);
         const printed = JSON.parse(outcome.stdout);
-        // The oids and the stored form of the check hold ids of the target, so they are told by
-        // their kind alone
+        // The record names the column the check covers, and carries no oid, no stored tree and no
+        // oid of an index
         const checkWith = (definition: string) => ({
-          oid: expect.any(Number),
           name: 'users_name_folded',
           kind: 'check',
           definition,
-          columns: [2],
+          columns: ['name'],
           deferrable: false,
           deferred: false,
           validated: true,
           enforced: true,
           references: null,
-          check_stored: expect.stringContaining('FUNCEXPR'),
-          no_inherit: false,
-          backing_index_oid: null
+          no_inherit: false
         });
 
         expect(outcome.exitCode).toBe(1);
@@ -2300,6 +2297,8 @@ describePostgres(
             ]
           }
         ]);
+        // Not a key of an id or a stored tree anywhere in what the run printed
+        expect(outcome.stdout).not.toMatch(/"(oid|check_stored|backing_index_oid|table_oid)"/);
       });
 
       test('still blocks an index over a function of the team’s own that the target moved', async () => {
@@ -2309,18 +2308,15 @@ describePostgres(
         const outcome = await gate(argsOf('--json'), repo, shell);
         const printed = JSON.parse(outcome.stdout);
 
-        // The oids and the stored form of the expression hold ids of the target, so they are told
-        // by their kind alone
-        const indexWith = (definition: string) => ({
-          oid: expect.any(Number),
+        // The record names the key as PostgreSQL prints it on the side it is read from, and carries
+        // no oid and no stored tree
+        const indexWith = (definition: string, key: string) => ({
           name: 'users_name_initials',
           definition,
           method: 'btree',
           unique: false,
-          columns: [0],
+          columns: [key],
           includes: [],
-          expressions_stored: expect.stringContaining('FUNCEXPR'),
-          predicate_stored: null,
           nulls_not_distinct: false,
           valid: true,
           options: null
@@ -2332,10 +2328,12 @@ describePostgres(
             type: 'index-changed',
             table: { namespace: 'public', name: 'users' },
             before: indexWith(
-              'CREATE INDEX users_name_initials ON public.users USING btree (public.initials(name))'
+              'CREATE INDEX users_name_initials ON public.users USING btree (public.initials(name))',
+              'public.initials(name)'
             ),
             after: indexWith(
-              'CREATE INDEX users_name_initials ON public.users USING btree (extensions.initials(name))'
+              'CREATE INDEX users_name_initials ON public.users USING btree (extensions.initials(name))',
+              'extensions.initials(name)'
             ),
             fields: ['definition'],
             differences: [
@@ -2348,6 +2346,10 @@ describePostgres(
             ]
           }
         ]);
+        // Not a key of an id or a stored tree anywhere in what the run printed
+        expect(outcome.stdout).not.toMatch(
+          /"(oid|expressions_stored|predicate_stored|key_names|include_names)"/
+        );
       });
     });
 

@@ -87,6 +87,16 @@ differs, and counts the rows its findings are about.
 - A definition PostgreSQL prints on several lines, such as a generated column's `CASE`, is shown on
   one line in the rows of `bfloo review` and `bfloo gate`, where it showed `\u000a` for each line
   break.
+- The JSON record names the columns a constraint and an index use, and no longer carries
+  PostgreSQL's ids or the forms it stores. A constraint's, a foreign key's and an index's
+  `columns`, a foreign key's `on_delete_columns` and an index's `includes` are lists of names
+  (a key that is an expression, as PostgreSQL prints it), not column numbers. Removed from a
+  column: `attnum`, `type_oid`, `type_modifier`, `collation_oid`, `default_stored` and
+  `generated_stored`; from a constraint: `oid`, `check_stored` and `backing_index_oid`, and
+  `table_oid` from a foreign key's `references`; from an index: `oid`, `expressions_stored` and
+  `predicate_stored`; `oid` from a `constraint-renamed`, `index-renamed` and `enum-label-renamed`
+  change, and `attnum` from a `column-renamed` change. The JSON page of the manual lists the
+  fields of each.
 
 ## 0.1.1 - 2026-12-09
 

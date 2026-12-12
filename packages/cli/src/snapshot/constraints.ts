@@ -2,6 +2,7 @@
 // one-letter codes turned into words, its numbers into numbers
 
 import type { ConstraintRow } from './catalog.ts';
+import { namesOf } from './column-names.ts';
 import type { StoredExpression } from './trees.ts';
 import type {
   BackingIndexTrees,
@@ -54,14 +55,27 @@ function referenceOf(row: ConstraintRow): ConstraintReference | null {
   if (row.contype !== 'f' || row.ref_namespace === null || row.ref_name === null) {
     return null;
   }
+  // The numbers, which `namesOf` holds the names of the same row to, one name for each
+  const columns = (row.ref_columns ?? []).map(Number);
+  const onDeleteColumns = (row.on_delete_columns ?? []).map(Number);
   return {
     tableOid: Number(row.ref_oid),
     namespace: row.ref_namespace,
     name: row.ref_name,
-    columns: (row.ref_columns ?? []).map(Number),
+    columns,
+    columnNames: namesOf(
+      row.ref_column_names,
+      columns,
+      `the referenced columns of constraint ${row.name}`
+    ),
     onUpdate: wordOf(ACTIONS, row.on_update, 'ON UPDATE action'),
     onDelete: wordOf(ACTIONS, row.on_delete, 'ON DELETE action'),
-    onDeleteColumns: (row.on_delete_columns ?? []).map(Number),
+    onDeleteColumns,
+    onDeleteColumnNames: namesOf(
+      row.on_delete_column_names,
+      onDeleteColumns,
+      `the ON DELETE columns of constraint ${row.name}`
+    ),
     match: wordOf(MATCHES, row.match_type, 'match type')
   };
 }
@@ -73,18 +87,22 @@ function referenceOf(row: ConstraintRow): ConstraintReference | null {
  * @param check - The check's expression as `readExpression` read it; `null` for a constraint
  * that is no check.
  * @returns The constraint.
- * @throws {Error} When the row holds a code PostgreSQL does not write.
+ * @throws {Error} When the row holds a code PostgreSQL does not write, or a list of names that
+ * does not fit its numbers one for one (a bug: both come from one catalog row).
  */
 export function constraintOf(
   row: ConstraintRow,
   check: StoredExpression | null
 ): SnapshotConstraint {
+  // The covered columns' numbers, which their names of the same row must fit
+  const columns = (row.columns ?? []).map(Number);
   return {
     oid: Number(row.oid),
     name: row.name,
     kind: wordOf(KINDS, row.contype, 'constraint type'),
     definition: row.definition,
-    columns: (row.columns ?? []).map(Number),
+    columns,
+    columnNames: namesOf(row.column_names, columns, `the columns of constraint ${row.name}`),
     deferrable: row.deferrable,
     deferred: row.deferred,
     validated: row.validated,
