@@ -2524,10 +2524,13 @@ describePostgres(
         const inLatin1 = await defaultsOf(latin1.target);
         const inUtf8 = await defaultsOf(utf8.target);
 
-        expect(inLatin1.some((tree) => tree.includes(':constvalue 5 [ 20 0 0 0 233 ]'))).toBe(true);
-        expect(inUtf8.some((tree) => tree.includes(':constvalue 6 [ 24 0 0 0 195 169 ]'))).toBe(
+        // A server writes each byte as a C `char`: unsigned on ARM (233), signed on x86 (-23)
+        expect(inLatin1.some((tree) => /:constvalue 5 \[ 20 0 0 0 (233|-23) \]/.test(tree))).toBe(
           true
         );
+        expect(
+          inUtf8.some((tree) => /:constvalue 6 \[ 24 0 0 0 (195|-61) (169|-87) \]/.test(tree))
+        ).toBe(true);
       });
 
       test.each(['LATIN1', 'WIN1252'])(
