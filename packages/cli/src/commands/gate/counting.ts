@@ -11,6 +11,7 @@ import type { Checklist } from '../../pipeline/checklist.ts';
 import { type CountedRows, countRows } from '../../rows/count.ts';
 import { allNotCounted } from '../../rows/finding-rows.ts';
 import { questionsOf } from '../../rows/questions.ts';
+import { tableKey } from '../../rows/table-name.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { countingStep } from './steps.ts';
 
@@ -70,7 +71,12 @@ export interface CountingInput {
  */
 export async function countFindings(input: CountingInput): Promise<CountedRows> {
   // 1. `--no-rows`: nothing is asked, so nothing is even worked out
-  const nothing: CountedRows = { rows: new Map(), problems: new Map(), leafNames: new Map() };
+  const nothing: CountedRows = {
+    rows: new Map(),
+    problems: new Map(),
+    leafNames: new Map(),
+    partitions: new Map()
+  };
   if (input.noRows) return nothing;
 
   // 2. What the findings ask of the target, none when no finding is one a count settles
@@ -84,10 +90,14 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
 
   // 3. A target that has drifted is not counted: each question is told so, and nothing connects
   if (input.drifted) {
-    return { rows: allNotCounted(questions, 'drift'), problems: new Map(), leafNames: new Map() };
+    return { ...nothing, rows: allNotCounted(questions, 'drift') };
   }
 
-  // 4. The count, as a line of the checklist that ends as failed when it gave no number at all; a
+  // 4. The tables the gate compares: those of the deployed commit's snapshot, by their names (as of
+  // 2026-12-12), which the count asks of a partition of a table the change drops
+  const held = new Set(input.deployed.tables.map(tableKey));
+
+  // 5. The count, as a line of the checklist that ends as failed when it gave no number at all; a
   // line only when something is asked of the target, as `countRows` answers a key it already knows
   // it cannot count (a new column) with its reason and connects to nothing
   const words = countingStep(input.environment);
@@ -99,6 +109,7 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
     settings: input.settings,
     environment: input.environment,
     questions,
+    compared: (table) => held.has(tableKey(table)),
     limitSeconds: input.limitSeconds
   });
   if ([...counted.rows.values()].some(({ notCounted }) => notCounted === null)) {

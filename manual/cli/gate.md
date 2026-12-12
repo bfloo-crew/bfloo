@@ -364,10 +364,10 @@ reference there is no line. The record lists them in `references`, each with `ad
 ### Rows it counts in the target
 
 Some findings turn on the rows a table holds: a `NOT NULL` added to a column fails if one row holds
-NULL, and a unique key fails if two rows share a value. A review cannot say whether they do, as it
-never connects to a database. The gate can. Unless `--no-rows` is given, it counts those rows on
-the target itself, and shows the numbers in a block of their own under the findings, headed with
-the environment's name:
+NULL, a unique key fails if two rows share a value, and a column or a table the change drops takes
+the data in it with it. A review cannot say how much, as it never connects to a database. The gate
+can. Unless `--no-rows` is given, it counts those rows on the target itself, and shows the numbers
+in a block of their own under the findings, headed with the environment's name:
 
 ```text
   Rows in production
@@ -377,13 +377,21 @@ the environment's name:
     ✓ visits.seat_id                                            visits has no rows: the column can be added
     ✗ customers_email_key                                       1 value is held by 2 rows: the migration fails unless it changes them first
     ✓ orders_number_key                                         no value is held by two rows (48,310 rows)
+    ✗ orders.nickname                                           48,102 of 48,310 rows hold a value: dropping the column loses them
+    ✓ orders.legacy                                             no row holds a value (48,310 rows): dropping the column loses nothing
+    ✗ orders.status                                             310 of 48,310 rows hold a value: dropping and adding the column again loses them
+    ✗ audit_log                                                 1,204,511 rows: dropping the table loses them
+    ✗ events                                                    1,204,511 rows in 2 partitions: dropping the table loses them
+    ✗ events_2025                                               812,330 rows: dropping the table loses them
+    ✗ events_2026                                               392,181 rows: dropping the table loses them
     – invoices.due_at                                           not counted: another session needed the table
 ```
 
 There is a line for each finding that was counted, in the findings' order, named as the tree of the
 findings names it (the table and the column, in bold). `✗` says rows were found that the migration
-fails on, whatever the finding's severity (a `not-null-validated` warning too), `✓` that none was,
-and `–` that the count was not made, with the reason ([below](#when-a-count-is-not-made)). Without
+fails on, or that it would lose, whatever the finding's severity (a `not-null-validated` warning
+too), `✓` that none was, and `–` that the count was not made, with the reason
+([below](#when-a-count-is-not-made)). Without
 colour the marks and the words say the same. A gate with nothing it counts has no block. On a
 terminal, the count is the last line of the checklist while it runs (`Counting rows in production…`,
 then `Counted rows in production`, or `Could not count rows in production` when no count at all
@@ -398,14 +406,18 @@ was made).
 | [`not-null-validated`](findings.md#not-null-validated)                               | The rows that hold NULL in the column                                                                   |
 | [`unique-index-added`](findings.md#unique-index-added)                               | The values held by more than one row, and the rows that hold them (below)                               |
 | [`constraint-added`](findings.md#constraint-added) for a unique key or a primary key | The same, for the key's index                                                                           |
+| [`column-dropped`](findings.md#column-dropped)                                       | The rows that hold a value in the column, which dropping it loses (below)                               |
+| [`column-replaced`](findings.md#column-replaced)                                     | The same, for the old column: dropping it and adding it again loses its values                          |
+| [`table-dropped`](findings.md#table-dropped)                                         | Every row of the table, which dropping it loses (below)                                                 |
 
 The gate sees the structure the migrations leave, not their statements, so it cannot tell that a
 migration fills a new column itself: the line for a new column says so
 (`the migration fails unless it fills room_id itself`). Not counted in this version: every other
 kind of finding (an exclusion constraint too), a `NOT NULL` column that is generated (what it
-computes decides, not the rows), and a finding about a table or column the deployed commit's
-database does not have, such as a table the change adds. Such a finding has no line in the block,
-and its `rows` is `null` in the record.
+computes decides, not the rows), a virtual generated column that is dropped (it stores no value,
+so nothing is lost), and a finding about a table or column the deployed commit's database does
+not have, such as a table the change adds. Such a finding has no line in the block, and its `rows`
+is `null` in the record.
 
 **Duplicates of a key.** A new unique index, unique key or primary key is counted as the index
 would compare the rows: each key column by its operator class and its collation, a row with a NULL
@@ -451,8 +463,10 @@ names before it: `not counted: public.orders_2024: the time for counting ran out
 partitions and children are all foreign has no local row to check, and is counted as 0 rows, which
 the lines say as they say any table with none: `no row holds NULL (0 rows)` for a count of NULLs,
 and `orders has no rows: the column can be added` for a count of every row. A partition whose
-`DETACH PARTITION ... CONCURRENTLY` was cancelled half way is left out, as PostgreSQL leaves it out
-of the statements it runs on the table.
+`DETACH PARTITION ... CONCURRENTLY` was cancelled half way is left out of these counts, as
+PostgreSQL leaves it out of the statements it runs on the table, but not out of what a dropped
+table loses, as the drop takes it too. The count of what a drop loses never reads a foreign table
+either, as **What a drop loses** below tells.
 
 **A key counts the rows it covers.** A unique key on a plain table covers that table's own rows and
 never those of a table that inherits from it, so only the table's own rows are grouped: a value
@@ -463,6 +477,59 @@ is a foreign table. Such a key is not counted, and the line says so:
 `not counted: events has a foreign partition, so the key cannot be made on it`
 
 The query that lists the duplicates reads the same rows.
+
+**What a drop loses.** A migration that drops a column or a table succeeds, and the data is gone.
+The gate counts what would be lost, from the rows of the target:
+
+- **A dropped column** (`column-dropped`) counts the rows that hold a value in it, of all the rows
+  the table holds: `48,102 of 48,310 rows hold a value: dropping the column loses them`. A value is
+  anything but NULL, so a composite whose fields are all NULL is a value, as the column holds it. A
+  column dropped and added again under its name (`column-replaced`) is counted the same way, by the
+  old column, and says `dropping and adding the column again` for it. A stored generated column
+  holds values and is counted like any other. A virtual generated column stores none, so the gate
+  asks nothing of it.
+- **A dropped table** (`table-dropped`) counts every row of it, and says
+  `1,204,511 rows: dropping the table loses them`.
+- **Each count is of the table's own rows,** and the query to copy says so:
+  `SELECT * FROM ONLY public.audit_log LIMIT 100;`. A table that other tables inherit from is read
+  `FROM ONLY` it; one with no such table is read in the same scan as its other counts, which reads
+  the same rows. A table that other tables inherit from loses
+  only its own rows when it is dropped: a child the change drops has a finding and a line of its
+  own, and a child that defines the column itself keeps it when the parent drops it. A line counts
+  its table's own rows: a child that inherits the column and lives in a schema the gate does not
+  compare loses it too when the parent drops it, but has no line of its own, so its rows are in no
+  count.
+- **The names are the target's.** A dropped table is named as the finding names it, never followed
+  through a rename: when `old` is dropped and `new` is renamed to `old`, the count is of the table
+  the target has under that name before the change. A dropped column keeps its name, and a column
+  renamed into its name is another column. The table of a column is followed through a rename or a
+  move, as for any count (`orders.nickname (public.purchases.nickname in production)`). A column or
+  table that the deployed commit's database lacks is not counted.
+- **A partitioned table holds no row of its own;** its partitions do. Its line is the sum over its
+  local partitions, at any depth, each read `FROM ONLY` once, and says how many:
+  `1,204,511 rows in 2 partitions: dropping the table loses them`, or
+  `48,102 of 1,204,511 rows in 2 partitions hold a value: dropping the column loses them`. The
+  snapshot holds every partition, so each has a finding and a line of its own as well, as the diff
+  tells a drop of the table and of each partition it takes. The sum leaves out a partition that the
+  change detaches first (`DETACH PARTITION`), whose rows survive the drop, and a foreign partition,
+  whose rows live on another server: dropping a foreign table deletes no remote row, and the gate
+  never reads one. A dropped column's sum also leaves out a partition that the change drops as a
+  table: it loses its rows to that drop and has its own line, so the column's line does not count
+  them again. A dropped table's sum keeps its partitions, which the plan shows beside it. A
+  partitioned table with no local partition at all has no partitions to say, and its line reads
+  `no rows: dropping the table loses nothing`. A partition whose
+  `DETACH PARTITION ... CONCURRENTLY` was cancelled half way is still dropped with its table, so a
+  dropped table's sum holds it; a dropped column stays on it, so that sum does not. The query to
+  copy reads through the table
+  (`SELECT * FROM public.events LIMIT 100;`), and a table with a foreign partition, with a
+  partition detached first or with one whose detach is pending has none, as such a query would
+  list other rows than the sum counts.
+- **A partition in a schema the gate does not compare** makes the whole count not made. The change's
+  own fate for it, dropped with the table or detached first, cannot be seen:
+  `not counted: old.events_19 is a partition of public.events in a schema the gate does not compare`
+  (the table as the target names it).
+  Any other partition that is not counted, such as one the role may not read, is the reason of the
+  whole count, and the line names it first, as for any table counted over its local tables.
 
 **What a line names.** When the change renames a table or a column, the target still has the earlier
 name. The gate counts under it, and the line names it as well, after the environment's name:
@@ -510,8 +577,12 @@ The gate counts with the connection it reads the target with, so with the role i
 Counting needs more of that role than reading the structure did: the `SELECT` right. Before it
 counts, the gate asks PostgreSQL what the role may read, and whether row security applies to it.
 
-- **A column counted for NULLs needs `SELECT` on the column,** which `SELECT` on its table gives. A
-  count of a table's rows needs `SELECT` on the table or on any one of its columns. A count of a
+- **A column counted for NULLs, or for the values a drop loses, needs `SELECT` on the column,**
+  which `SELECT` on its table gives. A count of a table's rows, a dropped table's too, needs
+  `SELECT` on the table or on any one of its columns. A partitioned table that a drop is counted
+  over needs these rights on each of its partitions, which are read on their own, and on the table
+  itself: a role granted only the table gets
+  `not counted: public.events_a: the gate's role may not read events`. A count of a
   key's duplicates needs `SELECT` on every column the key reads: its own columns, and every column
   its expressions and its condition read. Each needs `USAGE` on the table's schema. A role without
   them gets `not counted: the gate's role may not read orders.shipped`, and the run goes on. A
@@ -532,11 +603,17 @@ counts, the gate asks PostgreSQL what the role may read, and whether row securit
 A count is exact, never a sample or a cap: a sample cannot say that no row holds NULL, and that is
 what a team wants to know. So counting reads the whole of each table it counts. In plain words:
 
-- **One scan for the table's NULL and row questions, however many findings ask them, plus one for
-  each unique key the change adds.** The scans run one after the other, the smallest table first
-  (by PostgreSQL's own estimate of its size), so a table too large for the time limit does not keep
-  the others from being counted. A scan of a large table is as heavy as any full scan of it: it
+- **One scan for the table's NULL, value and row questions, however many findings ask them, plus
+  one for each unique key the change adds.** The scans run one after the other, the smallest table
+  first (by PostgreSQL's own estimate of its size), so a table too large for the time limit does
+  not keep the others from being counted. A scan of a large table is as heavy as any full scan of it: it
   reads what is not in memory from the disk, which the target's other work shares.
+- **A count of what a drop loses reads a table the deploy itself never reads.** Dropping a column
+  or a table reads no row, so a migration that only drops is fast, and its count is a scan of the
+  whole table, or of every partition of a partitioned one, as heavy as any other. It is one scan of
+  each table beside its other counts (a partition is read once, whatever findings ask of it), runs
+  under the same `--rows-time-limit`, and gives way as the other scans do. A team that does not
+  want the scan of a large table before it drops it passes `--no-rows`.
 - **A scan of a unique key groups the rows by the key,** so the server sorts or hashes it and may
   write temporary files on its own disk for a large table. It runs under the same
   `--rows-time-limit`, gives way as the other scans do, and is read-only.
@@ -602,6 +679,7 @@ gate goes on, and the verdict and the exit code are as without the count.
 | `the replica cancelled the read to apply changes`                                     | The target is a replica, and PostgreSQL cancelled the read                                                                                                                         |
 | `public.orders_2024: the time for counting ran out`                                   | The table has a foreign partition or child, so it is counted over its local tables, and the one named is the first that was not counted: the line puts its name before the reason  |
 | `events has a foreign partition, so the key cannot be made on it`                     | A unique key on a partitioned table with a foreign partition, which PostgreSQL cannot make (`foreign_partition`)                                                                   |
+| `old.events_19 is a partition of public.events in a schema the gate does not compare` | A partition of a partitioned table the change drops, or drops a column of, is in a schema the gate does not compare, so its fate cannot be seen (`partition_not_compared`)         |
 | `slug is new in this change`                                                          | A column the key, its expression or its condition reads is added by the change (`new_column`)                                                                                      |
 | `region is renamed in this change, and the key's expression reads it by its new name` | A column the key's expression or condition reads is renamed by the change (`renamed`)                                                                                              |
 | `production has no public.normalize(text)`, `production has another public.normalize` | The target lacks a function, operator, type or collation the key's print names, or has other overloads of it (`not_same`)                                                          |

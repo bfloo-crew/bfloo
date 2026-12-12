@@ -1,7 +1,9 @@
 // What the target's rows are asked: one question for each finding a count can settle, under the
 // names the target has. Pure: nothing here connects (as of 2026-12-10). A unique key the change
 // adds asks for its duplicates, read through the head's snapshot, over columns, expressions and a
-// condition alike (as of 2026-12-11)
+// condition alike (as of 2026-12-11). A column or a table the change drops asks what the drop
+// loses, under the name the finding gives it, never walked back through a rename of a column or
+// of a table's name (as of 2026-12-12)
 
 import { asName, say, type Words } from '@bfloo/words';
 
@@ -24,12 +26,15 @@ import type {
   SnapshotTable,
   StoredTree
 } from '../snapshot/types.ts';
-import type { DuplicateQuestion, KeyColumn, KeySource, RowQuestion, Unasked } from './types.ts';
-
-// A table as one key: its schema and its name as a JSON list, so no two tables share one
-function tableKey(table: TableName): string {
-  return JSON.stringify([table.namespace, table.name]);
-}
+import { tableKey } from './table-name.ts';
+import type {
+  DropQuestion,
+  DuplicateQuestion,
+  KeyColumn,
+  KeySource,
+  RowQuestion,
+  Unasked
+} from './types.ts';
 
 // A column as one key: its table's key and its own name
 function columnKey(table: TableName, column: string): string {
@@ -51,13 +56,26 @@ interface Renames {
   rewritten: Set<string>;
 }
 
+// A partition the change takes out of its partitioned table (as of 2026-12-12), by the names the
+// target has: the partition and the partitioned table it is a partition of. The change either
+// detaches it (`partition-detached`, which names it by its later name) or drops it as a table
+// (`table-removed` with a `parent`, by its earlier name)
+interface Detach {
+  partition: TableName;
+  parent: TableName;
+}
+
 // What every question is asked with: the renames, the names of each table's columns in the
-// database the deployed commit's migrations make (by the table's key), and the head's snapshot,
-// which holds the keys the change adds
+// database the deployed commit's migrations make (by the table's key), the head's snapshot, which
+// holds the keys the change adds, and (as of 2026-12-12) the partitions of each table in that
+// database (by the table's key) with the ones the change detaches and the ones it drops as tables
 interface Asking {
   renames: Renames;
   held: ReadonlyMap<string, Set<string>>;
   head: Snapshot;
+  partitions: ReadonlyMap<string, TableName[]>;
+  detaches: readonly Detach[];
+  removals: readonly Detach[];
 }
 
 // The renames and additions among the changes: a table renamed or moved is told by its two names,
@@ -148,7 +166,14 @@ function nullQuestionOf(finding: Finding, place: number, asking: Asking): RowQue
   // 4. A column added is counted as the table's rows, as every row would hold NULL in it
   if (change.type === 'column-added') {
     if (finding.code !== 'not-null-added') return undefined;
-    return { finding: place, table, column: null, counted: 'all', nameInTarget: moved };
+    return {
+      finding: place,
+      table,
+      column: null,
+      counted: 'all',
+      dropped: false,
+      nameInTarget: moved
+    };
   }
 
   // 5. A column kept is counted by the name the target has, which is the earlier one when the
@@ -163,6 +188,105 @@ function nullQuestionOf(finding: Finding, place: number, asking: Asking): RowQue
     counted: 'null',
     nameInTarget:
       moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
+  };
+}
+
+// The partitions of each table in the deployed commit's database, by the table's key: each table
+// listed under its direct parent
+function partitionsByParent(deployed: Snapshot): Map<string, TableName[]> {
+  const partitions = new Map<string, TableName[]>();
+  for (const { namespace, name, partitionOf } of deployed.tables) {
+    if (partitionOf === null) continue;
+    const parent = tableKey(partitionOf);
+    partitions.set(parent, [...(partitions.get(parent) ?? []), { namespace, name }]);
+  }
+  return partitions;
+}
+
+// The partitions the changes detach, by the names the target has: a partition is named by its later
+// name, which the change may rename, and the parent by its earlier
+function detachesOf(changes: readonly Change[], renames: Renames): Detach[] {
+  return changes.flatMap((change) => {
+    if (change.type !== 'partition-detached') return [];
+    const partition = renames.tables.get(tableKey(change.table)) ?? change.table;
+    return [{ partition, parent: change.parent }];
+  });
+}
+
+// The partitions the change drops as tables of their own (`table-removed` with a `parent`), by their
+// names in the deployed commit's database (as of 2026-12-12)
+function removalsOf(changes: readonly Change[]): Detach[] {
+  return changes.flatMap((change) =>
+    change.type === 'table-removed' && change.parent !== undefined
+      ? [{ partition: change.table, parent: change.parent }]
+      : []
+  );
+}
+
+// The partitions among some that leave a table's count, taken from the table or from one of its
+// partitions, at any depth, by the names the target has (as of 2026-12-12)
+function leftOutUnder(
+  table: TableName,
+  { partitions }: Asking,
+  leaving: readonly Detach[]
+): TableName[] {
+  // 1. The table and every partition below it, in the deployed commit's database
+  const tree = new Set([tableKey(table)]);
+  for (const key of tree) {
+    for (const partition of partitions.get(key) ?? []) tree.add(tableKey(partition));
+  }
+
+  // 2. Those whose parent is one of them
+  return leaving
+    .filter(({ parent }) => tree.has(tableKey(parent)))
+    .map(({ partition }) => partition);
+}
+
+// The question of a finding about a table or a column the change drops, or undefined when the
+// finding is none such, the column was virtual (it stores nothing), or what it names the deployed
+// commit's database does not have. The table of a dropped table is named as the removal names it,
+// never walked back through a rename: a table renamed into its name is another table. The column
+// of a dropped column keeps its name, never looked up in the renames of columns: a column renamed
+// into its name is another column; only its table is walked back (as of 2026-12-12)
+function dropQuestionOf(finding: Finding, place: number, asking: Asking): DropQuestion | undefined {
+  // 1. A table dropped, under the name the deployed commit's database has
+  if (finding.code === 'table-dropped') {
+    const { table } = finding;
+    if (!asking.held.has(tableKey(table))) return undefined;
+    // The partitions the change detaches first survive the drop; those it drops as tables go with
+    // it and are in the sum, beside their own lines, as the plan shows
+    const detached = leftOutUnder(table, asking, asking.detaches);
+    return {
+      finding: place,
+      table,
+      column: null,
+      counted: 'all',
+      dropped: true,
+      nameInTarget: null,
+      detached
+    };
+  }
+
+  // 2. Only a column dropped, or dropped and added again, that stored data: a virtual one stores none
+  if (finding.code !== 'column-dropped' && finding.code !== 'column-replaced') return undefined;
+  if (finding.column === null || finding.facts.virtual === true) return undefined;
+
+  // 3. Its table by the name the target has, and the column by its own name, which the table must
+  // have in the deployed commit's database
+  const target = targetTableOf(finding.table, asking);
+  if (target === undefined || !target.columns.has(finding.column)) return undefined;
+  const { table, moved } = target;
+
+  // 4. The partitions the count leaves out: those the change detaches first, which keep the column,
+  // and those it drops as tables, which lose their rows to their own drop and have their own lines
+  const leaving = [...asking.detaches, ...asking.removals];
+  return {
+    finding: place,
+    table,
+    column: finding.column,
+    counted: 'value',
+    nameInTarget: moved === null ? null : `${table.namespace}.${table.name}.${finding.column}`,
+    detached: leftOutUnder(table, asking, leaving)
   };
 }
 
@@ -498,6 +622,21 @@ function duplicateQuestionOf(
  * | `not-null-validated` | the rows that hold NULL in the column (`null`) |
  * | `unique-index-added` | the rows that share a value of the key (`duplicate`) |
  * | `constraint-added` of a unique key or a primary key | the rows that share a value of the key (`duplicate`), a key added `USING INDEX` or deferrable too |
+ * | `column-dropped`, `column-replaced` (as of 2026-12-12) | the rows that hold a value in the column (`value`), which dropping it loses |
+ * | `table-dropped` (as of 2026-12-12) | every row the drop deletes (`all`) |
+ *
+ * **What a drop loses** (as of 2026-12-12) is asked by the names the deployed commit's database
+ * has, which the finding gives: a dropped table by its own name, which the table renames never
+ * walk back (a table renamed into a dropped table's name is another table), a dropped column by
+ * its own name in a table walked back as every question's is (a column renamed into the dropped
+ * column's name is another column, and is never followed). A column the deployed commit's table
+ * lacks, a table it lacks, and a virtual column, which stores nothing, are not asked. Each such
+ * question names the partitions its count leaves out (`detached`): those whose parent is the table
+ * or one of its partitions in the deployed commit's database. A dropped table leaves out the
+ * partitions the change detaches first (`partition-detached`), which the drop leaves alone. A
+ * dropped column leaves out those too, which keep the column, and the partitions the change drops
+ * as tables (`table-removed` with a `parent`), which lose their rows to their own drop and are in
+ * a `table-dropped` line of their own: counting them under the column would count them twice.
  *
  * A key's places are the head's (`head`): attnums of its table, named through its columns and
  * walked back through `column-renamed`, each with the operator class and the collation its index
@@ -519,9 +658,9 @@ function duplicateQuestionOf(
  * not name, or whose operator class or collation it could not name (`not_same`).
  *
  * **Never asked:** any other finding, an exclusion constraint among them; a `NOT NULL` column that
- * is generated, as the rows it computes NULL for are another count; and a finding about a table or
- * column the deployed commit's database does not have (a table the change adds, or a name the walk
- * back does not find in it).
+ * is generated, as the rows it computes NULL for are another count; a virtual column dropped; and
+ * a finding about a table or column the deployed commit's database does not have (a table the
+ * change adds, or a name the walk back does not find in it).
  *
  * @param input - What the run has.
  * @param input.findings - The findings of the head's migrations, as the record holds them: a
@@ -539,23 +678,29 @@ export function questionsOf(input: {
   deployed: Snapshot;
   head: Snapshot;
 }): RowQuestion[] {
-  // 1. What the change renamed, moved and added, and the columns each table of the deployed
-  // commit's database has
+  // 1. What the change renamed, moved, added and detaches, and the columns and the partitions each
+  // table of the deployed commit's database has
+  const renames = renamesOf(input.changes);
   const asking: Asking = {
-    renames: renamesOf(input.changes),
+    renames,
     held: new Map(
       input.deployed.tables.map((table) => [
         tableKey(table),
         new Set(table.columns.map((column) => column.name))
       ])
     ),
-    head: input.head
+    head: input.head,
+    partitions: partitionsByParent(input.deployed),
+    detaches: detachesOf(input.changes, renames),
+    removals: removalsOf(input.changes)
   };
 
   // 2. Each finding's question, if it has one, by its place
   return input.findings.flatMap((finding, place) => {
     const question =
-      nullQuestionOf(finding, place, asking) ?? duplicateQuestionOf(finding, place, asking);
+      nullQuestionOf(finding, place, asking) ??
+      dropQuestionOf(finding, place, asking) ??
+      duplicateQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

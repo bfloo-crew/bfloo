@@ -3,14 +3,27 @@
 // column cast to its class's input type and under its collation, the NULL keys apart unless the
 // key counts them as equal), the query to copy for NULLs, for every row and for duplicates, the
 // column each answer is read from, and the names written as PostgreSQL's SQL takes them, odd ones
-// quoted
+// quoted; and, as of 2026-12-12, the filter for the values a dropped column holds, `FROM ONLY` for
+// a drop and the query to copy for one
 
 import { describe, expect, test } from 'bun:test';
 
 import { at } from '../review/review.fixtures.ts';
-import { duplicates, everyRow, groupedAs, keyExpression, nulls } from './rows.fixtures.ts';
+import {
+  duplicates,
+  everyRow,
+  groupedAs,
+  keyExpression,
+  lostTable,
+  lostValues,
+  nulls,
+  readAs
+} from './rows.fixtures.ts';
 import { answerColumn, duplicateScanSql, rowsQuery, tableScanSql } from './sql.ts';
 import type { KeySource } from './types.ts';
+
+// How the catalog says a plain table with no inheritance child is read: its own rows
+const OWN = { kind: 'own', children: false } as const;
 
 // A key place that is a column, as a grouped key holds it
 function column(name: string): KeySource {
@@ -68,6 +81,30 @@ describe('tableScanSql', () => {
     const question = nulls(0, at('fp'), 'v');
 
     expect(tableScanSql(at('fp'), [question], false)).toEndWith('FROM public.fp');
+  });
+
+  test('counts the rows that hold a value in a dropped column, as the column holds them, beside the NULLs', () => {
+    const sql = tableScanSql(
+      at('orders'),
+      [
+        readAs(lostValues(0, at('orders'), 'nickname', []), OWN),
+        nulls(1, at('orders'), 'shipped_at'),
+        readAs(lostTable(2, at('orders'), []), OWN)
+      ],
+      false
+    );
+
+    expect(sql).toBe(
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE nickname IS DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q1 FROM public.orders'
+    );
+  });
+
+  test('reads a plain table with children FROM ONLY for a drop, so the children’s rows are not its own', () => {
+    const question = readAs(lostTable(0, at('ip'), []), { kind: 'own', children: true });
+
+    expect(tableScanSql(at('ip'), [question], true)).toBe(
+      'SELECT count(*) AS table_rows FROM ONLY public.ip'
+    );
   });
 
   test('writes a table in another schema with its schema', () => {
@@ -337,6 +374,39 @@ describe('rowsQuery', () => {
       `SELECT * FROM public.orders WHERE "x'; DELETE FROM orders; --" IS NOT DISTINCT FROM NULL LIMIT 100;`
     );
   });
+
+  test('lists the rows that hold a value in a dropped column FROM ONLY a plain table', () => {
+    const question = readAs(lostValues(0, at('orders'), 'nickname', []), OWN);
+
+    expect(rowsQuery(question)).toBe(
+      'SELECT * FROM ONLY public.orders WHERE nickname IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
+
+  test('lists the rows of a dropped plain table FROM ONLY it', () => {
+    const question = readAs(lostTable(0, at('audit_log'), []), OWN);
+
+    expect(rowsQuery(question)).toBe('SELECT * FROM ONLY public.audit_log LIMIT 100;');
+  });
+
+  test('lists the rows of a dropped partitioned table through it, with the column’s WHERE for a column', () => {
+    const partitions = { kind: 'partitions', foreign: false } as const;
+
+    expect(rowsQuery(readAs(lostTable(0, at('events'), []), partitions))).toBe(
+      'SELECT * FROM public.events LIMIT 100;'
+    );
+    expect(rowsQuery(readAs(lostValues(1, at('events'), 'kind', []), partitions))).toBe(
+      'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
+
+  test('writes the names of a drop as SQL takes them, quoted where they need it', () => {
+    const question = readAs(lostValues(0, at('Order Items', 'Sales'), 'order', []), OWN);
+
+    expect(rowsQuery(question)).toBe(
+      'SELECT * FROM ONLY "Sales"."Order Items" WHERE "order" IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
 });
 
 describe('answerColumn', () => {
@@ -354,5 +424,13 @@ describe('answerColumn', () => {
     expect(tableScanSql(at('orders'), [question], false)).toContain(
       `AS ${answerColumn(question)} FROM`
     );
+  });
+
+  test('names the column that answers a count of the rows that hold a value after its finding', () => {
+    expect(answerColumn(readAs(lostValues(5, at('orders'), 'nickname', []), OWN))).toBe('q5');
+  });
+
+  test('names the table’s rows as the column that answers the count of a dropped table', () => {
+    expect(answerColumn(readAs(lostTable(5, at('orders'), []), OWN))).toBe('table_rows');
   });
 });

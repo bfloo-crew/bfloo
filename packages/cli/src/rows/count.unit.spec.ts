@@ -3,7 +3,8 @@
 // the time is spent, what each answer of the session comes to (each code, a read that gave way, a
 // failure that ends the session), what the role may not read left unscanned, a second connection
 // that could not be opened, the session closed on every path, and the numbers read from the
-// scan's row
+// scan's row; and what a drop loses (as of 2026-12-12): which scans a drop shares, the sums over a
+// partitioned table's partitions, the partitions left out and the reasons a sum is not made
 
 import { describe, expect, test } from 'bun:test';
 
@@ -25,8 +26,11 @@ import {
   keyColumn,
   keyExpression,
   leafRow,
+  lostTable,
+  lostValues,
   namedKeyPart,
   nulls,
+  readAs,
   rightsRow,
   tableOf
 } from './rows.fixtures.ts';
@@ -68,6 +72,8 @@ interface Script {
   opening?: number;
   // What opening gives instead of a session
   opened?: Awaited<ReturnType<typeof openWatchedSession>>;
+  // The schemas and tables the gate compares, by `schema.table` (every table, by default)
+  compared?: string[];
 }
 
 // What a script saw: each read with its limits, how often the session was opened and closed, and
@@ -208,6 +214,8 @@ async function counted(
     settings: SETTINGS,
     environment: 'production',
     questions,
+    compared: ({ namespace, name }) =>
+      script.compared === undefined || script.compared.includes(`${namespace}.${name}`),
     limitSeconds,
     now: () => clock.now,
     open
@@ -342,7 +350,8 @@ describe('scansOf', () => {
     const leaf = (name: string, tuples: number | null) => ({
       table: tableOf(name),
       withheld: null,
-      tuples
+      tuples,
+      pending: false
     });
 
     const scans = scansOf([
@@ -362,7 +371,7 @@ describe('scansOf', () => {
   });
 
   test('makes one scan of a leaf for the questions that share it, and another of the same table read through itself', () => {
-    const leaf = { table: tableOf('fp1'), withheld: null, tuples: 5 };
+    const leaf = { table: tableOf('fp1'), withheld: null, tuples: 5, pending: false };
 
     const scans = scansOf([
       { question: nulls(0, tableOf('fp'), 'v'), tuples: 1, leaves: [leaf] },
@@ -381,13 +390,85 @@ describe('scansOf', () => {
       []
     );
   });
+
+  test('shares the table’s scan between a plain table’s drop with no child and its other questions', () => {
+    const own = { kind: 'own', children: false } as const;
+
+    const scans = scansOf([
+      { question: nulls(0, tableOf('orders'), 'a'), tuples: 10 },
+      { question: readAs(lostValues(1, tableOf('orders'), 'b', []), own), tuples: 10 },
+      { question: readAs(lostTable(2, tableOf('orders'), []), own), tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => [scan.kind === 'table' && scan.only, findingsOf(scan)])).toEqual([
+      [false, [0, 1, 2]]
+    ]);
+  });
+
+  test('reads the own rows of a plain table with inheritance children in a scan FROM ONLY, apart from the table’s', () => {
+    const own = { kind: 'own', children: true } as const;
+
+    const scans = scansOf([
+      { question: nulls(0, tableOf('ip'), 'a'), tuples: 10 },
+      { question: readAs(lostValues(1, tableOf('ip'), 'b', []), own), tuples: 10 },
+      { question: readAs(lostTable(2, tableOf('ip'), []), own), tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => [scan.kind === 'table' && scan.only, findingsOf(scan)])).toEqual([
+      [false, [0]],
+      [true, [1, 2]]
+    ]);
+  });
+
+  test('makes one scan of a partition for its parent’s drop and its own, whichever comes first', () => {
+    const own = { kind: 'own', children: false } as const;
+    const partitions = { kind: 'partitions', foreign: false } as const;
+    const leaf = { table: tableOf('events_a'), withheld: null, tuples: 5, pending: false };
+    const parent = {
+      question: readAs(lostTable(0, tableOf('events'), []), partitions),
+      tuples: 0,
+      leaves: [leaf]
+    };
+    const itself = { question: readAs(lostTable(1, tableOf('events_a'), []), own), tuples: 5 };
+
+    const shapes = [scansOf([parent, itself]), scansOf([itself, parent])].map((scans) =>
+      scans.map((scan) => [scan.kind === 'table' && scan.only, findingsOf(scan)])
+    );
+
+    expect(shapes).toEqual([[[true, [0, 1]]], [[true, [0, 1]]]]);
+  });
+
+  test('reads a partitioned table through no scan of its own, only its partitions', () => {
+    const partitions = { kind: 'partitions', foreign: false } as const;
+    const leaf = (name: string) => ({
+      table: tableOf(name),
+      withheld: null,
+      tuples: 5,
+      pending: false
+    });
+
+    const scans = scansOf([
+      {
+        question: readAs(lostTable(0, tableOf('events'), []), partitions),
+        tuples: 0,
+        leaves: [leaf('events_a'), leaf('events_b')]
+      }
+    ]);
+
+    expect(scans.map((scan) => scan.table.name)).toEqual(['events_a', 'events_b']);
+  });
 });
 
 describe('countRows, the session', () => {
   test('connects and opens nothing for no question', async () => {
     const { counted: result, seen } = await counted([]);
 
-    expect(result).toEqual({ rows: new Map(), problems: new Map(), leafNames: new Map() });
+    expect(result).toEqual({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map(),
+      partitions: new Map()
+    });
     expect(seen.opens).toEqual([]);
   });
 
@@ -422,6 +503,7 @@ describe('countRows, the session', () => {
       settings: SETTINGS,
       environment: 'production',
       questions: [nulls(0, tableOf('orders'), 'a')],
+      compared: () => true,
       limitSeconds: 60,
       open
     });
@@ -1058,11 +1140,11 @@ describe('countRows, a table with a foreign partition or child', () => {
 
     expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
       'WITH asked (finding, place, namespace, name, column_name) AS (',
-      'WITH RECURSIVE asked (finding, namespace, name, column_name) AS (',
+      'WITH RECURSIVE asked (finding, namespace, name, column_name, with_pending) AS (',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp1',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp2'
     ]);
-    expect(seen.reads[1]?.sql).toContain("VALUES (0, E'public', E'fp', E'v')");
+    expect(seen.reads[1]?.sql).toContain("VALUES (0, E'public', E'fp', E'v', false)");
     expect(result.rows.get(0)).toMatchObject({ count: 2, tableRows: 20, notCounted: null });
   });
 
@@ -1398,6 +1480,25 @@ describe('countRows, a table with a foreign partition or child', () => {
       [1, null]
     ]);
   });
+
+  test('counts NULLs and every row of a new column as before over a partition in a schema the gate does not compare, which only a drop is not counted for', async () => {
+    const { counted: result, seen } = await counted(
+      [nulls(0, tableOf('fp'), 'v'), everyRow(1, tableOf('fp'))],
+      {
+        ...partitioned,
+        compared: ['public.fp'],
+        leaves: () => ({ rows: [leafRow(0, 'fp1'), leafRow(1, 'fp1')] })
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, null],
+      [1, null]
+    ]);
+    expect(result.rows.get(0)).toMatchObject({ count: 1, tableRows: 10 });
+    expect(result.problems.size).toBe(0);
+    expect(scanned(seen)).toEqual(['fp1']);
+  });
 });
 
 describe('countRows, the rows a key covers', () => {
@@ -1457,6 +1558,268 @@ describe('countRows, the rows a key covers', () => {
     });
 
     expect(seen.reads).toHaveLength(1);
+  });
+});
+
+describe('countRows, what a drop loses', () => {
+  // The rights of every question's table when it is partitioned, with no foreign partition
+  const partitioned = { rights: rightsWith({}, { relkind: 'p' }) };
+
+  test('counts the rows of a plain table that hold a value in the dropped column, in the table’s one scan', async () => {
+    const { counted: result, seen } = await counted([
+      lostValues(0, tableOf('orders'), 'nickname', []),
+      nulls(1, tableOf('orders'), 'shipped')
+    ]);
+
+    expect(seen.reads.at(-1)?.sql).toBe(
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE nickname IS DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE shipped IS NOT DISTINCT FROM NULL) AS q1 FROM public.orders'
+    );
+    expect(scanned(seen)).toEqual(['orders']);
+    expect(result.rows.get(0)).toEqual({
+      counted: 'value',
+      count: 1,
+      tableRows: 10,
+      values: null,
+      nameInTarget: null,
+      query: 'SELECT * FROM ONLY public.orders WHERE nickname IS DISTINCT FROM NULL LIMIT 100;',
+      notCounted: null
+    });
+    expect(result.partitions.size).toBe(0);
+  });
+
+  test('counts every row of a dropped plain table, and gives the query of its own rows', async () => {
+    const { counted: result, seen } = await counted([lostTable(0, tableOf('audit_log'), [])]);
+
+    expect(seen.reads.at(-1)?.sql).toBe('SELECT count(*) AS table_rows FROM public.audit_log');
+    expect(result.rows.get(0)).toEqual({
+      counted: 'all',
+      count: 10,
+      tableRows: 10,
+      values: null,
+      nameInTarget: null,
+      query: 'SELECT * FROM ONLY public.audit_log LIMIT 100;',
+      notCounted: null
+    });
+  });
+
+  test('reads a plain table with inheritance children FROM ONLY, a scan apart from the table’s own through itself', async () => {
+    const { counted: result, seen } = await counted(
+      [lostValues(0, tableOf('ip'), 'v', []), nulls(1, tableOf('ip'), 'w')],
+      { rights: rightsWith({ 0: { has_children: true } }) }
+    );
+
+    expect(seen.reads.slice(1).map(({ sql }) => sql)).toEqual([
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS DISTINCT FROM NULL) AS q0 FROM ONLY public.ip',
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE w IS NOT DISTINCT FROM NULL) AS q1 FROM public.ip'
+    ]);
+    expect(result.rows.get(0)?.query).toBe(
+      'SELECT * FROM ONLY public.ip WHERE v IS DISTINCT FROM NULL LIMIT 100;'
+    );
+  });
+
+  test('says nothing was counted of a table the role may not read, as for any count', async () => {
+    const { counted: result, seen } = await counted(
+      [lostValues(0, tableOf('orders'), 'nickname', [])],
+      { rights: rightsWith({ 0: { can_read: false } }) }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'no_read_right']]);
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('sums the rows of the partitions of a partitioned table, each read FROM ONLY, and tells how many', async () => {
+    const { counted: result, seen } = await counted([lostTable(0, tableOf('events'), [])], {
+      ...partitioned,
+      leaves: leavesFor(0, ['events_a', 'events_b'])
+    });
+
+    expect(seen.reads.slice(2).map(({ sql }) => sql)).toEqual([
+      'SELECT count(*) AS table_rows FROM ONLY public.events_a',
+      'SELECT count(*) AS table_rows FROM ONLY public.events_b'
+    ]);
+    expect(result.rows.get(0)).toEqual({
+      counted: 'all',
+      count: 20,
+      tableRows: 20,
+      values: null,
+      nameInTarget: null,
+      query: 'SELECT * FROM public.events LIMIT 100;',
+      notCounted: null
+    });
+    expect(result.partitions).toEqual(new Map([[0, 2]]));
+  });
+
+  test('sums the rows that hold a value in the dropped column of a partitioned table, over each partition', async () => {
+    const { counted: result } = await counted([lostValues(0, tableOf('events'), 'kind', [])], {
+      ...partitioned,
+      leaves: leavesFor(0, ['events_a', 'events_b', 'events_c'])
+    });
+
+    expect(result.rows.get(0)).toMatchObject({
+      counted: 'value',
+      count: 3,
+      tableRows: 30,
+      query: 'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+    });
+    expect(result.partitions).toEqual(new Map([[0, 3]]));
+  });
+
+  test('asks the leaves with the partitions the change detaches, and gives no query when it detaches one', async () => {
+    const { counted: result, seen } = await counted(
+      [lostTable(0, tableOf('events'), [tableOf('events_old')])],
+      { ...partitioned, leaves: leavesFor(0, ['events_a']) }
+    );
+
+    expect(seen.reads[1]?.sql).toContain("(0, E'public', E'events_old')");
+    expect(result.rows.get(0)).toMatchObject({ count: 10, query: null });
+    expect(result.partitions).toEqual(new Map([[0, 1]]));
+  });
+
+  test('asks the leaves of a dropped table with a partition whose detach is pending, never those of a dropped column', async () => {
+    const { seen } = await counted(
+      [lostTable(0, tableOf('events'), []), lostValues(1, tableOf('events'), 'kind', [])],
+      { ...partitioned, leaves: leavesFor(0, ['events_a']) }
+    );
+
+    expect(seen.reads[1]?.sql).toContain("(0, E'public', E'events', NULL::text, true)");
+    expect(seen.reads[1]?.sql).toContain("(1, E'public', E'events', E'kind', false)");
+  });
+
+  test('gives no query for a sum that holds a partition whose detach is pending, which a query through the table leaves out', async () => {
+    const { counted: result } = await counted([lostTable(0, tableOf('events'), [])], {
+      ...partitioned,
+      leaves: () => ({
+        rows: [leafRow(0, 'events_a'), leafRow(0, 'events_p', { detach_pending: true })]
+      })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({ count: 20, tableRows: 20, query: null });
+    expect(result.partitions).toEqual(new Map([[0, 2]]));
+  });
+
+  test('gives no query for a partitioned table with a foreign partition, which is never read', async () => {
+    const { counted: result, seen } = await counted([lostTable(0, tableOf('events'), [])], {
+      rights: rightsWith({}, FOREIGN_PARTITION),
+      leaves: leavesFor(0, ['events_a'])
+    });
+
+    expect(scanned(seen)).toEqual(['events_a']);
+    expect(result.rows.get(0)).toMatchObject({ count: 10, query: null });
+  });
+
+  test('counts none of none, reading no table, when a partitioned table has no local partition', async () => {
+    const { counted: result, seen } = await counted(
+      [lostValues(0, tableOf('events'), 'kind', [])],
+      partitioned
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 0, tableRows: 0, query: null });
+    expect(result.partitions.size).toBe(0);
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('says partition_not_compared, with words that name the partition and the table, when one is in a schema the gate does not compare', async () => {
+    const { counted: result, seen } = await counted([lostTable(0, tableOf('events'), [])], {
+      ...partitioned,
+      compared: ['public.events', 'public.events_a'],
+      leaves: () => ({
+        rows: [leafRow(0, 'events_a'), leafRow(0, 'events_2019', { leaf_namespace: 'archive' })]
+      })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'partition_not_compared']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'archive.events_2019 is a partition of public.events in a schema the gate does not compare'
+    );
+    expect(result.leafNames.size).toBe(0);
+    expect(result.partitions.size).toBe(0);
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('names the table as the target has it, never as the change renames it, in the words of partition_not_compared', async () => {
+    const { counted: result } = await counted(
+      [
+        {
+          ...lostValues(0, tableOf('old_events'), 'kind', []),
+          nameInTarget: 'public.old_events.kind'
+        }
+      ],
+      {
+        ...partitioned,
+        compared: ['public.old_events'],
+        leaves: () => ({ rows: [leafRow(0, 'events_2019', { leaf_namespace: 'archive' })] })
+      }
+    );
+
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'archive.events_2019 is a partition of public.old_events in a schema the gate does not compare'
+    );
+  });
+
+  test('says the reason of the first partition not counted, naming it, and reads no more of it', async () => {
+    const { counted: result, seen } = await counted([lostTable(0, tableOf('events'), [])], {
+      ...partitioned,
+      leaves: () => ({
+        rows: [leafRow(0, 'events_a'), leafRow(0, 'events_b', { can_read: false })]
+      })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'no_read_right']]);
+    expect(result.leafNames).toEqual(new Map([[0, 'public.events_b']]));
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('names the partition whose scan could not take its lock, and counts nothing of the table', async () => {
+    const { counted: result } = await counted([lostTable(0, tableOf('events'), [])], {
+      ...partitioned,
+      leaves: leavesFor(0, ['events_a', 'events_b']),
+      scan: exceptAt('events_b', { problem: { what: ['lock timeout'] }, code: '55P03' })
+    });
+
+    expect(reasons(result)).toEqual([[0, 'locked']]);
+    expect(result.leafNames).toEqual(new Map([[0, 'public.events_b']]));
+  });
+
+  test('reads a partition once when it has a finding of its own, which shares the read', async () => {
+    const { counted: result, seen } = await counted(
+      [lostTable(0, tableOf('events'), []), lostTable(1, tableOf('events_a'), [])],
+      {
+        rights: rightsWith({ 0: { relkind: 'p' } }),
+        leaves: leavesFor(0, ['events_a', 'events_b'])
+      }
+    );
+
+    expect(scanned(seen)).toEqual(['events_a', 'events_b']);
+    expect(seen.reads.slice(2).map(({ sql }) => sql)).toEqual([
+      'SELECT count(*) AS table_rows FROM ONLY public.events_a',
+      'SELECT count(*) AS table_rows FROM ONLY public.events_b'
+    ]);
+    expect(result.rows.get(1)).toMatchObject({
+      count: 10,
+      query: 'SELECT * FROM ONLY public.events_a LIMIT 100;'
+    });
+    expect(result.rows.get(0)).toMatchObject({ count: 20 });
+  });
+
+  test('reads a partition’s column count with its parent’s in one scan of the partition', async () => {
+    const { counted: result, seen } = await counted(
+      [
+        lostValues(0, tableOf('events'), 'kind', []),
+        lostValues(1, tableOf('events_a'), 'kind', [])
+      ],
+      {
+        rights: rightsWith({ 0: { relkind: 'p' } }),
+        leaves: leavesFor(0, ['events_a'])
+      }
+    );
+
+    expect(seen.reads.slice(2).map(({ sql }) => sql)).toEqual([
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE kind IS DISTINCT FROM NULL) AS q0, count(*) FILTER (WHERE kind IS DISTINCT FROM NULL) AS q1 FROM ONLY public.events_a'
+    ]);
+    expect(reasons(result)).toEqual([
+      [0, null],
+      [1, null]
+    ]);
   });
 });
 

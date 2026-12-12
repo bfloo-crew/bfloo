@@ -2,18 +2,21 @@
 // tables the questions name, written with every name as a literal, a row for each column a
 // question reads (each of a key's), and the answer read as what each question comes to, in the
 // order the checks go (a table or column the target lacks, no right on any column, row security),
-// and `readRights` given the session's answers
+// and `readRights` given the session's answers; and, as of 2026-12-12, whether a table has
+// children and the columns a drop's question reads
 
 import { describe, expect, test } from 'bun:test';
 
 import type { WatchedRead, WatchedSession } from '@bfloo/database/connection/watched';
 import { plain } from '@bfloo/words';
 
-import { readRights, type Right, rightsOf, rightsSql, withheldOf } from './rights.ts';
+import { columnsRead, readRights, type Right, rightsOf, rightsSql, withheldOf } from './rights.ts';
 import {
   duplicates,
   everyRow,
   keyExpression,
+  lostTable,
+  lostValues,
   nulls,
   rightsRow as row,
   tableOf
@@ -28,9 +31,16 @@ function shown(right: Right | undefined): unknown {
 // unless the test says otherwise
 function readable(
   tuples: number | null,
-  parts: { relkind?: 'r' | 'p'; foreignBelow?: boolean } = {}
+  parts: { relkind?: 'r' | 'p'; foreignBelow?: boolean; hasChildren?: boolean } = {}
 ): Right {
-  return { found: 'readable', tuples, relkind: 'r', foreignBelow: false, ...parts };
+  return {
+    found: 'readable',
+    tuples,
+    relkind: 'r',
+    foreignBelow: false,
+    hasChildren: false,
+    ...parts
+  };
 }
 
 describe('rightsSql', () => {
@@ -140,6 +150,7 @@ describe('rightsSql', () => {
     expect([...sql.matchAll(/\bFROM (\w+)/g)].map(([, from]) => from)).toEqual([
       'pg_inherits',
       'below',
+      'pg_inherits',
       'asked'
     ]);
   });
@@ -237,6 +248,37 @@ describe('rightsOf', () => {
     const right = rightsOf(questions, [row(0, { relkind: 'p', foreign_below: true })]).get(0);
 
     expect(right).toEqual(readable(120, { relkind: 'p', foreignBelow: true }));
+  });
+
+  test('asks whether the table has any child, a pending detach included, from the catalog alone', () => {
+    const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
+
+    expect(sql).toContain(
+      'EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhparent = c.oid) AS has_children'
+    );
+  });
+
+  test('says a table with a child as the row says it', () => {
+    const right = rightsOf(questions, [row(0, { has_children: true })]).get(0);
+
+    expect(right).toEqual(readable(120, { hasChildren: true }));
+  });
+
+  test('says failed for a row whose child flag is no boolean', () => {
+    const right = rightsOf(questions, [row(0, { has_children: 'yes' })]).get(0);
+
+    expect(right?.found).toBe('failed');
+  });
+
+  test('asks the same rights of a count of the rows that hold a value, as of a count of NULLs', () => {
+    const column = lostValues(0, tableOf('orders'), 'nickname', []);
+    const table = lostTable(1, tableOf('log'), []);
+
+    expect(columnsRead(column)).toEqual(['nickname']);
+    expect(columnsRead(table)).toEqual([null]);
+    expect(rightsSql([column, table])).toContain(
+      "VALUES (0, 0, E'public', E'orders', E'nickname'), (1, 0, E'public', E'log', NULL::text)"
+    );
   });
 
   test('says failed for a row whose kind is no table the query reads or whose foreign flag is no boolean', () => {

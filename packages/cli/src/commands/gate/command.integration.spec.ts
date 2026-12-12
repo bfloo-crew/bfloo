@@ -644,6 +644,9 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
+          '  Rows in production',
+          '    ✓ users.email   no row holds a value (0 rows): dropping the column loses nothing',
+          '',
           '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.',
           '',
           RULE,
@@ -4033,7 +4036,7 @@ describePostgres("the run's server", () => {
 
     test('counts none of the findings that no count settles, giving them no rows', async () => {
       const { repo, shell } = await deployingToFiveUsers(
-        'ALTER TABLE users DROP COLUMN email; ALTER TABLE users ALTER COLUMN nick SET NOT NULL;'
+        'ALTER TABLE users RENAME COLUMN email TO mail; ALTER TABLE users ALTER COLUMN nick SET NOT NULL;'
       );
 
       const outcome = await gate(argsOf('--json'), repo, shell);
@@ -4041,9 +4044,149 @@ describePostgres("the run's server", () => {
 
       expect(findings.map((found) => [found.code, found.rows === null])).toEqual(
         expect.arrayContaining([
-          ['column-dropped', true],
+          ['column-renamed', true],
           ['not-null-added', false]
         ])
+      );
+    });
+
+    test('counts the rows that hold a value in a column the change drops, with the query to copy, and the exit code is as without the count', async () => {
+      const { repo, shell } = await deployingToFiveUsers('ALTER TABLE users DROP COLUMN nick;');
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'value',
+          count: 2,
+          table_rows: 5,
+          values: null,
+          name_in_target: null,
+          query: 'SELECT * FROM ONLY public.users WHERE nick IS DISTINCT FROM NULL LIMIT 100;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users\.nick +2 of 5 rows hold a value: dropping the column loses them/
+      );
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
+    test('counts the old column of one the change drops and adds again, saying so', async () => {
+      const { repo, shell } = await deployingToFiveUsers(
+        'ALTER TABLE users DROP COLUMN nick; ALTER TABLE users ADD COLUMN nick text;'
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.stdout).toMatch(
+        /✗ users\.nick +2 of 5 rows hold a value: dropping and adding the column again loses them/
+      );
+    });
+
+    test('counts every row of a table the change drops, with the query of its own rows', async () => {
+      const { repo, shell } = await deployingToFiveUsers('DROP TABLE users;');
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(countedOf(json)).toEqual([
+        {
+          counted: 'all',
+          count: 5,
+          table_rows: 5,
+          values: null,
+          name_in_target: null,
+          query: 'SELECT * FROM ONLY public.users LIMIT 100;',
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(/✗ users +5 rows: dropping the table loses them/);
+    });
+
+    test('counts a partitioned table the change drops as the sum of its partitions, and a line for each partition, which each has a finding for', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': [
+            'CREATE TABLE events (id integer, kind text) PARTITION BY RANGE (id);',
+            'CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100);',
+            'CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200);'
+          ].join('\n')
+        },
+        { 'migrations/002.sql': 'DROP TABLE events;' }
+      );
+      await target.sql.query("INSERT INTO events VALUES (1, 'x'), (2, NULL), (101, 'y')");
+      const [second, third] = [await withEmptyThrowaway(shell), await withEmptyThrowaway(shell)];
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, second.shell);
+      const uncounted = await gate(argsOf('--json', '--no-rows'), repo, third.shell);
+      const findings: { code: string; table: { name: string } }[] = JSON.parse(
+        json.stdout
+      ).findings;
+
+      expect(findings.map((found) => [found.code, found.table.name])).toEqual([
+        ['table-dropped', 'events'],
+        ['table-dropped', 'events_a'],
+        ['table-dropped', 'events_b']
+      ]);
+      expect(countedOf(json)).toMatchObject([
+        {
+          counted: 'all',
+          count: 3,
+          table_rows: 3,
+          query: 'SELECT * FROM public.events LIMIT 100;'
+        },
+        { counted: 'all', count: 2, table_rows: 2 },
+        { counted: 'all', count: 1, table_rows: 1 }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ events +3 rows in 2 partitions: dropping the table loses them/
+      );
+      expect(text.stdout).toMatch(/✗ events_a +2 rows: dropping the table loses them/);
+      expect(text.stdout).toMatch(/✗ events_b +1 row: dropping the table loses it/);
+      expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
+    });
+
+    test('counts a column dropped from a partitioned table as the sum over its partitions, and for each partition', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': [
+            'CREATE TABLE events (id integer, kind text) PARTITION BY RANGE (id);',
+            'CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100);',
+            'CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200);'
+          ].join('\n')
+        },
+        { 'migrations/002.sql': 'ALTER TABLE events DROP COLUMN kind;' }
+      );
+      await target.sql.query("INSERT INTO events VALUES (1, 'x'), (2, NULL), (101, 'y')");
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+      const findings: { code: string; table: { name: string } }[] = JSON.parse(
+        json.stdout
+      ).findings;
+
+      expect(findings.map((found) => [found.code, found.table.name])).toEqual([
+        ['column-dropped', 'events'],
+        ['column-dropped', 'events_a'],
+        ['column-dropped', 'events_b']
+      ]);
+      expect(countedOf(json)).toMatchObject([
+        {
+          counted: 'value',
+          count: 2,
+          table_rows: 3,
+          query: 'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+        },
+        { counted: 'value', count: 1, table_rows: 2 },
+        { counted: 'value', count: 1, table_rows: 1 }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ events\.kind +2 of 3 rows in 2 partitions hold a value: dropping the column loses them/
       );
     });
 

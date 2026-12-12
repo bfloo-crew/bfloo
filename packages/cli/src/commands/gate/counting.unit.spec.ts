@@ -45,7 +45,8 @@ const NOT_NULL: Change[] = [
   }
 ];
 
-// Changes that make a finding no count settles: a column dropped
+// Changes that make a finding no count settles: a column dropped that the deployed commit's table
+// does not have (as of 2026-12-12 a dropped column it has is counted)
 const DROPPED: Change[] = [{ type: 'column-removed', table: at('orders'), column: column('note') }];
 
 // What a count that gave one number says, and what one that gave none says
@@ -91,12 +92,18 @@ describe('countFindings', () => {
     const { count, given } = counting({
       rows: new Map(),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
 
     const counted = await countFindings(inputFor(NOT_NULL, { noRows: true, count }));
 
-    expect(counted).toEqual({ rows: new Map(), problems: new Map(), leafNames: new Map() });
+    expect(counted).toEqual({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map(),
+      partitions: new Map()
+    });
     expect(given).toEqual([]);
   });
 
@@ -104,7 +111,8 @@ describe('countFindings', () => {
     const { count, given } = counting({
       rows: new Map(),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -112,7 +120,12 @@ describe('countFindings', () => {
       inputFor(DROPPED, { count, shown: progress.start({ checklist: true }) })
     );
 
-    expect(counted).toEqual({ rows: new Map(), problems: new Map(), leafNames: new Map() });
+    expect(counted).toEqual({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map(),
+      partitions: new Map()
+    });
     expect(given).toEqual([]);
     expect(progress.events).toEqual(['start checklist']);
   });
@@ -121,7 +134,8 @@ describe('countFindings', () => {
     const { count, given } = counting({
       rows: new Map(),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -152,7 +166,12 @@ describe('countFindings', () => {
   });
 
   test('counts what the findings ask, on the target’s settings and inside the time limit given', async () => {
-    const answer = { rows: new Map([[0, COUNTED]]), problems: new Map(), leafNames: new Map() };
+    const answer = {
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map(),
+      leafNames: new Map(),
+      partitions: new Map()
+    };
     const { count, given } = counting(answer);
 
     const counted = await countFindings(inputFor(NOT_NULL, { count, limitSeconds: 90 }));
@@ -162,6 +181,7 @@ describe('countFindings', () => {
       {
         settings: SETTINGS,
         environment: 'production',
+        compared: expect.any(Function),
         limitSeconds: 90,
         questions: [
           {
@@ -180,7 +200,8 @@ describe('countFindings', () => {
     const { count } = counting({
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -197,7 +218,8 @@ describe('countFindings', () => {
     const { count } = counting({
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -226,7 +248,8 @@ describe('countFindings', () => {
         [1, notCountedRows(question, 'locked')]
       ]),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -246,7 +269,8 @@ describe('countFindings', () => {
     const { count } = counting({
       rows: new Map([[0, notCountedRows(question, 'no_watch')]]),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -263,7 +287,8 @@ describe('countFindings', () => {
     const answer = {
       rows: new Map([[0, COUNTED]]),
       problems: new Map([[3, ['permission denied for table orders']]]),
-      leafNames: new Map([[3, 'public.fp1']])
+      leafNames: new Map([[3, 'public.fp1']]),
+      partitions: new Map()
     };
     const { count } = counting(answer);
 
@@ -278,13 +303,51 @@ describe('countFindings', () => {
     const answer = {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
-      leafNames: new Map([[3, 'public.fp1']])
+      leafNames: new Map([[3, 'public.fp1']]),
+      partitions: new Map()
     };
     const { count } = counting(answer);
 
     const counted = await countFindings(inputFor(NOT_NULL, { count }));
 
     expect(counted.leafNames).toEqual(new Map([[3, 'public.fp1']]));
+  });
+
+  test('gives how many partitions each sum was over, for the text', async () => {
+    const answer = {
+      rows: new Map([[0, COUNTED]]),
+      problems: new Map(),
+      leafNames: new Map(),
+      partitions: new Map([[0, 2]])
+    };
+    const { count } = counting(answer);
+
+    const counted = await countFindings(inputFor(NOT_NULL, { count }));
+
+    expect(counted.partitions).toEqual(new Map([[0, 2]]));
+  });
+
+  test('asks what a dropped column loses, and which tables the gate compares: the deployed commit’s', async () => {
+    const dropped: Change[] = [
+      { type: 'column-removed', table: at('orders'), column: column('shipped_at') }
+    ];
+    const { count, given } = counting({
+      rows: new Map(),
+      problems: new Map(),
+      leafNames: new Map(),
+      partitions: new Map()
+    });
+
+    await countFindings(inputFor(dropped, { count }));
+
+    const compared = given[0]?.compared;
+
+    expect(given[0]?.questions).toMatchObject([
+      { finding: 0, counted: 'value', column: 'shipped_at', detached: [] }
+    ]);
+    expect(compared?.(at('orders'))).toBe(true);
+    expect(compared?.({ namespace: 'archive', name: 'orders' })).toBe(false);
+    expect(compared?.(at('invoices'))).toBe(false);
   });
 
   test('asks the duplicates of a unique index the head holds, read from the head’s snapshot', async () => {
@@ -302,7 +365,8 @@ describe('countFindings', () => {
     const { count, given } = counting({
       rows: new Map(),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
 
     await countFindings(inputFor(changes, { count, head }));
@@ -332,7 +396,8 @@ describe('countFindings', () => {
     const { count, given } = counting({
       rows: new Map(),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
     const progress = recordedProgress();
 
@@ -350,7 +415,8 @@ describe('countFindings', () => {
     const { count, given } = counting({
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
-      leafNames: new Map()
+      leafNames: new Map(),
+      partitions: new Map()
     });
 
     const counted = await countFindings(inputFor(NOT_NULL, { count, shown: undefined }));

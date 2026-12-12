@@ -1,11 +1,14 @@
 // The block of the gate's text that tells what it counted of the target's rows, under the findings
 // (as of 2026-12-10): a heading that names the environment, and a line for each finding counted, in
 // the findings' order, with a mark, the finding's name as the findings' tree names it and what was
-// found, or why nothing was counted. It is the gate's own, as a review never reads a row
+// found (the NULLs, the rows, the duplicates, and, as of 2026-12-12, what a dropped column or table
+// loses, with the partitions a sum is over), or why nothing was counted. It is the gate's own, as a
+// review never reads a row
 
 import { displayWidth, printableLine } from '@bfloo/terminal';
 import { asName, say, sentence, type Words } from '@bfloo/words';
 
+import type { FindingCode } from '../../findings/types.ts';
 import { COLUMN_GAP } from '../../output/constants.ts';
 import { columnLine } from '../../output/layout.ts';
 import { asDim, mark } from '../../output/spans.ts';
@@ -34,7 +37,8 @@ interface Place {
 
 // What the words of a reason may name: the environment the gate counted in, what the gate's role
 // would have to read for the count (by the name the target has), and the sentence of the server
-// when the count failed, or of the gate when it names what a key lacks (as of 2026-12-11)
+// when the count failed, or of the gate when it names what a key lacks (as of 2026-12-11) or a
+// partition it does not compare (as of 2026-12-12)
 interface ReasonFacts {
   environment: string;
   read: string;
@@ -63,6 +67,8 @@ const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
     problem ?? say`the key uses an operator class whose equality the count cannot follow`,
   foreign_partition: ({ read }) =>
     say`${asName(read)} has a foreign partition, so the key cannot be made on it`,
+  partition_not_compared: ({ problem }) =>
+    problem ?? say`a partition is in a schema the gate does not compare`,
   failed: ({ problem }) => problem ?? say`the count could not be made`
 };
 
@@ -74,6 +80,20 @@ function numberText(count: number): string {
 // A number of rows with its word: `1 row`, `48,310 rows`
 function rowsText(count: number): string {
   return `${numberText(count)} ${wordFor(count, 'row')}`;
+}
+
+// A number of rows with its word, and, for the sum over a partitioned table's partitions (as of
+// 2026-12-12), how many it was over: `1,204,511 rows in 2 partitions`, `1 row in 1 partition`
+function rowsInText(count: number, partitions: number | undefined): string {
+  return `${rowsText(count)}${partitionsText(partitions)}`;
+}
+
+// What a sum over a partitioned table's partitions adds after its rows: ` in 2 partitions`; nothing
+// for a count of one table, nor for a partitioned table with no local partition at all, which has
+// none to count them of
+function partitionsText(partitions: number | undefined): string {
+  if (partitions === undefined || partitions === 0) return '';
+  return ` in ${numberText(partitions)} ${wordFor(partitions, 'partition')}`;
 }
 
 // The columns a label takes on a terminal, as `columnLine` counts them to pad it
@@ -117,16 +137,69 @@ function duplicateWords(
   };
 }
 
+// The mark and the words of a count of what dropping a table loses (as of 2026-12-12): every row of
+// it, and of its partitions when it is a partitioned one (`1,204,511 rows in 2 partitions`)
+function droppedTableWords(
+  count: number,
+  partitions: number | undefined
+): { mark: MarkName; words: Words } {
+  if (count === 0) {
+    const none = `no rows${partitionsText(partitions)}`;
+    return { mark: 'ok', words: say`${none}: dropping the table loses nothing` };
+  }
+  const them = count === 1 ? 'it' : 'them';
+  return {
+    mark: 'fail',
+    words: say`${rowsInText(count, partitions)}: dropping the table loses ${them}`
+  };
+}
+
+// The mark and the words of a count of what dropping a column loses (as of 2026-12-12): the rows
+// that hold a value in it, of all the table holds, where `dropping` says what the change does
+// (`dropping the column`, or `dropping and adding the column again` for one replaced)
+function droppedColumnWords(
+  counts: { count: number; tableRows: number; partitions: number | undefined },
+  dropping: string
+): { mark: MarkName; words: Words } {
+  const { count, tableRows, partitions } = counts;
+  const held = rowsInText(tableRows, partitions);
+  if (count === 0) {
+    return { mark: 'ok', words: say`no row holds a value (${held}): ${dropping} loses nothing` };
+  }
+  const holds = count === 1 ? 'holds' : 'hold';
+  const them = count === 1 ? 'it' : 'them';
+  return {
+    mark: 'fail',
+    words: say`${numberText(count)} of ${held} ${holds} a value: ${dropping} loses ${them}`
+  };
+}
+
 // The mark of a line and the words that follow the name: what was found when a count was made, with
-// the facts of the numbers narrowed (a record with neither a number nor a reason is a bug)
-function foundWords(rows: FindingRows, place: Place): { mark: MarkName; words: Words } {
+// the facts of the numbers narrowed (a record with neither a number nor a reason is a bug); a count
+// of every row is of a table dropped (as of 2026-12-12) when the finding's code says so
+function foundWords(
+  rows: FindingRows,
+  place: Place,
+  finding: { code: FindingCode; partitions: number | undefined }
+): { mark: MarkName; words: Words } {
   // 1. A count made always has both numbers
   const { count, tableRows } = rows;
   if (count === null || tableRows === null) {
     throw new Error('A finding counted has no number: its rows hold neither a count nor a reason');
   }
 
-  // 2. Every row of the table counted, as each would hold NULL in the new column
+  // 2. What dropping a column or a table loses: told by the finding's code, as the record's
+  // `counted` is the same `all` for a table dropped and for a column added NOT NULL
+  if (rows.counted === 'value') {
+    const again = finding.code === 'column-replaced';
+    const dropping = again ? 'dropping and adding the column again' : 'dropping the column';
+    return droppedColumnWords({ count, tableRows, partitions: finding.partitions }, dropping);
+  }
+  if (rows.counted === 'all' && finding.code === 'table-dropped') {
+    return droppedTableWords(count, finding.partitions);
+  }
+
+  // 3. Every row of the table counted, as each would hold NULL in the new column
   if (rows.counted === 'all') {
     const table = asName(place.table);
     if (count === 0) {
@@ -139,10 +212,10 @@ function foundWords(rows: FindingRows, place: Place): { mark: MarkName; words: W
     };
   }
 
-  // 3. The rows that share a value of a key, and the values they share
+  // 4. The rows that share a value of a key, and the values they share
   if (rows.counted === 'duplicate') return duplicateWords(rows.values, count, tableRows);
 
-  // 4. The rows that hold NULL, of all the table holds
+  // 5. The rows that hold NULL, of all the table holds
   if (count === 0) return { mark: 'ok', words: say`no row holds NULL (${rowsText(tableRows)})` };
   const holds = count === 1 ? 'holds' : 'hold';
   const them = count === 1 ? 'that row' : 'them';
@@ -158,14 +231,16 @@ function lineWords(
   rows: FindingRows,
   place: Place,
   facts: Omit<ReasonFacts, 'read'>,
-  leaf: string | undefined
+  finding: { code: FindingCode; leaf: string | undefined; partitions: number | undefined }
 ): { mark: MarkName; text: readonly Span[] } {
   // 1. A reason: what the role would have to read is the target's name for what was counted,
-  // else the column's name, or the table's for a count of every row and of a key's duplicates. A
-  // count owed to one leaf of its table (as of 2026-12-11) names the leaf, a name, before the
-  // reason: `not counted: public.fp1: the time for counting ran out`
+  // else the column's name for a count of NULLs or of values, or the table's for a count of every
+  // row and of a key's duplicates. A count owed to one leaf of its table (as of 2026-12-11) names
+  // the leaf, a name, before the reason: `not counted: public.fp1: the time for counting ran out`
+  const { leaf } = finding;
   if (rows.notCounted !== null) {
-    const read = rows.nameInTarget ?? (rows.counted === 'null' ? nameOf(place) : place.table);
+    const byColumn = rows.counted === 'null' || rows.counted === 'value';
+    const read = rows.nameInTarget ?? (byColumn ? nameOf(place) : place.table);
     const reason = REASON_WORDS[rows.notCounted]({ ...facts, read });
     const named = leaf === undefined ? [] : say`${asName(leaf)}: `;
     return {
@@ -177,7 +252,7 @@ function lineWords(
   }
 
   // 2. A number
-  const found = foundWords(rows, place);
+  const found = foundWords(rows, place, finding);
   return { mark: found.mark, text: found.words };
 }
 
@@ -200,10 +275,17 @@ function lineWords(
  * | `✓`  | none was found: `no row holds NULL (48,310 rows)`, a table with no rows, or `no value is held by two rows (48,310 rows)` |
  * | `–`  | nothing was counted: `not counted:` and the reason, dim (`NotCountedReason`)                                             |
  *
+ * A count of what a drop loses (as of 2026-12-12) is told by the finding's code, as the record's
+ * `counted` is `all` for a table dropped and for a column added `NOT NULL` alike: `column-dropped`
+ * and `column-replaced` say `48,102 of 48,310 rows hold a value: dropping the column loses them`
+ * (`dropping and adding the column again` for the second), and `table-dropped` says `1,204,511
+ * rows: dropping the table loses them`; `✗` when rows would be lost, `✓` when none. The sum over a
+ * partitioned table's partitions adds ` in 2 partitions` after its rows.
+ *
  * It never shows a row's contents, and a count never changes the verdict.
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
- * @param counted - What the count told besides the findings' `rows`, the two maps that travel
+ * @param counted - What the count told besides the findings' `rows`, the three maps that travel
  * together (`CountedRows`), by the finding's place among the findings.
  * @param counted.problems - The sentence of each count that failed (`failed`), as the server said
  * it, or that names what a key lacks (`new_column`, `renamed`, `not_same`, `operator_class`), or the
@@ -211,14 +293,19 @@ function lineWords(
  * @param counted.leafNames - The leaf table a count was not made because of (as of 2026-12-11), as
  * `schema.table`: a table with a foreign partition or child is counted over its local tables, and
  * the line names the one whose reason it tells, as a name before the reason. The reason's own words
- * are the same, whatever the leaf; none for a count of one table.
+ * are the same, whatever the leaf; none for a count of one table, and none for a partition the gate
+ * does not compare (`partition_not_compared`, as of 2026-12-12), whose words in `problems` name the
+ * partition and its table themselves.
+ * @param counted.partitions - How many partitions the sum of a partitioned table's drop was over
+ * (as of 2026-12-12), which the line says after the rows (`1,204,511 rows in 2 partitions`); none
+ * for any other count.
  * @returns The lines, none when no finding has `rows`.
  * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
  * duplicates has no values: a bug in what made them.
  */
 export function rowsLines(
   record: GateRecord,
-  counted: Pick<CountedRows, 'problems' | 'leafNames'>
+  counted: Pick<CountedRows, 'problems' | 'leafNames' | 'partitions'>
 ): Line[] {
   // 1. Each finding counted, with its label (the mark, the name, and the target's name for it when
   // the change renames it) and what is said of it
@@ -231,7 +318,11 @@ export function rowsLines(
       rows,
       where,
       { environment, problem: counted.problems.get(place) },
-      counted.leafNames.get(place)
+      {
+        code: finding.code,
+        leaf: counted.leafNames.get(place),
+        partitions: counted.partitions.get(place)
+      }
     );
     const target =
       rows.nameInTarget === null

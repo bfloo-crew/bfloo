@@ -14,11 +14,16 @@ import type { NamedIdentity } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
+  DroppedTableQuestion,
+  DropQuestion,
+  DropReading,
   DuplicateQuestion,
   GroupedKey,
   GroupedQuestion,
   KeyColumn,
-  NullQuestion
+  NullQuestion,
+  ReadyDropQuestion,
+  ValueQuestion
 } from './types.ts';
 
 // How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`, after
@@ -122,6 +127,7 @@ export function rightsRow(
     tuples: 120,
     relkind: 'r',
     foreign_below: false,
+    has_children: false,
     ...parts
   };
 }
@@ -149,6 +155,7 @@ export function leafRow(
     can_read: true,
     row_security: false,
     tuples: 120,
+    detach_pending: false,
     ...parts
   };
 }
@@ -300,5 +307,61 @@ export function everyRow(
   table: TableName,
   nameInTarget: string | null = null
 ): AllQuestion {
-  return { finding, table, column: null, counted: 'all', nameInTarget };
+  return { finding, table, column: null, counted: 'all', dropped: false, nameInTarget };
+}
+
+/**
+ * A question about the rows that hold a value in a column the change drops, for the finding at a
+ * place (as of 2026-12-12).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table, by the names the target has.
+ * @param column - The column, by the name the target has.
+ * @param detached - The partitions the change detaches first, by the names the target has.
+ * @returns The question, named in the target as the finding names it.
+ */
+export function lostValues(
+  finding: number,
+  table: TableName,
+  column: string,
+  detached: TableName[]
+): ValueQuestion {
+  return { finding, table, column, counted: 'value', nameInTarget: null, detached };
+}
+
+/**
+ * A question about every row of a table the change drops, for the finding at a place (as of
+ * 2026-12-12).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table, by the names the target has.
+ * @param detached - The partitions the change detaches first, by the names the target has.
+ * @returns The question, named in the target as the finding names it.
+ */
+export function lostTable(
+  finding: number,
+  table: TableName,
+  detached: TableName[]
+): DroppedTableQuestion {
+  return {
+    finding,
+    table,
+    column: null,
+    counted: 'all',
+    dropped: true,
+    nameInTarget: null,
+    detached
+  };
+}
+
+/**
+ * A question about what a drop loses, made ready by how the catalog says its table is read (as of
+ * 2026-12-12).
+ *
+ * @param question - The question about a dropped column or table.
+ * @param reading - How the table is read.
+ * @returns The question, ready to be counted.
+ */
+export function readAs(question: DropQuestion, reading: DropReading): ReadyDropQuestion {
+  return { ...question, reading };
 }

@@ -3,7 +3,8 @@
 // count (NULLs, every row, a key's duplicates named by the key alone) and of each reason one is
 // not made, the names the target has, the numbers with their
 // thousands set apart, the environment's name, the texts in one column whatever the names' lengths,
-// and no block when nothing was counted
+// and no block when nothing was counted; and, as of 2026-12-12, the words of what a drop loses (a
+// column, a column replaced, a table, the partitions a sum is over) and of a partition not compared
 
 import { describe, expect, test } from 'bun:test';
 
@@ -21,8 +22,13 @@ import {
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { rowsLines } from './rows-block.ts';
 
-// What a count tells of the findings besides their `rows` when it names no problem and no leaf
-const NO_NOTES = { problems: new Map<number, Words>(), leafNames: new Map<number, string>() };
+// What a count tells of the findings besides their `rows` when it names no problem, no leaf and no
+// partitions
+const NO_NOTES = {
+  problems: new Map<number, Words>(),
+  leafNames: new Map<number, string>(),
+  partitions: new Map<number, number>()
+};
 
 // Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
 // finding of `orders.shipped_at` that the target calls `shipped` (so the column the role may not
@@ -109,11 +115,35 @@ function dropped(): Finding {
   return found('column-dropped', 'danger', 'email', { type: 'text', virtual: false });
 }
 
+// A count of the rows that hold a value in a column the change drops: 48,102 of 48,310 unless the
+// parts say otherwise
+function valued(parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'value', count: 48_102, tableRows: 48_310, ...parts });
+}
+
+// A finding of a column dropped, or dropped and added again, which the gate counts the values of
+function columnLost(
+  code: 'column-dropped' | 'column-replaced',
+  table: string,
+  column: string
+): Finding {
+  return found(code, 'danger', column, { type: 'text', virtual: false }, at(table));
+}
+
+// A finding of a table dropped, which the gate counts every row of
+function tableLost(table: string): Finding {
+  return found('table-dropped', 'danger', null, {}, at(table));
+}
+
 // The block of a record whose findings and counts are given (a count by the finding's place), the
 // sentences of the failed ones, and the environment; as the lines of a pipe
 function blockOf(
   counts: { finding: Finding; rows?: FindingRows }[],
-  options: { environment?: string; problems?: ReadonlyMap<number, Words> } = {}
+  options: {
+    environment?: string;
+    problems?: ReadonlyMap<number, Words>;
+    partitions?: ReadonlyMap<number, number>;
+  } = {}
 ): string[] {
   const record = gateRecordWith({
     findings: counts.map(({ finding }) => finding),
@@ -121,7 +151,14 @@ function blockOf(
     ...(options.environment === undefined ? {} : { environment: options.environment })
   });
 
-  return render(rowsLines(record, { ...NO_NOTES, problems: options.problems ?? new Map() }), 0)
+  return render(
+    rowsLines(record, {
+      ...NO_NOTES,
+      problems: options.problems ?? new Map(),
+      partitions: options.partitions ?? new Map()
+    }),
+    0
+  )
     .split('\n')
     .slice(0, -1);
 }
@@ -287,7 +324,7 @@ describe('rowsLines', () => {
         rows: new Map([[0, not(reason, { nameInTarget: 'public.orders.shipped' })]])
       });
       const leafNames = new Map([[0, 'public.fp1']]);
-      const lines = render(rowsLines(record, { problems, leafNames }), 0).split('\n');
+      const lines = render(rowsLines(record, { ...NO_NOTES, problems, leafNames }), 0).split('\n');
 
       expect(lines[1]).toBe(
         `  – orders.shipped_at (public.orders.shipped in production)   not counted: public.fp1: ${words}`
@@ -574,6 +611,199 @@ describe('rowsLines', () => {
       '                        first',
       ''
     ]);
+  });
+
+  test('says what dropping a column loses, with the mark: some, one, and none', () => {
+    const lines = blockOf([
+      { finding: columnLost('column-dropped', 'orders', 'nickname'), rows: valued() },
+      {
+        finding: columnLost('column-dropped', 'orders', 'alias'),
+        rows: valued({ count: 1 })
+      },
+      {
+        finding: columnLost('column-dropped', 'orders', 'legacy'),
+        rows: valued({ count: 0 })
+      }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ orders.nickname   48,102 of 48,310 rows hold a value: dropping the column loses them',
+      '  ✗ orders.alias      1 of 48,310 rows holds a value: dropping the column loses it',
+      '  ✓ orders.legacy     no row holds a value (48,310 rows): dropping the column loses nothing'
+    ]);
+  });
+
+  test('says dropping and adding the column again for a column replaced, with the same marks', () => {
+    const lines = blockOf([
+      { finding: columnLost('column-replaced', 'orders', 'status'), rows: valued({ count: 310 }) },
+      { finding: columnLost('column-replaced', 'orders', 'kind'), rows: valued({ count: 1 }) },
+      { finding: columnLost('column-replaced', 'orders', 'note'), rows: valued({ count: 0 }) }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ orders.status   310 of 48,310 rows hold a value: dropping and adding the column again loses them',
+      '  ✗ orders.kind     1 of 48,310 rows holds a value: dropping and adding the column again loses it',
+      '  ✓ orders.note     no row holds a value (48,310 rows): dropping and adding the column again loses nothing'
+    ]);
+  });
+
+  test('says what dropping a table loses: every row, with the mark, told by the finding’s code', () => {
+    const lines = blockOf([
+      { finding: tableLost('audit_log'), rows: every(1_204_511) },
+      { finding: tableLost('sessions_old'), rows: every(1) },
+      { finding: tableLost('empty'), rows: every(0) },
+      { finding: nullAdded('appointments', 'room_id'), rows: every(3120) }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ audit_log              1,204,511 rows: dropping the table loses them',
+      '  ✗ sessions_old           1 row: dropping the table loses it',
+      '  ✓ empty                  no rows: dropping the table loses nothing',
+      '  ✗ appointments.room_id   appointments has 3,120 rows: the migration fails unless it fills room_id itself'
+    ]);
+  });
+
+  test('says how many partitions a sum was over, after the rows, for a table and for a column', () => {
+    const lines = blockOf(
+      [
+        { finding: tableLost('events'), rows: every(1_204_511) },
+        { finding: tableLost('logs'), rows: every(1) },
+        { finding: tableLost('nothing'), rows: every(0) },
+        {
+          finding: columnLost('column-dropped', 'events', 'kind'),
+          rows: valued({ count: 48_102, tableRows: 1_204_511 })
+        },
+        {
+          finding: columnLost('column-replaced', 'events', 'tag'),
+          rows: valued({ count: 0, tableRows: 12 })
+        }
+      ],
+      {
+        partitions: new Map([
+          [0, 2],
+          [1, 1],
+          [2, 2],
+          [3, 2],
+          [4, 1]
+        ])
+      }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ events        1,204,511 rows in 2 partitions: dropping the table loses them',
+      '  ✗ logs          1 row in 1 partition: dropping the table loses it',
+      '  ✓ nothing       no rows in 2 partitions: dropping the table loses nothing',
+      '  ✗ events.kind   48,102 of 1,204,511 rows in 2 partitions hold a value: dropping the column loses them',
+      '  ✓ events.tag    no row holds a value (12 rows in 1 partition): dropping and adding the column again loses nothing'
+    ]);
+  });
+
+  test('leaves the partitions out when there is no local partition at all, whether none or a count of 0 is given', () => {
+    const counts = [
+      { finding: tableLost('events'), rows: every(0) },
+      {
+        finding: columnLost('column-dropped', 'events', 'kind'),
+        rows: valued({ count: 0, tableRows: 0 })
+      }
+    ];
+
+    const said = [blockOf(counts), blockOf(counts, { partitions: new Map([[0, 0]]) })];
+
+    expect(said).toEqual([
+      [
+        'Rows in production',
+        '  ✓ events        no rows: dropping the table loses nothing',
+        '  ✓ events.kind   no row holds a value (0 rows): dropping the column loses nothing'
+      ],
+      [
+        'Rows in production',
+        '  ✓ events        no rows: dropping the table loses nothing',
+        '  ✓ events.kind   no row holds a value (0 rows): dropping the column loses nothing'
+      ]
+    ]);
+  });
+
+  test('names the target’s table and column for a drop, as for any count', () => {
+    const lines = blockOf([
+      {
+        finding: columnLost('column-dropped', 'purchases', 'nickname'),
+        rows: valued({ nameInTarget: 'public.orders.nickname' })
+      },
+      { finding: tableLost('archive'), rows: every(4, { nameInTarget: 'public.old_archive' }) }
+    ]);
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ purchases.nickname (public.orders.nickname in production)   48,102 of 48,310 rows hold a value: dropping the column loses them',
+      '  ✗ archive (public.old_archive in production)                  4 rows: dropping the table loses them'
+    ]);
+  });
+
+  test('names the column the role may not read for a drop of a column, and the table for a drop of a table', () => {
+    const lines = blockOf([
+      {
+        finding: columnLost('column-dropped', 'orders', 'nickname'),
+        rows: not('no_read_right', { counted: 'value' })
+      },
+      { finding: tableLost('audit_log'), rows: not('no_read_right', { counted: 'all' }) }
+    ]);
+
+    expect(lines.slice(1)).toEqual([
+      "  – orders.nickname   not counted: the gate's role may not read orders.nickname",
+      "  – audit_log         not counted: the gate's role may not read audit_log"
+    ]);
+  });
+
+  test('says a partition in a schema the gate does not compare in the words the count gave, which name the partition and the target’s table', () => {
+    const words = say`archive.events_2019 is a partition of public.old_events in a schema the gate does not compare`;
+
+    const lines = blockOf(
+      [
+        { finding: tableLost('events'), rows: not('partition_not_compared', { counted: 'all' }) },
+        {
+          finding: columnLost('column-dropped', 'events', 'kind'),
+          rows: not('partition_not_compared', { counted: 'value' })
+        }
+      ],
+      {
+        problems: new Map([
+          [0, words],
+          [1, words]
+        ])
+      }
+    );
+
+    expect(lines.slice(1, 3)).toEqual([
+      '  – events        not counted: archive.events_2019 is a partition of public.old_events in a schema the gate does not compare',
+      '  – events.kind   not counted: archive.events_2019 is a partition of public.old_events in a schema the gate does not compare'
+    ]);
+  });
+
+  test('says a partition not compared in general words when the count gave none', () => {
+    const lines = blockOf([
+      { finding: tableLost('events'), rows: not('partition_not_compared', { counted: 'all' }) }
+    ]);
+
+    expect(lines[1]).toBe(
+      '  – events   not counted: a partition is in a schema the gate does not compare'
+    );
+  });
+
+  test('marks a drop’s name bold and the words plain, as for any count', () => {
+    const record = gateRecordWith({
+      findings: [tableLost('audit_log')],
+      rows: new Map([[0, every(2)]])
+    });
+
+    const text = render(rowsLines(record, NO_NOTES), 16);
+
+    expect(text).toContain(
+      '\x1b[31m✗\x1b[39m \x1b[1maudit_log\x1b[22m   2 rows: dropping the table loses them'
+    );
   });
 
   test('refuses a record that holds neither a count nor a reason: a bug in what made it', () => {

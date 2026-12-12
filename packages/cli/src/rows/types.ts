@@ -1,7 +1,8 @@
 // The shape of a question about the rows of the target: what one finding asks to have counted,
 // under the names the target has (as of 2026-12-10), and a question about duplicates once the
 // target has said how its keys are grouped, a key over an expression or with a condition included
-// (as of 2026-12-11)
+// (as of 2026-12-11), and a question about what dropping a column or a table loses, with how the
+// catalog says its table is read (as of 2026-12-12)
 
 import type { Words } from '@bfloo/words';
 
@@ -46,7 +47,105 @@ export interface AllQuestion extends QuestionAbout {
   counted: 'all';
   /** No column: the column is new, so the target has none of that name. */
   column: null;
+  /**
+   * Always `false`: the table is not dropped, which tells this question from a dropped table's
+   * (`DroppedTableQuestion.dropped`, as of 2026-12-12), as both count every row.
+   */
+  dropped: false;
 }
+
+/**
+ * The question of a finding about a column the change drops, or drops and adds again
+ * (`column-dropped`, `column-replaced`, as of 2026-12-12): how many rows hold a value in it, which
+ * dropping it loses. The column keeps the name it has on the target, which the change never
+ * renames for this count.
+ */
+export interface ValueQuestion extends QuestionAbout {
+  /** What is counted: the rows of `table` that hold a value in `column`. */
+  counted: 'value';
+  /** The column by the name the target has, which is the finding's. */
+  column: string;
+  /**
+   * The partitions the count leaves out, with whatever is below them, by the names the target
+   * has; those whose parent is the table or one of its partitions, which the change either
+   * detaches before it drops (`partition-detached`: the drop leaves them alone) or drops whole as
+   * tables of their own (`table-removed`: they lose their rows to that drop, and have a line of
+   * their own, so the column's count is not also theirs).
+   */
+  detached: TableName[];
+}
+
+/**
+ * The question of a finding about a table the change drops (`table-dropped`, as of 2026-12-12):
+ * how many rows it holds, which dropping it loses. It is counted as `all`, as the record says
+ * nothing else of it; the question tells it by `dropped`.
+ */
+export interface DroppedTableQuestion extends QuestionAbout {
+  /** What is counted: every row the drop deletes, those of `table` and of its partitions. */
+  counted: 'all';
+  /** No column: the whole table goes. */
+  column: null;
+  /**
+   * Always `true`: the table is dropped, which tells this question from the count of a new
+   * column's rows (`AllQuestion.dropped`), and which makes a partition whose detach is pending
+   * a leaf of its sum, as the drop takes it too (`leavesSql`).
+   */
+  dropped: true;
+  /**
+   * The partitions the change detaches before it drops (`partition-detached`), by the names the
+   * target has, which the drop leaves alone and the count leaves out, with whatever is below
+   * them; those whose parent is the table or one of its partitions.
+   */
+  detached: TableName[];
+}
+
+/** The questions about what a drop loses: of a column, or of a table. */
+export type DropQuestion = ValueQuestion | DroppedTableQuestion;
+
+/**
+ * How a question about what a drop loses reads the target, once the catalog has said what the
+ * table is (as of 2026-12-12). Told by `kind`.
+ *
+ * | `kind`         | Reads                                                                            |
+ * | -------------- | -------------------------------------------------------------------------------- |
+ * | `'own'`        | a plain table's own rows, `FROM ONLY` it                                         |
+ * | `'partitions'` | a partitioned table's local partitions, each `FROM ONLY` it, summed (`leaves.ts`) |
+ */
+export type DropReading =
+  | {
+      /** A plain table. */
+      kind: 'own';
+      /**
+       * Whether inheritance children exist, so that `FROM ONLY` reads fewer rows than the table
+       * does: the question then has a scan of its own; without, it shares the table's scan with
+       * the other questions about it, as both read the same rows.
+       */
+      children: boolean;
+    }
+  | {
+      /** A partitioned table. */
+      kind: 'partitions';
+      /**
+       * Whether a foreign table is among its partitions or children, at any depth: such a count
+       * has no query to copy, as a query through the table would reach it.
+       */
+      foreign: boolean;
+    };
+
+/**
+ * A question about what a drop loses, once the catalog has said how its table is read
+ * (`DropReading`, as of 2026-12-12).
+ */
+export type ReadyDropQuestion = DropQuestion & {
+  /** How the table is read. */
+  reading: DropReading;
+};
+
+/**
+ * A question a scan of a table answers (as of 2026-12-12): about NULLs, about every row, or about
+ * what a drop loses, ready to be read.
+ */
+export type ScanQuestion = NullQuestion | AllQuestion | ReadyDropQuestion;
 
 /** A key place that is a column of the table. */
 export interface ColumnSource {
@@ -158,9 +257,13 @@ export interface DuplicateQuestion extends QuestionAbout {
 /**
  * What one finding asks of the target: the rows to count, told by `counted`, and where, under the
  * names the target has. Plain data, made by `questionsOf` before anything connects, and read by
- * `rightsSql`, `sameOnTargetSql`, the scans' SQL and `rowsQuery`.
+ * `rightsSql`, `sameOnTargetSql`, the scans' SQL and `rowsQuery`. A question of what a drop loses
+ * (`ValueQuestion`, `DroppedTableQuestion`, as of 2026-12-12) is told by its tag, `counted` for a
+ * column's and `dropped` for a table's (`isDropQuestion`, `isDroppedTable`); the words of its line
+ * are told by the finding's code instead, as the record's `counted` is `all` for a table dropped
+ * and for a column added alike.
  */
-export type RowQuestion = NullQuestion | AllQuestion | DuplicateQuestion;
+export type RowQuestion = NullQuestion | AllQuestion | DropQuestion | DuplicateQuestion;
 
 /**
  * A key place as the count groups it on the target, from what the target answered of its
@@ -199,6 +302,7 @@ export interface GroupedQuestion extends DuplicateQuestion {
 
 /**
  * A question ready to be counted (as of 2026-12-11): a question of NULLs or of every row as it is
- * made, or one about duplicates once the target has said how its keys are grouped.
+ * made, one about what a drop loses once the catalog has said how its table is read (as of
+ * 2026-12-12), or one about duplicates once the target has said how its keys are grouped.
  */
-export type ReadyQuestion = NullQuestion | AllQuestion | GroupedQuestion;
+export type ReadyQuestion = ScanQuestion | GroupedQuestion;

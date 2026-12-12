@@ -2,7 +2,8 @@
 // tables below a table with a foreign partition or child, written with every name as a literal,
 // the rows it gives read as the leaves of each question in the order the checks go (a right the
 // role lacks, then row security), an answer that is not understood, and the read given the
-// session's answers
+// session's answers; and, as of 2026-12-12, the partitions a drop detaches first and the ones
+// whose detach is pending, which only a dropped table counts
 
 import { describe, expect, test } from 'bun:test';
 
@@ -10,7 +11,18 @@ import type { WatchedRead, WatchedSession } from '@bfloo/database/connection/wat
 import { plain } from '@bfloo/words';
 
 import { type Leaves, leavesOf, leavesSql, readLeaves } from './leaves.ts';
-import { everyRow, nulls, leafRow as row, tableOf } from './rows.fixtures.ts';
+import {
+  everyRow,
+  lostTable,
+  lostValues,
+  nulls,
+  readAs,
+  leafRow as row,
+  tableOf
+} from './rows.fixtures.ts';
+
+// How the catalog says a partitioned table with no foreign partition is read
+const PARTITIONS = { kind: 'partitions', foreign: false } as const;
 
 // What `leavesOf` says of one question, with a problem's words as text
 function shown(leaves: Leaves | undefined): unknown {
@@ -22,8 +34,48 @@ describe('leavesSql', () => {
     const sql = leavesSql([nulls(0, tableOf('fp'), 'v'), everyRow(3, tableOf('other', 'archive'))]);
 
     expect(sql).toContain(
-      "VALUES (0, E'public', E'fp', E'v'), (3, E'archive', E'other', NULL::text)"
+      "VALUES (0, E'public', E'fp', E'v', false), (3, E'archive', E'other', NULL::text, false)"
     );
+  });
+
+  test('takes in a partition whose detach is pending only for a question about a dropped table', () => {
+    const sql = leavesSql([
+      nulls(0, tableOf('fp'), 'v'),
+      everyRow(1, tableOf('fp')),
+      readAs(lostTable(2, tableOf('events'), []), PARTITIONS),
+      readAs(lostValues(3, tableOf('events'), 'kind', []), PARTITIONS)
+    ]);
+
+    expect(sql).toContain(
+      "VALUES (0, E'public', E'fp', E'v', false), (1, E'public', E'fp', NULL::text, false), (2, E'public', E'events', NULL::text, true), (3, E'public', E'events', E'kind', false)"
+    );
+    expect(sql).toContain('WHERE (tree.with_pending OR NOT i.inhdetachpending)');
+  });
+
+  test('asks whether a leaf’s detach, or that of a partition above it, is pending', () => {
+    const sql = leavesSql([readAs(lostTable(0, tableOf('events'), []), PARTITIONS)]);
+
+    expect(sql).toContain('tree.detach_pending OR i.inhdetachpending');
+    expect(sql).toContain('tree.detach_pending\nFROM tree');
+  });
+
+  test('names the partitions the change detaches, which the walk does not enter', () => {
+    const sql = leavesSql([
+      readAs(
+        lostTable(4, tableOf('events'), [tableOf('events_old'), tableOf('x', 'archive')]),
+        PARTITIONS
+      ),
+      nulls(5, tableOf('fp'), 'v')
+    ]);
+
+    expect(sql).toContain("VALUES (4, E'public', E'events_old'), (4, E'archive', E'x')");
+    expect(sql).toContain('WHERE d.finding = tree.finding AND dc.oid = i.inhrelid');
+  });
+
+  test('has a row of NULLs for the detached when no question names one, which no table matches', () => {
+    const sql = leavesSql([nulls(0, tableOf('fp'), 'v')]);
+
+    expect(sql).toContain('VALUES (NULL::int, NULL::text, NULL::text)');
   });
 
   test('walks pg_inherits down from each table, at any depth, and keeps the plain tables of the walk', () => {
@@ -39,7 +91,7 @@ describe('leavesSql', () => {
     const sql = leavesSql([nulls(0, tableOf('fp'), 'v')]);
 
     expect(sql).toContain(
-      'JOIN pg_inherits i ON i.inhparent = tree.oid\n  WHERE NOT i.inhdetachpending'
+      'JOIN pg_inherits i ON i.inhparent = tree.oid\n  WHERE (tree.with_pending OR NOT i.inhdetachpending)'
     );
   });
 
@@ -60,6 +112,7 @@ describe('leavesSql', () => {
     expect([...sql.matchAll(/\bFROM (\w+)/g)].map(([, from]) => from)).toEqual([
       'asked',
       'tree',
+      'detached',
       'tree'
     ]);
     expect(sql).not.toContain('to_regclass');
@@ -68,7 +121,9 @@ describe('leavesSql', () => {
   test('writes every name as an escape string literal, a single quote doubled', () => {
     const sql = leavesSql([nulls(0, tableOf("O'Brien", "x'); DROP TABLE users; --"), "it's")]);
 
-    expect(sql).toContain(`VALUES (0, E'x''); DROP TABLE users; --', E'O''Brien', E'it''s')`);
+    expect(sql).toContain(
+      `VALUES (0, E'x''); DROP TABLE users; --', E'O''Brien', E'it''s', false)`
+    );
   });
 
   test('refuses no questions, which a caller never asks of the catalog', () => {
@@ -89,14 +144,27 @@ describe('leavesOf', () => {
     expect(leaves.get(0)).toEqual({
       found: 'leaves',
       leaves: [
-        { table: { namespace: 'public', name: 'fp1' }, withheld: null, tuples: 10 },
-        { table: { namespace: 'archive', name: 'fp2' }, withheld: null, tuples: null }
+        { table: { namespace: 'public', name: 'fp1' }, withheld: null, tuples: 10, pending: false },
+        {
+          table: { namespace: 'archive', name: 'fp2' },
+          withheld: null,
+          tuples: null,
+          pending: false
+        }
       ]
     });
     expect(leaves.get(1)).toEqual({
       found: 'leaves',
-      leaves: [{ table: { namespace: 'public', name: 'ic' }, withheld: null, tuples: 120 }]
+      leaves: [
+        { table: { namespace: 'public', name: 'ic' }, withheld: null, tuples: 120, pending: false }
+      ]
     });
+  });
+
+  test('says a leaf whose detach is pending, or that of a partition above it, as the row says it', () => {
+    const leaves = leavesOf(questions, [row(0, 'p', { detach_pending: true }), row(0, 'q')]);
+
+    expect(leaves.get(0)).toMatchObject({ leaves: [{ pending: true }, { pending: false }] });
   });
 
   test('says no leaf for a question none of whose rows came, as every partition is foreign', () => {
@@ -138,7 +206,8 @@ describe('leavesOf', () => {
     ['a right that is no boolean', { can_read: 'yes' }],
     ['no right at all, a column the leaf lacks', { can_read: null }],
     ['a schema that is no text', { leaf_namespace: 4 }],
-    ['an estimate that is no number', { tuples: '12' }]
+    ['an estimate that is no number', { tuples: '12' }],
+    ['a pending detach that is no boolean', { detach_pending: 'no' }]
   ])(
     'says failed for every question when a row has %s, as a leaf left out would make a count too small',
     (_what, odd) => {
@@ -190,7 +259,14 @@ describe('readLeaves', () => {
           0,
           {
             found: 'leaves',
-            leaves: [{ table: { namespace: 'public', name: 'fp1' }, withheld: null, tuples: 120 }]
+            leaves: [
+              {
+                table: { namespace: 'public', name: 'fp1' },
+                withheld: null,
+                tuples: 120,
+                pending: false
+              }
+            ]
           }
         ]
       ])

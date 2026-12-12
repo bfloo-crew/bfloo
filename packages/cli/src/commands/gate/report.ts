@@ -228,15 +228,18 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * @param notes - What the run adds to the footer beyond the record (as of 2026-11-28): the image
  * the config gave, after the version, or the lines of a note to end with, which come after
  * `note`'s ({@link FooterNotes}); left out: none.
- * @param counted - What the count told besides the findings' `rows`, the two maps that travel
- * together (`CountedRows`), by the finding's place among the record's findings; left out: both
+ * @param counted - What the count told besides the findings' `rows`, the three maps that travel
+ * together (`CountedRows`), by the finding's place among the record's findings; left out: all
  * empty.
  * @param counted.problems - The sentence of each count that failed (as of 2026-12-10), as the server
  * said it: the rows block shows it after `not counted:` for a finding whose `rows.notCounted` is
  * `failed`; none: such a line says that the count could not be made.
  * @param counted.leafNames - The leaf each count that was not made was owed to (as of 2026-12-11),
  * as `schema.table`: the rows block names it before the reason (`public.fp1: the time for counting
- * ran out`).
+ * ran out`; for a partition of a dropped table in a schema the gate does not compare, in the
+ * reason's own words).
+ * @param counted.partitions - How many partitions the count of a partitioned table's drop summed
+ * (as of 2026-12-12): the rows block says it after the rows (`1,204,511 rows in 2 partitions`).
  * @returns The lines to print.
  */
 export function renderGate(
@@ -246,9 +249,10 @@ export function renderGate(
   accepting: Accepting = NO_ACCEPTING,
   note?: GateMajorNote,
   notes: FooterNotes = {},
-  counted: Pick<CountedRows, 'problems' | 'leafNames'> = {
+  counted: Pick<CountedRows, 'problems' | 'leafNames' | 'partitions'> = {
     problems: new Map(),
-    leafNames: new Map()
+    leafNames: new Map(),
+    partitions: new Map()
   }
 ): Text {
   // 1. The verdict

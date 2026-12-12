@@ -193,6 +193,10 @@ write. SHARE blocks writes. SHARE UPDATE EXCLUSIVE blocks neither reads nor writ
 The table and its rows are gone. Safe way: stop every reader and writer first, deploy that, and
 drop the table in a later deploy, after taking a backup if the data may be needed.
 
+`bfloo gate` counts the rows the drop loses, on the target, beside this finding: every row of the
+table, and for a partitioned table the sum over its partitions
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
+
 ### `column-dropped`
 
 - Severity: danger or warning
@@ -204,6 +208,10 @@ A virtual generated column (PostgreSQL 18 and later) stores nothing, its value b
 time it is read, so dropping it loses no data: that is a warning, not a danger, and needs no entry
 in `bfloo/accepted-dangers.yaml`. Code that still reads it fails all the same, so the safe way is
 the same: stop reading it first, then drop it in a later deploy.
+
+`bfloo gate` counts the rows that hold a value in the column, on the target, beside this finding:
+the data the drop loses ([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)). A
+virtual generated column is not counted.
 
 ### `column-replaced`
 
@@ -221,6 +229,11 @@ new column differs: another type, another expression, a stored generated column 
 as what a read of it gives changes and code that reads it may break. Safe way for a warning: add
 the new column under another name, move the code over, and drop the old column in a later deploy.
 A stored generated column that is dropped and added again holds data, so it is a danger.
+
+`bfloo gate` counts the rows that hold a value in the old column, on the target, beside this
+finding: the values the drop loses
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)). A virtual generated column
+that is dropped is not counted.
 
 ### `not-null-added`
 

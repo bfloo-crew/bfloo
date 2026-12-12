@@ -1,8 +1,10 @@
 // The local tables a count reads when a table has a foreign partition or inheritance child, and what
 // the role may read of each, asked once after the rights, in one query on the catalog (as of
 // 2026-12-11): a foreign table's rows live on another server, which a count never reaches, so such
-// a table is counted over itself and its local descendants, one read each. The SQL is built apart
-// from the run
+// a table is counted over itself and its local descendants, one read each. A partitioned table the
+// change drops, or drops a column of, is counted over its local partitions too, less those the
+// change detaches first, and with a partition whose detach is pending when the whole table goes
+// (as of 2026-12-12). The SQL is built apart from the run
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
 import type { Words } from '@bfloo/words';
@@ -10,12 +12,13 @@ import type { Words } from '@bfloo/words';
 import type { TableName } from '../diff/types.ts';
 import { escapedLiteral } from '../lib/sql-names.ts';
 import { ANSWER_NOT_UNDERSTOOD, type Unanswered } from './not-counted.ts';
+import { isDroppedTable, isDropQuestion } from './question-guards.ts';
 import { withheldOf } from './rights.ts';
-import type { AllQuestion, NullQuestion } from './types.ts';
+import type { ScanQuestion } from './types.ts';
 
 /**
- * One local table that a question about a table with a foreign descendant reads, and what is known
- * of it.
+ * One local table that a question about a table with a foreign descendant, or about what dropping
+ * a partitioned table loses, reads, and what is known of it.
  */
 export interface Leaf {
   /** The table, by the schema and name the target has. */
@@ -31,6 +34,13 @@ export interface Leaf {
    * by; `null` when the server has no estimate.
    */
   tuples: number | null;
+  /**
+   * Whether its detach is pending (`inhdetachpending`) on it or on a partition above it (as of
+   * 2026-12-12): a read through the parent leaves it out, though a dropped table takes it, so no
+   * query through the parent lists what the count of such a table holds. Only a question about a
+   * dropped table has one (`leavesSql`).
+   */
+  pending: boolean;
 }
 
 /**
@@ -62,8 +72,12 @@ export type Leaves =
  * partitioned table holds no row, and a foreign table is never read. A partition whose detach is
  * pending (`DETACH PARTITION ... CONCURRENTLY` cancelled half way, `inhdetachpending`) is left out
  * of the walk, as PostgreSQL leaves it out of the statements it runs on the table (as of
- * 2026-12-11). One row for each leaf of each question, ordered by the question's finding and then the leaf's schema and name, with these
- * columns:
+ * 2026-12-11), except for a question about a table the change drops (`DroppedTableQuestion`), for
+ * which it is taken in, as `DROP TABLE` drops it with the table (run on PostgreSQL 15 to 18, as of
+ * 2026-12-12). A question about what a drop loses also names the partitions the change detaches
+ * first (`detached`): the walk does not enter them, so neither they nor what is below them is a
+ * leaf, as the drop leaves them alone. One row for each leaf of each question, ordered by the
+ * question's finding and then the leaf's schema and name, with these columns:
  *
  * | Column           | Holds                                                                   |
  * | ---------------- | ----------------------------------------------------------------------- |
@@ -74,38 +88,65 @@ export type Leaves =
  * | `can_read`       | Whether the role may read the column, or any column for a count of rows |
  * | `row_security`   | Whether row security applies to the role (`row_security_active`)        |
  * | `tuples`         | `pg_class.reltuples`, the estimate of rows; `-1` where there is none    |
+ * | `detach_pending` | Whether its detach, or that of a partition above it, is pending         |
  *
  * The rights are those the count's own statement needs, as `rightsSql` asks them.
  *
  * @param questions - What is asked, at least one: questions of NULLs or of every row whose table has
- * a foreign descendant.
+ * a foreign descendant, and questions about what a drop loses of a partitioned table.
  * @returns The statement, without a closing `;`.
  * @throws {Error} When there is no question: a bug of the caller, which has nothing to ask.
  */
-export function leavesSql(questions: readonly (NullQuestion | AllQuestion)[]): string {
+export function leavesSql(questions: readonly ScanQuestion[]): string {
   // 1. The questions as a list of values: the finding, then the schema, the table and the column
-  // (none for a question of every row) as literals
+  // (none for a question of every row) as literals, and whether the walk takes in a partition
+  // whose detach is pending: a table that is dropped whole takes it with it
   if (questions.length === 0) {
     throw new Error('leavesSql needs at least one question to ask the catalog about.');
   }
-  const asked = questions.map(({ finding, table, column }) => {
+  const asked = questions.map((question) => {
+    const { finding, table, column } = question;
     const named = column === null ? 'NULL::text' : escapedLiteral(column);
-    return `(${finding}, ${escapedLiteral(table.namespace)}, ${escapedLiteral(table.name)}, ${named})`;
+    const pending = isDroppedTable(question);
+    return `(${finding}, ${escapedLiteral(table.namespace)}, ${escapedLiteral(table.name)}, ${named}, ${pending})`;
   });
 
-  // 2. Each question's tree of tables, then its leaves with their rights and sizes
-  return `WITH RECURSIVE asked (finding, namespace, name, column_name) AS (
+  // 2. The partitions each question's change detaches first, as a list of values of their own; a
+  // row of NULLs when there are none, which no table matches
+  const detaching = questions.flatMap((question) =>
+    isDropQuestion(question)
+      ? question.detached.map(
+          ({ namespace, name }) =>
+            `(${question.finding}, ${escapedLiteral(namespace)}, ${escapedLiteral(name)})`
+        )
+      : []
+  );
+  const detached = detaching.length === 0 ? ['(NULL::int, NULL::text, NULL::text)'] : detaching;
+
+  // 3. Each question's tree of tables, which does not enter a partition detached first, then its
+  // leaves with their rights and sizes
+  return `WITH RECURSIVE asked (finding, namespace, name, column_name, with_pending) AS (
   VALUES ${asked.join(', ')}
-), tree (finding, oid, column_name) AS (
-  SELECT asked.finding, c.oid, asked.column_name
+), detached (finding, namespace, name) AS (
+  VALUES ${detached.join(', ')}
+), tree (finding, oid, column_name, with_pending, detach_pending) AS (
+  SELECT asked.finding, c.oid, asked.column_name, asked.with_pending, false
   FROM asked
   JOIN pg_namespace n ON n.nspname = asked.namespace
   JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = asked.name AND c.relkind IN ('r', 'p')
   UNION
-  SELECT tree.finding, i.inhrelid, tree.column_name
+  SELECT tree.finding, i.inhrelid, tree.column_name, tree.with_pending,
+    tree.detach_pending OR i.inhdetachpending
   FROM tree
   JOIN pg_inherits i ON i.inhparent = tree.oid
-  WHERE NOT i.inhdetachpending
+  WHERE (tree.with_pending OR NOT i.inhdetachpending)
+    AND NOT EXISTS (
+      SELECT 1
+      FROM detached d
+      JOIN pg_namespace dn ON dn.nspname = d.namespace
+      JOIN pg_class dc ON dc.relnamespace = dn.oid AND dc.relname = d.name
+      WHERE d.finding = tree.finding AND dc.oid = i.inhrelid
+    )
 )
 SELECT
   tree.finding,
@@ -117,7 +158,8 @@ SELECT
     ELSE has_column_privilege(l.oid, a.attnum, 'SELECT')
   END AS can_read,
   row_security_active(l.oid) AS row_security,
-  l.reltuples::float8 AS tuples
+  l.reltuples::float8 AS tuples,
+  tree.detach_pending
 FROM tree
 JOIN pg_class l ON l.oid = tree.oid AND l.relkind = 'r'
 JOIN pg_namespace ln ON ln.oid = l.relnamespace
@@ -137,19 +179,21 @@ function leafOf(row: Record<string, unknown>): { finding: number; leaf: Leaf } |
     can_use_schema: canUseSchema,
     can_read: canRead,
     row_security: rowSecurity,
-    tuples
+    tuples,
+    detach_pending: pending
   } = row;
   if (typeof finding !== 'number' || typeof namespace !== 'string' || typeof name !== 'string') {
     return undefined;
   }
   if (typeof canUseSchema !== 'boolean' || typeof canRead !== 'boolean') return undefined;
   if (typeof rowSecurity !== 'boolean' || typeof tuples !== 'number') return undefined;
+  if (typeof pending !== 'boolean') return undefined;
 
   // 2. What withholds a read of it, by the rule the table itself is judged by
   const withheld = withheldOf({ canUseSchema, canRead, rowSecurity });
   return {
     finding,
-    leaf: { table: { namespace, name }, withheld, tuples: tuples < 0 ? null : tuples }
+    leaf: { table: { namespace, name }, withheld, tuples: tuples < 0 ? null : tuples, pending }
   };
 }
 
@@ -165,7 +209,7 @@ function leafOf(row: Record<string, unknown>): { finding: number; leaf: Leaf } |
  * @returns The leaves of each question, by its finding, in the query's order.
  */
 export function leavesOf(
-  questions: readonly (NullQuestion | AllQuestion)[],
+  questions: readonly ScanQuestion[],
   rows: readonly Record<string, unknown>[]
 ): Map<number, Leaves> {
   // 1. Each row as its types; one that is not understood leaves nothing known of any question
@@ -199,7 +243,7 @@ export function leavesOf(
  */
 export async function readLeaves(
   session: WatchedSession,
-  questions: readonly (NullQuestion | AllQuestion)[],
+  questions: readonly ScanQuestion[],
   limits: ReadLimits
 ): Promise<{ leaves: Map<number, Leaves> } | { unanswered: Unanswered }> {
   const answer = await session.read(leavesSql(questions), limits);

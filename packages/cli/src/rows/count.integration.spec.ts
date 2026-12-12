@@ -12,7 +12,11 @@
 // change it gives way to; and the tables with a foreign partition or an inheritance child (as of
 // 2026-12-11), whose foreign table is never read (its server is down): the local partitions
 // counted leaf by leaf at any depth, a key on such a partitioned table not counted, a key on an
-// inheritance parent counted over its own rows, and a role granted the parent only
+// inheritance parent counted over its own rows, and a role granted the parent only; and what a
+// drop loses (as of 2026-12-12): the values of a dropped column and the rows of a dropped table,
+// an inheritance parent's own rows, the sum over a partitioned table's partitions (sub-partitioned
+// ones too), the partitions detached first or whose detach is pending, a partition in a schema
+// not compared, a foreign partition never read, and the rights and row security on a partition
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -37,6 +41,8 @@ import {
   keyColumn,
   keyExpression,
   lingeringScans,
+  lostTable,
+  lostValues,
   namedKeyPart,
   nulls,
   tableOf
@@ -62,19 +68,22 @@ async function countAs(
     login?: Login;
     limitSeconds?: number;
     open?: Parameters<typeof countRows>[0]['open'];
+    compared?: Parameters<typeof countRows>[0]['compared'];
   } = {}
 ) {
   const counted = await countRows({
     settings: settingsOf(connection, undefined, options.login),
     environment: 'production',
     questions,
+    compared: options.compared ?? (() => true),
     limitSeconds: options.limitSeconds ?? 60,
     ...(options.open === undefined ? {} : { open: options.open })
   });
   return {
     rows: counted.rows,
     said: new Map([...counted.problems].map(([finding, words]) => [finding, plain(words)])),
-    leafNames: counted.leafNames
+    leafNames: counted.leafNames,
+    partitions: counted.partitions
   };
 }
 
@@ -741,6 +750,448 @@ describePostgres(
 
         expect(reasonsOf(filtered)).toEqual([[0, 'row_security']]);
         expect(filtered.leafNames).toEqual(new Map([[0, 'public.fp1']]));
+      });
+    });
+
+    describe('countRows, what a drop loses', () => {
+      // A table `events` of `id` and `kind`, partitioned by range of `id`: `events_a` (0 to 99) and
+      // `events_b` (100 to 199), with two rows in the first, of which one holds a `kind`, and three
+      // in the second, all of which do
+      async function partitionedEvents(sql: Client): Promise<void> {
+        await sql.query('CREATE TABLE events (id int, kind text) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query(
+          "INSERT INTO events VALUES (1, 'x'), (2, NULL), (101, 'y'), (102, 'z'), (103, 'w')"
+        );
+      }
+
+      // How many rows a query to copy lists, which the test runs as the superuser
+      async function listedBy(sql: Client, query: string | null): Promise<number> {
+        if (query === null) throw new Error('Expected a query to copy.');
+        return (await sql.query(query)).rows.length;
+      }
+
+      test('counts the rows that hold a value in the dropped column, and lists them by the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id int, nickname text)');
+        await sql.query("INSERT INTO orders VALUES (1, 'a'), (2, NULL), (3, ''), (4, 'b')");
+
+        const counted = await countAs(connection, [
+          lostValues(0, tableOf('orders'), 'nickname', [])
+        ]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'value',
+          count: 3,
+          tableRows: 4,
+          values: null,
+          nameInTarget: null,
+          query: 'SELECT * FROM ONLY public.orders WHERE nickname IS DISTINCT FROM NULL LIMIT 100;',
+          notCounted: null
+        });
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(3);
+        expect(counted.partitions.size).toBe(0);
+      });
+
+      test('counts none, with no query, when no row holds a value in the dropped column', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id int, nickname text)');
+        await sql.query('INSERT INTO orders (id) VALUES (1), (2)');
+
+        const counted = await countAs(connection, [
+          lostValues(0, tableOf('orders'), 'nickname', [])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 2, query: null });
+      });
+
+      test('counts a composite whose fields are all NULL as a value, which the column holds', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TYPE pair AS (a int, b int)');
+        await sql.query('CREATE TABLE orders (id int, p pair)');
+        await sql.query(
+          'INSERT INTO orders VALUES (1, ROW(NULL, NULL)), (2, NULL), (3, ROW(1, 2))'
+        );
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('orders'), 'p', [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+
+      test('counts a stored generated column like any other, as it holds its values', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          'CREATE TABLE orders (id int, double int GENERATED ALWAYS AS (id * 2) STORED)'
+        );
+        await sql.query('INSERT INTO orders (id) VALUES (1), (2), (NULL)');
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('orders'), 'double', [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+
+      test('counts every row of a dropped table, with the query that lists them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE audit_log (id int)');
+        await sql.query('INSERT INTO audit_log VALUES (1), (2), (3)');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('audit_log'), [])]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'all',
+          count: 3,
+          tableRows: 3,
+          values: null,
+          nameInTarget: null,
+          query: 'SELECT * FROM ONLY public.audit_log LIMIT 100;',
+          notCounted: null
+        });
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(3);
+      });
+
+      test('counts none of a dropped table with no row, with no query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE sessions_old (id int)');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('sessions_old'), [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 0, query: null });
+      });
+
+      test('counts the own rows of an inheritance parent, never its children’s, which have findings of their own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE ip (id int, v text)');
+        await sql.query('CREATE TABLE ic () INHERITS (ip)');
+        await sql.query("INSERT INTO ip VALUES (1, 'a'), (2, NULL)");
+        await sql.query("INSERT INTO ic VALUES (3, 'b'), (4, 'c'), (5, 'd')");
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('ip'), []),
+          lostValues(1, tableOf('ip'), 'v', []),
+          lostTable(2, tableOf('ic'), [])
+        ]);
+
+        expect((await sql.query('SELECT count(*)::int AS n FROM ip')).rows).toEqual([{ n: 5 }]);
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 2 });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, tableRows: 2 });
+        expect(rowsOf(counted, 2)).toMatchObject({ count: 3, tableRows: 3 });
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(2);
+      });
+
+      test('sums the partitions of a dropped partitioned table, which holds no row itself', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'all',
+          count: 5,
+          tableRows: 5,
+          values: null,
+          nameInTarget: null,
+          query: 'SELECT * FROM public.events LIMIT 100;',
+          notCounted: null
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(5);
+      });
+
+      test('sums the rows that hold a value in the dropped column of a partitioned table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('events'), 'kind', [])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          counted: 'value',
+          count: 4,
+          tableRows: 5,
+          query: 'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+        expect(await listedBy(sql, rowsOf(counted, 0).query)).toBe(4);
+      });
+
+      test('sums a sub-partitioned table over its leaves, and a partition apart over its own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE deep (id int, v text) PARTITION BY RANGE (id)');
+        await sql.query(
+          'CREATE TABLE deep_mid PARTITION OF deep FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE deep_a PARTITION OF deep_mid FOR VALUES FROM (0) TO (50)');
+        await sql.query('CREATE TABLE deep_b PARTITION OF deep_mid FOR VALUES FROM (50) TO (100)');
+        await sql.query('CREATE TABLE deep_c PARTITION OF deep FOR VALUES FROM (100) TO (200)');
+        await sql.query("INSERT INTO deep VALUES (1, 'a'), (60, 'b'), (61, NULL), (150, 'c')");
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('deep'), []),
+          lostTable(1, tableOf('deep_mid'), []),
+          lostTable(2, tableOf('deep_a'), [])
+        ]);
+
+        expect([0, 1, 2].map((finding) => rowsOf(counted, finding).count)).toEqual([4, 3, 1]);
+        expect(counted.partitions).toEqual(
+          new Map([
+            [0, 3],
+            [1, 2]
+          ])
+        );
+      });
+
+      test('leaves out a partition the change detaches first, with its rows, and gives no query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('events'), [tableOf('events_b')]),
+          lostValues(1, tableOf('events'), 'kind', [tableOf('events_b')])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 2, query: null });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, tableRows: 2, query: null });
+        expect(counted.partitions).toEqual(
+          new Map([
+            [0, 1],
+            [1, 1]
+          ])
+        );
+      });
+
+      test('counts a partition’s own finding beside its parent’s sum, each with its own count', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('events'), []),
+          lostTable(1, tableOf('events_b'), []),
+          lostValues(2, tableOf('events_b'), 'kind', [])
+        ]);
+
+        expect([0, 1, 2].map((finding) => rowsOf(counted, finding).count)).toEqual([5, 3, 3]);
+      });
+
+      test('takes a partition whose detach is pending into a dropped table’s sum, as DROP TABLE drops it too', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO events VALUES (250, 'p'), (251, 'q')");
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])]);
+
+        // The partition is gone with the table, so its rows are lost: a read through the table
+        // leaves them out, so the count has no query to copy
+        await sql.query('DROP TABLE events');
+        const gone = await sql.query('SELECT to_regclass($1) AS found', ['events_p']);
+
+        expect(gone.rows).toEqual([{ found: null }]);
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 7, tableRows: 7, query: null });
+        expect(counted.partitions).toEqual(new Map([[0, 3]]));
+      });
+
+      test('leaves a partition whose detach is pending out of a dropped column’s sum, which stays on it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('CREATE TABLE events_p PARTITION OF events FOR VALUES FROM (200) TO (300)');
+        await sql.query("INSERT INTO events VALUES (250, 'p'), (251, 'q')");
+        await leavePendingDetach(connection, sql, 'events', 'events_p');
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('events'), 'kind', [])]);
+
+        await sql.query('ALTER TABLE events DROP COLUMN kind');
+
+        expect(await columnsOf(sql, 'events_p')).toContain('kind');
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 4,
+          tableRows: 5,
+          query: 'SELECT * FROM public.events WHERE kind IS DISTINCT FROM NULL LIMIT 100;'
+        });
+        expect(counted.partitions).toEqual(new Map([[0, 2]]));
+      });
+
+      test('does not count a partitioned table with a partition in a schema the gate does not compare', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+        await sql.query('CREATE SCHEMA archive');
+        await sql.query(
+          'CREATE TABLE archive.events_2019 PARTITION OF events FOR VALUES FROM (300) TO (400)'
+        );
+        await sql.query('INSERT INTO events VALUES (350, $1)', ['old']);
+
+        const counted = await countAs(
+          connection,
+          [lostTable(0, tableOf('events'), []), lostValues(1, tableOf('events'), 'kind', [])],
+          { compared: ({ namespace }) => namespace === 'public' }
+        );
+
+        const words =
+          'archive.events_2019 is a partition of public.events in a schema the gate does not compare';
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'partition_not_compared'],
+          [1, 'partition_not_compared']
+        ]);
+        expect(counted.said).toEqual(
+          new Map([
+            [0, words],
+            [1, words]
+          ])
+        );
+        expect(counted.leafNames.size).toBe(0);
+        expect(counted.partitions.size).toBe(0);
+      });
+
+      test('counts the local partitions only, never reading a foreign one, whose server is down', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query("INSERT INTO fp VALUES (1, 'a'), (2, NULL), (3, 'b')");
+
+        const counted = await countAs(connection, [
+          lostTable(0, tableOf('fp'), []),
+          lostValues(1, tableOf('fp'), 'v', [])
+        ]);
+
+        await expect(sql.query('SELECT count(*) FROM fp')).rejects.toThrow(
+          'could not connect to server'
+        );
+        expect([rowsOf(counted, 0), rowsOf(counted, 1)]).toMatchObject([
+          { count: 3, tableRows: 3, query: null, notCounted: null },
+          { count: 2, tableRows: 3, query: null, notCounted: null }
+        ]);
+        expect(counted.partitions).toEqual(
+          new Map([
+            [0, 1],
+            [1, 1]
+          ])
+        );
+      });
+
+      test('says no_read_right, naming the partition, for a role granted the parent only', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedEvents(sql);
+        const login = await roleWith(
+          database,
+          'parent_only_drop',
+          'GRANT SELECT ON events TO $role'
+        );
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.events_a']]));
+      });
+
+      test('counts for a role granted the column of the table and of every partition', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedEvents(sql);
+        const login = await roleWith(
+          database,
+          'column_reader_drop',
+          'GRANT SELECT (kind) ON events TO $role',
+          'GRANT SELECT (kind) ON events_a TO $role',
+          'GRANT SELECT (kind) ON events_b TO $role'
+        );
+
+        const counted = await countAs(connection, [lostValues(0, tableOf('events'), 'kind', [])], {
+          login
+        });
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 4, tableRows: 5, notCounted: null });
+      });
+
+      test('says no_read_right for a plain table whose dropped column the role may not read', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await sql.query('CREATE TABLE orders (id int, nickname text)');
+        const login = await roleWith(database, 'id_only', 'GRANT SELECT (id) ON orders TO $role');
+
+        const counted = await countAs(
+          connection,
+          [lostValues(0, tableOf('orders'), 'nickname', [])],
+          {
+            login
+          }
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'no_read_right']]);
+      });
+
+      test('says row_security, naming the partition row security applies to', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await partitionedEvents(sql);
+        const login = await roleWith(
+          database,
+          'filtered_drop',
+          'GRANT SELECT ON events, events_a, events_b TO $role'
+        );
+        await sql.query('ALTER TABLE events_b ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY only_one ON events_b FOR SELECT USING (id = 101)');
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('events'), [])], { login });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'row_security']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.events_b']]));
+      });
+
+      test('says time_limit for a count that has no time left, of a table dropped or of a column', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await countAs(
+          connection,
+          [lostTable(0, tableOf('events'), []), lostValues(1, tableOf('events'), 'kind', [])],
+          { limitSeconds: 0 }
+        );
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'time_limit'],
+          [1, 'time_limit']
+        ]);
+      });
+
+      test('gives way to a schema change that arrives during the count of a dropped table, which then goes through', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE audit_log (id int)');
+        await sql.query('INSERT INTO audit_log VALUES (1)');
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [lostTable(0, tableOf('audit_log'), [])], {
+              open: lingeringScans(30)
+            }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE audit_log ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(await columnsOf(sql, 'audit_log')).toContain('extra');
+      });
+
+      test('gives way to a schema change that arrives during the count of a partition, naming it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedEvents(sql);
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [lostTable(0, tableOf('events'), [])], {
+              open: lingeringScans(30)
+            }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE events_a RENAME TO events_first')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.events_a']]));
+        expect((await sql.query("SELECT to_regclass('events_first') AS found")).rows).toEqual([
+          { found: 'events_first' }
+        ]);
       });
     });
 

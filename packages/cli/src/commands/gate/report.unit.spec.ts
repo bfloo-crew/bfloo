@@ -1024,7 +1024,8 @@ describe('renderGate: the rows counted of the target', () => {
         {},
         {
           problems: new Map([[1, say`relation "public.orders" does not exist`]]),
-          leafNames: new Map()
+          leafNames: new Map(),
+          partitions: new Map()
         }
       ),
       0

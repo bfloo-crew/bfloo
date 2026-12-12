@@ -7,7 +7,9 @@
 // a condition (their prints, what they refer to, the columns they read: a column new, renamed or
 // rewritten, the whole row, a tree that could not be read or named), the reasons a key is not
 // asked (a new column, a renamed one, a class or collation not named, no trees), and the place each
-// question gives its finding (as of 2026-12-11)
+// question gives its finding (as of 2026-12-11); and what a drop loses (as of 2026-12-12): a
+// column dropped or replaced, a table dropped, the stored and virtual columns, a table walked back
+// but never a dropped name, a partitioned parent, its partitions and the ones detached first
 
 import { describe, expect, test } from 'bun:test';
 
@@ -35,6 +37,7 @@ import type {
   SnapshotIndex,
   StoredTree
 } from '../snapshot/types.ts';
+import { isDropQuestion } from './question-guards.ts';
 import { questionsOf } from './questions.ts';
 import { keyColumn, keyExpression, namedKeyPart } from './rows.fixtures.ts';
 import type { RowQuestion } from './types.ts';
@@ -125,7 +128,14 @@ describe('questionsOf', () => {
       const changes = [addedNotNull(at('orders'), 'region')];
 
       expect(ask(changes)).toEqual([
-        { finding: 0, table: at('orders'), column: null, counted: 'all', nameInTarget: null }
+        {
+          finding: 0,
+          table: at('orders'),
+          column: null,
+          counted: 'all',
+          dropped: false,
+          nameInTarget: null
+        }
       ]);
     });
 
@@ -249,15 +259,15 @@ describe('questionsOf', () => {
         ]
       },
       {
-        kind: 'a column dropped',
+        kind: 'a column renamed',
         changes: [
-          { type: 'column-removed' as const, table: at('orders'), column: column('paid_at') }
-        ]
-      },
-      {
-        kind: 'a table dropped',
-        changes: [
-          { type: 'table-removed' as const, table: at('orders'), tableKind: 'table' as const }
+          {
+            type: 'column-renamed' as const,
+            table: at('orders'),
+            attnum: 3,
+            before: 'paid_at',
+            after: 'settled_at'
+          }
         ]
       }
     ])('asks nothing of a finding of $kind', ({ changes }) => {
@@ -371,6 +381,7 @@ describe('questionsOf', () => {
           table: at('old_orders'),
           column: null,
           counted: 'all',
+          dropped: false,
           nameInTarget: 'public.old_orders'
         }
       ]);
@@ -776,7 +787,13 @@ describe('questionsOf, the duplicates of a key', () => {
       headWith({ index }, keysOf(1))
     );
 
-    expect(questions.map(unaskedOf)).toEqual([['new_column', 'number is new in this change']]);
+    // The column replaced asks for the rows that hold a value in the old column, which the key's
+    // question is not about
+    expect(questions.map(unaskedOf)).toEqual([
+      null,
+      ['new_column', 'number is new in this change']
+    ]);
+    expect(questions.map(({ counted }) => counted)).toEqual(['value', 'duplicate']);
   });
 
   test('says new_column for a column the change adds under the name of one it renames', () => {
@@ -1335,6 +1352,307 @@ describe('questionsOf, a key over an expression or with a condition', () => {
 
     expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
       { columns: [keyExpression('lower(region)')], references: [LOWER], reads: ['region'] }
+    ]);
+  });
+});
+
+// A partition of a table, as the deployed commit's database holds it
+function partitionOf(oid: number, name: string, parent: string, parentOid: number) {
+  return tableOf(oid, name, [columnOf('id'), columnOf('kind')], {
+    partitionOf: { oid: parentOid, namespace: 'public', name: parent, bound: 'DEFAULT' }
+  });
+}
+
+// The database the deployed commit's migrations make for what a drop loses: `orders` with a column
+// each of the kinds a drop is asked of, a partitioned `events` with partitions `events_a` and
+// `events_b`, `events_b` itself partitioned into `events_b1`, and `ip`, a plain table
+const DEPLOYED_DROPS: Snapshot = snapshotOf([
+  tableOf(1, 'orders', [columnOf('nickname'), columnOf('status'), columnOf('total')]),
+  tableOf(2, 'events', [columnOf('id'), columnOf('kind')], { kind: 'partitioned' }),
+  partitionOf(3, 'events_a', 'events', 2),
+  {
+    ...partitionOf(4, 'events_b', 'events', 2),
+    kind: 'partitioned'
+  },
+  partitionOf(5, 'events_b1', 'events_b', 4),
+  tableOf(6, 'ip', [columnOf('id'), columnOf('v')])
+]);
+
+// A column the change drops, or the table's whole drop
+function removed(table: TableName, name: string, parts: Partial<SnapshotColumn> = {}): Change {
+  return { type: 'column-removed', table, column: { ...column(name), ...parts } };
+}
+
+// A table the change drops, with the partitioned table it was a partition of when it was one
+function tableRemoved(table: TableName, parent?: TableName): Change {
+  return {
+    type: 'table-removed',
+    table,
+    tableKind: 'table',
+    ...(parent === undefined ? {} : { parent })
+  };
+}
+
+// A partition the change detaches, by its later name, from the table it was a partition of
+function detached(table: TableName, parent: TableName): Change {
+  return { type: 'partition-detached', table, parent };
+}
+
+describe('questionsOf, what a drop loses', () => {
+  test('asks for the rows that hold a value in a column the change drops', () => {
+    const changes = [removed(at('orders'), 'nickname')];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        column: 'nickname',
+        counted: 'value',
+        nameInTarget: null,
+        detached: []
+      }
+    ]);
+  });
+
+  test('asks for the rows that hold a value in a column dropped and added again, by the old column', () => {
+    const changes: Change[] = [
+      removed(at('orders'), 'status'),
+      { type: 'column-added', table: at('orders'), column: column('status', 'text') }
+    ];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
+    expect(questions).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        column: 'status',
+        counted: 'value',
+        nameInTarget: null,
+        detached: []
+      }
+    ]);
+    expect(findingsOf(changes).map(({ code }) => code)).toEqual(['column-replaced']);
+  });
+
+  test('asks for every row of a table the change drops', () => {
+    const changes = [tableRemoved(at('orders'))];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        column: null,
+        counted: 'all',
+        dropped: true,
+        nameInTarget: null,
+        detached: []
+      }
+    ]);
+  });
+
+  test('asks for a plain table with inheritance children as any other: its own rows are decided later', () => {
+    expect(ask([tableRemoved(at('ip'))], DEPLOYED_DROPS)).toMatchObject([
+      { table: at('ip'), counted: 'all', detached: [] }
+    ]);
+  });
+
+  test('asks nothing of a virtual column the change drops, which stores nothing', () => {
+    const changes = [
+      removed(at('orders'), 'total', { generatedKind: 'virtual', generated: '(1)' })
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toEqual([]);
+  });
+
+  test('asks about a stored generated column the change drops, as it holds values', () => {
+    const changes = [removed(at('orders'), 'total', { generatedKind: 'stored', generated: '(1)' })];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toMatchObject([{ counted: 'value', column: 'total' }]);
+  });
+
+  test('asks nothing of a column the deployed commit’s table does not have', () => {
+    expect(ask([removed(at('orders'), 'missing')], DEPLOYED_DROPS)).toEqual([]);
+  });
+
+  test('asks nothing of a table, or a column of a table, the deployed commit’s database does not have', () => {
+    const changes = [removed(at('invoices'), 'nickname'), tableRemoved(at('invoices'))];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toEqual([]);
+  });
+
+  test('walks the table of a dropped column back through a rename, naming it in the target', () => {
+    const changes: Change[] = [
+      { type: 'table-renamed', before: at('orders'), after: at('purchases') },
+      removed(at('purchases'), 'nickname')
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toMatchObject([
+      {
+        finding: 1,
+        table: at('orders'),
+        column: 'nickname',
+        counted: 'value',
+        nameInTarget: 'public.orders.nickname'
+      }
+    ]);
+  });
+
+  test('walks the table of a dropped column back through a move to another schema', () => {
+    const changes: Change[] = [
+      { type: 'table-moved', before: at('orders'), after: at('orders', 'archive') },
+      removed(at('orders', 'archive'), 'nickname')
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toMatchObject([
+      { table: at('orders'), column: 'nickname', nameInTarget: 'public.orders.nickname' }
+    ]);
+  });
+
+  test('never follows a column renamed into the dropped column’s name', () => {
+    const changes: Change[] = [
+      removed(at('orders'), 'nickname'),
+      {
+        type: 'column-renamed',
+        table: at('orders'),
+        attnum: 2,
+        before: 'status',
+        after: 'nickname'
+      }
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toMatchObject([
+      { counted: 'value', column: 'nickname', nameInTarget: null }
+    ]);
+  });
+
+  test('names a dropped table as the removal does, never walked back: a table renamed into its name is another', () => {
+    const changes: Change[] = [
+      tableRemoved(at('orders')),
+      { type: 'table-renamed', before: at('ip'), after: at('orders') }
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        column: null,
+        counted: 'all',
+        dropped: true,
+        nameInTarget: null,
+        detached: []
+      }
+    ]);
+  });
+
+  test('asks nothing of a table dropped under a name the deployed commit’s database lacks', () => {
+    const changes: Change[] = [
+      { type: 'table-renamed', before: at('orders'), after: at('purchases') },
+      tableRemoved(at('purchases'))
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toEqual([]);
+  });
+
+  test('asks one question for the partitioned table and one for each of its partitions, as the diff gives a finding each', () => {
+    const changes = [
+      tableRemoved(at('events')),
+      tableRemoved(at('events_a'), at('events')),
+      tableRemoved(at('events_b'), at('events')),
+      tableRemoved(at('events_b1'), at('events_b'))
+    ];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
+    expect(questions.map(({ finding, table }) => [finding, table.name])).toEqual([
+      [0, 'events'],
+      [1, 'events_a'],
+      [2, 'events_b'],
+      [3, 'events_b1']
+    ]);
+  });
+
+  test('names the partitions the change detaches under a partitioned table, at any depth', () => {
+    const changes = [
+      detached(at('events_a'), at('events')),
+      detached(at('events_b1'), at('events_b')),
+      tableRemoved(at('events')),
+      tableRemoved(at('events_b'), at('events'))
+    ];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
+    expect(questions.map((question) => isDropQuestion(question) && question.detached)).toEqual([
+      [at('events_a'), at('events_b1')],
+      [at('events_b1')]
+    ]);
+  });
+
+  test('leaves out of a dropped column’s count the partitions the change drops as tables, at any depth, and counts them in a dropped table’s', () => {
+    const changes = [
+      removed(at('events'), 'kind'),
+      tableRemoved(at('events_b'), at('events')),
+      tableRemoved(at('events_b1'), at('events_b'))
+    ];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
+    expect(questions.map((question) => isDropQuestion(question) && question.detached)).toEqual([
+      [at('events_b'), at('events_b1')],
+      [],
+      []
+    ]);
+  });
+
+  test('leaves a partition the change drops as a table in the sum of its dropped parent, beside its own line', () => {
+    const changes = [tableRemoved(at('events')), tableRemoved(at('events_b'), at('events'))];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
+    expect(questions.map((question) => isDropQuestion(question) && question.detached)).toEqual([
+      [],
+      []
+    ]);
+  });
+
+  test('leaves out of a dropped column’s count only the partitions dropped under its own table', () => {
+    const changes = [removed(at('events'), 'kind'), tableRemoved(at('orders'), at('other'))];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toMatchObject([
+      { counted: 'value', table: at('events'), detached: [] },
+      { counted: 'all', table: at('orders'), detached: [] }
+    ]);
+  });
+
+  test('names a partition detached by its name on the target, walked back through a rename', () => {
+    const changes = [
+      { type: 'table-renamed' as const, before: at('events_a'), after: at('events_first') },
+      detached(at('events_first'), at('events')),
+      removed(at('events'), 'kind')
+    ];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
+    expect(questions).toMatchObject([{ counted: 'value', detached: [at('events_a')] }]);
+  });
+
+  test('leaves the partitions detached from another table out of a table’s list', () => {
+    const changes = [detached(at('x'), at('orders')), tableRemoved(at('events'))];
+
+    expect(ask(changes, DEPLOYED_DROPS)).toMatchObject([{ table: at('events'), detached: [] }]);
+  });
+
+  test('asks one question for each finding, by the finding’s place, with the NOT NULL ones', () => {
+    const changes = [
+      madeNotNull(at('orders'), 'status'),
+      removed(at('orders'), 'nickname'),
+      tableRemoved(at('ip'))
+    ];
+
+    expect(ask(changes, DEPLOYED_DROPS).map(({ finding, counted }) => [finding, counted])).toEqual([
+      [0, 'null'],
+      [1, 'value'],
+      [2, 'all']
     ]);
   });
 });

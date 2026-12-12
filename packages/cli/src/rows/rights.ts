@@ -3,7 +3,9 @@
 // 2026-12-11): a table or column the target lacks, a right the role lacks, row security that would
 // show the role only some rows, the size of each table for the order the counts run in, and what
 // kind of table it is and whether a foreign table is among its partitions or children, which no
-// count reads (as of 2026-12-11). The SQL is built apart from the run (as of 2026-12-10)
+// count reads (as of 2026-12-11), and whether it has children at all, which decides whether a read
+// of its own rows is the read of the table (as of 2026-12-12). The SQL is built apart from the run
+// (as of 2026-12-10)
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
 import { asName, say, type Words } from '@bfloo/words';
@@ -41,6 +43,12 @@ export type Right =
        * depth (as of 2026-12-11): a count of its rows never reads that table.
        */
       foreignBelow: boolean;
+      /**
+       * Whether the table has any partition or inheritance child, one whose detach is pending
+       * included (as of 2026-12-12): a plain table without one reads the same through itself as
+       * `FROM ONLY` itself.
+       */
+      hasChildren: boolean;
     }
   | {
       /** The count must not be made. */
@@ -62,7 +70,8 @@ export type Right =
 
 /**
  * The columns a question reads, each one row of the rights query, in order: its column for a count
- * of NULLs, none (`null`) for a count of every row, and for a count of duplicates (as of
+ * of NULLs or of the rows that hold a value (as of 2026-12-12), none (`null`) for a count of every
+ * row (a dropped table's included), and for a count of duplicates (as of
  * 2026-12-11) the key's own columns, then every other column its expressions and its condition
  * read, each once; `[null]` for a key that reads none (an expression of constants), as the scan's
  * `count(*)` asks for any one.
@@ -103,18 +112,21 @@ export function columnsRead(question: RowQuestion): (string | null)[] {
  * | `tuples`         | `pg_class.reltuples`, the estimate of rows; `-1` where there is none        |
  * | `relkind`        | `pg_class.relkind` of the table: `r` or `p`; none where it is not found     |
  * | `foreign_below`  | Whether a foreign table is among its partitions or children, at any depth   |
+ * | `has_children`   | Whether it has any partition or inheritance child (as of 2026-12-12)        |
  *
  * `foreign_below` walks `pg_inherits` down from the table (a recursive query that ends at a table
  * with no child) and is true when any table it reaches has `relkind` `f`, as of 2026-12-11. A
  * partition whose `DETACH PARTITION ... CONCURRENTLY` is pending (`inhdetachpending`) is left out
  * of the walk, as PostgreSQL leaves it out of the statements it runs on the table (as of
- * 2026-12-11). Both come from the catalog alone, so the query still reads no table.
+ * 2026-12-11). `has_children` looks at `pg_inherits` for any child of the table, a pending detach
+ * included, which a drop of the table takes with it (as of 2026-12-12). All come from the catalog
+ * alone, so the query still reads no table.
  *
  * The right to read is the right the count's own statement needs: `SELECT` on the table or on the
- * column for a count of NULLs, on each column the key, its expressions and its condition read for a
- * count of duplicates, and `SELECT` on the table or on any one column for a count of every row
- * (`count(*)` names no column, and PostgreSQL asks for any), so a role granted one column may
- * count over it.
+ * column for a count of NULLs or of values, on each column the key, its expressions and its
+ * condition read for a count of duplicates, and `SELECT` on the table or on any one column for a
+ * count of every row (`count(*)` names no column, and PostgreSQL asks for any), so a role granted
+ * one column may count over it.
  *
  * @param questions - What is asked, at least one, none of them `unasked`.
  * @returns The statement, without a closing `;`.
@@ -159,7 +171,8 @@ SELECT
       WHERE NOT i.inhdetachpending
     )
     SELECT 1 FROM below JOIN pg_class d ON d.oid = below.oid WHERE d.relkind = 'f'
-  ) AS foreign_below
+  ) AS foreign_below,
+  EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhparent = c.oid) AS has_children
 FROM asked
 LEFT JOIN pg_namespace n ON n.nspname = asked.namespace
 LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = asked.name AND c.relkind IN ('r', 'p')
@@ -178,11 +191,12 @@ interface Answered {
   tuples: number | null;
   relkind: 'r' | 'p';
   foreignBelow: boolean;
+  hasChildren: boolean;
 }
 
 // A row of the query read as its types, or undefined when it is not one: a finding that is no whole
 // number, a flag that is no boolean, or, for a table that is there, a right, an estimate, a kind of
-// table or a foreign descendant that is not what the query gives
+// table, a foreign descendant or a child that is not what the query gives
 function answeredOf(
   row: Record<string, unknown>
 ): { finding: number; answered: Answered } | undefined {
@@ -203,7 +217,8 @@ function answeredOf(
         rowSecurity: false,
         tuples: null,
         relkind: 'r',
-        foreignBelow: false
+        foreignBelow: false,
+        hasChildren: false
       }
     };
   }
@@ -215,10 +230,12 @@ function answeredOf(
     row_security: rowSecurity,
     tuples,
     relkind,
-    foreign_below: foreignBelow
+    foreign_below: foreignBelow,
+    has_children: hasChildren
   } = row;
   if (typeof canUseSchema !== 'boolean' || typeof rowSecurity !== 'boolean') return undefined;
   if (typeof tuples !== 'number' || typeof foreignBelow !== 'boolean') return undefined;
+  if (typeof hasChildren !== 'boolean') return undefined;
   if (relkind !== 'r' && relkind !== 'p') return undefined;
   if (columnFound && typeof canRead !== 'boolean') return undefined;
   return {
@@ -232,7 +249,8 @@ function answeredOf(
       // `-1` is the server's own "never analyzed"
       tuples: tuples < 0 ? null : tuples,
       relkind,
-      foreignBelow
+      foreignBelow,
+      hasChildren
     }
   };
 }
@@ -299,7 +317,8 @@ function rightOf(question: RowQuestion, answered: readonly Answered[] | undefine
     found: 'readable',
     tuples: first.tuples,
     relkind: first.relkind,
-    foreignBelow: first.foreignBelow
+    foreignBelow: first.foreignBelow,
+    hasChildren: first.hasChildren
   };
 }
 
@@ -310,7 +329,8 @@ function rightOf(question: RowQuestion, answered: readonly Answered[] | undefine
  * in words), a column is not there (`failed`, naming the first), the role may not use the schema
  * or read every column the question reads (`withheld`, `no_read_right`), row security applies to
  * the role (`withheld`, `row_security`), and else the count may be made (`readable`, with the
- * table's kind and whether a foreign table is among its partitions or children). A question
+ * table's kind, whether a foreign table is among its partitions or children and whether it has any
+ * child). A question
  * without one row for each column it reads (`columnsRead`), or with a row that is not what the
  * query gives, is `failed` too.
  *
