@@ -12,4 +12,9 @@ describe('CODE_MARKS', () => {
     expect(CODE_MARKS.text('text')).toBe('`text`');
     expect(CODE_MARKS.definition('UNIQUE (a)')).toBe('`UNIQUE (a)`');
   });
+
+  test('shows a printed text and a definition in a code span with their line breaks written out', () => {
+    expect(CODE_MARKS.printed('CASE\n  WHEN a THEN 1 END')).toBe('`CASE\\n  WHEN a THEN 1 END`');
+    expect(CODE_MARKS.definition('CHECK (a\n  > 0)')).toBe('`CHECK (a\\n  > 0)`');
+  });
 });

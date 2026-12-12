@@ -1101,6 +1101,23 @@ export interface CompositeAttribute {
 }
 
 /**
+ * A type whose values are ids that mean nothing in another database: what the gate says of a
+ * value of it that it refuses.
+ */
+export interface IdHolder {
+  /** The type's name (`oid`, `xid`). */
+  name: string;
+  /** What its numbers are, in the words that follow "holds" (`object ids`). */
+  holds: string;
+  /**
+   * Whether what a value of it stands for can be written by its name instead: the object an `oid`
+   * names, through an OID alias type (`REGISTERED_TYPES`). `false` for ids no name can be written for
+   * (a transaction, a command, a column number, a role inside an `aclitem`).
+   */
+  byName: boolean;
+}
+
+/**
  * What a constant of a type needs to be read from its bytes (as of 2026-12-10), from the type's
  * `pg_type` row: its size and alignment, what it is made of, and the attributes of a composite.
  */

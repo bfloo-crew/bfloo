@@ -113,11 +113,20 @@ export type Catalog = 'type' | 'collation' | 'function' | 'operator' | 'operator
  * | `column`             | An attribute number of the tree's relation           | What `keys.column` says   |
  * | `datum`              | The bytes of a constant, read with its node's types  | What `keys.datum` says    |
  * | `field-number`       | An attribute number of the type of its node's `arg`  | What `keys.fieldNumber` says |
+ * | `row-arguments`      | The arguments of a row, read with its `row_typeid`   | The places `keys.rowArguments` keeps |
  * | {@link IdKind}       | The id of one object of that catalog                 | What `keys.id` says       |
  * | {@link IdsKind}      | A list of ids of objects of that catalog             | The list of what `keys.id` says |
  */
 export type FieldKind =
-  'plain' | 'ignored' | 'child' | 'column' | 'datum' | 'field-number' | IdKind | IdsKind;
+  | 'plain'
+  | 'ignored'
+  | 'child'
+  | 'column'
+  | 'datum'
+  | 'field-number'
+  | 'row-arguments'
+  | IdKind
+  | IdsKind;
 
 /** A field that holds the id of one object: `{ id: 'type' }`. */
 export interface IdKind {
@@ -138,7 +147,9 @@ export interface NodeSpec {
   /**
    * The name of the field that holds the type of the node's result, where it has one. The kind
    * `field-number` needs it: it reads the composite type of its node's argument from the
-   * argument's own field.
+   * argument's own field. The kind `row-arguments` reads the row's own type from the node's own
+   * field (a row names `row_typeid`), and a NULL written for an attribute of a row is typed by the
+   * field of the outermost node that holds it.
    */
   resultType?: string;
 }
@@ -148,7 +159,10 @@ export type NodeFields = ReadonlyMap<string, NodeSpec>;
 
 /**
  * A normalized tree: plain data, with no id or number that means something only in one database,
- * which two databases can compare by value. A node is `{ tag, fields }`.
+ * which two databases can compare by value. A node is `{ tag, fields }`. A place of a typed row's
+ * arguments that holds NULL is `{ nullOf }`, `nullOf` being what `keys.id` says of the type of the
+ * attribute: the same record whether the row writes the NULL or was stored before the attribute
+ * existed, and no node, as a node has a `tag`.
  */
 export type Normalized =
   string | number | boolean | null | readonly Normalized[] | NormalizedRecord;
@@ -166,10 +180,67 @@ export interface KeyNormalized {
 export interface KeyProblem {
   /** A sentence saying why, which the walk puts after the node and field it was asked for. */
   problem: string;
+  /** Why the key refuses on purpose; absent means a gap in what the key reads, never a refusal. */
+  refused?: KeyRefusal;
+}
+
+/**
+ * Why a key refuses a value on purpose: it holds ids that mean nothing outside their database. The
+ * walk carries it out beside the sentence, so a caller tells the refusal from a gap in what the
+ * key reads without reading words.
+ */
+export interface KeyRefusal {
+  /** The name of the type that holds the ids (`oid`): the one inside an array or a composite. */
+  type: string;
+  /** What its numbers are, in the words that follow "holds" (`object ids`). */
+  holds: string;
+  /** Whether what a value of it stands for can be written by its name instead of a number. */
+  byName: boolean;
+  /**
+   * The identity of the type of the whole value, which differs from `type` for an array, a domain, a
+   * range or a composite made of it; set by the key that knows it, absent where it does not.
+   */
+  valueType?: Normalized;
 }
 
 /** What a key answers: the normalized value, or why it could not make one. */
 export type KeyResult = KeyNormalized | KeyProblem;
+
+/**
+ * What `keys.rowArguments` answers: which places of a typed row's arguments mean something, or why
+ * the key could not say.
+ *
+ * A row of a named type holds one argument for each attribute of the type as it was when the row
+ * was stored, the dropped attributes' places included: PostgreSQL puts a NULL constant in a place
+ * whose attribute is dropped and skips that place when it prints or runs the row, whatever the
+ * place holds.
+ *
+ * | Form             | Means                                                                   |
+ * | ---------------- | ----------------------------------------------------------------------- |
+ * | `{ all: true }`  | Every argument is kept as written, and none is added                    |
+ * | `{ keep, live }` | Only the places of live attributes are kept, the lacking ones filled    |
+ * | `{ problem }`    | The key could not say, and the walk stops with the sentence             |
+ *
+ * A row stored before an attribute was added holds fewer arguments than the type has attributes,
+ * and PostgreSQL prints and runs each missing live place as a NULL: the walk fills the places up to
+ * the number of live attributes with `{ nullOf }` of the attribute's type, and reads an argument
+ * that is a NULL written for the place as that same record, so the two rows read alike.
+ */
+export type RowArgumentsResult =
+  | {
+      /** Always `true`: every argument is kept as written. */
+      all: true;
+    }
+  | {
+      /**
+       * One entry for each argument, in order: `true` for a place whose attribute is live, `false`
+       * for a dropped one, which is left out.
+       */
+      keep: readonly boolean[];
+      /** The id of the type of each live attribute the type has now, in order. */
+      live: readonly number[];
+    }
+  | KeyProblem;
 
 /**
  * What a constant's datum is read with: the fields of its node, and its bytes.
@@ -241,4 +312,18 @@ export interface NormalizeKeys {
    * @param number - The attribute number as written.
    */
   fieldNumber: (compositeType: number, number: number) => KeyResult;
+  /**
+   * Says which places of a typed row's arguments to keep.
+   *
+   * A key that compares across databases drops the places of dropped attributes, since two
+   * databases with the same type need not have dropped the same ones: production may have dropped
+   * an attribute that the replay never made (as of 2026-12-11). The anonymous `record` (id 2249)
+   * names no attributes and keeps every argument. A key that compares within one database keeps
+   * every argument too.
+   *
+   * @param rowType - The id of the row's type (`row_typeid`).
+   * @param count - The number of arguments the row holds. A type with fewer attributes than that
+   * is a problem.
+   */
+  rowArguments: (rowType: number, count: number) => RowArgumentsResult;
 }

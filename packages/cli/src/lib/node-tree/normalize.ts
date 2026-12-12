@@ -7,6 +7,7 @@ import type {
   Catalog,
   DatumPart,
   FieldKind,
+  KeyProblem,
   KeyResult,
   NodeFields,
   NodeValue,
@@ -16,8 +17,9 @@ import type {
   TreeNode
 } from './types.ts';
 
-// What every step of the walk answers: the normalized value, or a sentence saying why not
-type Walk = { normalized: Normalized } | { problem: string };
+// What every step of the walk answers: the normalized value, or a sentence saying why not, with
+// the refusal of a key that refused on purpose
+type Walk = { normalized: Normalized } | KeyProblem;
 
 // What the walk carries to every node: the table and the keys it was given
 interface Walker {
@@ -48,8 +50,34 @@ const CONSTANT_IS_NULL = 'constisnull';
 // The field that holds a node's argument, whose type a `field-number` is an attribute of
 const ARGUMENT = 'arg';
 
+// The tag of a constant, whose `constisnull` tells a NULL written for an attribute of a row
+const CONSTANT_TAG = 'CONST';
+
+// The tag of a call, which a NULL written for an attribute of a row is wrapped in when the type
+// has a length or precision (`varchar(5)`): a call of the cast function whose first argument is
+// the input and whose others are the constants of the modifier
+const CALL_TAG = 'FUNCEXPR';
+
+// The field of a call that holds its arguments
+const CALL_ARGUMENTS = 'args';
+
+// The field of a call that holds how it was written: the value of a cast, 1 for one written
+// explicitly and 2 for one PostgreSQL added (`COERCE_EXPLICIT_CAST`, `COERCE_IMPLICIT_CAST`)
+const CALL_FORMAT = 'funcformat';
+
+// The values of a call's format that make it a cast
+const CAST_FORMATS: readonly string[] = ['1', '2'];
+
+// The tags of the nodes that carry a value from one type to another and hold the input in `arg`:
+// a cast between binary-compatible types, one through the types' text form, and a domain's checks
+const COERCION_TAGS: ReadonlySet<string> = new Set([
+  'RELABELTYPE',
+  'COERCEVIAIO',
+  'COERCETODOMAIN'
+]);
+
 // Whether a step of the walk failed
-function failed(walk: Walk): walk is { problem: string } {
+function failed(walk: Walk): walk is KeyProblem {
   return 'problem' in walk;
 }
 
@@ -84,11 +112,14 @@ function integerOf(value: NodeValue | undefined): number | undefined {
   return Number(value.text);
 }
 
-// What a key answered, with the field it was asked for named when it was a problem
+// What a key answered, with the field it was asked for named when it was a problem, and what it
+// refused on purpose (`KeyProblem.refused`) carried out beside the sentence as the key gave it
 function keyed(node: TreeNode, name: string, result: KeyResult): Walk {
-  return 'problem' in result
-    ? fieldProblem(node, name, `cannot be read: ${result.problem}`)
-    : result;
+  if (!('problem' in result)) {
+    return result;
+  }
+  const { problem, ...rest } = result;
+  return { ...fieldProblem(node, name, `cannot be read: ${problem}`), ...rest };
 }
 
 // The ids of a list of numbers of the kind `oid`, or of NULL, which is an empty one
@@ -150,21 +181,16 @@ function normalizeChild(value: NodeValue, walker: Walker): Walk {
 }
 
 // What a constant writes beside its bytes: its type, modifier, length and flags, each as the form
-// it must have, or a problem saying which is missing
-function constantOf(
-  node: TreeNode,
-  name: string
-): { part: Omit<DatumPart, 'bytes'> } | { problem: string } {
+// it must have, or which of the two groups is missing or malformed
+function readConstant(
+  node: TreeNode
+): { part: Omit<DatumPart, 'bytes'> } | { lacks: 'numbers' | 'flags' } {
   // 1. The three whole numbers
   const type = integerOf(node.fields.get(CONSTANT_TYPE));
   const typeModifier = integerOf(node.fields.get(CONSTANT_TYPE_MODIFIER));
   const length = integerOf(node.fields.get(CONSTANT_LENGTH));
   if (type === undefined || typeModifier === undefined || length === undefined) {
-    return fieldProblem(
-      node,
-      name,
-      `needs the whole numbers '${CONSTANT_TYPE}', '${CONSTANT_TYPE_MODIFIER}' and '${CONSTANT_LENGTH}' in its node`
-    );
+    return { lacks: 'numbers' };
   }
 
   // 2. The two flags, each true or false
@@ -176,11 +202,7 @@ function constantOf(
     !['true', 'false'].includes(byValue.text) ||
     !['true', 'false'].includes(isNull.text)
   ) {
-    return fieldProblem(
-      node,
-      name,
-      `needs the flags '${CONSTANT_BY_VALUE}' and '${CONSTANT_IS_NULL}' in its node, each true or false`
-    );
+    return { lacks: 'flags' };
   }
   return {
     part: {
@@ -191,6 +213,28 @@ function constantOf(
       isNull: isNull.text === 'true'
     }
   };
+}
+
+// What a constant writes beside its bytes, or a problem saying which is missing
+function constantOf(
+  node: TreeNode,
+  name: string
+): { part: Omit<DatumPart, 'bytes'> } | { problem: string } {
+  const read = readConstant(node);
+  if ('part' in read) {
+    return read;
+  }
+  return read.lacks === 'numbers'
+    ? fieldProblem(
+        node,
+        name,
+        `needs the whole numbers '${CONSTANT_TYPE}', '${CONSTANT_TYPE_MODIFIER}' and '${CONSTANT_LENGTH}' in its node`
+      )
+    : fieldProblem(
+        node,
+        name,
+        `needs the flags '${CONSTANT_BY_VALUE}' and '${CONSTANT_IS_NULL}' in its node, each true or false`
+      );
 }
 
 // A constant's bytes, read with the type, length and flags the constant writes beside them
@@ -241,6 +285,160 @@ function argumentType(node: TreeNode, name: string, walker: Walker): number | { 
       `cannot be read: '${argument.tag}' has no whole number in '${resultType}'`
     )
   );
+}
+
+// The id of the type a node holds as its result, from the field its table names; undefined when
+// the table names none or the field holds no whole number
+function resultTypeOf(node: TreeNode, walker: Walker): number | undefined {
+  const field = walker.fields.get(node.tag)?.resultType;
+  return field === undefined ? undefined : integerOf(node.fields.get(field));
+}
+
+// The id of the type of a row, from the field its table names (`row_typeid`)
+function rowTypeOf(node: TreeNode, name: string, walker: Walker): number | { problem: string } {
+  // 1. The table must say where the row's type is
+  const field = walker.fields.get(node.tag)?.resultType;
+  if (field === undefined) {
+    return fieldProblem(node, name, 'holds no type of its result');
+  }
+
+  // 2. That field must hold the type's id
+  return (
+    integerOf(node.fields.get(field)) ??
+    fieldProblem(node, name, `needs a whole number in its '${field}', and has none`)
+  );
+}
+
+// The value a node carries from one type to another without changing it, which a cast of a NULL
+// is made of; undefined for any other node
+function coercedInput(node: TreeNode): NodeValue | undefined {
+  // 1. A relabel, a conversion through the text form and a domain's checks hold it in `arg`
+  if (COERCION_TAGS.has(node.tag)) {
+    return node.fields.get(ARGUMENT);
+  }
+
+  // 2. A call is a cast only when written as one, and then its first argument is the input and
+  // any others are the constants of the modifier
+  const format = node.fields.get(CALL_FORMAT);
+  const args = node.fields.get(CALL_ARGUMENTS);
+  if (
+    node.tag !== CALL_TAG ||
+    format?.kind !== 'token' ||
+    !CAST_FORMATS.includes(format.text) ||
+    args?.kind !== 'list'
+  ) {
+    return undefined;
+  }
+  const [input, ...modifiers] = args.items;
+  return modifiers.every((one) => one.kind === 'node' && one.tag === CONSTANT_TAG)
+    ? input
+    : undefined;
+}
+
+// Whether a value is a NULL written for an attribute: a NULL constant, or a chain of coercions of
+// nothing else ending in one. Anything else at the place stays a value
+function isWrittenNull(value: NodeValue): boolean {
+  // 1. Only a node holds one
+  if (value.kind !== 'node') {
+    return false;
+  }
+
+  // 2. The end of the chain is a NULL constant
+  if (value.tag === CONSTANT_TAG) {
+    const read = readConstant(value);
+    return 'part' in read && read.part.isNull;
+  }
+
+  // 3. A coercion is one whose input is
+  const input = coercedInput(value);
+  return input !== undefined && isWrittenNull(input);
+}
+
+// The id of the type of a NULL written for an attribute, the result type of the outermost node
+// that holds it; undefined for a value that is not one
+function writtenNullType(value: NodeValue, walker: Walker): number | undefined {
+  return value.kind === 'node' && isWrittenNull(value) ? resultTypeOf(value, walker) : undefined;
+}
+
+// A NULL of the attribute type given: `{ nullOf }` the key's name of the type, the one record a
+// row's place that holds NULL is, written or missing
+function nullOfType(node: TreeNode, name: string, type: number, walker: Walker): Walk {
+  const named = keyed(node, name, walker.keys.id('type', type));
+  return failed(named) ? named : { normalized: { nullOf: named.normalized } };
+}
+
+// The arguments of a typed row, read with the row's own type: the places the key says are dropped
+// attributes left out, a NULL written for a live place and a live place the row lacks both made
+// `{ nullOf }` the attribute's type, and every other argument walked
+function normalizeRowArguments(
+  node: TreeNode,
+  name: string,
+  value: NodeValue,
+  walker: Walker
+): Walk {
+  // 1. A list, or NULL for none
+  const items = value.kind === 'null' ? [] : value.kind === 'list' ? value.items : undefined;
+  if (items === undefined) {
+    return fieldProblem(
+      node,
+      name,
+      `holds ${describe(value)} where a list of arguments was expected`
+    );
+  }
+
+  // 2. What the key says of the row's type
+  const type = rowTypeOf(node, name, walker);
+  if (typeof type !== 'number') {
+    return type;
+  }
+  const answer = walker.keys.rowArguments(type, items.length);
+  if ('problem' in answer) {
+    return fieldProblem(node, name, `cannot be read: ${answer.problem}`);
+  }
+
+  // 3. Where every place is kept, the list is walked as written
+  if ('all' in answer) {
+    return normalizeChild(value, walker);
+  }
+
+  // 4. The key is the caller's: places for another number of arguments would shift every one
+  if (answer.keep.length !== items.length) {
+    return fieldProblem(
+      node,
+      name,
+      `cannot be read: the key kept ${answer.keep.length} places for ${items.length} arguments`
+    );
+  }
+
+  // 5. Each place that stays, in order
+  const normalized: Normalized[] = [];
+  for (const [at, item] of items.entries()) {
+    // A dropped attribute's place is left out, whatever it holds
+    if (answer.keep[at] !== true) {
+      continue;
+    }
+
+    // A NULL written for the place is the record a missing place is, of the type it was written in
+    const nullType = writtenNullType(item, walker);
+    const walked =
+      nullType === undefined
+        ? normalizeChild(item, walker)
+        : nullOfType(node, name, nullType, walker);
+    if (failed(walked)) {
+      return walked;
+    }
+    normalized.push(walked.normalized);
+  }
+
+  // 6. The live attributes past the row's last argument, which PostgreSQL runs as NULL
+  for (const attributeType of answer.live.slice(normalized.length)) {
+    const filled = nullOfType(node, name, attributeType, walker);
+    if (failed(filled)) {
+      return filled;
+    }
+    normalized.push(filled.normalized);
+  }
+  return { normalized };
 }
 
 // The ids of a list, each named by the key, or the first problem
@@ -317,7 +515,12 @@ function normalizeField(
     return normalizeIds(node, name, oids, walker, kind);
   }
 
-  // 3. The kinds that are one whole number
+  // 3. The arguments of a row
+  if (kind === 'row-arguments') {
+    return normalizeRowArguments(node, name, value, walker);
+  }
+
+  // 4. The kinds that are one whole number
   return normalizeNumber(node, name, kind, value, walker);
 }
 
@@ -374,6 +577,14 @@ function normalizeNode(node: TreeNode, walker: Walker): Walk {
  * `{ type, values }` and NULL is `null`. Two trees that differ only in an ignored field give equal
  * values.
  *
+ * **A row's arguments** (`row-arguments`) are read with the row's type: `keys.rowArguments` says
+ * which places to keep and the type of each live attribute. Where it keeps some, each argument of
+ * a place that stays is walked, except a NULL written for it (a NULL constant, or one in a chain of
+ * casts, which a length or a domain adds), and that is `{ nullOf }` the type it was written in, as
+ * `keys.id` names it. The live places the row lacks are that same record of the attribute's type,
+ * so a row stored before an attribute was added reads as the row that writes its NULL. Where the
+ * key keeps all, the list is walked as written.
+ *
  * The result is comparable only with a tree normalized by the same major's table: the tables'
  * fields differ between majors, and a node's fields are written in its table's order.
  *
@@ -386,19 +597,22 @@ function normalizeNode(node: TreeNode, walker: Walker): Walk {
  * | A node lacks a field the table lists, an ignored one too     |
  * | A field holds another form than its kind reads               |
  * | A `field-number` whose argument's node holds no result type  |
+ * | A row's arguments that are no list                           |
+ * | A row whose type field holds no whole number                 |
  * | A key answered with a problem                                |
+ * | A row's key that kept places for another number of arguments |
  *
  * @param tree - The tree `parseNodeTree` read.
  * @param fields - The table of the server's major (`nodeFieldsOf`).
- * @param keys - What an id, a column, a constant and an attribute number mean outside this
- * database.
+ * @param keys - What an id, a column, a constant, an attribute number and the places of a row's
+ * arguments mean outside this database.
  * @returns The normalized tree, or the first problem the walk met.
  */
 export function normalizeTree(
   tree: NodeValue,
   fields: NodeFields,
   keys: NormalizeKeys
-): { normalized: Normalized } | { problem: string } {
+): { normalized: Normalized } | KeyProblem {
   return normalizeChild(tree, { fields, keys });
 }
 

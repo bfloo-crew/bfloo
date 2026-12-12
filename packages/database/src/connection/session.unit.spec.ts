@@ -35,7 +35,15 @@ const FIFTEEN_TO_EIGHTEEN = { from: 15, to: 18 };
 
 // What a server running the version given says of itself
 function running(versionNumber: number, version: string): ServerFacts {
-  return { versionNumber, version, role: 'app', database: 'app', superuser: false, tls: null };
+  return {
+    versionNumber,
+    version,
+    role: 'app',
+    database: 'app',
+    superuser: false,
+    tls: null,
+    encoding: 'UTF8'
+  };
 }
 
 describe('majorOf', () => {

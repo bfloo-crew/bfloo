@@ -4,9 +4,12 @@
 // the address and never the password; the lock is free again once the first ends, whether it
 // passed, failed or was refused for another reason; a database of its own and another database
 // are no refusal for the lock, and an address that can't be reached is refused for it (as of
-// 2026-11-28)
+// 2026-11-28); and, on every major of 15 to 18, the encoding of the database the replay ran in,
+// which it says, asks nothing of when none is expected and holds to the target's (as of 2026-12-11)
 
 import { describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { readServer } from '@bfloo/database/connection/session';
 import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
@@ -16,7 +19,8 @@ import {
   describePostgres,
   freshDatabase,
   git,
-  gitEnvironment
+  gitEnvironment,
+  tempFolder
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
@@ -116,6 +120,76 @@ function readsAs(versionNumber: number, version: string): ServerReader {
     return 'server' in read ? { server: { ...read.server, versionNumber, version } } : read;
   };
 }
+
+// What a gate whose target, in the encoding given, runs PostgreSQL 16 expects of the replay
+function targetIn(encoding: string): ReplayExpectation {
+  return {
+    major: 16,
+    because: { found: 'database', environment: 'production', encoding }
+  };
+}
+
+// On every major of 15 to 18, as the encoding a database reports is a fact of the server
+describePostgres(
+  'replayShown on a database given, the encoding of the replay',
+  () => {
+    // The server's version read as 16 whatever it runs, so the major is no question here
+    const asSixteen = readsAs(160_000, '16.0');
+
+    test('says the encoding the database is in, UTF8 as well as another, when it is the target’s', async () => {
+      const utf8 = await freshDatabase();
+      const latin1 = await freshDatabase({ encoding: 'LATIN1' });
+
+      const inUtf8 = await replayOn(
+        twoCommits(),
+        givenOf(utf8.connection),
+        asSixteen,
+        'true',
+        targetIn('UTF8')
+      );
+      const inLatin1 = await replayOn(
+        twoCommits(),
+        givenOf(latin1.connection),
+        asSixteen,
+        'true',
+        targetIn('LATIN1')
+      );
+
+      expect(inUtf8).toMatchObject({ encoding: 'UTF8' });
+      expect(inLatin1).toMatchObject({ encoding: 'LATIN1' });
+    });
+
+    test('asks nothing of the encoding when none is expected, as for a review', async () => {
+      const { connection } = await freshDatabase({ encoding: 'SQL_ASCII' });
+
+      const replayed = await replayOn(twoCommits(), givenOf(connection), asSixteen);
+
+      expect(replayed).toMatchObject({ encoding: 'SQL_ASCII' });
+    });
+
+    test('refuses a database in another encoding than the target’s before any command runs', async () => {
+      const { connection } = await freshDatabase();
+      const marker = join(tempFolder(), 'ran');
+
+      const refused = refusalOf(
+        await replayOn(
+          twoCommits(),
+          givenOf(connection),
+          asSixteen,
+          `touch ${marker}`,
+          targetIn('LATIN1')
+        )
+      );
+
+      expect(refused.kind).toBe('no_database');
+      expect(plain(refused.problem.what)).toBe(
+        'the throwaway database is in the encoding UTF8, and production is in LATIN1'
+      );
+      expect(existsSync(marker)).toBe(false);
+    });
+  },
+  { versions: 'every' }
+);
 
 describePostgres("the run's server", () => {
   describe('replayShown on a database given with no major named', () => {

@@ -3126,7 +3126,7 @@ describePostgres(
               "CREATE TABLE users (acl text DEFAULT 'postgres=r/postgres')"
             );
 
-            expect(columnChanges(changes)).toEqual([['acl', ['type', 'default', 'collation']]]);
+            expect(columnChanges(changes)).toEqual([['acl', ['type', 'default']]]);
           });
         });
 
@@ -4546,6 +4546,408 @@ describePostgres(
 
           expect(indexChanges(changes)).toEqual([['items', changed, ['definition']]]);
         });
+      });
+    });
+
+    // A typed `ROW(…)` holds one argument for each attribute of its type as the database stores
+    // it, the place of a dropped attribute too, so production, which dropped one, and a replay,
+    // which never made it, store the same row with another number of arguments (as of 2026-12-11)
+    describe('a typed row of a type with a dropped attribute, across two databases', () => {
+      // The type `pair` made with the attribute `zz` and then without it, as production may have
+      // it, or made without it, as the replay does
+      const pairType = (dropped: boolean) =>
+        dropped
+          ? `CREATE TYPE pair AS (zz int, a int, b text); ALTER TYPE pair DROP ATTRIBUTE zz;`
+          : `CREATE TYPE pair AS (a int, b text);`;
+
+      // A function of a `pair` that a default or an index can call with a row, and so hold it
+      // without a column of the type
+      const OK_OF_PAIR = `CREATE FUNCTION ok(p pair) RETURNS boolean LANGUAGE sql IMMUTABLE
+        AS 'SELECT true';`;
+
+      // What each table holds, as the SQL that makes it from the type's SQL: a row of `pair` in
+      // each place a row is stored, and two controls that hold none (an anonymous row and a
+      // constant of the type), which must be the same however the type was made
+      const places: [string, (type: string) => string][] = [
+        [
+          'a column default',
+          (type) => `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`
+        ],
+        [
+          'a CHECK that compares a column with it',
+          (type) => `${type} CREATE TABLE t (p pair, CONSTRAINT chk CHECK (p = ROW(1, 'x')::pair))`
+        ],
+        [
+          'an index expression',
+          (type) =>
+            `${type} ${OK_OF_PAIR}
+            CREATE TABLE t (id int); CREATE INDEX ix ON t ((ok(ROW(id, 'x')::pair)))`
+        ],
+        [
+          'an array of rows',
+          (type) => `${type} CREATE TABLE t (id int, ps pair[] DEFAULT ARRAY[ROW(1, 'x')::pair])`
+        ],
+        [
+          'a row cast to a domain over the composite',
+          (type) =>
+            `${type} CREATE DOMAIN dpair AS pair;
+            CREATE TABLE t (id int, p dpair DEFAULT ROW(1, 'x')::dpair)`
+        ],
+        [
+          'a row inside a function call',
+          (type) =>
+            `${type} ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair))`
+        ],
+        [
+          'an anonymous row, which names no type',
+          (type) =>
+            `${type} CREATE TABLE t (id int, r boolean DEFAULT (ROW(1, NULL, 'x') IS NOT NULL))`
+        ],
+        [
+          'a constant of the type',
+          (type) => `${type} CREATE TABLE t (id int, p pair DEFAULT '(1,x)'::pair)`
+        ]
+      ];
+
+      // The columns each change of a diff names with their changed fields, a change of any other
+      // kind its type alone
+      const columnsChanged = (changes: Change[]) =>
+        changes.map((change) =>
+          change.type === 'column-changed'
+            ? [change.table.name, change.column.name, Object.keys(change.fields)]
+            : [change.type]
+        );
+
+      test.each(places)(
+        'tells %s the same, the attribute dropped on production or on the replay',
+        async (_place, made) => {
+          const dropped = made(pairType(true));
+          const plain = made(pairType(false));
+
+          expect(await across(dropped, plain)).toEqual([]);
+          expect(await across(plain, dropped)).toEqual([]);
+        }
+      );
+
+      test('tells the row of the table’s own type the same after a column was dropped', async () => {
+        const made = (columns: string, drop: string) => `CREATE TABLE w (${columns}); ${drop}
+          CREATE TABLE t (id int, x w DEFAULT ROW(1, 'x')::w,
+            CONSTRAINT chk CHECK (x = ROW(1, 'x')::w))`;
+        const dropped = made('zzz int, a int, b text', 'ALTER TABLE w DROP COLUMN zzz;');
+        const plain = made('a int, b text', '');
+
+        expect(await across(dropped, plain)).toEqual([]);
+        expect(await across(plain, dropped)).toEqual([]);
+      });
+
+      test('tells a row of an attribute dropped and added again with its name the same', async () => {
+        const again = `CREATE TYPE pair AS (a int, b text);
+          ALTER TYPE pair DROP ATTRIBUTE b; ALTER TYPE pair ADD ATTRIBUTE b text;`;
+        const made = (type: string) =>
+          `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`;
+
+        expect(await across(made(again), made(pairType(false)))).toEqual([]);
+        expect(await across(made(pairType(false)), made(again))).toEqual([]);
+      });
+
+      test('tells a default stored before an attribute was added the same as the NULL written', async () => {
+        // Production stored `ROW(1, 'x')` and later gained the attribute `c`, which PostgreSQL
+        // runs as NULL; the replay makes the type whole and writes the NULL
+        const stored = `CREATE TYPE pair AS (a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair));
+          ALTER TYPE pair ADD ATTRIBUTE c int`;
+        const written = `CREATE TYPE pair AS (a int, b text, c int); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x', NULL)::pair))`;
+
+        expect(await across(stored, written)).toEqual([]);
+        expect(await across(written, stored)).toEqual([]);
+      });
+
+      test('tells a row with another argument another row, though a place was dropped', async () => {
+        const made = (type: string, args: string) =>
+          `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(${args})::pair)`;
+
+        const changes = await across(
+          made(pairType(true), `2, 'x'`),
+          made(pairType(false), `1, 'x'`)
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a NULL argument from a value, though a place was dropped', async () => {
+        const made = (type: string, args: string) =>
+          `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(${args})::pair)`;
+
+        const changes = await across(
+          made(pairType(true), `1, NULL`),
+          made(pairType(false), `1, 'x'`)
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a row of a type with an attribute on one side only another row', async () => {
+        const changes = await across(
+          `CREATE TYPE pair AS (a int, b text);
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`,
+          `CREATE TYPE pair AS (a int, b text, c int);
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x', NULL)::pair)`
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a row of the attributes in another order another row', async () => {
+        const changes = await across(
+          `CREATE TYPE pair AS (a int, b text);
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`,
+          `CREATE TYPE pair AS (b text, a int);
+          CREATE TABLE t (id int, p pair DEFAULT ROW('x', 1)::pair)`
+        );
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      // The types of an attribute added after a row was stored, whose NULL the replay writes inside
+      // a coercion (a length, a precision, a domain) or as a bare constant (the last)
+      const addedAttributes = ['varchar(5)', 'numeric(10,2)', 'timestamp(3)', 'dom', 'bigint'];
+
+      test.each(addedAttributes)(
+        'tells a default stored before an attribute of type %s was added the same as the NULL written',
+        async (attribute) => {
+          const domain = `CREATE DOMAIN dom AS int;`;
+          const stored = `${domain} CREATE TYPE pair AS (a int, b text); ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair));
+            ALTER TYPE pair ADD ATTRIBUTE c ${attribute}`;
+          const written = `${domain} CREATE TYPE pair AS (a int, b text, c ${attribute});
+            ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x', NULL)::pair))`;
+
+          expect(await across(stored, written)).toEqual([]);
+          expect(await across(written, stored)).toEqual([]);
+        }
+      );
+
+      test('tells a row of a type whose attribute has another type another row, both holding NULL', async () => {
+        const made = (attribute: string) =>
+          `CREATE TYPE pair AS (a int, ${attribute});
+          CREATE TABLE t (id int, p pair DEFAULT ROW(1, NULL)::pair)`;
+
+        const changes = await across(made('b int'), made('b bigint'));
+
+        expect(columnsChanged(changes)).toEqual([['t', 'p', ['default']]]);
+      });
+
+      test('tells a default stored before an attribute was added another row when its type differs from the NULL written', async () => {
+        const stored = `CREATE TYPE pair AS (a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair));
+          ALTER TYPE pair ADD ATTRIBUTE c int`;
+        const written = `CREATE TYPE pair AS (a int, b text, c bigint); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x', NULL)::pair))`;
+
+        const changes = await across(stored, written);
+
+        expect(columnsChanged(changes)).toEqual([['t', 'fine', ['default']]]);
+      });
+
+      test('tells a row stored before an attribute was dropped the same, its dropped place still holding a value', async () => {
+        // The default keeps the argument it was written with in the place of `zz`, which no longer
+        // exists; the replay never made `zz`
+        const stored = `CREATE TYPE pair AS (zz text, a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW('gone', 1, 'x')::pair));
+          ALTER TYPE pair DROP ATTRIBUTE zz`;
+        const replayed = `${pairType(false)} ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(1, 'x')::pair))`;
+
+        expect(await across(stored, replayed)).toEqual([]);
+        expect(await across(replayed, stored)).toEqual([]);
+      });
+
+      describe('a type that dropped an attribute and gained another', () => {
+        // Production made `pair` with `zz`, stored a row, dropped `zz` and added `c`; the replay
+        // made `pair` with `a`, `b` and `c`, and writes the row it holds
+        const stored = `CREATE TYPE pair AS (zz int, a int, b text); ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(7, 1, 'x')::pair));
+          ALTER TYPE pair DROP ATTRIBUTE zz; ALTER TYPE pair ADD ATTRIBUTE c int`;
+        const replayed = (args: string) => `CREATE TYPE pair AS (a int, b text, c int);
+          ${OK_OF_PAIR}
+          CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW(${args})::pair))`;
+
+        test('is the same as the row the replay writes', async () => {
+          expect(await across(stored, replayed(`1, 'x', NULL`))).toEqual([]);
+          expect(await across(replayed(`1, 'x', NULL`), stored)).toEqual([]);
+        });
+
+        test('is another row when an argument differs', async () => {
+          const changes = await across(stored, replayed(`1, 'y', NULL`));
+
+          expect(columnsChanged(changes)).toEqual([['t', 'fine', ['default']]]);
+        });
+      });
+
+      // A composite type or a table that never had an attribute, and one that had and lost its
+      // only one, each as the SQL that makes it
+      const withoutAttributes: [string, string, string][] = [
+        [
+          'a type',
+          'CREATE TYPE pair AS ();',
+          'CREATE TYPE pair AS (z1 int); ALTER TYPE pair DROP ATTRIBUTE z1;'
+        ],
+        [
+          'a table',
+          'CREATE TABLE pair ();',
+          'CREATE TABLE pair (z1 int); ALTER TABLE pair DROP COLUMN z1;'
+        ]
+      ];
+
+      test.each(withoutAttributes)(
+        'tells a row of %s with no attributes the same whether it ever had one',
+        async (_what, never, lost) => {
+          const made = (composite: string) => `${composite} ${OK_OF_PAIR}
+            CREATE TABLE t (id int, fine boolean DEFAULT ok(ROW()::pair))`;
+
+          expect(await across(made(never), made(lost))).toEqual([]);
+          expect(await across(made(lost), made(never))).toEqual([]);
+        }
+      );
+    });
+
+    // A column that names no collation of its own just follows its type's: `ltree` has none (the
+    // id 0) and `text` the database's default (100), and only a collation a column writes after
+    // its type is a collation of the column's own
+    describe('the collation of a column, across two databases', () => {
+      // What each column change of a diff names as changed and as differing, by part, as its
+      // table, its column, its changed fields and the parts of the differences it names
+      const columnsTold = (changes: Change[]) =>
+        changes.map((change) =>
+          change.type === 'column-changed'
+            ? [
+                change.table.name,
+                change.column.name,
+                Object.keys(change.fields),
+                (change.differences ?? []).map(({ part }) => part)
+              ]
+            : [change.type]
+        );
+
+      test('tells a column moved from `ltree` to `text` by its type alone', async () => {
+        const ltree = `CREATE EXTENSION ltree; CREATE TABLE t (path ltree)`;
+        const text = `CREATE EXTENSION ltree; CREATE TABLE t (path text)`;
+
+        expect(columnsTold(await across(ltree, text))).toEqual([['t', 'path', ['type'], ['type']]]);
+        expect(columnsTold(await across(text, ltree))).toEqual([['t', 'path', ['type'], ['type']]]);
+      });
+
+      test('tells a collation the column names against the type’s own', async () => {
+        const collated = `CREATE TABLE t (a text COLLATE "C")`;
+        const own = `CREATE TABLE t (a text)`;
+
+        expect(columnsTold(await across(collated, own))).toEqual([
+          ['t', 'a', ['collation'], ['collation']]
+        ]);
+        expect(columnsTold(await across(own, collated))).toEqual([
+          ['t', 'a', ['collation'], ['collation']]
+        ]);
+      });
+
+      test('tells one collation the column names against another', async () => {
+        const made = (collation: string) => `CREATE TABLE t (a text COLLATE "${collation}")`;
+
+        expect(columnsTold(await across(made('C'), made('POSIX')))).toEqual([
+          ['t', 'a', ['collation'], ['collation']]
+        ]);
+      });
+
+      test('tells a collation the column names on one side only, its type moved too', async () => {
+        const changes = await across(
+          `CREATE EXTENSION ltree; CREATE TABLE t (a ltree)`,
+          `CREATE EXTENSION ltree; CREATE TABLE t (a text COLLATE "C")`
+        );
+
+        expect(columnsTold(changes)).toEqual([
+          ['t', 'a', ['type', 'collation'], ['type', 'collation']]
+        ]);
+      });
+
+      test('tells the same collation the column names on both sides the same', async () => {
+        const made = `CREATE TABLE t (a text COLLATE "C")`;
+
+        expect(await across(made, made)).toEqual([]);
+      });
+
+      test('tells a column that names the default collation the same as one that follows its type', async () => {
+        // PostgreSQL stores the type's own collation for both, so it is no difference
+        const named = `CREATE TABLE t (a text COLLATE "default")`;
+        const followed = `CREATE TABLE t (a text)`;
+
+        expect(await across(named, followed)).toEqual([]);
+        expect(await across(followed, named)).toEqual([]);
+      });
+
+      test('tells the collation a domain gives its columns, whatever each column prints', async () => {
+        // A domain `d` over `text COLLATE "C"` against one over `text`: both columns store their
+        // type's collation and print none, yet the collations are not the same
+        const collated = `CREATE DOMAIN d AS text COLLATE "C"; CREATE TABLE t (a d)`;
+        const followed = `CREATE DOMAIN d AS text; CREATE TABLE t (a d)`;
+
+        expect(await across(collated, followed)).toMatchObject([
+          {
+            type: 'column-changed',
+            fields: { collation: { before: null, after: null } },
+            differences: [
+              {
+                part: 'collation',
+                kind: 'collation',
+                before: `"C" (its type's)`,
+                after: "default (its type's)"
+              }
+            ]
+          }
+        ]);
+        expect(await across(followed, collated)).toMatchObject([
+          { differences: [{ before: "default (its type's)", after: `"C" (its type's)` }] }
+        ]);
+        expect(await across(collated, collated)).toEqual([]);
+      });
+    });
+
+    // Within one database a collation is a change only where a column names one of its own, as
+    // across two: a column that follows its type's has the id its type gives it
+    describe('the collation of a column, within one database', () => {
+      // What each column change a migration makes names as changed, by table and column
+      const fieldsOf = (changes: Change[]) =>
+        changes.map((change) =>
+          change.type === 'column-changed' ? [change.column.name, Object.keys(change.fields)] : []
+        );
+
+      test.each([
+        ['ltree', 'text'],
+        ['varchar', 'text'],
+        ['text', 'ltree']
+      ])('tells a column moved from %s to %s by its type alone', async (from, to) => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE EXTENSION ltree; CREATE TABLE t (a ${from})`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t ALTER COLUMN a TYPE ${to} USING a::${to}`
+        );
+
+        expect(fieldsOf(changes)).toEqual([['a', ['type']]]);
+      });
+
+      test('tells a collation the column names, made and dropped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a text)');
+
+        const made = await migrate(sql, connection, 'ALTER TABLE t ALTER a TYPE text COLLATE "C"');
+        const dropped = await migrate(sql, connection, 'ALTER TABLE t ALTER a TYPE text');
+
+        expect(fieldsOf(made)).toEqual([['a', ['collation']]]);
+        expect(fieldsOf(dropped)).toEqual([['a', ['collation']]]);
       });
     });
   },

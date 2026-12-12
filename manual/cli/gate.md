@@ -242,6 +242,32 @@ If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the ta
 port and database is refused before anything runs). The Bfloo CLI compares the names as written,
 so `localhost` and `127.0.0.1` look different to it: keep the two addresses apart yourself.
 
+**It replays in the encoding the target is in.** PostgreSQL stores a text constant (a default, a
+check, a `varchar` or `jsonb` value) as the bytes of its database's encoding: `é` is one byte in
+`LATIN1` and two in `UTF8`, and the gate compares what is stored. It reads the target's encoding
+with its version, before anything runs, and replays in a database in the same one. For a target in
+`UTF8`, which most databases are, you see no change.
+
+For a target in another encoding (`LATIN1`, `WIN1252`, `SQL_ASCII` and the rest), the throwaway
+the Bfloo CLI starts holds a database in that encoding, and your migrate command is given its
+address in `DATABASE_URL` (or the variable `--url-variable` names). Its locale is `C`; collations
+are compared by name, so that is no drift. Your migrations meet what they meet on the target: a
+character the encoding cannot hold (a `€` in a `LATIN1` database) fails the replay as it fails the
+target. `SQL_ASCII` keeps the bytes a client sends, and the gate reads them as `UTF8`: a target
+whose text is not valid `UTF8` cannot be read. The footer says the encoding, and says nothing for
+`UTF8`:
+
+```text
+Replayed on PostgreSQL 16.16, in the encoding LATIN1.
+```
+
+An image you name with `--engine-image` or the config's `image` may hold its own `postgres`
+database in another encoding than the target's. The Bfloo CLI then makes the database, and what
+the image put in its `postgres` is not in it. An image whose role may not create a database ends
+the run with exit code 4 ([the error](#the-gate-could-not-be-made)). A database you give in
+`BFLOO_REPLAY_DATABASE_URL` must be in the target's encoding: another is refused before any of
+your commands runs.
+
 **It reads three structures** (the target, what the deployed commit makes, what the head makes)
 **and compares them in two pairs, to give two results:**
 
@@ -1244,6 +1270,11 @@ The gate could not be made (`4`) when:
   `image` (read before your commands run). The error says both,
   `the throwaway database is PostgreSQL 16, and production runs PostgreSQL 17` (`production` is
   the environment `--env` names), and what to change;
+- the throwaway database given in `BFLOO_REPLAY_DATABASE_URL` is in another encoding than the
+  target's, read with its major before your commands run (the error says both,
+  `the throwaway database is in the encoding UTF8, and production is in LATIN1`), or the
+  throwaway the Bfloo CLI started would not make its database in the target's encoding (a role
+  that may not create a database), in the server's own words;
 - your install or migrate command fails, runs past `--time-limit` or is ended by a signal;
 - your migrate command ends with exit code 0 at both commits and made no tables in the schemas
   compared, not even an enum type, a migration tool's own table kept in one of them, or one of
@@ -1265,7 +1296,12 @@ The gate could not be made (`4`) when:
   or `the check users_score_check of public.users`, `the index users_email_idx of public.users`,
   `the partition key of public.events`),
   or which servers, and asks you to report it (`compare_failed` with `--json`). The gate never
-  calls such a definition drift or no drift;
+  calls such a definition drift or no drift. One kind it refuses on purpose, not for a gap: a
+  definition that holds a value of a type that holds ids (`oid`, `xid` and the others), which
+  mean nothing in another database. The error names the type and what it holds, and says what to
+  do instead: name an object through an OID alias type such as `regclass`
+  (`'public.users'::regclass`), compared by the object's name, or keep the value out of the
+  definition. No option lets it through, neither `--accept-danger` nor `--deployed`;
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
 A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it
@@ -1732,9 +1768,13 @@ written as its value. The fourth is an index on another operator class. A clause
 of these words: `calls` (another function), `operator`, `type`, `collation`, `operator class`,
 `references` (another table, sequence, index or other relation), `column` (another column),
 `the constant`, `uses` (two functions that print alike and are not the same one) or `definition`,
-which shows both definitions as PostgreSQL prints them when the gate cannot say more, such as
-`definition CHECK (b) on production, CHECK (a) expected`. An object of your own is written with its
-schema, `public.norm(text)`; an extension's with the extension, `similarity(text, text) of pg_trgm`.
+which shows both definitions as PostgreSQL prints them (on one line, where PostgreSQL prints
+several, as it does a `CASE`) when the gate cannot say more, such as
+`definition CHECK (b) on production, CHECK (a) expected`. When the two definitions print alike, the
+clause says so once, `definition CHECK (a) on both, stored differently`, and so does a default or
+an expression (`default now() on both, stored differently`). An object of your own is written with
+its schema, `public.norm(text)`; an extension's with the extension,
+`similarity(text, text) of pg_trgm`.
 The record's [`drift`](#json-output) holds the same differences, each with its part, its kind and
 both sides.
 
@@ -1903,6 +1943,31 @@ database in `BFLOO_REPLAY_DATABASE_URL`, and `image` for a container the Bfloo C
   address   127.0.0.1:55440/replay
 
   Next: give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.
+```
+
+The throwaway database given in `BFLOO_REPLAY_DATABASE_URL` is in another encoding than the target
+(read with its major, before any of your commands runs; with `--json` the problem has the kind
+`no_database`):
+
+```text
+✗ bfloo gate could not be made: the throwaway database is in the encoding UTF8, and production is in LATIN1
+
+  address   127.0.0.1:55440/replay
+
+  Next: give a database in the encoding LATIN1 in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.
+```
+
+The throwaway the Bfloo CLI started would not make the database in the target's encoding, because
+the image's role may not create a database (the server's own words are in `why`; the container is
+removed, and with `--json` the problem has the kind `no_database`):
+
+```text
+✗ bfloo gate could not be made: the throwaway PostgreSQL could not make its database in the encoding LATIN1
+
+  why     127.0.0.1:55440 answered with an error: permission denied to create database
+  image   registry.example.com/team/postgres:16
+
+  Next: use an image whose role may create a database, or give a database in the encoding LATIN1 in BFLOO_REPLAY_DATABASE_URL.
 ```
 
 A failed migrate command, a folder in no git repository, a ref that names no commit and Docker

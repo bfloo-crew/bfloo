@@ -1515,6 +1515,39 @@ describe('diffSnapshots', () => {
       ]);
     });
 
+    test.each([
+      ['public.ltree', 'text', 0, 100],
+      ['character varying', 'text', 100, 100],
+      ['text', 'public.ltree', 100, 0]
+    ])('tells a column moved from %s to %s by its type alone', (from, to, was, now) => {
+      // Neither column names a collation of its own: each follows its type's, so the ids differ
+      // (0 for `ltree`) while the type's change says it all
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { type: from, collationOid: was })])
+      );
+      const after = snapshot(table(1, 'users', [column(1, 'id', { type: to, collationOid: now })]));
+
+      const [change] = diffSnapshots(before, after, same);
+
+      expect(change).toMatchObject({ type: 'column-changed', fields: { type: { before: from } } });
+      expect(change).not.toHaveProperty('fields.collation');
+    });
+
+    test('tells a collation the column names on one side only, within one database', () => {
+      // `text COLLATE "C"` made `text`, which follows its type's collation
+      const before = snapshot(table(1, 'users', [column(1, 'id', { collation: '"C"' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { collationOid: 100 })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: { name: 'id' },
+          fields: { collation: { before: '"C"', after: null } }
+        }
+      ]);
+    });
+
     test('tells a column whose nullability alone changed', () => {
       const before = snapshot(table(1, 'users', [column(1, 'id', { notNull: true })]));
       const after = snapshot(table(1, 'users', [column(1, 'id')]));
@@ -3782,6 +3815,79 @@ describe('diffSnapshots', () => {
           differences: [{ part: 'collation', kind: 'collation', before: '"C"', after: '"POSIX"' }]
         }
       ]);
+    });
+
+    test('tells no collation where both columns follow their types’ own', () => {
+      // `ltree` has no collation (the id 0) and `text` the default one (100): neither column names
+      // one of its own, so the type's line says it all, and no collation is told or even read
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { type: 'public.ltree', collationOid: 0 })])
+      );
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { type: 'text', collationOid: 100 })])
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: { name: 'id' },
+          fields: { type: { before: 'public.ltree', after: 'text' } },
+          differences: [{ part: 'type', kind: 'type', before: 'public.ltree', after: 'text' }],
+          notNull: false
+        }
+      ]);
+    });
+
+    test('tells a collation the column names on one side only', () => {
+      // `text COLLATE "C"` against `text`, which follows its type's collation
+      const before = snapshot(table(1, 'users', [column(1, 'id', { collation: '"C"' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { collationOid: 0 })]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: { name: 'id' },
+          fields: { collation: { before: '"C"', after: null } },
+          differences: [{ part: 'collation', kind: 'collation', before: '"C"', after: 'default' }]
+        }
+      ]);
+    });
+
+    test('tells the collation two columns of one type follow, said as the type’s', () => {
+      // A domain `d` over `text COLLATE "C"` against one over `text`: each column stores its
+      // type's collation, so none is printed, and the types' own collations are what differ
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { type: 'public.d', collationOid: 100 })])
+      );
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { type: 'public.d', collationOid: 950 })])
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: { name: 'id' },
+          fields: { collation: { before: null, after: null } },
+          differences: [
+            {
+              part: 'collation',
+              kind: 'collation',
+              before: "default (its type's)",
+              after: `"C" (its type's)`
+            }
+          ]
+        }
+      ]);
+    });
+
+    test('tells no collation of two columns of one type that follow the same one', () => {
+      const made = () =>
+        snapshot(table(1, 'users', [column(1, 'id', { type: 'public.d', collationOid: 950 })]));
+
+      expect(diffSnapshots(made(), made(), apart)).toEqual([]);
     });
 
     test.each([['1'], ["(nextval('users_id_seq'::regclass) + 1)"], [null]])(

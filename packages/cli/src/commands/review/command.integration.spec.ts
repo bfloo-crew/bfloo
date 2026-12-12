@@ -1125,6 +1125,49 @@ describePostgres(
       );
     });
 
+    // A column that names no collation of its own follows its type's, so a column retyped has the
+    // type's change alone, and a collation is a change only where one is written
+    describe('bfloo review, the collation of a retyped column', () => {
+      // The review of a migration over a base that makes `paths (path ltree, name text COLLATE
+      // "C")`, with the arguments given
+      async function reviewing(sql: string, ...more: string[]) {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql':
+              'CREATE EXTENSION ltree; CREATE TABLE paths (path ltree, name text COLLATE "C");'
+          },
+          { 'migrations/002.sql': sql }
+        );
+        return review(argsOf(...more), repo, shellOf(connection));
+      }
+
+      // The names of the fields each change of a record lists
+      function fieldNames(stdout: string): string[][] {
+        const record: { changes: { fields: Record<string, unknown> }[] } = JSON.parse(stdout);
+        return record.changes.map(({ fields }) => Object.keys(fields));
+      }
+
+      test('lists a column moved from ltree to text as a type change alone', async () => {
+        const outcome = await reviewing(
+          'ALTER TABLE paths ALTER path TYPE text USING path::text;',
+          '--json'
+        );
+
+        expect(fieldNames(outcome.stdout)).toEqual([['type']]);
+      });
+
+      test('says a collation the column names, dropped', async () => {
+        const dropping = 'ALTER TABLE paths ALTER name TYPE text COLLATE "default";';
+
+        const json = await reviewing(dropping, '--json');
+        const text = await reviewing(dropping);
+
+        expect(fieldNames(json.stdout)).toEqual([['collation']]);
+        expect(text.stdout).toContain('collation dropped: "C"');
+      });
+    });
+
     describe('bfloo review, indexes, constraints and enum types', () => {
       // The base: two enum types, a unique constraint to drop, a column over one of the types
       const BASE = [

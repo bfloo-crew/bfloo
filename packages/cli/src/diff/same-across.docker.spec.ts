@@ -32,7 +32,7 @@ interface Cluster {
 
 // Starts a throwaway cluster that is expected to start
 async function started(): Promise<StartedThrowaway> {
-  const found = await startThrowaway(dockerShell(), PINNED_IMAGE);
+  const found = await startThrowaway(dockerShell(), PINNED_IMAGE, undefined);
   if ('problem' in found) {
     throw new Error(`The cluster did not start: ${JSON.stringify(found.problem.what)}`);
   }
@@ -386,6 +386,26 @@ describePostgres('a default across two fresh clusters', () => {
       START
     );
   });
+
+  test(
+    'a typed row of a type that one cluster dropped an attribute of is none',
+    async () => {
+      // The first cluster made `pair` whole, as a replay does; the second made it with a third
+      // attribute and dropped it, as production may have, so its row holds a place for it
+      const made = (type: string) => ({
+        sql: `${type} CREATE TABLE t (id int, p pair DEFAULT ROW(1, 'x')::pair)`,
+        oid: "SELECT 'pair'::regtype::oid::int"
+      });
+
+      const { changes } = await between(
+        made('CREATE TYPE pair AS (a int, b text);'),
+        made('CREATE TYPE pair AS (zz int, a int, b text); ALTER TYPE pair DROP ATTRIBUTE zz;')
+      );
+
+      expect(changes).toEqual([]);
+    },
+    START
+  );
 
   test(
     'an enum default whose type has another oid in each is none',

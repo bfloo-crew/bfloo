@@ -89,6 +89,7 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // own name
 const DROPPED: ReplayedOn = {
   engineVersion: '16.11',
+  encoding: 'UTF8',
   image: null,
   existed: FRESH,
   before: ranWith({
@@ -169,6 +170,7 @@ function narrowedId(): ReplayedOn {
   const bigint = USERS.columns.map((column) => ({ ...column, type: 'bigint', typeOid: 20 }));
   return {
     engineVersion: '16.11',
+    encoding: 'UTF8',
     image: null,
     existed: FRESH,
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
@@ -190,6 +192,7 @@ describe('judge', () => {
     // The same table (same id) under another name
     const renamed: ReplayedOn = {
       engineVersion: '16.11',
+      encoding: 'UTF8',
       image: null,
       existed: FRESH,
       before: DROPPED.before,
@@ -358,7 +361,8 @@ function serverOf(version: string): ServerFacts {
     role: 'postgres',
     database: 'throwaway',
     superuser: true,
-    tls: null
+    tls: null,
+    encoding: 'UTF8'
   };
 }
 
@@ -407,6 +411,80 @@ describe('replayOrRefuse, the version of the throwaway', () => {
 
     expect(outcome.exitCode).toBe(4);
     expect(JSON.stringify(outcome.stderr)).toContain('could not be read');
+  });
+});
+
+// A gate's expectation: the database of `production` runs 16 and is in LATIN1
+const LATIN1_SIXTEEN: ExpectedMajor = {
+  major: 16,
+  because: { found: 'database', environment: 'production', encoding: 'LATIN1' }
+};
+
+// What `replayOrRefuse` ends with when a throwaway given, which answers as the fake reader says
+// (the version expected, in the encoding given), is held to a target in LATIN1; an answer that
+// lets the replay start is a bug of the spec
+async function refusedOnEncoding(
+  encoding: string,
+  format: 'text' | 'json',
+  shown: ReturnType<typeof checklistOf>
+): Promise<Outcome> {
+  const result = await replayOrRefuse({
+    ...input(format, shown),
+    expected: LATIN1_SIXTEEN,
+    readVersion: () => Promise.resolve({ server: { ...serverOf('16.2'), encoding } })
+  });
+  if (!('outcome' in result)) throw new Error('the replay should have stopped');
+  return result.outcome;
+}
+
+describe('replayOrRefuse, the encoding of a throwaway given', () => {
+  test('ends the run as one that could not be made when the throwaway is in another encoding than the target', async () => {
+    const outcome = await refusedOnEncoding('UTF8', 'text', undefined);
+
+    expect(outcome.exitCode).toBe(4);
+
+    const text = render(outcome.stderr, 0);
+
+    expect(text).toContain(
+      'the throwaway database is in the encoding UTF8, and production is in LATIN1'
+    );
+    expect(text).toContain('127.0.0.1:1/throwaway');
+    expect(text).toContain(
+      'give a database in the encoding LATIN1 in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+    );
+    expect(text).not.toContain('secret');
+  });
+
+  test('says it as a no_database problem for --json, with no password in it', async () => {
+    const outcome = await refusedOnEncoding('UTF8', 'json', undefined);
+
+    const document = outcome.stdout.join('\n');
+
+    expect(outcome.exitCode).toBe(4);
+    expect(document).toContain('"kind":"no_database"');
+    expect(document).toContain('the throwaway database is in the encoding UTF8');
+    expect(document).not.toContain('secret');
+  });
+
+  test('finishes the checklist, with a line of its own as failed, before the error', async () => {
+    const shown = recordedProgress();
+
+    await refusedOnEncoding('UTF8', 'text', checklistOf('text', shown.start));
+
+    expect(shown.events).toContain('fail Could not prepare the replay');
+    expect(shown.events.at(-1)).toBe('finish');
+  });
+
+  test('is asked after the major, so a throwaway of another major is told as that', async () => {
+    const result = await replayOrRefuse({
+      ...input('text', undefined),
+      expected: LATIN1_SIXTEEN,
+      readVersion: () => Promise.resolve({ server: serverOf('18.1') })
+    });
+
+    expect('outcome' in result && render(result.outcome.stderr, 0)).toContain(
+      'the throwaway database is PostgreSQL 18'
+    );
   });
 });
 
@@ -822,7 +900,7 @@ describe('replayOrRefuse, the expected major', () => {
   test('says a gate’s refusal by the environment whose database runs the expected major', async () => {
     const outcome = await endedWith('16.2', {
       major: 17,
-      because: { found: 'database', environment: 'production' }
+      because: { found: 'database', environment: 'production', encoding: 'UTF8' }
     });
 
     expect(render(outcome.stderr, 0)).toContain(
@@ -835,7 +913,7 @@ describe('replayOrRefuse, the expected major', () => {
     // accepted, as a replay that failed and not as a throwaway refused
     const outcome = await endedWith('17.2', {
       major: 17,
-      because: { found: 'database', environment: 'production' }
+      because: { found: 'database', environment: 'production', encoding: 'UTF8' }
     });
 
     expect(outcome.exitCode).toBe(4);
@@ -847,7 +925,10 @@ describe('replayOrRefuse, the image of a started throwaway', () => {
   test('is the pinned image of the expected major when --engine-image is left out', async () => {
     const sixteen = await imageStartedFor(EXPECTED_SIXTEEN, undefined);
     const seventeen = await imageStartedFor(
-      { major: 17, because: { found: 'database', environment: 'production' } },
+      {
+        major: 17,
+        because: { found: 'database', environment: 'production', encoding: 'UTF8' }
+      },
       undefined
     );
 

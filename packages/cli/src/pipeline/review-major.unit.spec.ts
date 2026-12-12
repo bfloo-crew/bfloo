@@ -190,7 +190,7 @@ describe('majorSourceWords', () => {
       name: 'the database a gate checks',
       expected: {
         major: 17,
-        because: { found: 'database', environment: 'production' }
+        because: { found: 'database', environment: 'production', encoding: 'UTF8' }
       } satisfies ReplayExpectation
     }
   ] satisfies { name: string; expected: ReplayExpectation }[])(

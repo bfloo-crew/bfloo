@@ -71,7 +71,7 @@ function renamedFrom(finding: { facts: FindingFacts }, marks: Marks): string {
 
 // What a NOT NULL added says: a new column is added as NOT NULL, an existing one gets it
 function notNullAddedPredicate(finding: TableFinding, marks: Marks): string {
-  return notNullAddedWords(finding, marks.text, marks.table(finding.table)).words;
+  return notNullAddedWords(finding, marks.printed, marks.table(finding.table)).words;
 }
 
 // The predicates of the findings about a table or column, one function per code, told with the
@@ -87,7 +87,7 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
     'column-replaced': (finding, marks) => {
       // A column that was virtual stored no data
       if (finding.facts.virtual === true) {
-        return `dropped and added again${virtualReplacedTail(finding, marks.text)}`;
+        return `dropped and added again${virtualReplacedTail(finding, marks.printed)}`;
       }
       const before = fact(finding, 'before');
       const after = fact(finding, 'after');
@@ -116,13 +116,13 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
     },
     'identity-removed': () => 'is no longer an identity column',
     'generated-added': (finding, marks) =>
-      `becomes a generated column, computed from ${marks.text(fact(finding, 'expression'))}: inserts and updates cannot set it`,
+      `becomes a generated column, computed from ${marks.printed(fact(finding, 'expression'))}: inserts and updates cannot set it`,
     'generated-removed': (finding, marks) =>
-      `is no longer generated from ${marks.text(fact(finding, 'expression'))}: ${generatedRemovedEffect(finding)}`,
+      `is no longer generated from ${marks.printed(fact(finding, 'expression'))}: ${generatedRemovedEffect(finding)}`,
     'generated-changed': (finding, marks) =>
-      `changes its expression from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: ${generatedChangedEffect(finding)}`,
+      `changes its expression from ${marks.printed(fact(finding, 'before'))} to ${marks.printed(fact(finding, 'after'))}: ${generatedChangedEffect(finding)}`,
     'default-removed': (finding, marks) =>
-      `loses its default ${marks.text(fact(finding, 'before'))}: an insert that leaves it out no longer gets that value`,
+      `loses its default ${marks.printed(fact(finding, 'before'))}: an insert that leaves it out no longer gets that value`,
     'partition-detached': (finding, marks) =>
       `detached from ${parentText(finding, marks)}: its rows stay here and are no longer in ${parentText(finding, marks)}`,
     'partition-attached': (finding, marks) =>

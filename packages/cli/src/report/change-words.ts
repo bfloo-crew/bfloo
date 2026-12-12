@@ -44,7 +44,7 @@ export function labelList(labels: string[], marks: Marks): string {
 // when it differs
 function definitionPart(before: string, after: string, marks: Marks): string[] {
   if (before === after) return [];
-  return [`definition changes from ${marks.text(before)} to ${marks.text(after)}`];
+  return [`definition changes from ${marks.printed(before)} to ${marks.printed(after)}`];
 }
 
 /**
@@ -150,7 +150,7 @@ export function expressionNoun(kinds: Before<GeneratedKind | null> | undefined):
 export function columnTraits(column: SnapshotColumn, marks: Marks): string {
   const traits = [marks.text(column.type)];
   if (column.notNull) traits.push(column.notNullValidated ? 'NOT NULL' : 'NOT NULL (NOT VALID)');
-  if (column.default !== null) traits.push(`default ${marks.text(column.default)}`);
+  if (column.default !== null) traits.push(`default ${marks.printed(column.default)}`);
   if (column.generatedKind === 'virtual') traits.push('generated, virtual');
   return traits.join(', ');
 }

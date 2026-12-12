@@ -73,6 +73,13 @@ export type MajorCause =
       found: 'database';
       /** The environment's name, which the words call that database by: `production`. */
       environment: string;
+      /**
+       * The database's encoding as PostgreSQL names it (`server_encoding`, as of 2026-12-11):
+       * `UTF8`, `LATIN1`. The replay's database is made in it, and one given must be in it, so a
+       * text constant is compared as the same bytes. No other cause has one: a run with another
+       * cause compares no database with the replay's.
+       */
+      encoding: string;
     }
   | {
       /** Which cause it is: a review's `--engine-version` (as of 2026-11-25). */

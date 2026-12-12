@@ -52,7 +52,8 @@ describePostgres(
 
         expect(await checkTarget(settingsOf(connection))).toEqual({
           checked: true,
-          major: connection.major
+          major: connection.major,
+          encoding: 'UTF8'
         });
       });
 
@@ -61,9 +62,23 @@ describePostgres(
 
         expect(await checkTarget(settingsOf(connection), { from: 15, to: 18 })).toEqual({
           checked: true,
-          major: connection.major
+          major: connection.major,
+          encoding: 'UTF8'
         });
       });
+
+      test.each(['LATIN1', 'WIN1252', 'SQL_ASCII'])(
+        'gives the encoding of the database, which the replay is made in: %s',
+        async (encoding) => {
+          const { connection } = await freshDatabase({ encoding });
+
+          expect(await checkTarget(settingsOf(connection))).toEqual({
+            checked: true,
+            major: connection.major,
+            encoding
+          });
+        }
+      );
 
       test('says a server that runs a PostgreSQL outside the supported versions refused', async () => {
         const { connection } = await freshDatabase();

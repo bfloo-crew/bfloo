@@ -15,6 +15,7 @@ import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
 import { areFirstMigrations } from './migration-files.ts';
 import { type PoolerName, poolerOf } from './pooler-address.ts';
 import { failedAtStartWithExit, replayProblemOf } from './replay-problem.ts';
+import { targetEncodingOf, throwawayEncodingProblem } from './throwaway-encoding.ts';
 import {
   lockedProblem,
   lockFailedProblem,
@@ -45,6 +46,11 @@ export interface ReplayedOn extends Replayed {
    */
   engineVersion: string;
   /**
+   * The encoding of the database the replay ran in, as the server names it (`server_encoding`,
+   * `UTF8`, `LATIN1`), read with the version before the team's commands ran (as of 2026-12-11).
+   */
+  encoding: string;
+  /**
    * The image bfloo started the throwaway from, who chose it and the digest Docker reported for
    * the started container's image; `null` when the database was given, as nothing was started
    * (as of 2026-11-30).
@@ -54,8 +60,9 @@ export interface ReplayedOn extends Replayed {
 
 /**
  * Why a replay could not be made: `no_database` when there was no throwaway database to replay on,
- * one on another PostgreSQL major than the replay is expected to run on or one another bfloo run
- * is using, `replay_failed` when the replay itself stopped (the `--json` kinds of `JsonProblem`).
+ * one on another PostgreSQL major than the replay is expected to run on, one in another encoding
+ * than the target (as of 2026-12-11) or one another bfloo run is using, `replay_failed` when the
+ * replay itself stopped (the `--json` kinds of `JsonProblem`).
  */
 export interface ReplayFailure {
   /** What kind of problem it is. */
@@ -143,7 +150,10 @@ function migratingAt(name: string): StepWords {
  * the PostgreSQL major it must run and why it is expected (`ReplayExpectation`), which the
  * server's own is held to: for a database given with no major named it is that database's own,
  * read in step 2a, so it is no mismatch and only a major bfloo has no image for is refused
- * (`followedMajor`).
+ * (`followedMajor`). When the expectation's cause is the database a gate checks, it also says the
+ * encoding that database is in (`targetEncodingOf`, as of 2026-12-11), which every throwaway is
+ * held to: a database bfloo starts is made in it when its image's is another (`startThrowaway`),
+ * and any database must be in it (`throwawayEncodingProblem`, step 2a).
  * @param shown - The run's checklist; left out, as for `--json` or in a spec: none is shown.
  * @param names - What the base's and the head's steps are called.
  * @param readVersion - What reads the server's version, `readServer`; a spec gives a fake, as no
@@ -156,10 +166,12 @@ function migratingAt(name: string): StepWords {
  * @param lockWith - What takes the lock on a given database, `takeLock`; a spec that gives a
  * made-up address gives a fake.
  * @returns The database after each commit, the PostgreSQL version it ran on and the image it was
- * started from (`image`, `null` for a database given; as of 2026-11-30); or why the replay
- * stopped, a throwaway on another major than expected (`throwawayVersionProblem`), or a
- * given one another run holds the lock of (`lockedProblem`) or whose lock could not be taken
- * (`lockFailedProblem`), said as `no_database`; or a lock lost, said as `replay_failed`.
+ * started from (`image`, `null` for a database given; as of 2026-11-30), and the encoding it ran
+ * in (`encoding`); or why the replay stopped, a throwaway on another major than expected
+ * (`throwawayVersionProblem`), a given one in another encoding than the target
+ * (`throwawayEncodingProblem`), or a given one another run holds the lock of (`lockedProblem`) or
+ * whose lock could not be taken (`lockFailedProblem`), said as `no_database`; or a lock lost, said
+ * as `replay_failed`.
  */
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
@@ -173,14 +185,18 @@ export async function replayShown(
   lockWith: LockTaker = takeLock
 ): Promise<ReplayedOn | ReplayFailure> {
   // 1. The database: the one given, locked against another run's use and said as used, or one
-  // started. A lock that can't be taken (the address can't be reached, a setting the lock needs
-  // is refused, a pooler refuses its transaction) refuses the run, in the failure's own words: a
-  // run never replays on a given database without holding the lock
+  // started in the encoding the target is in, when there is a target. A lock that can't be taken
+  // (the address can't be reached, a setting the lock needs is refused, a pooler refuses its
+  // transaction) refuses the run, in the failure's own words: a run never replays on a given
+  // database without holding the lock
+  const target = targetEncodingOf(on.expected);
   let started: StartedThrowaway | undefined;
   let lock: HeldLock | undefined;
   let database: { url: string; settings: Settings };
   if ('start' in throwaway) {
-    const made = await stepped(shown, STARTING, () => startThrowaway(input.shell, on.image));
+    const made = await stepped(shown, STARTING, () =>
+      startThrowaway(input.shell, on.image, target?.encoding)
+    );
     if ('problem' in made) {
       return { kind: 'no_database', problem: made.problem };
     }
@@ -218,6 +234,7 @@ export async function replayShown(
   };
   let replayed: Replayed | { problem: ReplayProblem };
   let engineVersion: string;
+  let encoding: string;
   // The loss of the lock, heard from its connection as it happens: set once, never unset, and read
   // at each step's edge (`stop`) and at the end
   const heard = { lost: false };
@@ -226,13 +243,16 @@ export async function replayShown(
   });
   try {
     // 2a. The server asked what it is before a team's command runs, and held to the major the
-    // replay is expected to run on (`throwawayVersionProblem`); a server that can't be asked is a
-    // database that can't be read, and a line of its own ends as failed for either, as no run
-    // began. A lock lost meanwhile is the finding, as its connection's end may be what the read
-    // waited on: heard, or, for a read that got no answer in time, found by asking the lock's own
-    // connection (`HeldLock.holds`), so no event's timing decides it. Otherwise, no answer in time
-    // with the lock taken through this very address (a database bfloo started takes none) may be a
-    // pooler with no server connection free beside the lock's (`poolMayBeFull`, as of 2026-11-28)
+    // replay is expected to run on (`throwawayVersionProblem`) and to the encoding the target is
+    // in (`throwawayEncodingProblem`, as of 2026-12-11), a database bfloo started as much as one
+    // given: a started one is made in it, so it should never fail the check. A server that can't
+    // be asked is a database that can't be read, and a line of its own ends as failed for either,
+    // as no run began. A lock lost meanwhile is the finding, as its connection's end may be what
+    // the read waited on: heard, or, for a read that got no answer in time, found by asking the
+    // lock's own connection (`HeldLock.holds`), so no event's timing decides it. Otherwise, no
+    // answer in time with the lock taken through this very address (a database bfloo started takes
+    // none) may be a pooler with no server connection free beside the lock's (`poolMayBeFull`, as
+    // of 2026-11-28)
     const asked = await readVersion(database.settings);
     if ('problem' in asked) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);
@@ -274,7 +294,13 @@ export async function replayShown(
       shown?.task(PREPARING.running).fail(PREPARING.failed);
       return { kind: 'no_database', problem: wrongMajor };
     }
+    const wrongEncoding = throwawayEncodingProblem(asked.server, database.settings, target);
+    if (wrongEncoding !== undefined) {
+      shown?.task(PREPARING.running).fail(PREPARING.failed);
+      return { kind: 'no_database', problem: wrongEncoding };
+    }
     engineVersion = asked.server.version;
+    encoding = asked.server.encoding;
 
     // 2b. The migrations replayed
     replayed = await replayMigrations({
@@ -338,6 +364,7 @@ export async function replayShown(
   return {
     ...replayed,
     engineVersion,
+    encoding,
     image:
       started === undefined ? null : { name: on.image, digest: started.digest, from: imageFrom }
   };
