@@ -179,7 +179,6 @@ drops a column, from a real run (written over several lines here):
         "name": "users"
       },
       "column": {
-        "attnum": 3,
         "name": "nickname",
         "type": "text",
         "not_null": false,
@@ -188,12 +187,7 @@ drops a column, from a real run (written over several lines here):
         "identity": null,
         "generated": null,
         "generated_kind": null,
-        "collation": null,
-        "type_oid": 25,
-        "type_modifier": -1,
-        "collation_oid": 100,
-        "default_stored": null,
-        "generated_stored": null
+        "collation": null
       },
       "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
     }
@@ -215,7 +209,6 @@ drops a column, from a real run (written over several lines here):
             "name": "users"
           },
           "column": {
-            "attnum": 3,
             "name": "nickname",
             "type": "text",
             "not_null": false,
@@ -224,12 +217,7 @@ drops a column, from a real run (written over several lines here):
             "identity": null,
             "generated": null,
             "generated_kind": null,
-            "collation": null,
-            "type_oid": 25,
-            "type_modifier": -1,
-            "collation_oid": 100,
-            "default_stored": null,
-            "generated_stored": null
+            "collation": null
           },
           "sql": "ALTER TABLE public.users DROP COLUMN nickname;"
         }
@@ -597,8 +585,8 @@ changes a partitioned table's key drops the table and makes it again, as a `tabl
 
 > **Note:** The kinds are named in the record, but the full shape of each change is not a promise
 > yet, except a gate's [`differences`](#what-differs-in-a-change). A change's fields (the column
-> object above, a constraint's `before` and `after`, the ids from PostgreSQL) may be added to,
-> renamed or removed. Read `type` and the names (`table`, `column`), and treat the rest as detail.
+> object above, a constraint's or an index's `before` and `after`) may be added to, renamed or
+> removed. Read `type` and the names (`table`, `column`), and treat the rest as detail.
 > Fields that name a record field, such as the `fields` of a changed constraint, are written in
 > snake_case too (`on_delete`).
 
@@ -723,21 +711,87 @@ It shows a reader what the change comes to in plain SQL, whichever tool wrote th
 A gate's record has `sql` on its `changes`, which are the changes from the deployed commit's
 migrations to the head's, and not on its `drift`.
 
-### Columns and constraints in a change
+### Columns, constraints and indexes in a change
 
-A change that holds a column (`column-added`, `column-removed`) holds this object, and a change
-that holds a constraint (`constraint-added`, `constraint-removed`, `constraint-made-again`,
-`constraint-changed`) holds one with the same fields. These are the fields that tell how a column
-is generated, whether its `NOT NULL` was checked, and whether a constraint is enforced:
+A change holds a column, a constraint or an index as an object of its own, wherever the change is
+(the record's `changes`, a finding's `changes` and a gate's `drift`). A column is the `column` of a
+`column-added` and a `column-removed`; a constraint is the `constraint` of a `constraint-added` and
+a `constraint-removed`, and the `before` and `after` of a `constraint-made-again` and a
+`constraint-changed`; an index is the `index` of an `index-added` and an `index-removed`, and the
+`before` and `after` of an `index-changed`. The record names the columns a constraint and an index
+use, in the key's order, and holds none of PostgreSQL's own numbers for them: no object id, no
+column number, and none of the forms PostgreSQL stores for an expression. An expression, such as
+the key of an index on `lower(email)`, is written as PostgreSQL prints it.
+
+The `before` and `after` of a change each name the columns as their own side has them. In a gate's
+`drift`, `before` names them as the deployed commit's migrations make them and `after` as the target
+has them; in a review, `before` as the base makes them and `after` as the head does. A column
+renamed in the same change shows under its new name in `after.columns` and its old one in
+`before.columns`, and `columns` is not in `fields`: a renamed column is the same column.
+
+A `constraint-changed` or an `index-changed` can list in `fields` a part whose difference is only
+in how PostgreSQL stores it, which the record does not carry, so its `before` and `after` can read
+the same there: a check whose column changed type, for one, lists `check` though its `definition`
+can read the same. In a gate, [`differences`](#what-differs-in-a-change) says what differs in words.
+
+A column has these fields:
 
 | Field                | Type           | Holds                                                                                                                                                           |
 | -------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`               | string         | The column's name                                                                                                                                               |
+| `type`               | string         | The type as PostgreSQL prints it, with its length or precision: `text`, `numeric(10,2)`                                                                         |
 | `not_null`           | boolean        | Whether the column refuses null; `true` for a `NOT NULL` added `NOT VALID` too                                                                                  |
 | `not_null_validated` | boolean        | Whether PostgreSQL has checked what the table already held against the column's `NOT NULL`; `false` only for one added `NOT VALID`, `true` before PostgreSQL 18 |
+| `default`            | string or null | The default as PostgreSQL prints it; `null` for none, and for a generated column                                                                                |
+| `identity`           | string or null | How the column is an identity column, `always` or `by default`; `null` for any other                                                                            |
 | `generated`          | string or null | The expression of a generated column, stored or virtual, as PostgreSQL prints it; `null` for a column that is not generated                                     |
 | `generated_kind`     | string or null | `stored` or `virtual` (PostgreSQL 18 and later) for a generated column; `null` for any other                                                                    |
-| `validated`          | boolean        | Of a constraint: whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                    |
-| `enforced`           | boolean        | Of a constraint: whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                 |
+| `collation`          | string or null | The collation, where it differs from the type's own; `null` otherwise                                                                                           |
+
+A constraint has these fields:
+
+| Field        | Type           | Holds                                                                                                                                         |
+| ------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string         | The constraint's name                                                                                                                         |
+| `kind`       | string         | `primary-key`, `unique`, `foreign-key`, `check` or `exclusion`                                                                                |
+| `definition` | string         | The constraint as PostgreSQL prints it, `NOT VALID` or `NOT ENFORCED` included                                                                |
+| `columns`    | list           | The names of the columns it covers, in the key's order; empty for a check over no column; an expression of an exclusion constraint as printed |
+| `deferrable` | boolean        | Whether it may be deferred to the end of a transaction                                                                                        |
+| `deferred`   | boolean        | Whether it is deferred until then by default                                                                                                  |
+| `validated`  | boolean        | Whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                   |
+| `enforced`   | boolean        | Whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                |
+| `references` | object or null | The table a foreign key points at; `null` for any other kind                                                                                  |
+| `no_inherit` | boolean        | Whether a check is `NO INHERIT`; `false` for any other kind                                                                                   |
+
+The `references` of a foreign key has these fields:
+
+| Field               | Type   | Holds                                                                                                           |
+| ------------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| `namespace`         | string | The schema of the table it points at, in a schema the run compares or not                                       |
+| `name`              | string | The table it points at                                                                                          |
+| `columns`           | list   | The names of the columns it points at, in the key's order                                                       |
+| `on_update`         | string | What happens to the rows when a key is updated: `no action`, `restrict`, `cascade`, `set null` or `set default` |
+| `on_delete`         | string | What happens to the rows when a row is deleted, one of the same five                                            |
+| `on_delete_columns` | list   | The names of the columns of `ON DELETE SET NULL (...)` or `SET DEFAULT (...)`; empty when the action names none |
+| `match`             | string | How a null in a composite key is matched: `simple`, `full` or `partial`                                         |
+
+An index has these fields:
+
+| Field                | Type         | Holds                                                                                                         |
+| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------- |
+| `name`               | string       | The index's name                                                                                              |
+| `definition`         | string       | The `CREATE INDEX` statement that makes it, as PostgreSQL prints it                                           |
+| `method`             | string       | The access method: `btree`, `hash`, `gin`, `gist`, `brin`, `spgist`, or one an extension adds                 |
+| `unique`             | boolean      | Whether it refuses duplicates                                                                                 |
+| `columns`            | list         | The key's names, in key order; a key that is an expression is written as PostgreSQL prints it, `lower(email)` |
+| `includes`           | list         | The names of the `INCLUDE` columns, in order; empty for none                                                  |
+| `nulls_not_distinct` | boolean      | Whether a unique index counts nulls as equal                                                                  |
+| `valid`              | boolean      | Whether the index is usable: `false` for one a failed `CREATE INDEX CONCURRENTLY` left behind                 |
+| `options`            | list or null | The storage options (`fillfactor=50`), in byte order; `null` for none                                         |
+
+A `constraint-renamed`, an `index-renamed` and an `enum-label-renamed` have the `before` and
+`after` names, and no id. A `column-renamed` has the `before` and `after` names too, and no column
+number.
 
 The `column` of a `column-changed` is an object too, with only `name`, so `column.name` reads the
 name in all three changes. What changed is in its `fields`.
@@ -783,7 +837,6 @@ before `counts` are left out):
         "name": "users"
       },
       "column": {
-        "attnum": 4,
         "name": "phone",
         "type": "text",
         "not_null": false,
@@ -792,12 +845,7 @@ before `counts` are left out):
         "identity": null,
         "generated": null,
         "generated_kind": null,
-        "collation": null,
-        "type_oid": 25,
-        "type_modifier": -1,
-        "collation_oid": 100,
-        "default_stored": null,
-        "generated_stored": null
+        "collation": null
       }
     }
   ],

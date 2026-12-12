@@ -300,6 +300,18 @@ export interface ConstraintRow {
    */
   ref_column_names: string[] | null;
   /**
+   * The names of the columns `conkey` lists, in the key's order, from the same row as `columns`:
+   * a column's name, and for the 0 an exclusion constraint's expression has the expression as the
+   * backing index prints it; null where `columns` is.
+   */
+  column_names: (string | null)[] | null;
+  /**
+   * The names of the columns `confdelsetcols` lists, in its order, from the same row as
+   * `on_delete_columns`; null where that is. A null item would be a column PostgreSQL has no
+   * row for, which `namesOf` refuses.
+   */
+  on_delete_column_names: (string | null)[] | null;
+  /**
    * The backing index's access method (`pg_am.amname`); null where `backing_index_oid` is. The
    * `backing_` columns below are the backing index's own rows (as of 2026-12-10), each null
    * exactly where it is.
@@ -370,6 +382,20 @@ function printedKeys(index: string): string {
     FROM generate_series(1, ${index}.indnkeyatts) AS k ORDER BY k)`;
 }
 
+// The names of an index's key columns (`key` true) or of its `INCLUDE` columns (`key` false), as an
+// array of `text` in `indkey`'s order: a plain column's `attname` from the index's table, and a key
+// expression, whose `indkey` entry is 0, as `pg_get_indexdef(index, n, true)` prints it under the
+// pinned path. Empty, never NULL, for an index with no such columns. `index` is the SQL alias of
+// the caller's `pg_index` row
+function indexedNames(index: string, key: boolean): string {
+  return `COALESCE((SELECT array_agg(CASE WHEN u.attnum = 0
+        THEN pg_get_indexdef(${index}.indexrelid, u.position::int, true)
+        ELSE ta.attname::text END ORDER BY u.position)
+      FROM unnest(string_to_array(${index}.indkey::text, ' ')::int2[]) WITH ORDINALITY AS u(attnum, position)
+      LEFT JOIN pg_attribute ta ON ta.attrelid = ${index}.indrelid AND ta.attnum = u.attnum
+      WHERE u.position ${key ? '<=' : '>'} ${index}.indnkeyatts), ARRAY[]::text[])`;
+}
+
 // The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
 // `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
 // (`conparentid`)
@@ -386,11 +412,12 @@ const READ_CONSTRAINTS = `WHERE ${COVERED}
  * expression as the stored tree's text and whether it is NO INHERIT, and the four lists of
  * operators the constraint keeps (`conpfeqop`, `conppeqop`, `conffeqop`, `conexclop`, as of
  * 2026-12-10), and whether it is over a period (`conperiod`, read where the major has it). A
- * foreign key's referenced columns are also read by name, and a primary key, unique and exclusion
- * constraint's backing index by what it stores (its access method, expressions, condition,
- * operator classes, collations, key options, operator class options and storage options,
- * `INCLUDE` columns and `NULLS NOT DISTINCT`) and by its keys and condition as printed (as of
- * 2026-12-11), as an index of its own is read ({@link INDEXES}).
+ * foreign key's referenced columns are also read by name, as are the columns of `conkey` and
+ * `confdelsetcols`, and a primary key, unique and exclusion constraint's backing index by what it
+ * stores (its access method, expressions, condition, operator classes, collations, key options,
+ * operator class options and storage options, `INCLUDE` columns and `NULLS NOT DISTINCT`) and by
+ * its keys and condition as printed (as of 2026-12-11), as an index of its own is read
+ * ({@link INDEXES}).
  * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
  * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or
  * foreign key, and the foreign key a referencing table gets for each partition of the table it
@@ -415,6 +442,15 @@ export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS 
     FROM unnest(k.confkey) WITH ORDINALITY AS rk(attnum, position)
     JOIN pg_attribute ra ON ra.attrelid = k.confrelid AND ra.attnum = rk.attnum
   ) AS ref_column_names,
+  (SELECT array_agg(CASE WHEN ck.attnum = 0 THEN pg_get_indexdef(k.conindid, ck.position::int, true)
+      ELSE ca.attname::text END ORDER BY ck.position)
+    FROM unnest(k.conkey) WITH ORDINALITY AS ck(attnum, position)
+    LEFT JOIN pg_attribute ca ON ca.attrelid = k.conrelid AND ca.attnum = ck.attnum
+  ) AS column_names,
+  (SELECT array_agg(da.attname::text ORDER BY dk.position)
+    FROM unnest(k.confdelsetcols) WITH ORDINALITY AS dk(attnum, position)
+    LEFT JOIN pg_attribute da ON da.attrelid = k.conrelid AND da.attnum = dk.attnum
+  ) AS on_delete_column_names,
   bam.amname AS backing_method,
   (string_to_array(bi.indkey::text, ' ')::int2[])[bi.indnkeyatts + 1:bi.indnatts] AS backing_includes,
   bi.indexprs::text AS backing_expressions_tree, bi.indpred::text AS backing_predicate_tree,
@@ -457,6 +493,13 @@ export interface IndexRow {
   columns: number[];
   /** The `INCLUDE` columns of `indkey` as pg types an array of `smallint`; empty for none. */
   includes: number[];
+  /**
+   * The names of the key columns, in key order, from the same row as `columns`: a plain column's
+   * name, an expression as `pg_get_indexdef(indexrelid, n, true)` prints it.
+   */
+  key_names: (string | null)[];
+  /** The names of the `INCLUDE` columns, in order, from the same row as `includes`; empty for none. */
+  include_names: (string | null)[];
   /**
    * The key's expressions as the stored tree's text (`indexprs`, locations included: the snapshot
    * reads it, as of 2026-12-10); null for an index over columns only.
@@ -518,23 +561,24 @@ WHERE ${COVERED}
 /**
  * Every index of every covered table that no constraint backs, by table and then name in byte
  * order, each printed by `pg_get_indexdef` and also by what is stored: its method, uniqueness,
- * key columns (0 for an expression), `INCLUDE` columns, expressions and `WHERE` condition (as the
- * stored trees' text), the operator class, collation and options of each key column (`indclass`,
- * `indcollation`, `indoption`, and the options of each operator class, as of 2026-12-10),
- * `NULLS NOT DISTINCT`, validity and storage
- * options (`WITH (...)`); and each key expression and the condition printed alone (as of
- * 2026-12-11), as a later run sends them to another database. An index that backs a primary key, a
- * unique or an exclusion constraint (`pg_constraint.conindid`) is left out, as the constraint
- * tells it; a foreign key's `conindid` is the referenced table's unique index, which stays. The
- * copy of a partitioned table's index on each partition (`relispartition`, also in `pg_inherits`)
- * is left out, so the index is read once, on the table that declares it, and adding a partition
- * adds no index (as of 2026-11-12); {@link CLONES} reads those copies' oids and names apart. The
- * caller pins `search_path`, as for {@link COLUMNS}.
+ * key columns (0 for an expression), `INCLUDE` columns, the names of both, expressions and `WHERE`
+ * condition (as the stored trees' text), the operator class, collation and options of each key
+ * column (`indclass`, `indcollation`, `indoption`, and the options of each operator class, as of
+ * 2026-12-10), `NULLS NOT DISTINCT`, validity and storage options (`WITH (...)`); and each key
+ * expression and the condition printed alone (as of 2026-12-11), as a later run sends them to
+ * another database. An index that backs a primary key, a unique or an exclusion constraint
+ * (`pg_constraint.conindid`) is left out, as the constraint tells it; a foreign key's `conindid` is
+ * the referenced table's unique index, which stays. The copy of a partitioned table's index on
+ * each partition (`relispartition`, also in `pg_inherits`) is left out, so the index is read once,
+ * on the table that declares it, and adding a partition adds no index (as of 2026-11-12);
+ * {@link CLONES} reads those copies' oids and names apart. The caller pins `search_path`, as for
+ * {@link COLUMNS}.
  */
 export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS name,
   pg_get_indexdef(i.indexrelid) AS definition, am.amname AS method, i.indisunique AS is_unique,
   (${INDEX_ATTNUMS})[1:i.indnkeyatts] AS columns,
   (${INDEX_ATTNUMS})[i.indnkeyatts + 1:i.indnatts] AS includes,
+  ${indexedNames('i', true)} AS key_names, ${indexedNames('i', false)} AS include_names,
   i.indexprs::text AS expressions_tree, i.indpred::text AS predicate_tree,
   string_to_array(i.indclass::text, ' ')::oid[] AS operator_classes,
   string_to_array(i.indcollation::text, ' ')::oid[] AS key_collations,

@@ -129,6 +129,12 @@ export interface ConstraintReference {
   name: string;
   /** The referenced columns' attnums (`confkey`), in the key's order. */
   columns: number[];
+  /**
+   * The names of the referenced columns, one for each of `columns` in the same order, read with
+   * them from the referenced table's own columns, in a schema the run compares or not. The record
+   * writes these in place of `columns`.
+   */
+  columnNames: string[];
   /** What happens to this table's rows when a referenced key is updated (`ON UPDATE`). */
   onUpdate: ReferentialAction;
   /** What happens to this table's rows when a referenced row is deleted (`ON DELETE`). */
@@ -139,6 +145,11 @@ export interface ConstraintReference {
    * names no columns. The list is a set: a comparison does not read its order.
    */
   onDeleteColumns: number[];
+  /**
+   * The names of `onDeleteColumns`, one for each in the same order; empty where it is. The record
+   * writes these in place of `onDeleteColumns`.
+   */
+  onDeleteColumnNames: string[];
   /** How a null in a composite key is matched (`MATCH`). */
   match: MatchType;
 }
@@ -167,6 +178,13 @@ export interface SnapshotConstraint {
    * expression of an exclusion constraint. Empty for a check over no column.
    */
   columns: number[];
+  /**
+   * The names of `columns`, one for each in the same order, read with them from the same catalog
+   * row: a column's own name, and for an exclusion constraint's expression (0 in `columns`) the
+   * expression as PostgreSQL prints it alone. The record writes these in place of `columns`, so a
+   * reader never needs a column's number.
+   */
+  columnNames: string[];
   /** Whether it may be deferred to the end of a transaction (`condeferrable`). */
   deferrable: boolean;
   /** Whether it is deferred until then by default (`condeferred`). */
@@ -239,8 +257,19 @@ export interface SnapshotIndex {
    * order; 0 stands for an expression, which `expressionsStored` holds.
    */
   columns: number[];
+  /**
+   * The names of the key `columns`, one for each in the same order, read with them from the same
+   * catalog row: a plain key's column name, an expression key as PostgreSQL prints it alone
+   * (`lower(status)`). The record writes these in place of `columns`.
+   */
+  keyNames: string[];
   /** The attnums of the columns it carries in `INCLUDE`, in order; empty for none. */
   includes: number[];
+  /**
+   * The names of `includes`, one for each in the same order; empty for none. The record writes
+   * these in place of `includes`.
+   */
+  includeNames: string[];
   /**
    * The expressions of its key as PostgreSQL stores them (`indexprs`, a list of them), in the form
    * of `SnapshotColumn.defaultStored`: it names columns by attnum, so it stays when a column is

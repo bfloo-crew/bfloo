@@ -24,9 +24,11 @@ function pointingAt(oid: number): SnapshotConstraint {
       namespace: 'public',
       name: 't',
       columns: [1],
+      columnNames: ['id'],
       onUpdate: 'no action',
       onDelete: 'no action',
       onDeleteColumns: [],
+      onDeleteColumnNames: [],
       match: 'simple'
     }
   });

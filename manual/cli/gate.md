@@ -1355,15 +1355,12 @@ here for reading:
       "type": "index-added",
       "table": { "namespace": "public", "name": "users" },
       "index": {
-        "oid": 16400,
         "name": "users_email_idx",
         "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
         "method": "btree",
         "unique": false,
-        "columns": [2],
+        "columns": ["email"],
         "includes": [],
-        "expressions_stored": null,
-        "predicate_stored": null,
         "nulls_not_distinct": false,
         "valid": true,
         "options": null
@@ -1382,15 +1379,12 @@ here for reading:
           "type": "index-added",
           "table": { "namespace": "public", "name": "users" },
           "index": {
-            "oid": 16400,
             "name": "users_email_idx",
             "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
             "method": "btree",
             "unique": false,
-            "columns": [2],
+            "columns": ["email"],
             "includes": [],
-            "expressions_stored": null,
-            "predicate_stored": null,
             "nulls_not_distinct": false,
             "valid": true,
             "options": null

@@ -19,6 +19,7 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     contype: 'u',
     definition: 'UNIQUE (a)',
     columns: [1],
+    column_names: ['a'],
     deferrable: false,
     deferred: false,
     validated: true,
@@ -30,6 +31,7 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     on_update: null,
     on_delete: null,
     on_delete_columns: null,
+    on_delete_column_names: null,
     match_type: null,
     check_tree: null,
     no_inherit: false,
@@ -87,6 +89,7 @@ function foreignKeyRow(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     ref_namespace: 'other',
     ref_name: 'parent',
     ref_columns: [1],
+    ref_column_names: ['id'],
     on_update: 'a',
     on_delete: 'a',
     match_type: 's',
@@ -139,7 +142,14 @@ describe('constraintOf', () => {
   });
 
   test('gives a foreign key its reference, the columns in the order PostgreSQL gives them', () => {
-    const read = constraintWithoutTree(foreignKeyRow({ columns: [2, 1], ref_columns: [4, 3] }));
+    const read = constraintWithoutTree(
+      foreignKeyRow({
+        columns: [2, 1],
+        column_names: ['b', 'a'],
+        ref_columns: [4, 3],
+        ref_column_names: ['d', 'c']
+      })
+    );
 
     expect({ columns: read.columns, references: read.references }).toEqual({
       columns: [2, 1],
@@ -148,22 +158,65 @@ describe('constraintOf', () => {
         namespace: 'other',
         name: 'parent',
         columns: [4, 3],
+        columnNames: ['d', 'c'],
         onUpdate: 'no action',
         onDelete: 'no action',
         onDeleteColumns: [],
+        onDeleteColumnNames: [],
         match: 'simple'
       }
     });
   });
 
   test('gives a foreign key the columns of its ON DELETE action, in order, or none', () => {
-    const named = constraintWithoutTree(foreignKeyRow({ on_delete_columns: [3, 2] }));
+    const named = constraintWithoutTree(
+      foreignKeyRow({ on_delete_columns: [3, 2], on_delete_column_names: ['c', 'b'] })
+    );
     const unnamed = constraintWithoutTree(foreignKeyRow({ on_delete_columns: null }));
 
-    expect([named.references?.onDeleteColumns, unnamed.references?.onDeleteColumns]).toEqual([
-      [3, 2],
-      []
+    expect([
+      named.references?.onDeleteColumns,
+      named.references?.onDeleteColumnNames,
+      unnamed.references?.onDeleteColumns,
+      unnamed.references?.onDeleteColumnNames
+    ]).toEqual([[3, 2], ['c', 'b'], [], []]);
+  });
+
+  test('gives the names of the covered columns in the key’s order, beside their numbers', () => {
+    const read = constraintWithoutTree(row({ columns: [3, 1], column_names: ['c', 'a'] }));
+
+    expect([read.columns, read.columnNames]).toEqual([
+      [3, 1],
+      ['c', 'a']
     ]);
+  });
+
+  test('names an exclusion constraint’s expression, the 0 of its columns, as the row prints it', () => {
+    const read = constraintWithoutTree(
+      row({ contype: 'x', columns: [1, 0], column_names: ['a', 'lower(b)'] })
+    );
+
+    expect(read.columnNames).toEqual(['a', 'lower(b)']);
+  });
+
+  test('throws when the names of the covered columns are not as many as their numbers', () => {
+    expect(() => constraintWithoutTree(row({ columns: [1, 2], column_names: ['a'] }))).toThrow(
+      'the columns of constraint u'
+    );
+  });
+
+  test('throws when the names of the referenced columns are not as many as their numbers', () => {
+    expect(() =>
+      constraintWithoutTree(foreignKeyRow({ ref_columns: [1, 2], ref_column_names: ['id'] }))
+    ).toThrow('the referenced columns of constraint u');
+  });
+
+  test('throws when the names of the ON DELETE columns are not as many as their numbers', () => {
+    expect(() =>
+      constraintWithoutTree(
+        foreignKeyRow({ on_delete_columns: [1, 2], on_delete_column_names: ['a'] })
+      )
+    ).toThrow('the ON DELETE columns of constraint u');
   });
 
   test('gives no reference to a row of another type, even with the reference fields filled', () => {
@@ -179,15 +232,17 @@ describe('constraintOf', () => {
   });
 
   test('gives no columns for a check over no column', () => {
-    const read = constraintWithoutTree(row({ contype: 'c', columns: null }));
+    const read = constraintWithoutTree(row({ contype: 'c', columns: null, column_names: null }));
 
-    expect(read.columns).toEqual([]);
+    expect([read.columns, read.columnNames]).toEqual([[], []]);
   });
 
   test('gives no columns for a foreign key row with no referenced columns', () => {
-    const read = constraintWithoutTree(foreignKeyRow({ ref_columns: null }));
+    const read = constraintWithoutTree(
+      foreignKeyRow({ ref_columns: null, ref_column_names: null })
+    );
 
-    expect(read.references?.columns).toEqual([]);
+    expect([read.references?.columns, read.references?.columnNames]).toEqual([[], []]);
   });
 
   test('turns the numbers pg may type as strings into numbers', () => {
@@ -196,8 +251,10 @@ describe('constraintOf', () => {
     const typedAsStrings = Object.assign(foreignKeyRow(), {
       oid: '7',
       columns: ['1', '2'],
+      column_names: ['a', 'b'],
       ref_oid: '50',
-      ref_columns: ['3', '4']
+      ref_columns: ['3', '4'],
+      ref_column_names: ['c', 'd']
     });
     const read = constraintWithoutTree(typedAsStrings);
 
@@ -233,6 +290,7 @@ describe('constraintOf', () => {
       kind: 'check',
       definition: 'CHECK ((a > 0)) NOT VALID',
       columns: [1],
+      columnNames: ['a'],
       deferrable: true,
       deferred: true,
       validated: false,

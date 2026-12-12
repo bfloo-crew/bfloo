@@ -423,20 +423,25 @@ export function wholeTextColumn(
 
 /**
  * Builds a foreign key as the snapshot holds it, with every field. What `key` leaves out is a
- * plain key's: not deferrable, not deferred, validated, enforced, a simple match.
+ * plain key's: not deferrable, not deferred, validated, enforced, a simple match. The names of its
+ * columns (`columnNames`, `toColumnNames`, `onDeleteColumnNames`) are held by the snapshot's own
+ * specs, so a stack's spec gives them only where it cares, and any list stands for them else.
  *
- * @param key - The key's words and the fields that differ from a plain key's.
+ * @param key -The key's words and the fields that differ from a plain key's.
  * @returns The whole foreign key, to compare with `toEqual`.
  */
 export function wholeForeignKey(key: {
   name: string;
   definition: string;
   columns: number[];
+  columnNames?: string[];
   to: { namespace: string; name: string };
   toColumns: number[];
+  toColumnNames?: string[];
   onUpdate: string;
   onDelete: string;
   onDeleteColumns?: number[];
+  onDeleteColumnNames?: string[];
   deferrable?: boolean;
   deferred?: boolean;
   validated?: boolean;
@@ -448,6 +453,7 @@ export function wholeForeignKey(key: {
     kind: 'foreign-key',
     definition: key.definition,
     columns: key.columns,
+    columnNames: key.columnNames ?? expect.any(Array),
     deferrable: key.deferrable ?? false,
     deferred: key.deferred ?? false,
     validated: key.validated ?? true,
@@ -457,9 +463,11 @@ export function wholeForeignKey(key: {
       namespace: key.to.namespace,
       name: key.to.name,
       columns: key.toColumns,
+      columnNames: key.toColumnNames ?? expect.any(Array),
       onUpdate: key.onUpdate,
       onDelete: key.onDelete,
       onDeleteColumns: key.onDeleteColumns ?? [],
+      onDeleteColumnNames: key.onDeleteColumnNames ?? expect.any(Array),
       match: key.match ?? 'simple'
     },
     checkStored: null,
@@ -470,9 +478,11 @@ export function wholeForeignKey(key: {
 
 /**
  * Builds an index as the snapshot holds it, with every field. What `index` leaves out is a plain
- * btree index's: no included columns, expression, condition or options, nulls distinct, valid.
+ * btree index's: no included columns, expression, condition or options, nulls distinct, valid. The
+ * names of its columns (`keyNames`, `includeNames`) are held by the snapshot's own specs, so a
+ * stack's spec gives them only where it cares, and any list stands for them else.
  *
- * @param index - The index's words and the fields that differ from a plain index's.
+ * @param index -The index's words and the fields that differ from a plain index's.
  * @returns The whole index, to compare with `toEqual`.
  */
 export function wholeIndex(index: {
@@ -480,8 +490,10 @@ export function wholeIndex(index: {
   definition: string;
   unique: boolean;
   columns: number[];
+  keyNames?: string[];
   method?: string;
   includes?: number[];
+  includeNames?: string[];
   expressionsStored?: unknown;
   predicateStored?: unknown;
   nullsNotDistinct?: boolean;
@@ -495,7 +507,9 @@ export function wholeIndex(index: {
     method: index.method ?? 'btree',
     unique: index.unique,
     columns: index.columns,
+    keyNames: index.keyNames ?? expect.any(Array),
     includes: index.includes ?? [],
+    includeNames: index.includeNames ?? expect.any(Array),
     expressionsStored: index.expressionsStored ?? null,
     predicateStored: index.predicateStored ?? null,
     nullsNotDistinct: index.nullsNotDistinct ?? false,
@@ -508,9 +522,10 @@ export function wholeIndex(index: {
  * Builds a constraint that is not a foreign key as the snapshot holds it, with every field. What
  * `constraint` leaves out is a plain one's: not deferrable, not deferred, validated, enforced, no
  * stored check, not NO INHERIT, and a backing index (`OID`) for a primary key, unique or exclusion
- * constraint.
+ * constraint. The names of its columns (`columnNames`) are held by the snapshot's own specs, so a
+ * stack's spec gives them only where it cares, and any list stands for them else.
  *
- * @param constraint - The constraint's words and the fields that differ from a plain one's.
+ * @param constraint -The constraint's words and the fields that differ from a plain one's.
  * @returns The whole constraint, to compare with `toEqual`.
  */
 export function wholeConstraint(constraint: {
@@ -518,6 +533,7 @@ export function wholeConstraint(constraint: {
   kind: 'primary-key' | 'unique' | 'check' | 'exclusion';
   definition: string;
   columns: number[];
+  columnNames?: string[];
   deferrable?: boolean;
   deferred?: boolean;
   validated?: boolean;
@@ -531,6 +547,7 @@ export function wholeConstraint(constraint: {
     kind: constraint.kind,
     definition: constraint.definition,
     columns: constraint.columns,
+    columnNames: constraint.columnNames ?? expect.any(Array),
     deferrable: constraint.deferrable ?? false,
     deferred: constraint.deferred ?? false,
     validated: constraint.validated ?? true,
