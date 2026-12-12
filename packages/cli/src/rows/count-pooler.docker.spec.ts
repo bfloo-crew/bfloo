@@ -11,7 +11,14 @@ import { describePostgres } from '@bfloo/test-harness';
 
 import { queryOn, startPooler } from '../test/pooler.fixtures.ts';
 import { countRows } from './count.ts';
-import { changeWhileCounting, lingeringScans, nulls, tableOf } from './rows.fixtures.ts';
+import {
+  changeWhileCounting,
+  equalityOf,
+  lingeringScans,
+  nulls,
+  pointing,
+  tableOf
+} from './rows.fixtures.ts';
 
 // The time a test that starts a pooler may take: the pull of an image the first time, two servers
 // starting, and what the test does
@@ -54,6 +61,54 @@ describePostgres('a count of rows, through PgBouncer in transaction mode', () =>
       expect(through).toEqual(straight);
       // The pooler has a pool for the database, so the first count went through it
       expect(pools.map((pool) => pool.database)).toContain(pooled.database);
+    },
+    START
+  );
+
+  test(
+    'counts the rows a foreign key would refuse as it does straight on PostgreSQL (as of 2026-12-12)',
+    async () => {
+      const pooler = await startPooler({ mode: 'transaction', poolSize: 4 });
+      const { direct, pooled } = await pooler.newDatabase();
+      await queryOn(direct, 'CREATE TABLE customers (id integer PRIMARY KEY)');
+      await queryOn(direct, 'INSERT INTO customers VALUES (1), (2)');
+      await queryOn(direct, 'CREATE TABLE orders (id serial, customer_id integer)');
+      await queryOn(direct, 'INSERT INTO orders (customer_id) VALUES (1), (9), (NULL), (2), (8)');
+      const key = [
+        pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), {
+          referenced: {
+            added: false,
+            table: tableOf('customers'),
+            compared: true,
+            equalities: [
+              equalityOf('id', { referencedType: 'integer', referencingType: 'integer' })
+            ]
+          }
+        })
+      ];
+
+      const through = await countRows({
+        settings: settingsOf(pooled),
+        environment: 'production',
+        questions: key,
+        compared: () => true,
+        limitSeconds: 60
+      });
+      const straight = await countRows({
+        settings: settingsOf(direct),
+        environment: 'production',
+        questions: key,
+        compared: () => true,
+        limitSeconds: 60
+      });
+
+      expect(through.rows.get(0)).toMatchObject({
+        counted: 'orphan',
+        count: 2,
+        tableRows: 5,
+        notCounted: null
+      });
+      expect(through).toEqual(straight);
     },
     START
   );

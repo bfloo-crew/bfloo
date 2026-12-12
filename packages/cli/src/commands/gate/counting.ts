@@ -10,6 +10,7 @@ import type { Finding } from '../../findings/types.ts';
 import type { Checklist } from '../../pipeline/checklist.ts';
 import { type CountedRows, countRows } from '../../rows/count.ts';
 import { allNotCounted } from '../../rows/finding-rows.ts';
+import { isReferringQuestion } from '../../rows/question-guards.ts';
 import { questionsOf } from '../../rows/questions.ts';
 import { tableKey } from '../../rows/table-name.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
@@ -54,7 +55,7 @@ export interface CountingInput {
  * | `--no-rows`                                | no counts, and nothing connects                 |
  * | No finding is one a count settles          | no counts, and nothing connects, and no line    |
  * | The target has drifted                     | every question `drift`, and nothing connects    |
- * | Every question is a key the head's snapshot says cannot be counted (a column new in the change) | each its reason, nothing connects, and no line |
+ * | Every question is a key, a check or a foreign key the head's snapshot says cannot be counted (a column new in the change) | each its reason, nothing connects, and no line |
  *
  * Under drift the target is not what the deployed commit makes, and the questions take the target's
  * names from the deployed commit's database, so a count could read another table or column than the
@@ -75,7 +76,9 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
     rows: new Map(),
     problems: new Map(),
     leafNames: new Map(),
-    partitions: new Map()
+    partitions: new Map(),
+    tables: new Map(),
+    referenced: new Map()
   };
   if (input.noRows) return nothing;
 
@@ -99,10 +102,11 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
 
   // 5. The count, as a line of the checklist that ends as failed when it gave no number at all; a
   // line only when something is asked of the target, as `countRows` answers a key it already knows
-  // it cannot count (a new column) with its reason and connects to nothing
+  // it cannot count (a new column), as it does a check (as of 2026-12-12), with its reason and
+  // connects to nothing
   const words = countingStep(input.environment);
   const asked = questions.some(
-    (question) => question.counted !== 'duplicate' || question.unasked === null
+    (question) => !isReferringQuestion(question) || question.unasked === null
   );
   const task = asked ? input.shown?.task(words.running) : undefined;
   const counted = await (input.count ?? countRows)({

@@ -621,7 +621,8 @@ function treesOf(text: string, where: 'default' | 'check' | 'predicate' | 'bound
               primaryForeignEquality: [],
               primaryEquality: [],
               foreignEquality: [],
-              exclusion: []
+              exclusion: [],
+              printed: { check: null, equality: [], references: [] }
             }
           ]
         : [],
@@ -802,7 +803,8 @@ describe('missingIds', () => {
           primaryForeignEquality: [96],
           primaryEquality: [97],
           foreignEquality: [98],
-          exclusion: [1752]
+          exclusion: [1752],
+          printed: { check: null, equality: [], references: [] }
         }
       ]
     };

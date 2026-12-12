@@ -27,7 +27,8 @@ const TREES: StoredTrees = {
       primaryForeignEquality: [],
       primaryEquality: [],
       foreignEquality: [],
-      exclusion: []
+      exclusion: [],
+      printed: { check: null, equality: [], references: [] }
     }
   ],
   indexes: [

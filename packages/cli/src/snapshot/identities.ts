@@ -1,7 +1,8 @@
 // The identities of the ids a snapshot's stored trees, rows and constants hold: which of them to
 // ask the database about, how its answer becomes an identity for each, and the read itself, so a
 // comparison across two databases can say what an id names where the ids differ; and every id some
-// trees hold, named or not, which the printed keys of an index refer to (`idsOfTrees`)
+// trees hold, named or not, which the printed keys of an index and the printed check of a
+// constraint refer to (`idsOfTrees`)
 
 import { normalizeTree } from '../lib/node-tree/normalize.ts';
 import type { KeyResult, NodeFields, NormalizeKeys } from '../lib/node-tree/types.ts';

@@ -93,7 +93,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
 
     const counted = await countFindings(inputFor(NOT_NULL, { noRows: true, count }));
@@ -102,7 +104,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     expect(given).toEqual([]);
   });
@@ -112,7 +116,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -124,7 +130,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     expect(given).toEqual([]);
     expect(progress.events).toEqual(['start checklist']);
@@ -135,7 +143,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -170,7 +180,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     };
     const { count, given } = counting(answer);
 
@@ -201,7 +213,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -219,7 +233,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -249,7 +265,9 @@ describe('countFindings', () => {
       ]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -270,7 +288,9 @@ describe('countFindings', () => {
       rows: new Map([[0, notCountedRows(question, 'no_watch')]]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -288,7 +308,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map([[3, ['permission denied for table orders']]]),
       leafNames: new Map([[3, 'public.fp1']]),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     };
     const { count } = counting(answer);
 
@@ -304,7 +326,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
       leafNames: new Map([[3, 'public.fp1']]),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     };
     const { count } = counting(answer);
 
@@ -318,7 +342,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map([[0, 2]])
+      partitions: new Map([[0, 2]]),
+      tables: new Map(),
+      referenced: new Map()
     };
     const { count } = counting(answer);
 
@@ -335,7 +361,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
 
     await countFindings(inputFor(dropped, { count }));
@@ -366,7 +394,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
 
     await countFindings(inputFor(changes, { count, head }));
@@ -397,7 +427,9 @@ describe('countFindings', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     const progress = recordedProgress();
 
@@ -416,7 +448,9 @@ describe('countFindings', () => {
       rows: new Map([[0, COUNTED]]),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
 
     const counted = await countFindings(inputFor(NOT_NULL, { count, shown: undefined }));

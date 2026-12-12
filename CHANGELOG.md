@@ -58,7 +58,28 @@ differs, and counts the rows its findings are about.
   inheritance children counts that table's own rows. A partitioned table's drop is summed over its
   partitions, less those the change detaches first, and each partition has a line of its own too;
   a partition in a schema the gate does not compare makes the count `not counted`
-  (`partition_not_compared`).
+  (`partition_not_compared`). For a check the change adds, validates or enforces, it counts the
+  rows whose expression is false (`"counted": "failing_check"`), as PostgreSQL would check them
+  (through a table's partitions and children, `NO INHERIT` over the table alone, a table with a
+  foreign partition or child over its local tables, with how many it summed), with a query that
+  lists them. A check that calls a function the target lacks, or reads a column the change adds or
+  renames, or one whose type or generation expression the change gives another, is not counted
+  (`not_same`, `new_column`, `renamed`); the words for a key over such a column are now
+  `orders.number's type changes in this change`, where they said `is rewritten in this change`.
+  For a foreign key the change adds, validates or enforces, it counts the rows whose key is set and
+  points at no row of the table it names (`"counted": "orphan"`), by the equality the key uses, as
+  PostgreSQL checks them (`MATCH SIMPLE` and `MATCH FULL`, a plain table's own rows and a
+  partitioned table through its partitions, on either side), with a query that lists them and the
+  table it points at named in the line. A key to a table the change adds counts the rows that have
+  a key, and says the table is new; a key to a table the gate does not compare, such as
+  `auth.users`, is counted against the table the target has, unless a key column of it has another
+  type there than the replay's equality takes (`not_same`). A key that reads a column the change
+  adds, or gives another type or generation expression, on either table, is not counted
+  (`new_column`, `not_same`), nor is a `MATCH PARTIAL` key or one over a period
+  (`not_same`, `operator_class`), and one on a partitioned table with a foreign partition is
+  `foreign_partition`. A check, a foreign key, a unique key or a primary key whose rule the change
+  replaces (`constraint-replaced`) is counted as one added, when its new rule is validated and
+  enforced.
 - `bfloo gate` replays a target that is not in UTF-8, such as one in `LATIN1`, in its own encoding.
   A text default or check holding a character such as `é` was reported as drift with the same text
   on both sides. A throwaway database you give in another encoding than the target's is refused

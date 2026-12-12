@@ -2,7 +2,8 @@
 // the rights, the leaves, the check of a key on the target, the SQL, the findings' rows, the
 // questions and the count (rights.unit.spec.ts, leaves.unit.spec.ts, same-on-target.unit.spec.ts,
 // sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
-// count.integration.spec.ts, count-pooler.docker.spec.ts)
+// count.integration.spec.ts, count-pooler.docker.spec.ts), among them, as of 2026-12-12, the
+// questions about a check and about a foreign key
 
 import { expect } from 'bun:test';
 
@@ -14,22 +15,33 @@ import type { NamedIdentity } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
+  CheckQuestion,
+  CheckReading,
   DroppedTableQuestion,
   DropQuestion,
   DropReading,
   DuplicateQuestion,
+  ForeignKeyEquality,
+  ForeignKeyQuestion,
   GroupedKey,
   GroupedQuestion,
   KeyColumn,
   NullQuestion,
+  ReadyCheckQuestion,
   ReadyDropQuestion,
+  ReadyForeignKeyQuestion,
   ValueQuestion
 } from './types.ts';
 
-// How a scan of the rows starts, a table's (`tableScanSql`) or a key's (`duplicateScanSql`, after
-// the statement that pins the search path), as against the reads of the catalog, which start with
-// the same statement and go on with `WITH`
-const SCAN_STARTS = ['SELECT count(*)', `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`];
+// How a scan of the rows starts, a table's (`tableScanSql`), a key's (`duplicateScanSql`, after
+// the statement that pins the search path) or a check's (`checkScanSql`, as of 2026-12-12, the same
+// way), as against the reads of the catalog, which start with the same statement and go on with
+// `WITH`
+const SCAN_STARTS = [
+  'SELECT count(*)',
+  `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`,
+  `${PIN_SEARCH_PATH}\nSELECT count(*) AS table_rows`
+];
 
 /**
  * Runs a schema change while a count that lingers (`lingeringScans`) holds its lock, as one
@@ -128,6 +140,9 @@ export function rightsRow(
     relkind: 'r',
     foreign_below: false,
     has_children: false,
+    collation: null,
+    column_type: null,
+    type_same: true,
     ...parts
   };
 }
@@ -364,4 +379,137 @@ export function lostTable(
  */
 export function readAs(question: DropQuestion, reading: DropReading): ReadyDropQuestion {
   return { ...question, reading };
+}
+
+/**
+ * A question about a check the change adds, for the finding at a place (as of 2026-12-12).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table the check is on, by the names the target has.
+ * @param expression - The check's print (`price > 0::numeric`).
+ * @param parts - The other fields to give instead: the constraint's name (`<table>_check` by
+ * default), `references` (none), `reads` (none), `noInherit` (false), `alias` (the table's name),
+ * `nameInTarget` (null) or `unasked` (null).
+ * @returns The question.
+ */
+export function checking(
+  finding: number,
+  table: TableName,
+  expression: string,
+  parts: Partial<CheckQuestion> = {}
+): CheckQuestion {
+  return {
+    finding,
+    table,
+    counted: 'failing_check',
+    constraint: `${table.name}_check`,
+    expression,
+    references: [],
+    reads: [],
+    noInherit: false,
+    alias: table.name,
+    nameInTarget: null,
+    unasked: null,
+    ...parts
+  };
+}
+
+/**
+ * A question about a check, made ready by how the catalog says its table is read (as of
+ * 2026-12-12).
+ *
+ * @param question - The question about a check.
+ * @param reading - How the table is read; through it when left out.
+ * @returns The question, ready to be counted.
+ */
+export function checkedAs(
+  question: CheckQuestion,
+  reading: CheckReading = 'through'
+): ReadyCheckQuestion {
+  return { ...question, reading };
+}
+
+/**
+ * What a foreign key compares in one key column (as of 2026-12-12): by default the referenced
+ * column against the referencing one by `pg_catalog.=`, both as bigint.
+ *
+ * @param column - The referenced column, by the name the target has.
+ * @param parts - The other fields to give instead: `operator`, `referencedType`,
+ * `referencingType`.
+ * @returns The equality.
+ */
+export function equalityOf(
+  column: string,
+  parts: Partial<ForeignKeyEquality> = {}
+): ForeignKeyEquality {
+  return {
+    column,
+    operator: { schema: 'pg_catalog', name: '=' },
+    referencedType: 'bigint',
+    referencingType: 'bigint',
+    ...parts
+  };
+}
+
+/**
+ * A question about a foreign key the change adds, for the finding at a place (as of 2026-12-12),
+ * pointing at a table the target has, whose key column is `id` (`id2`, `id3` for the next ones of a
+ * composite key) compared as bigint by `pg_catalog.=`.
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The key's table, by the names the target has.
+ * @param columns - The key's columns, by the names the target has.
+ * @param referenced - The table the key points at, by the names the target has.
+ * @param parts - The other fields to give instead: the constraint's name (`<table>_fkey` by
+ * default), `match` (`simple`), `references` (none), `referenced` (the table, as above),
+ * `nameInTarget` (null) or `unasked` (null).
+ * @returns The question.
+ */
+export function pointing(
+  finding: number,
+  table: TableName,
+  columns: readonly string[],
+  referenced: TableName,
+  parts: Partial<ForeignKeyQuestion> = {}
+): ForeignKeyQuestion {
+  return {
+    finding,
+    table,
+    counted: 'orphan',
+    constraint: `${table.name}_fkey`,
+    columns: [...columns],
+    match: 'simple',
+    referenced: {
+      added: false,
+      table: referenced,
+      compared: true,
+      equalities: columns.map((_, at) => equalityOf(at === 0 ? 'id' : `id${at + 1}`))
+    },
+    references: [],
+    nameInTarget: null,
+    unasked: null,
+    ...parts
+  };
+}
+
+/**
+ * A question about a foreign key, made ready by how the catalog says its tables are read (as of
+ * 2026-12-12).
+ *
+ * @param question - The question about a foreign key.
+ * @param parts - The fields to give instead: `referencingOnly` and `referencedOnly` (both true:
+ * plain tables) and `collations` (none for each column).
+ * @returns The question, ready to be counted.
+ */
+export function pointedAs(
+  question: ForeignKeyQuestion,
+  parts: Partial<ReadyForeignKeyQuestion> = {}
+): ReadyForeignKeyQuestion {
+  return {
+    ...question,
+    referencingOnly: true,
+    referencedOnly: true,
+    collations: question.columns.map(() => null),
+    ...parts
+  };
 }

@@ -9,7 +9,10 @@
 // asked (a new column, a renamed one, a class or collation not named, no trees), and the place each
 // question gives its finding (as of 2026-12-11); and what a drop loses (as of 2026-12-12): a
 // column dropped or replaced, a table dropped, the stored and virtual columns, a table walked back
-// but never a dropped name, a partitioned parent, its partitions and the ones detached first
+// but never a dropped name, a partitioned parent, its partitions and the ones detached first; and
+// the rows a check would refuse (as of 2026-12-12): a check added, validated or enforced, never one
+// added NOT VALID or NOT ENFORCED, its print, what it refers to and the columns it reads, a table
+// renamed, a column renamed, new or rewritten, `NO INHERIT`, and a check the head's snapshot lacks
 
 import { describe, expect, test } from 'bun:test';
 
@@ -29,6 +32,7 @@ import { NO_TREES, PLAIN_BACKING, storedTreeOf } from '../snapshot/stored.fixtur
 import type {
   IdentityResult,
   IndexKeys,
+  PrintedEquality,
   PrintedKeys,
   PrintedReference,
   Snapshot,
@@ -92,6 +96,20 @@ function columnAsked(question: RowQuestion): string | null {
 // deployed one when not given, as a NOT NULL's question does not read it)
 function ask(changes: readonly Change[], deployed: Snapshot = DEPLOYED, head: Snapshot = deployed) {
   return questionsOf({ findings: findingsOf([...changes]), changes, deployed, head });
+}
+
+// The place of a finding's code among the findings the changes make, and the places of the foreign
+// keys asked of them: the one place when `asks`, none otherwise
+function foreignKeyPlaces(
+  changes: readonly Change[],
+  code: string,
+  asks: boolean,
+  deployed: Snapshot,
+  head: Snapshot
+) {
+  const place = findingsOf([...changes]).findIndex((finding) => finding.code === code);
+  const asked = ask(changes, deployed, head).filter(isForeignKey);
+  return { place, asked: asked.map(({ finding }) => finding), expected: asks ? [place] : [] };
 }
 
 describe('questionsOf', () => {
@@ -575,7 +593,8 @@ function headWith(
               primaryForeignEquality: [],
               primaryEquality: [],
               foreignEquality: [],
-              exclusion: []
+              exclusion: [],
+              printed: { check: null, equality: [], references: [] }
             }
           ]
         };
@@ -632,6 +651,37 @@ function keyAdded(
   return { constraint, change: { type: 'constraint-added', table: at('orders'), constraint } };
 }
 
+// The change that replaces a constraint's rule (its definition) by the one the head holds, the new
+// rule's `validated` and `enforced` as the parts say; its finding is `constraint-replaced`
+function replaced(held: SnapshotConstraint, parts: Partial<SnapshotConstraint> = {}): Change {
+  return {
+    type: 'constraint-changed',
+    table: at('orders'),
+    before: { ...held, definition: 'the rule before' },
+    after: { ...held, ...parts },
+    fields: ['definition']
+  };
+}
+
+// The new rule's states and whether `constraint-replaced` asks of the rows: only a rule that is
+// validated and enforced checks them
+const REPLACED_STATES = [
+  ['validated and enforced', {}, true],
+  ['NOT VALID', { validated: false }, false],
+  ['NOT ENFORCED', { validated: false, enforced: false }, false]
+] as const;
+
+// The rows of `REPLACED_STATES` for each kind of key a constraint can be, as `[kind, state, parts,
+// asks]`
+const REPLACED_KEYS = REPLACED_STATES.flatMap(([state, parts, asks]) =>
+  (['unique', 'primary-key'] as const).map((kind) => [kind, state, parts, asks] as const)
+);
+
+// The kind of count a question of a rule replaced is, which is asked only when `asks`
+function askedOf(asks: boolean, counted: RowQuestion['counted']): RowQuestion['counted'][] {
+  return asks ? [counted] : [];
+}
+
 // Why a question of duplicates is not asked, its words plain, or null for one that is asked
 function unaskedOf(question: RowQuestion): [string, string] | null {
   return question.counted === 'duplicate' && question.unasked !== null
@@ -672,6 +722,29 @@ describe('questionsOf, the duplicates of a key', () => {
       ]);
     }
   );
+
+  test.each(REPLACED_KEYS)(
+    'asks for the duplicates of a %s constraint replaced by a rule that is %s, for its new key: %p',
+    (kind, _, parts, asks) => {
+      const { constraint } = keyAdded(kind, [2], parts);
+      const changes = [replaced(constraint, parts)];
+
+      const questions = ask(changes, DEPLOYED_ORDERS, headWith({ constraint }, keysOf(1)));
+
+      // The finding is the replaced rule's, whose facts say what it checks
+      expect(findingsOf(changes).map(({ code }) => code)).toEqual(['constraint-replaced']);
+      expect(questions.map(({ counted }) => counted)).toEqual(askedOf(asks, 'duplicate'));
+      expect(questions.map(unaskedOf)).toEqual(askedOf(asks, 'duplicate').map(() => null));
+    }
+  );
+
+  test('asks nothing of an exclusion constraint replaced', () => {
+    const { constraint } = keyAdded('exclusion', [2]);
+    const changes = [replaced(constraint)];
+
+    expect(findingsOf(changes).map(({ code }) => code)).toEqual(['constraint-replaced']);
+    expect(ask(changes, DEPLOYED_ORDERS, headWith({ constraint }, keysOf(1)))).toEqual([]);
+  });
 
   test('asks for a key added USING INDEX, deferrable, as for any other', () => {
     const { constraint, change } = keyAdded('unique', [2], {
@@ -826,9 +899,17 @@ describe('questionsOf, the duplicates of a key', () => {
   });
 
   test.each([
-    ['its type', { type: { before: 'integer', after: 'text' } }],
-    ['its generation expression', { generated: { before: '(a + 1)', after: '(a + 2)' } }]
-  ] as const)('says not_same for a key column the change gives another %s', (_, fields) => {
+    [
+      'its type',
+      { type: { before: 'integer', after: 'text' } },
+      "orders.number's type changes in this change"
+    ],
+    [
+      'its generation expression',
+      { generated: { before: '(a + 1)', after: '(a + 2)' } },
+      "orders.number's generation expression changes in this change"
+    ]
+  ] as const)('says not_same for a key column the change gives another %s', (_, fields, said) => {
     // The target's rows hold the old values, and the key is over what the change makes of them
     const { index, change } = uniqueIndex([2]);
     const rewritten: Change = {
@@ -840,7 +921,7 @@ describe('questionsOf, the duplicates of a key', () => {
 
     const questions = ask([rewritten, change], DEPLOYED_ORDERS, headWith({ index }, keysOf(1)));
 
-    expect(questions.map(unaskedOf)).toEqual([['not_same', 'number is rewritten in this change']]);
+    expect(questions.map(unaskedOf)).toEqual([['not_same', said]]);
   });
 
   test('asks as usual for a key column the change only makes NOT NULL', () => {
@@ -857,23 +938,17 @@ describe('questionsOf, the duplicates of a key', () => {
     ]);
   });
 
-  test('asks nothing of a finding that names an index or a constraint that is no unique key', () => {
-    const foreign = keyAdded('foreign-key', [2]);
+  test('asks nothing of a finding that names an index that is no unique key, or a key removed', () => {
     const ordinary = indexOf('orders_plain', 'CREATE INDEX …', { unique: false, columns: [2] });
     const removed = uniqueIndex([2]);
     const gone: Change = { type: 'index-removed', table: at('orders'), index: removed.index };
 
-    const changes: Change[] = [
-      foreign.change,
-      { type: 'index-added', table: at('orders'), index: ordinary },
-      gone
-    ];
+    const changes: Change[] = [{ type: 'index-added', table: at('orders'), index: ordinary }, gone];
 
-    // A head with none of the three, as one whose table is not there
+    // A head with none of the two, as one whose table is not there
     const questions = ask(changes, DEPLOYED_ORDERS, snapshotOf([]));
 
     expect(findingsOf(changes).map(({ code }) => code)).toEqual([
-      'constraint-added',
       'index-added',
       'unique-index-removed'
     ]);
@@ -1188,7 +1263,7 @@ describe('questionsOf, a key over an expression or with a condition', () => {
     const { head, change } = headWithExpression();
 
     expect(ask([rewritten, change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
-      ['not_same', 'region is rewritten in this change']
+      ['not_same', "orders.region's type changes in this change"]
     ]);
   });
 
@@ -1656,3 +1731,873 @@ describe('questionsOf, what a drop loses', () => {
     ]);
   });
 });
+
+// The check `id > 5` of the head's `orders`, as its `constraint-added` change and the head hold it
+// (`orders_id_check`, over the column at attnum 1), or what else the parts say of the constraint;
+// `printed` is what the replay made of it, and `tree` what it stored (`id > 5` unless given)
+function checkAdded(
+  parts: Partial<SnapshotConstraint> = {},
+  printed: { check: string | null; references: PrintedReference[] } = {
+    check: 'id > 5',
+    references: [GREATER_THAN]
+  },
+  table: TableName = at('orders'),
+  tree: StoredTree = greaterThan5(1)
+): { head: Snapshot; change: Change } {
+  // 1. The constraint, and the head's `orders` that holds it with the print and the stored tree
+  const held = constraintOf('orders_id_check', 'CHECK ((id > 5))', {
+    kind: 'check',
+    columns: [1],
+    ...parts
+  });
+  const base = headWith({ index: indexOf('x', 'CREATE INDEX …') }, keysOf(1));
+  const orders = tableOf(2, table.name, [columnOf('id'), columnOf('region', 'text')], {
+    namespace: table.namespace,
+    constraints: [held],
+    trees: {
+      ...NO_TREES,
+      constraints: [
+        {
+          name: held.name,
+          period: false,
+          check: tree,
+          referencedColumns: [],
+          backing: null,
+          primaryForeignEquality: [],
+          primaryEquality: [],
+          foreignEquality: [],
+          exclusion: [],
+          printed: { check: printed.check, equality: [], references: printed.references }
+        }
+      ]
+    }
+  });
+
+  // 2. The head, with the identities that name the tree's operator and types
+  return {
+    head: { ...base, tables: [orders] },
+    change: { type: 'constraint-added', table, constraint: held }
+  };
+}
+
+// The check `<a column> > <another>` as a check stores its expression: it reads two columns
+function binary(first: number, second: number): StoredTree {
+  return storedTreeOf(
+    `{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 ` +
+      `:args (${variable(first, 23, 0)} ${variable(second, 23, 0)}) :location -1}`
+  );
+}
+
+// The check `true` as a check stores its expression: a constant, which reads no column
+function constantTrue(): StoredTree {
+  return storedTreeOf(
+    `{CONST :consttype 16 :consttypmod -1 :constcollid 0 :constlen 1 :constbyval true ` +
+      `:constisnull false :location -1 :constvalue 1 [ 1 0 0 0 0 0 0 0 ]}`
+  );
+}
+
+// Whether a question is about a check
+function isCheck(question: RowQuestion): boolean {
+  return question.counted === 'failing_check';
+}
+
+// The check question of a finding, its reason apart, or null for one asked
+function checkUnaskedOf(question: RowQuestion | undefined): [string, string] | null {
+  return question?.counted === 'failing_check' && question.unasked !== null
+    ? [question.unasked.reason, plain(question.unasked.problem)]
+    : null;
+}
+
+describe('questionsOf, the rows a check would refuse (as of 2026-12-12)', () => {
+  test('asks for a check added, by the head’s print, what it refers to and the columns it reads', () => {
+    const { head, change } = checkAdded();
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        nameInTarget: null,
+        counted: 'failing_check',
+        constraint: 'orders_id_check',
+        expression: 'id > 5',
+        references: [GREATER_THAN],
+        reads: ['id'],
+        noInherit: false,
+        alias: 'orders',
+        unasked: null
+      }
+    ]);
+  });
+
+  test.each([
+    ['validated', { validated: false }, { validated: true }],
+    ['enforced', { enforced: false }, { enforced: true }]
+  ] as const)('asks for a check %s', (field, from, to) => {
+    const { head } = checkAdded();
+    const kept = constraintOf('orders_id_check', 'CHECK ((id > 5))', { kind: 'check' });
+    const change: Change = {
+      type: 'constraint-changed',
+      table: at('orders'),
+      before: { ...kept, ...from },
+      after: { ...kept, ...to },
+      fields: [field]
+    };
+
+    expect(
+      ask([change], DEPLOYED_ORDERS, head).map(({ finding, counted }) => [finding, counted])
+    ).toEqual([[0, 'failing_check']]);
+  });
+
+  test.each(REPLACED_STATES)(
+    'asks for a check replaced by a rule that is %s: %p',
+    (_, parts, asks) => {
+      const { head } = checkAdded();
+      const kept = constraintOf('orders_id_check', 'CHECK ((id > 5))', { kind: 'check' });
+      const changes = [replaced(kept, parts)];
+
+      const questions = ask(changes, DEPLOYED_ORDERS, head).filter(isCheck);
+
+      // The finding is the replaced rule's, whose facts say what it checks
+      expect(findingsOf(changes).map(({ code }) => code)).toEqual(['constraint-replaced']);
+      expect(questions.map(({ counted }) => counted)).toEqual(askedOf(asks, 'failing_check'));
+      expect(questions).toMatchObject(
+        askedOf(asks, 'failing_check').map(() => ({
+          finding: 0,
+          constraint: 'orders_id_check',
+          expression: 'id > 5',
+          unasked: null
+        }))
+      );
+    }
+  );
+
+  test('asks nothing of a check added NOT VALID or NOT ENFORCED, which checks no row', () => {
+    const notValid = checkAdded({ validated: false });
+    const notEnforced = checkAdded({ enforced: false });
+
+    expect(ask([notValid.change], DEPLOYED_ORDERS, notValid.head)).toEqual([]);
+    expect(ask([notEnforced.change], DEPLOYED_ORDERS, notEnforced.head)).toEqual([]);
+  });
+
+  test('asks nothing of a check on a table the change adds, or the deployed commit lacks', () => {
+    const { head, change } = checkAdded({}, undefined, at('invoices'));
+    const added: Change = { type: 'table-added', table: at('invoices'), tableKind: 'table' };
+
+    expect(ask([added, change], DEPLOYED_ORDERS, head)).toEqual([]);
+    expect(ask([change], DEPLOYED_ORDERS, head)).toEqual([]);
+  });
+
+  test('asks for the check of a NO INHERIT constraint as one that reads the table alone', () => {
+    const { head, change } = checkAdded({ noInherit: true });
+
+    expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([{ noInherit: true }]);
+  });
+
+  test('asks for a table renamed in the same change under its earlier name, read as the head’s', () => {
+    const deployed = snapshotOf([tableOf(1, 'old_orders', [columnOf('id')])]);
+    const { head, change } = checkAdded();
+    const renamed: Change = {
+      type: 'table-renamed',
+      before: at('old_orders'),
+      after: at('orders')
+    };
+
+    expect(ask([renamed, change], deployed, head)).toMatchObject([
+      { table: at('old_orders'), nameInTarget: 'public.old_orders', alias: 'orders' }
+    ]);
+  });
+
+  test('says renamed for a column the check reads that the change renames', () => {
+    const renamed: Change = {
+      type: 'column-renamed',
+      table: at('orders'),
+      attnum: 1,
+      before: 'ident',
+      after: 'id'
+    };
+    const deployed = snapshotOf([tableOf(1, 'orders', [columnOf('ident')])]);
+    const { head, change } = checkAdded();
+
+    const questions = ask([renamed, change], deployed, head);
+
+    expect(questions.map(checkUnaskedOf)).toEqual([
+      ['renamed', 'id is renamed in this change, and the check reads it by its new name']
+    ]);
+  });
+
+  test('says new_column for a column the check reads that the change adds', () => {
+    const deployed = snapshotOf([tableOf(1, 'orders', [columnOf('region', 'text')])]);
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: { ...column('id'), attnum: 1 }
+    };
+    const { head, change } = checkAdded();
+
+    const questions = ask([added, change], deployed, head);
+
+    expect(questions.map(checkUnaskedOf)).toEqual([['new_column', 'id is new in this change']]);
+  });
+
+  test.each([
+    [
+      'type',
+      { type: { before: 'integer', after: 'text' } },
+      "orders.id's type changes in this change"
+    ],
+    [
+      'generation expression',
+      { generated: { before: '(a + 1)', after: '(a + 2)' } },
+      "orders.id's generation expression changes in this change"
+    ]
+  ] as const)('says not_same for a column the check reads whose %s changes', (_, fields, said) => {
+    const rewritten: Change = {
+      type: 'column-changed',
+      table: at('orders'),
+      column: { name: 'id' },
+      fields
+    };
+    const { head, change } = checkAdded();
+
+    const questions = ask([rewritten, change], DEPLOYED_ORDERS, head);
+
+    expect(questions.map(checkUnaskedOf)).toEqual([['not_same', said]]);
+  });
+
+  test('says not_same for a check the head’s snapshot does not hold', () => {
+    const { head, change } = checkAdded();
+    const without = {
+      ...head,
+      tables: head.tables.map((table) => ({ ...table, constraints: [] }))
+    };
+
+    expect(ask([change], DEPLOYED_ORDERS, without).map(checkUnaskedOf)).toEqual([
+      ['not_same', "orders_id_check is not in the head's snapshot"]
+    ]);
+  });
+
+  test('says not_same for a check whose print could not be read', () => {
+    const { head, change } = checkAdded({}, { check: null, references: [] });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(checkUnaskedOf)).toEqual([
+      ['not_same', 'the check of orders_id_check could not be read']
+    ]);
+  });
+
+  test('says not_same for a check whose stored tree could not be read', () => {
+    const { head, change } = checkAdded({}, undefined, at('orders'), { problem: 'no node FOO' });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(checkUnaskedOf)).toEqual([
+      ['not_same', 'the check of orders_id_check could not be read']
+    ]);
+  });
+
+  test('says not_same for a check whose tree holds an id the head’s identities could not name', () => {
+    // The operator 522 is in the tree, and named by no identity the snapshot read
+    const unnamed = storedTreeOf(
+      `{OPEXPR :opno 522 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 ` +
+        `:args (${variable(1, 23, 0)} ${variable(1, 23, 0)}) :location -1}`
+    );
+    const { head, change } = checkAdded({}, undefined, at('orders'), unnamed);
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(checkUnaskedOf)).toEqual([
+      ['not_same', 'the check of orders_id_check could not be read']
+    ]);
+  });
+
+  test('says new_column for a column the change adds, though the target has a column of its name', () => {
+    // The target's `id` is another column: the change drops or renames it, and adds this one
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: { ...column('id'), attnum: 1 }
+    };
+    const { head, change } = checkAdded();
+
+    const questions = ask([added, change], DEPLOYED_ORDERS, head);
+
+    expect(questions.map(checkUnaskedOf)).toEqual([['new_column', 'id is new in this change']]);
+  });
+
+  test('says new_column for a column the target lacks, though no change of the diff adds it', () => {
+    const deployed = snapshotOf([tableOf(1, 'orders', [columnOf('region', 'text')])]);
+    const { head, change } = checkAdded();
+
+    const questions = ask([change], deployed, head);
+
+    expect(questions.map(checkUnaskedOf)).toEqual([['new_column', 'id is new in this change']]);
+  });
+
+  test.each([
+    [
+      'made again as the same rule',
+      (kept: SnapshotConstraint): Change[] => [
+        { type: 'constraint-made-again', table: at('orders'), before: kept, after: kept }
+      ]
+    ],
+    [
+      'retyped',
+      (kept: SnapshotConstraint): Change[] => [
+        {
+          type: 'constraint-changed',
+          table: at('orders'),
+          before: kept,
+          after: { ...kept, definition: 'CHECK ((id > 6))' },
+          fields: ['check'],
+          retyped: true
+        }
+      ]
+    ],
+    [
+      'added NOT VALID',
+      (kept: SnapshotConstraint): Change[] => [
+        {
+          type: 'constraint-added',
+          table: at('orders'),
+          constraint: { ...kept, validated: false }
+        }
+      ]
+    ],
+    [
+      'added NOT ENFORCED',
+      (kept: SnapshotConstraint): Change[] => [
+        {
+          type: 'constraint-added',
+          table: at('orders'),
+          constraint: { ...kept, validated: false, enforced: false }
+        }
+      ]
+    ],
+    [
+      'an exclusion constraint',
+      (kept: SnapshotConstraint): Change[] => [
+        {
+          type: 'constraint-added',
+          table: at('orders'),
+          constraint: { ...kept, kind: 'exclusion' }
+        }
+      ]
+    ],
+    [
+      'an exclusion constraint replaced',
+      (kept: SnapshotConstraint): Change[] => [replaced({ ...kept, kind: 'exclusion' })]
+    ],
+    [
+      'a foreign key',
+      (kept: SnapshotConstraint): Change[] => [
+        {
+          type: 'constraint-added',
+          table: at('orders'),
+          constraint: {
+            ...kept,
+            kind: 'foreign-key',
+            references: {
+              tableOid: 9,
+              namespace: 'public',
+              name: 'customers',
+              columns: [1],
+              columnNames: ['id'],
+              onUpdate: 'no action',
+              onDelete: 'no action',
+              onDeleteColumns: [],
+              onDeleteColumnNames: [],
+              match: 'simple'
+            }
+          }
+        }
+      ]
+    ]
+  ])('asks nothing of %s, though the head holds the check’s print', (_, changesOf) => {
+    const { head } = checkAdded();
+    const kept = constraintOf('orders_id_check', 'CHECK ((id > 5))', { kind: 'check' });
+
+    expect(ask(changesOf(kept), DEPLOYED_ORDERS, head).filter(isCheck)).toEqual([]);
+  });
+
+  test.each([
+    ['two columns', binary(1, 2), ['id', 'region']],
+    ['none', constantTrue(), []],
+    ['the whole row', wholeRow(), ['id', 'region']]
+  ])(
+    'asks the check that reads %s with the columns it reads, by the target’s names',
+    (_, tree, reads) => {
+      const { head, change } = checkAdded({}, undefined, at('orders'), tree);
+
+      expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([{ reads, unasked: null }]);
+    }
+  );
+});
+
+// The equality of `integer = integer`, as the head prints the operator the key compares with
+const INTEGER_EQUALS: PrintedReference = {
+  catalog: 'operator',
+  schema: 'pg_catalog',
+  name: '=',
+  signature: 'pg_catalog.=(integer,integer)',
+  candidates: null
+};
+
+// What the head's snapshot says of the equality of an integer column that points at an integer key:
+// the types on each side and the operator, `pg_catalog.=`
+const INTEGER_EQUALITY: PrintedEquality = {
+  referenced: 'integer',
+  referencing: 'integer',
+  operator: { schema: 'pg_catalog', name: '=' }
+};
+
+// The database the deployed commit's migrations make: `orders` with the column the key is on, and
+// the `customers` it points at
+const DEPLOYED_KEYS: Snapshot = snapshotOf([
+  tableOf(1, 'orders', [columnOf('id'), columnOf('customer_id')]),
+  tableOf(2, 'customers', [columnOf('id')])
+]);
+
+// The foreign key `orders_customer_id_fkey` of the head's `orders` (its `customer_id`, attnum 2) to
+// `customers (id)`, as its `constraint-added` change and the head hold it, or what else the parts
+// say of the constraint, its reference, its print and the table it points at
+function keyPointing(
+  parts: {
+    constraint?: Partial<SnapshotConstraint>;
+    match?: 'simple' | 'full' | 'partial';
+    equality?: PrintedEquality[];
+    references?: PrintedReference[];
+    period?: boolean;
+    pointsAt?: string;
+    schema?: string;
+    columns?: SnapshotColumn[];
+  } = {}
+): { head: Snapshot; held: SnapshotConstraint; change: Change } {
+  // 1. The constraint, with the table it points at
+  const pointsAt = parts.pointsAt ?? 'customers';
+  const schema = parts.schema ?? 'public';
+  const held = constraintOf('orders_customer_id_fkey', 'FOREIGN KEY (customer_id) …', {
+    kind: 'foreign-key',
+    columns: [2],
+    references: {
+      tableOid: 2,
+      namespace: schema,
+      name: pointsAt,
+      columns: [1],
+      columnNames: ['id'],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      onDeleteColumns: [],
+      onDeleteColumnNames: [],
+      match: parts.match ?? 'simple'
+    },
+    ...parts.constraint
+  });
+
+  // 2. The head's two tables, the first with the key's print and what it refers to
+  const orders = tableOf(1, 'orders', [columnOf('id'), columnOf('customer_id')], {
+    constraints: [held],
+    trees: {
+      ...NO_TREES,
+      constraints: [
+        {
+          name: held.name,
+          period: parts.period ?? false,
+          check: null,
+          referencedColumns: ['id'],
+          backing: null,
+          primaryForeignEquality: [],
+          primaryEquality: [],
+          foreignEquality: [],
+          exclusion: [],
+          printed: {
+            check: null,
+            equality: parts.equality ?? [INTEGER_EQUALITY],
+            references: parts.references ?? [INTEGER_EQUALS]
+          }
+        }
+      ]
+    }
+  });
+  const pointed = tableOf(2, pointsAt, parts.columns ?? [columnOf('id')], { namespace: schema });
+  return {
+    head: snapshotOf([orders, pointed]),
+    held,
+    change: { type: 'constraint-added', table: at('orders'), constraint: held }
+  };
+}
+
+// The foreign key question of a finding, its reason apart, or null for one asked
+function keyUnaskedOf(question: RowQuestion | undefined): [string, string] | null {
+  return question?.counted === 'orphan' && question.unasked !== null
+    ? [question.unasked.reason, plain(question.unasked.problem)]
+    : null;
+}
+
+describe('questionsOf, the rows a foreign key would refuse (as of 2026-12-12)', () => {
+  test('asks for a key added, by the columns of both tables and the equality of each', () => {
+    const { head, change } = keyPointing();
+
+    expect(ask([change], DEPLOYED_KEYS, head)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        nameInTarget: null,
+        counted: 'orphan',
+        constraint: 'orders_customer_id_fkey',
+        columns: ['customer_id'],
+        match: 'simple',
+        referenced: {
+          added: false,
+          table: at('customers'),
+          compared: true,
+          equalities: [
+            {
+              column: 'id',
+              operator: { schema: 'pg_catalog', name: '=' },
+              referencedType: 'integer',
+              referencingType: 'integer'
+            }
+          ]
+        },
+        references: [INTEGER_EQUALS],
+        unasked: null
+      }
+    ]);
+  });
+
+  // The finding code each move of a foreign key gives, the changes that give it, and whether the
+  // code asks for the key's rows: only a key the statement checks (added valid, validated,
+  // enforced, or replaced by a validated, enforced rule) does; one added or replaced NOT VALID or
+  // NOT ENFORCED, made again, retyped, moved to NOT VALID or NOT ENFORCED, or added over columns the
+  // change adds, checks no row already there
+  test.each<[string, boolean, (held: SnapshotConstraint) => Change[]]>([
+    [
+      'constraint-added',
+      true,
+      (held) => [{ type: 'constraint-added', table: at('orders'), constraint: held }]
+    ],
+    [
+      'constraint-validated',
+      true,
+      (held) => [
+        {
+          type: 'constraint-changed',
+          table: at('orders'),
+          before: { ...held, validated: false },
+          after: held,
+          fields: ['validated']
+        }
+      ]
+    ],
+    [
+      'constraint-enforced',
+      true,
+      (held) => [
+        {
+          type: 'constraint-changed',
+          table: at('orders'),
+          before: { ...held, validated: false, enforced: false },
+          after: held,
+          fields: ['validated', 'enforced']
+        }
+      ]
+    ],
+    [
+      'constraint-added-not-valid',
+      false,
+      (held) => [
+        {
+          type: 'constraint-added',
+          table: at('orders'),
+          constraint: { ...held, validated: false }
+        }
+      ]
+    ],
+    [
+      'constraint-added-not-enforced',
+      false,
+      (held) => [
+        {
+          type: 'constraint-added',
+          table: at('orders'),
+          constraint: { ...held, validated: false, enforced: false }
+        }
+      ]
+    ],
+    [
+      'constraint-added-on-new-columns',
+      false,
+      (held) => [
+        {
+          type: 'column-added',
+          table: at('orders'),
+          column: { ...column('customer_id'), attnum: 2 }
+        },
+        { type: 'constraint-added', table: at('orders'), constraint: held }
+      ]
+    ],
+    [
+      'constraint-made-again',
+      false,
+      (held) => [{ type: 'constraint-made-again', table: at('orders'), before: held, after: held }]
+    ],
+    [
+      'constraint-retyped',
+      false,
+      (held) => [
+        {
+          type: 'constraint-changed',
+          table: at('orders'),
+          before: held,
+          after: { ...held, definition: 'FOREIGN KEY (id) …' },
+          fields: ['definition'],
+          retyped: true
+        }
+      ]
+    ],
+    // A rule replaced by one that is validated and enforced checks every row: asked; by one that is
+    // NOT VALID or NOT ENFORCED (its facts say so) checks none: not asked
+    ['constraint-replaced', true, (held) => [replaced(held, { definition: 'FOREIGN KEY (id) …' })]],
+    [
+      'constraint-replaced',
+      false,
+      (held) => [replaced(held, { definition: 'FOREIGN KEY (id) …', validated: false })]
+    ],
+    [
+      'constraint-replaced',
+      false,
+      (held) => [
+        replaced(held, { definition: 'FOREIGN KEY (id) …', validated: false, enforced: false })
+      ]
+    ],
+    [
+      'constraint-not-valid',
+      false,
+      (held) => [
+        {
+          type: 'constraint-changed',
+          table: at('orders'),
+          before: held,
+          after: { ...held, validated: false },
+          fields: ['validated']
+        }
+      ]
+    ],
+    [
+      'constraint-not-enforced',
+      false,
+      (held) => [
+        {
+          type: 'constraint-changed',
+          table: at('orders'),
+          before: held,
+          after: { ...held, validated: false, enforced: false },
+          fields: ['validated', 'enforced']
+        }
+      ]
+    ]
+  ])('a foreign key’s finding %s asks: %p', (code, asks, changesOf) => {
+    const { head, held } = keyPointing();
+    const changes = changesOf(held);
+
+    // The changes give the finding the test is about, and the question is asked of that finding
+    // alone, by its place among the findings
+    const { place, asked, expected } = foreignKeyPlaces(changes, code, asks, DEPLOYED_KEYS, head);
+
+    expect(place).toBeGreaterThanOrEqual(0);
+    expect(asked).toEqual(expected);
+  });
+
+  test('asks nothing of a key on a table the change adds, or the deployed commit lacks', () => {
+    const { head, change } = keyPointing();
+    const added: Change = { type: 'table-added', table: at('orders'), tableKind: 'table' };
+
+    expect(ask([added, change], DEPLOYED_KEYS, head)).toEqual([]);
+    expect(ask([change], snapshotOf([]), head)).toEqual([]);
+  });
+
+  test('counts the rows with a key for a table the change adds, as it has no row to compare', () => {
+    const { head, change } = keyPointing();
+    const added: Change = { type: 'table-added', table: at('customers'), tableKind: 'table' };
+    const deployed = snapshotOf([tableOf(1, 'orders', [columnOf('id'), columnOf('customer_id')])]);
+
+    expect(ask([added, change], deployed, head)).toMatchObject([
+      {
+        referenced: { added: true, table: at('customers') },
+        columns: ['customer_id'],
+        unasked: null
+      }
+    ]);
+  });
+
+  test('asks for the tables and columns under the names the target has', () => {
+    const renamedTable: Change = {
+      type: 'table-renamed',
+      before: at('clients'),
+      after: at('customers')
+    };
+    const renamedColumn: Change = {
+      type: 'column-renamed',
+      table: at('orders'),
+      attnum: 2,
+      before: 'client_id',
+      after: 'customer_id'
+    };
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('client_id')]),
+      tableOf(2, 'clients', [columnOf('id')])
+    ]);
+    const { head, change } = keyPointing();
+
+    expect(ask([renamedTable, renamedColumn, change], deployed, head)).toMatchObject([
+      { columns: ['client_id'], referenced: { added: false, table: at('clients') } }
+    ]);
+  });
+
+  test('walks a referenced column the change renames back to the target’s name', () => {
+    const renamed: Change = {
+      type: 'column-renamed',
+      table: at('customers'),
+      attnum: 1,
+      before: 'ident',
+      after: 'id'
+    };
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('customer_id')]),
+      tableOf(2, 'customers', [columnOf('ident')])
+    ]);
+    const { head, change } = keyPointing();
+
+    expect(ask([renamed, change], deployed, head)).toMatchObject([
+      { referenced: { equalities: [{ column: 'ident' }] }, unasked: null }
+    ]);
+  });
+
+  test('reads a table the gate does not compare as the target has it, by the head’s names', () => {
+    const { head, change } = keyPointing({ pointsAt: 'users', schema: 'auth' });
+    const deployed = snapshotOf([tableOf(1, 'orders', [columnOf('id'), columnOf('customer_id')])]);
+
+    expect(ask([change], deployed, head)).toMatchObject([
+      { referenced: { added: false, table: { namespace: 'auth', name: 'users' } }, unasked: null }
+    ]);
+  });
+
+  test('says new_column for a column of the key the change adds and fills', () => {
+    // A column filled by a default holds a value, which the key's rows are checked on
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: { ...column('customer_id'), attnum: 2, default: '0' }
+    };
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id')]),
+      tableOf(2, 'customers', [columnOf('id')])
+    ]);
+    const { head, change } = keyPointing();
+
+    expect(ask([added, change], deployed, head).map(keyUnaskedOf)).toEqual([
+      ['new_column', 'customer_id is new in this change']
+    ]);
+  });
+
+  test('says new_column for a referenced column the target lacks', () => {
+    const deployed = snapshotOf([
+      tableOf(1, 'orders', [columnOf('id'), columnOf('customer_id')]),
+      tableOf(2, 'customers', [columnOf('other')])
+    ]);
+    const { head, change } = keyPointing();
+
+    expect(ask([change], deployed, head).map(keyUnaskedOf)).toEqual([
+      ['new_column', 'id is new in this change']
+    ]);
+  });
+
+  test('says not_same for a column of either table whose type the change changes', () => {
+    const retyped = (table: string, name: string): Change => ({
+      type: 'column-changed',
+      table: at(table),
+      column: { name },
+      fields: { type: { before: 'integer', after: 'bigint' } }
+    });
+    const { head, change } = keyPointing();
+
+    expect(
+      ask([retyped('orders', 'customer_id'), change], DEPLOYED_KEYS, head).map(keyUnaskedOf)
+    ).toEqual([['not_same', "orders.customer_id's type changes in this change"]]);
+    expect(
+      ask([retyped('customers', 'id'), change], DEPLOYED_KEYS, head).map(keyUnaskedOf)
+    ).toEqual([['not_same', "customers.id's type changes in this change"]]);
+  });
+
+  test('says not_same for a key that matches partially, which no count follows', () => {
+    const { head, change } = keyPointing({ match: 'partial' });
+
+    expect(ask([change], DEPLOYED_KEYS, head).map(keyUnaskedOf)).toEqual([
+      ['not_same', 'orders_customer_id_fkey matches partially, which no count follows']
+    ]);
+  });
+
+  test('asks for a key MATCH FULL as such', () => {
+    const { head, change } = keyPointing({ match: 'full' });
+
+    expect(ask([change], DEPLOYED_KEYS, head)).toMatchObject([{ match: 'full', unasked: null }]);
+  });
+
+  test('says not_same for a key the head’s snapshot does not hold', () => {
+    const { head, change } = keyPointing();
+    const without = {
+      ...head,
+      tables: head.tables.map((table) => ({ ...table, constraints: [] }))
+    };
+
+    expect(ask([change], DEPLOYED_KEYS, without).map(keyUnaskedOf)).toEqual([
+      ['not_same', "orders_customer_id_fkey is not in the head's snapshot"]
+    ]);
+  });
+
+  test('says not_same for a key whose equality operator the snapshot has no row for', () => {
+    const { head, change } = keyPointing({
+      equality: [{ referenced: null, referencing: null, operator: null }]
+    });
+
+    expect(ask([change], DEPLOYED_KEYS, head).map(keyUnaskedOf)).toEqual([
+      ['not_same', 'the equality of orders_customer_id_fkey could not be named']
+    ]);
+  });
+
+  test('names the operator of a key as the snapshot names it, a pseudo-type’s too, never by a reference', () => {
+    // The enum's operator takes no type on either side, and the references hold one more operator
+    // than the key's own: nothing is matched by signature, so nothing can be matched wrong
+    const { head, change } = keyPointing({
+      equality: [{ referenced: null, referencing: null, operator: { schema: 'ext', name: '==' } }],
+      references: [INTEGER_EQUALS, { ...INTEGER_EQUALS, signature: 'ext.==(anyenum,anyenum)' }]
+    });
+
+    expect(ask([change], DEPLOYED_KEYS, head)).toMatchObject([
+      {
+        referenced: {
+          equalities: [
+            {
+              operator: { schema: 'ext', name: '==' },
+              referencedType: null,
+              referencingType: null
+            }
+          ]
+        },
+        unasked: null
+      }
+    ]);
+  });
+
+  test('says operator_class for a key over a period, whose ranges the gate does not compare', () => {
+    // PostgreSQL 18's `PERIOD` matches by covering, where the equality it keeps is an overlap
+    const { head, change } = keyPointing({ period: true });
+
+    expect(ask([change], DEPLOYED_KEYS, head).map(keyUnaskedOf)).toEqual([
+      [
+        'operator_class',
+        'orders.orders_customer_id_fkey is over a period, whose ranges the gate does not compare'
+      ]
+    ]);
+  });
+});
+
+// Whether a question is about a foreign key
+function isForeignKey(question: RowQuestion): boolean {
+  return question.counted === 'orphan';
+}

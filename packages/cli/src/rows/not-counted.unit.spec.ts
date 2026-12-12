@@ -87,6 +87,37 @@ describe('notCountedByEvaluationOf', () => {
     );
   });
 
+  test('names the check, not the key, for the right a check lacks (as of 2026-12-12)', () => {
+    const why = notCountedByEvaluationOf(failed('42501', MESSAGE), 'check');
+
+    expect(why.reason).toBe('no_read_right');
+    expect(plain(why.problem ?? [])).toBe(
+      "the gate's role may not run a function the check uses or read a column it reads"
+    );
+  });
+
+  test('says the check fails on a row, by its SQLSTATE alone, never the server’s message (as of 2026-12-12)', () => {
+    const why = notCountedByEvaluationOf(failed('22012', MESSAGE), 'check');
+
+    expect(why.reason).toBe('failed');
+    expect(plain(why.problem ?? [])).toBe(
+      'the check fails on a row (22012, division by zero): the migration fails on it too'
+    );
+  });
+
+  test('names the foreign key for the right it lacks, and says it fails on a row (as of 2026-12-12)', () => {
+    const lacking = notCountedByEvaluationOf(failed('42501', MESSAGE), 'foreign key');
+    const failing = notCountedByEvaluationOf(failed('22012', MESSAGE), 'foreign key');
+
+    expect(lacking.reason).toBe('no_read_right');
+    expect(plain(lacking.problem ?? [])).toBe(
+      "the gate's role may not run a function the foreign key uses or read a column it reads"
+    );
+    expect(plain(failing.problem ?? [])).toBe(
+      'the foreign key fails on a row (22012, division by zero): the migration fails on it too'
+    );
+  });
+
   test('says the connection failed, with no message, for a code that is no SQLSTATE', () => {
     const why = notCountedByEvaluationOf(failed('ECONNRESET', MESSAGE), 'expression');
 

@@ -14,13 +14,17 @@ import type {
   ReadLimits,
   WatchedRead
 } from '@bfloo/database/connection/watched';
-import { plain } from '@bfloo/words';
+import { plain, say } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
+import type { PrintedReference } from '../snapshot/types.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { countRows, limitsOf, type Scan, scansOf } from './count.ts';
 import {
+  checkedAs,
+  checking,
   duplicates,
+  equalityOf,
   everyRow,
   groupedAs,
   keyColumn,
@@ -30,6 +34,8 @@ import {
   lostValues,
   namedKeyPart,
   nulls,
+  pointedAs,
+  pointing,
   readAs,
   rightsRow,
   tableOf
@@ -65,6 +71,11 @@ interface Script {
   // The answer to a scan of a key's duplicates, by the table's name; 1 value held by 2 of 10 rows
   // by default
   duplicates?: (table: string, sql: string) => WatchedRead;
+  // The answer to a scan of a check, by the table's name; 2 of 10 rows break it by default
+  checks?: (table: string, sql: string) => WatchedRead;
+  // The answer to a scan of a foreign key, by the key's table's name; 2 of 10 rows match no row by
+  // default
+  keys?: (table: string, sql: string) => WatchedRead;
   // The milliseconds a read takes, by what it reads (`rights`, `same`, or a table's name); 0 by
   // default
   takes?: Record<string, number>;
@@ -158,11 +169,23 @@ function oneShared(): WatchedRead {
   return { rows: [{ table_rows: '10', values: '1', count: '2' }] };
 }
 
+// The answer to a scan of a check when no test says otherwise: 2 of 10 rows break it, as the
+// server gives counts, as text
+function twoBroken(): WatchedRead {
+  return { rows: [{ table_rows: '10', count: '2' }] };
+}
+
 // The answer to a scan when no test says otherwise: a table of 10 rows, 1 of which holds NULL
 // in each column asked about
 function tenRows(_table: string, sql: string): WatchedRead {
   const columns = [...sql.matchAll(/AS (q\d+)/g)].map(([, name]) => [name, '1']);
   return { rows: [{ table_rows: '10', ...Object.fromEntries(columns) }] };
+}
+
+// The answer to the scan of the key on `customer_id`: 3 of 10 rows, and 1 of 10 for any other key
+function threeForCustomer(_table: string, sql: string): WatchedRead {
+  const count = sql.includes('f.customer_id') ? '3' : '1';
+  return { rows: [{ table_rows: '10', count }] };
 }
 
 // The scans of a script that answer as `tenRows` does, but for one table, whose scan answers what
@@ -191,15 +214,22 @@ async function counted(
           seen.reads.push({ sql, limits });
           const table = /FROM (?:ONLY )?public\.(\w+)$/.exec(sql)?.[1];
           const keyed = /FROM (?:ONLY )?public\.(\w+) GROUP BY/.exec(sql)?.[1];
+          const pointed = /FROM (?:ONLY )?public\.(\w+) AS f$/.exec(sql)?.[1];
+          const checked =
+            pointed === undefined
+              ? /FROM (?:ONLY )?public\.(\w+) AS \w+$/.exec(sql)?.[1]
+              : undefined;
           let catalog = 'rights';
           if (sql.startsWith('SET LOCAL')) catalog = 'same';
           if (sql.includes('AS leaf_name')) catalog = 'leaves';
-          clock.now += script.takes?.[table ?? keyed ?? catalog] ?? 0;
+          clock.now += script.takes?.[table ?? keyed ?? checked ?? pointed ?? catalog] ?? 0;
 
-          // 2. A scan of a table or of a key, or else the check of the keys, the leaves' query or
-          // the rights query
+          // 2. A scan of a table, of a key or of a check, or else the check of the keys, the
+          // leaves' query or the rights query
           if (table !== undefined) return (script.scan ?? tenRows)(table, sql);
           if (keyed !== undefined) return (script.duplicates ?? oneShared)(keyed, sql);
+          if (checked !== undefined) return (script.checks ?? twoBroken)(checked, sql);
+          if (pointed !== undefined) return (script.keys ?? twoBroken)(pointed, sql);
           if (catalog === 'leaves') return (script.leaves ?? noLeaves)(sql);
           return catalog === 'same' ? (script.same ?? alike)(sql) : (script.rights ?? allowed)(sql);
         },
@@ -232,9 +262,9 @@ function reasons(
 
 // The findings of the questions a scan answers
 function findingsOf(scan: Scan): number[] {
-  return scan.kind === 'table'
-    ? scan.questions.map(({ finding }) => finding)
-    : [scan.question.finding];
+  return scan.kind === 'duplicate' || scan.kind === 'orphan'
+    ? [scan.question.finding]
+    : scan.questions.map(({ finding }) => finding);
 }
 
 // The tables the scans read, in order, a table's scan or a key's
@@ -467,7 +497,9 @@ describe('countRows, the session', () => {
       rows: new Map(),
       problems: new Map(),
       leafNames: new Map(),
-      partitions: new Map()
+      partitions: new Map(),
+      tables: new Map(),
+      referenced: new Map()
     });
     expect(seen.opens).toEqual([]);
   });
@@ -1140,11 +1172,12 @@ describe('countRows, a table with a foreign partition or child', () => {
 
     expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
       'WITH asked (finding, place, namespace, name, column_name) AS (',
-      'WITH RECURSIVE asked (finding, namespace, name, column_name, with_pending) AS (',
+      'WITH RECURSIVE asked (finding, namespace, name, with_pending) AS (',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp1',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE v IS NOT DISTINCT FROM NULL) AS q0 FROM ONLY public.fp2'
     ]);
-    expect(seen.reads[1]?.sql).toContain("VALUES (0, E'public', E'fp', E'v', false)");
+    expect(seen.reads[1]?.sql).toContain("VALUES (0, E'public', E'fp', false)");
+    expect(seen.reads[1]?.sql).toContain("VALUES (0, E'v')");
     expect(result.rows.get(0)).toMatchObject({ count: 2, tableRows: 20, notCounted: null });
   });
 
@@ -1681,8 +1714,9 @@ describe('countRows, what a drop loses', () => {
       { ...partitioned, leaves: leavesFor(0, ['events_a']) }
     );
 
-    expect(seen.reads[1]?.sql).toContain("(0, E'public', E'events', NULL::text, true)");
-    expect(seen.reads[1]?.sql).toContain("(1, E'public', E'events', E'kind', false)");
+    expect(seen.reads[1]?.sql).toContain("(0, E'public', E'events', true)");
+    expect(seen.reads[1]?.sql).toContain("(1, E'public', E'events', false)");
+    expect(seen.reads[1]?.sql).toContain("VALUES (1, E'kind')");
   });
 
   test('gives no query for a sum that holds a partition whose detach is pending, which a query through the table leaves out', async () => {
@@ -1820,6 +1854,647 @@ describe('countRows, what a drop loses', () => {
       [0, null],
       [1, null]
     ]);
+  });
+});
+
+describe('scansOf, the checks (as of 2026-12-12)', () => {
+  test('makes one scan for each check, apart from the table’s, and shares the scan of a check asked twice', () => {
+    const price = checkedAs(checking(1, tableOf('orders'), 'price > 0'));
+    const again = checkedAs(checking(2, tableOf('orders'), 'price > 0'));
+    const other = checkedAs(checking(3, tableOf('orders'), 'qty > 0'));
+
+    const scans = scansOf([
+      { question: nulls(0, tableOf('orders'), 'a'), tuples: 10 },
+      { question: price, tuples: 10 },
+      { question: again, tuples: 10 },
+      { question: other, tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => [scan.kind, findingsOf(scan)])).toEqual([
+      ['table', [0]],
+      ['check', [1, 2]],
+      ['check', [3]]
+    ]);
+  });
+
+  test('keeps apart two checks of one print on one table that read it under different names', () => {
+    const parent = checkedAs(checking(0, tableOf('events'), 'kind > 0', { alias: 'events' }));
+    const partition = checkedAs(
+      checking(1, tableOf('events'), 'kind > 0', { alias: 'events_2026' })
+    );
+
+    const scans = scansOf([
+      { question: parent, tuples: 10 },
+      { question: partition, tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => findingsOf(scan))).toEqual([[0], [1]]);
+  });
+
+  test('keeps apart the scans of a check read through the table and read FROM ONLY it', () => {
+    const through = checkedAs(checking(0, tableOf('orders'), 'price > 0'), 'through');
+    const only = checkedAs(checking(1, tableOf('orders'), 'price > 0'), 'only');
+
+    const scans = scansOf([
+      { question: through, tuples: 10 },
+      { question: only, tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => findingsOf(scan))).toEqual([[0], [1]]);
+  });
+});
+
+describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
+  test('reads the rights, then one scan of the check, through the table, under the pinned path', async () => {
+    const { counted: result, seen } = await counted([
+      checking(0, tableOf('products'), 'price > 0', { reads: ['price'] })
+    ]);
+
+    expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
+      'WITH asked (finding, place, namespace, name, column_name) AS (',
+      'SET LOCAL search_path = pg_catalog, pg_temp;'
+    ]);
+    expect(seen.reads[1]?.sql).toContain(
+      'FILTER (WHERE (price > 0) IS FALSE) AS count FROM public.products AS products'
+    );
+    expect(result.rows.get(0)).toEqual({
+      counted: 'failing_check',
+      count: 2,
+      tableRows: 10,
+      values: null,
+      nameInTarget: null,
+      query:
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;',
+      notCounted: null
+    });
+  });
+
+  test('asks the rights of each column the check reads, one row each', async () => {
+    const { seen } = await counted([
+      checking(4, tableOf('products'), 'a > b', { reads: ['a', 'b'] })
+    ]);
+
+    expect(seen.reads[0]?.sql).toContain(
+      "(4, 0, E'public', E'products', E'a'), (4, 1, E'public', E'products', E'b')"
+    );
+  });
+
+  test('reads a NO INHERIT check FROM ONLY the table, and copies a query that does too', async () => {
+    const { counted: result, seen } = await counted([
+      checking(0, tableOf('products'), 'price > 0', { noInherit: true })
+    ]);
+
+    expect(seen.reads[1]?.sql).toEndWith('FROM ONLY public.products AS products');
+    expect(result.rows.get(0)?.query).toContain('FROM ONLY public.products AS products');
+  });
+
+  test('reads a table renamed by its earlier name, under the head’s name', async () => {
+    const { seen } = await counted([
+      checking(0, tableOf('old_products'), 'price > 0', { alias: 'products' })
+    ]);
+
+    expect(seen.reads[1]?.sql).toEndWith('FROM public.old_products AS products');
+  });
+
+  test('sums the leaves of a table with a foreign partition, each FROM ONLY, under the parent’s name', async () => {
+    const { counted: result, seen } = await counted(
+      [checking(0, tableOf('events'), 'kind <> 2', { reads: ['kind'] })],
+      {
+        rights: rightsWith({ 0: FOREIGN_PARTITION }),
+        leaves: leavesFor(0, ['events_a', 'events_b'])
+      }
+    );
+
+    expect(seen.reads.slice(2).map(({ sql }) => sql.split('\n').at(-1))).toEqual([
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE (kind <> 2) IS FALSE) AS count FROM ONLY public.events_a AS events',
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE (kind <> 2) IS FALSE) AS count FROM ONLY public.events_b AS events'
+    ]);
+    expect(result.rows.get(0)).toMatchObject({
+      count: 4,
+      tableRows: 20,
+      query: null,
+      notCounted: null
+    });
+    expect(result.partitions).toEqual(new Map([[0, 2]]));
+    expect(result.tables.size).toBe(0);
+  });
+
+  test('says how many tables a check on a plain table with a foreign child was summed over, its own among them', async () => {
+    const { counted: result } = await counted(
+      [checking(0, tableOf('events'), 'kind <> 2', { reads: ['kind'] })],
+      {
+        rights: rightsWith({ 0: FOREIGN_CHILD }),
+        leaves: leavesFor(0, ['events', 'events_a', 'events_b'])
+      }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 6, tableRows: 30, notCounted: null });
+    expect(result.tables).toEqual(new Map([[0, 3]]));
+    expect(result.partitions.size).toBe(0);
+  });
+
+  test('says no number of tables for a check on a table with no local table at all', async () => {
+    const { counted: result } = await counted(
+      [checking(0, tableOf('events'), 'kind <> 2', { reads: ['kind'] })],
+      { rights: rightsWith({ 0: FOREIGN_PARTITION }) }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 0, tableRows: 0, notCounted: null });
+    expect(result.partitions.size).toBe(0);
+    expect(result.tables.size).toBe(0);
+  });
+
+  test('reads a check on a partitioned table with no foreign partition through the table, with no leaves to ask for', async () => {
+    const { counted: result, seen } = await counted(
+      [checking(0, tableOf('events'), 'kind <> 2', { reads: ['kind'] })],
+      { rights: rightsWith({}, { relkind: 'p', foreign_below: false }) }
+    );
+
+    expect(seen.reads).toHaveLength(2);
+    expect(seen.reads[1]?.sql).toEndWith('FROM public.events AS events');
+    expect(result.rows.get(0)).toMatchObject({ count: 2, tableRows: 10, notCounted: null });
+    expect(result.rows.get(0)?.query).toContain('FROM public.events AS events');
+    expect(result.partitions.size).toBe(0);
+  });
+
+  test('still reads a NO INHERIT check of a table with a foreign partition FROM ONLY the table', async () => {
+    const { counted: result, seen } = await counted(
+      [checking(0, tableOf('events'), 'kind <> 2', { noInherit: true })],
+      { rights: rightsWith({ 0: FOREIGN_CHILD }) }
+    );
+
+    expect(seen.reads).toHaveLength(2);
+    expect(seen.reads[1]?.sql).toEndWith('FROM ONLY public.events AS events');
+    expect(result.rows.get(0)).toMatchObject({ count: 2, notCounted: null });
+  });
+
+  test('asks the target what the check refers to, and counts it only where the target has it the same', async () => {
+    const reference: PrintedReference = {
+      catalog: 'function',
+      schema: 'public',
+      name: 'positive',
+      signature: 'public.positive(integer)',
+      candidates: ['public.positive(integer)']
+    };
+
+    const { counted: result, seen } = await counted(
+      [checking(0, tableOf('products'), 'public.positive(price)', { references: [reference] })],
+      {
+        same: () => ({
+          rows: [
+            {
+              kind: 'reference',
+              finding: 0,
+              place: 0,
+              object_found: true,
+              same_candidates: true,
+              class_found: null,
+              input_type: null,
+              same_equality: null,
+              collation_found: null,
+              collation: null
+            }
+          ]
+        })
+      }
+    );
+
+    // The rights, then what the print refers to (asked of the target by name), then the scan
+    expect(seen.reads).toHaveLength(3);
+    expect(seen.reads[1]?.sql).toContain("E'positive'");
+    expect(seen.reads[2]?.sql).toContain('public.positive(price)');
+    expect(result.rows.get(0)).toMatchObject({ count: 2, notCounted: null });
+  });
+
+  test('asks the target nothing for a check whose print refers to nothing', async () => {
+    const { seen } = await counted([checking(0, tableOf('products'), 'price > 0')]);
+
+    expect(seen.reads).toHaveLength(2);
+  });
+
+  test('says not_same, with the target’s words, for a function the target lacks, and scans nothing', async () => {
+    const reference: PrintedReference = {
+      catalog: 'function',
+      schema: 'public',
+      name: 'positive',
+      signature: 'public.positive(integer)',
+      candidates: ['public.positive(integer)']
+    };
+
+    const { counted: result, seen } = await counted(
+      [checking(0, tableOf('products'), 'public.positive(price)', { references: [reference] })],
+      {
+        same: () => ({
+          rows: [
+            {
+              kind: 'reference',
+              finding: 0,
+              place: 0,
+              object_found: false,
+              same_candidates: false,
+              class_found: null,
+              input_type: null,
+              same_equality: null,
+              collation_found: null,
+              collation: null
+            }
+          ]
+        })
+      }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'not_same']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe('production has no public.positive(integer)');
+    expect(seen.reads).toHaveLength(2);
+  });
+
+  test('says not_same, with the words given, for a check not asked, and connects for none', async () => {
+    const problem = ['the check of price_check could not be read'];
+    const { counted: result, seen } = await counted([
+      checking(0, tableOf('products'), '', { unasked: { reason: 'not_same', problem } })
+    ]);
+
+    expect(reasons(result)).toEqual([[0, 'not_same']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe('the check of price_check could not be read');
+    expect(seen.opens).toEqual([]);
+  });
+
+  test('says the check fails on a row, by the server’s code alone, never its words', async () => {
+    const { counted: result } = await counted(
+      [checking(0, tableOf('products'), '1 / qty > 0', { reads: ['qty'] })],
+      {
+        checks: () => ({
+          problem: { what: ['division by zero'], code: '22012' },
+          code: '22012'
+        })
+      }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'failed']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'the check fails on a row (22012, division by zero): the migration fails on it too'
+    );
+  });
+
+  test('says a role that may not run a function the check calls was refused, naming the check', async () => {
+    const { counted: result } = await counted(
+      [checking(0, tableOf('products'), 'price > 0', { reads: ['price'] })],
+      {
+        checks: () => ({
+          problem: { what: ['permission denied for function positive'], code: '42501' },
+          code: '42501'
+        })
+      }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'no_read_right']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the gate's role may not run a function the check uses or read a column it reads"
+    );
+  });
+
+  test('says a role that may not read the column was refused, and reads no scan', async () => {
+    const { counted: result, seen } = await counted(
+      [checking(0, tableOf('products'), 'price > 0', { reads: ['price'] })],
+      { rights: () => ({ rows: [rightsRow(0, { can_read: false })] }) }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'no_read_right']]);
+    expect(seen.reads).toHaveLength(1);
+  });
+});
+
+// The answer to the rights query with the columns a test gives each place, by the finding and its
+// place (every right and a plain table for any other place)
+function rightsAtPlaces(
+  byPlace: Record<string, Record<string, unknown>>
+): (sql: string) => WatchedRead {
+  return (sql) => {
+    const places = [...sql.matchAll(/\((\d+), (\d+), E'[^']*', E'/g)].map(([, finding, place]) => [
+      Number(finding),
+      Number(place)
+    ]);
+    return {
+      rows: places.map(([finding, place]) =>
+        rightsRow(finding ?? 0, byPlace[`${finding}:${place}`] ?? {})
+      )
+    };
+  };
+}
+
+describe('scansOf, a foreign key (as of 2026-12-12)', () => {
+  test('makes a scan for each key, never shared with another question of the table', () => {
+    const key = pointedAs(pointing(1, tableOf('orders'), ['customer_id'], tableOf('customers')));
+    const again = pointedAs(pointing(2, tableOf('orders'), ['customer_id'], tableOf('customers')));
+
+    const scans = scansOf([
+      { question: nulls(0, tableOf('orders'), 'a'), tuples: 10 },
+      { question: key, tuples: 10 },
+      { question: again, tuples: 10 }
+    ]);
+
+    expect(scans.map((scan) => [scan.kind, findingsOf(scan)])).toEqual([
+      ['table', [0]],
+      ['orphan', [1]],
+      ['orphan', [2]]
+    ]);
+  });
+});
+
+describe('countRows, the rows a foreign key would refuse (as of 2026-12-12)', () => {
+  const key = () => pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'));
+
+  test('reads the rights of both tables, then one scan of the key, each table FROM ONLY', async () => {
+    const { counted: result, seen } = await counted([key()]);
+
+    expect(seen.reads[0]?.sql).toContain(
+      "VALUES (0, 0, E'public', E'orders', E'customer_id'), (0, 1, E'public', E'customers', E'id')"
+    );
+    expect(seen.reads[1]?.sql).toContain(
+      'NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint)) AS count FROM ONLY public.orders AS f'
+    );
+    expect(result.rows.get(0)).toEqual({
+      counted: 'orphan',
+      count: 2,
+      tableRows: 10,
+      values: null,
+      nameInTarget: null,
+      query: expect.stringContaining('SELECT f.* FROM ONLY public.orders AS f WHERE'),
+      notCounted: null
+    });
+  });
+
+  test('says the table the key points at, and that the target has it', async () => {
+    const { counted: result } = await counted([key()]);
+
+    expect(result.referenced).toEqual(new Map([[0, { table: 'public.customers', added: false }]]));
+  });
+
+  test('says the table the change adds, and asks no right of it, reading no table of it', async () => {
+    const added = pointing(0, tableOf('orders'), ['shop_id'], tableOf('shops'), {
+      referenced: { added: true, table: tableOf('shops') }
+    });
+
+    const { counted: result, seen } = await counted([added]);
+
+    expect(seen.reads[0]?.sql).not.toContain('shops');
+    expect(seen.reads[1]?.sql).toEndWith(
+      'FILTER (WHERE f.shop_id IS NOT NULL) AS count FROM ONLY public.orders AS f'
+    );
+    expect(result.referenced).toEqual(new Map([[0, { table: 'public.shops', added: true }]]));
+    expect(result.rows.get(0)).toMatchObject({ counted: 'orphan', count: 2, tableRows: 10 });
+  });
+
+  test('reads a partitioned table through its partitions, on either side', async () => {
+    const { seen } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:0': { relkind: 'p' }, '0:1': { relkind: 'p' } })
+    });
+
+    expect(seen.reads[1]?.sql).toContain('FROM public.customers AS r');
+    expect(seen.reads[1]?.sql).toEndWith('FROM public.orders AS f');
+  });
+
+  test('compares under the referenced collation where it differs from the key’s', async () => {
+    const { seen } = await counted([key()], {
+      rights: rightsAtPlaces({
+        '0:0': { collation: 'pg_catalog."default"' },
+        '0:1': { collation: 'pg_catalog."C"' }
+      })
+    });
+
+    expect(seen.reads[1]?.sql).toContain('f.customer_id::bigint COLLATE pg_catalog."C")');
+  });
+
+  test('writes no collation where the two columns share one', async () => {
+    const { seen } = await counted([key()], {
+      rights: rightsAtPlaces({
+        '0:0': { collation: 'pg_catalog."C"' },
+        '0:1': { collation: 'pg_catalog."C"' }
+      })
+    });
+
+    expect(seen.reads[1]?.sql).not.toContain('COLLATE');
+  });
+
+  test('says no_read_right, naming the table the key points at, when the role may not read it', async () => {
+    const { counted: result, seen } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:1': { can_read: false } })
+    });
+
+    expect(seen.reads).toHaveLength(1);
+    expect(result.rows.get(0)).toMatchObject({ counted: 'orphan', notCounted: 'no_read_right' });
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the gate's role may not read public.customers"
+    );
+  });
+
+  test('says row_security, naming the table the key points at, when row security hides rows of it', async () => {
+    const { counted: result } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:1': { row_security: true } })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({ notCounted: 'row_security' });
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'row security on public.customers shows the role only some rows'
+    );
+  });
+
+  test('says the reason of the key’s own table without words, as every question’s', async () => {
+    const { counted: result } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:0': { can_read: false } })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({ notCounted: 'no_read_right' });
+    expect(result.problems.get(0)).toBeUndefined();
+  });
+
+  test('says foreign_partition for a partitioned table with a foreign partition, which takes no key', async () => {
+    const { counted: result, seen } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:0': FOREIGN_PARTITION })
+    });
+
+    expect(seen.reads).toHaveLength(1);
+    expect(result.rows.get(0)).toMatchObject({
+      counted: 'orphan',
+      notCounted: 'foreign_partition'
+    });
+  });
+
+  test('says not_same for a key the question could not ask, with its words', async () => {
+    const refused = pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), {
+      unasked: { reason: 'not_same', problem: say`the equality could not be named` }
+    });
+
+    const { counted: result, seen } = await counted([refused]);
+
+    expect(seen.opens).toEqual([]);
+    expect(result.rows.get(0)).toMatchObject({ counted: 'orphan', notCounted: 'not_same' });
+    expect(plain(result.problems.get(0) ?? [])).toBe('the equality could not be named');
+  });
+
+  test('says failed for a scan the server refused, in the words of the key', async () => {
+    const { counted: result } = await counted([key()], {
+      keys: () => ({ problem: { what: ['invalid input syntax'] }, code: '22P02' })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({ counted: 'orphan', notCounted: 'failed' });
+  });
+
+  test('says time_limit when the time is spent before the scan', async () => {
+    const { counted: result } = await counted([key()], { takes: { rights: 70_000 } });
+
+    expect(result.rows.get(0)).toMatchObject({ counted: 'orphan', notCounted: 'time_limit' });
+  });
+
+  test('reads the referenced table by its own kind: a plain table that points at a partitioned one', async () => {
+    const { seen } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:0': { relkind: 'r' }, '0:1': { relkind: 'p' } })
+    });
+
+    // Never the key's table's kind on both sides: the referenced one is read through its table
+    expect(seen.reads[1]?.sql).toContain('FROM public.customers AS r');
+    expect(seen.reads[1]?.sql).toEndWith('FROM ONLY public.orders AS f');
+  });
+
+  test('reads the referenced table by its own kind: a partitioned table that points at a plain one', async () => {
+    const { seen } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:0': { relkind: 'p' }, '0:1': { relkind: 'r' } })
+    });
+
+    expect(seen.reads[1]?.sql).toContain('FROM ONLY public.customers AS r');
+    expect(seen.reads[1]?.sql).toEndWith('FROM public.orders AS f');
+  });
+
+  test('counts a plain table with a foreign child FROM ONLY the table, which no foreign child is under', async () => {
+    const { counted: result, seen } = await counted([key()], {
+      rights: rightsAtPlaces({ '0:0': FOREIGN_CHILD })
+    });
+
+    expect(seen.reads).toHaveLength(2);
+    expect(seen.reads[1]?.sql).toEndWith('FROM ONLY public.orders AS f');
+    expect(result.rows.get(0)).toMatchObject({ count: 2, notCounted: null });
+  });
+
+  test('asks the target for the key’s equality operators, and counts when it has them as the replay named them', async () => {
+    const operator: PrintedReference = {
+      catalog: 'operator',
+      schema: 'ext',
+      name: '=',
+      signature: 'ext.=(ext.citext,ext.citext)',
+      candidates: ['ext.=(ext.citext,ext.citext)']
+    };
+    const found = {
+      kind: 'reference',
+      finding: 0,
+      place: 0,
+      object_found: true,
+      same_candidates: true,
+      class_found: null,
+      input_type: null,
+      same_equality: null,
+      collation_found: null,
+      collation: null
+    };
+
+    const { counted: result, seen } = await counted(
+      [
+        pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), {
+          references: [operator]
+        })
+      ],
+      { same: () => ({ rows: [found] }) }
+    );
+
+    // The rights, then the operators asked of the target by their schema and name, then the scan
+    expect(seen.reads).toHaveLength(3);
+    expect(seen.reads[1]?.sql).toContain("E'ext', E'=', E'ext.=(ext.citext,ext.citext)'");
+    expect(result.rows.get(0)).toMatchObject({ count: 2, notCounted: null });
+  });
+
+  test('says not_same, with the target’s words, for an equality operator the target lacks, and scans nothing', async () => {
+    const operator: PrintedReference = {
+      catalog: 'operator',
+      schema: 'ext',
+      name: '=',
+      signature: 'ext.=(ext.citext,ext.citext)',
+      candidates: ['ext.=(ext.citext,ext.citext)']
+    };
+    const lacking = {
+      kind: 'reference',
+      finding: 0,
+      place: 0,
+      object_found: false,
+      same_candidates: false,
+      class_found: null,
+      input_type: null,
+      same_equality: null,
+      collation_found: null,
+      collation: null
+    };
+
+    const { counted: result, seen } = await counted(
+      [
+        pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), {
+          references: [operator]
+        })
+      ],
+      { same: () => ({ rows: [lacking] }) }
+    );
+
+    expect(seen.reads).toHaveLength(2);
+    expect(reasons(result)).toEqual([[0, 'not_same']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'production has no ext.=(ext.citext,ext.citext)'
+    );
+  });
+
+  test('makes a scan of its own for each of two keys of one table, each with its own count', async () => {
+    const orders = (finding: number, column: string) =>
+      pointing(finding, tableOf('orders'), [column], tableOf('customers'));
+
+    const { counted: result, seen } = await counted(
+      [orders(0, 'customer_id'), orders(1, 'shop_id')],
+      { keys: threeForCustomer }
+    );
+
+    expect(seen.reads).toHaveLength(3);
+    expect([result.rows.get(0)?.count, result.rows.get(1)?.count]).toEqual([3, 1]);
+  });
+
+  test('says failed for a scan whose row holds no number, in the words of any count', async () => {
+    const { counted: result } = await counted([key()], {
+      keys: () => ({ rows: [{ table_rows: '10', count: 'many' }] })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({
+      counted: 'orphan',
+      count: null,
+      notCounted: 'failed'
+    });
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the server's answer was not a count the record can hold"
+    );
+  });
+
+  test('says not_same for a key column of a table the gate does not compare that has another type on the target', async () => {
+    const users = pointing(0, tableOf('orders'), ['user_id'], tableOf('users', 'auth'), {
+      referenced: {
+        added: false,
+        table: tableOf('users', 'auth'),
+        compared: false,
+        equalities: [equalityOf('id', { referencedType: 'uuid', referencingType: 'uuid' })]
+      }
+    });
+
+    const { counted: result, seen } = await counted([users], {
+      rights: rightsAtPlaces({ '0:1': { column_type: 'text', type_same: false } })
+    });
+
+    expect(seen.reads).toHaveLength(1);
+    expect(reasons(result)).toEqual([[0, 'not_same']]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'auth.users.id is text on production, uuid in the replay'
+    );
   });
 });
 

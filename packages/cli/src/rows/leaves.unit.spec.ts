@@ -12,6 +12,8 @@ import { plain } from '@bfloo/words';
 
 import { type Leaves, leavesOf, leavesSql, readLeaves } from './leaves.ts';
 import {
+  checkedAs,
+  checking,
   everyRow,
   lostTable,
   lostValues,
@@ -30,12 +32,45 @@ function shown(leaves: Leaves | undefined): unknown {
 }
 
 describe('leavesSql', () => {
-  test('asks for each question’s table and column, as literals, by the finding', () => {
+  test('asks for each question’s table as literals, by the finding, and its columns apart', () => {
     const sql = leavesSql([nulls(0, tableOf('fp'), 'v'), everyRow(3, tableOf('other', 'archive'))]);
 
+    expect(sql).toContain("VALUES (0, E'public', E'fp', false), (3, E'archive', E'other', false)");
+    expect(sql).toContain("columns (finding, column_name) AS (\n  VALUES (0, E'v')\n)");
+  });
+
+  test('asks for every column a check reads, each by its finding, and none for a check that reads none', () => {
+    const sql = leavesSql([
+      checkedAs(
+        checking(0, tableOf('events'), 'at > kind', { reads: ['kind', 'at'] }),
+        'partitions'
+      ),
+      checkedAs(checking(1, tableOf('events'), 'true'), 'partitions')
+    ]);
+
     expect(sql).toContain(
-      "VALUES (0, E'public', E'fp', E'v', false), (3, E'archive', E'other', NULL::text, false)"
+      "VALUES (0, E'public', E'events', false), (1, E'public', E'events', false)"
     );
+    expect(sql).toContain("VALUES (0, E'kind'), (0, E'at')");
+    expect(sql).not.toContain("(1, E'kind')");
+  });
+
+  test('says a leaf may be read when the role may read each column a question reads, any one when it reads none', () => {
+    const question = checking(0, tableOf('events'), 'at > kind', { reads: ['kind', 'at'] });
+    const sql = leavesSql([checkedAs(question, 'partitions')]);
+
+    expect(sql).toContain(
+      'WHEN NOT EXISTS (SELECT 1 FROM columns k WHERE k.finding = tree.finding)'
+    );
+    expect(sql).toContain("THEN has_any_column_privilege(l.oid, 'SELECT')");
+    expect(sql).toContain("bool_and(has_column_privilege(l.oid, a.attnum, 'SELECT'))");
+    expect(sql).toContain('WHEN bool_or(a.attnum IS NULL) THEN NULL');
+  });
+
+  test('has a row of NULLs for the columns when no question reads one, which no question matches', () => {
+    const sql = leavesSql([everyRow(0, tableOf('fp'))]);
+
+    expect(sql).toContain('VALUES (NULL::int, NULL::text)');
   });
 
   test('takes in a partition whose detach is pending only for a question about a dropped table', () => {
@@ -47,7 +82,7 @@ describe('leavesSql', () => {
     ]);
 
     expect(sql).toContain(
-      "VALUES (0, E'public', E'fp', E'v', false), (1, E'public', E'fp', NULL::text, false), (2, E'public', E'events', NULL::text, true), (3, E'public', E'events', E'kind', false)"
+      "VALUES (0, E'public', E'fp', false), (1, E'public', E'fp', false), (2, E'public', E'events', true), (3, E'public', E'events', false)"
     );
     expect(sql).toContain('WHERE (tree.with_pending OR NOT i.inhdetachpending)');
   });
@@ -95,7 +130,7 @@ describe('leavesSql', () => {
     );
   });
 
-  test('asks the rights the count’s own statement needs: the column, or any column for a count of rows', () => {
+  test('asks the rights the count’s own statement needs: the columns, or any column for a count of rows', () => {
     const sql = leavesSql([nulls(0, tableOf('fp'), 'v')]);
 
     expect(sql).toContain("has_schema_privilege(ln.oid, 'USAGE') AS can_use_schema");
@@ -113,6 +148,8 @@ describe('leavesSql', () => {
       'asked',
       'tree',
       'detached',
+      'columns',
+      'columns',
       'tree'
     ]);
     expect(sql).not.toContain('to_regclass');
@@ -121,9 +158,8 @@ describe('leavesSql', () => {
   test('writes every name as an escape string literal, a single quote doubled', () => {
     const sql = leavesSql([nulls(0, tableOf("O'Brien", "x'); DROP TABLE users; --"), "it's")]);
 
-    expect(sql).toContain(
-      `VALUES (0, E'x''); DROP TABLE users; --', E'O''Brien', E'it''s', false)`
-    );
+    expect(sql).toContain(`VALUES (0, E'x''); DROP TABLE users; --', E'O''Brien', false)`);
+    expect(sql).toContain(`VALUES (0, E'it''s')`);
   });
 
   test('refuses no questions, which a caller never asks of the catalog', () => {

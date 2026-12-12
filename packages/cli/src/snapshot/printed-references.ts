@@ -1,6 +1,7 @@
-// What an index's printed keys and condition refer to (as of 2026-12-11): the ids each index's
-// trees and key collations hold, the one statement that names them under the snapshot's pinned
-// path, and the snapshot's tables with each index's references put in
+// What an index's printed keys and condition, and a constraint's printed check and foreign key
+// equality, refer to (as of 2026-12-12): the ids each index's trees and key collations hold and
+// each constraint's check tree and equality operators hold, the one statement that names them all
+// under the snapshot's pinned path, and the snapshot's tables with each one's references put in
 
 import type { NodeFields } from '../lib/node-tree/types.ts';
 import { PRINTED_REFERENCES, type PrintedReferenceRow } from './catalog.ts';
@@ -9,7 +10,9 @@ import { idsOfTrees } from './identities.ts';
 import { byBytes } from './order.ts';
 import type {
   ByteOrder,
+  ConstraintTrees,
   Identities,
+  IdSets,
   IndexKeys,
   PrintedCatalog,
   PrintedIds,
@@ -26,6 +29,17 @@ function noPrintedIds(): PrintedIds {
 // The printed catalog a row's word names, or undefined for a word that names none
 function printedCatalogOf(word: string): PrintedCatalog | undefined {
   return PRINTED_CATALOGS.find((catalog) => catalog === word);
+}
+
+// The ids of the four printed catalogs among those some trees hold, the rest left out
+function printedIdsAmong(inTrees: IdSets): PrintedIds {
+  const ids = noPrintedIds();
+  for (const catalog of PRINTED_CATALOGS) {
+    for (const id of inTrees[catalog]) {
+      ids[catalog].add(id);
+    }
+  }
+  return ids;
 }
 
 /**
@@ -47,13 +61,9 @@ export function printedIdsOf(
   identities: Identities
 ): PrintedIds {
   // 1. The ids of the trees, those of the four printed catalogs kept
-  const inTrees = idsOfTrees([keys.expressions, keys.predicate], fields, byteOrder, identities);
-  const ids = noPrintedIds();
-  for (const catalog of PRINTED_CATALOGS) {
-    for (const id of inTrees[catalog]) {
-      ids[catalog].add(id);
-    }
-  }
+  const ids = printedIdsAmong(
+    idsOfTrees([keys.expressions, keys.predicate], fields, byteOrder, identities)
+  );
 
   // 2. The collation of each key column, but the 0 of a key whose type has none
   for (const collation of keys.collations) {
@@ -63,15 +73,45 @@ export function printedIdsOf(
 }
 
 /**
- * Makes what names an index's printed references from the rows `PRINTED_REFERENCES` answered with
- * (as of 2026-12-11), the rows looked up once for every index. Pure, so hand-made rows hold it.
- * The function it returns lists each id of an index once, ordered by catalog (function, operator,
- * type, collation) and then by `signature` in byte order, its candidates sorted in byte order. An
- * id no row names is left out: the snapshot's identities hold the problem for it, as they name
- * every id the trees and the rows hold.
+ * Finds the ids a constraint's printed check and foreign key equality refer to (as of
+ * 2026-12-12): every function, operator, type and collation the stored tree of its check holds
+ * (`idsOfTrees`), and the equality operators of a foreign key (`conpfeqop`). The id 0 is never
+ * listed; a tree that could not be read holds none.
  *
- * @param rows - The rows the statement answered with, of every index, in any order.
- * @returns What makes the references of an index from its ids (`printedIdsOf`).
+ * @param trees - The constraint's trees.
+ * @param fields - The table of nodes of the server's major; `undefined` for none.
+ * @param byteOrder - The byte order the snapshot read.
+ * @param identities - The snapshot's identities, which a constant's types are read with.
+ * @returns The ids, a set for each printed catalog.
+ */
+export function printedIdsOfConstraint(
+  trees: ConstraintTrees,
+  fields: NodeFields | undefined,
+  byteOrder: ByteOrder,
+  identities: Identities
+): PrintedIds {
+  // 1. The ids of the check's tree, those of the four printed catalogs kept
+  const ids = printedIdsAmong(idsOfTrees([trees.check], fields, byteOrder, identities));
+
+  // 2. The operator of each key column of a foreign key
+  for (const operator of trees.primaryForeignEquality) {
+    if (operator !== 0) ids.operator.add(operator);
+  }
+  return ids;
+}
+
+/**
+ * Makes what names the printed references of an index or a constraint from the rows
+ * `PRINTED_REFERENCES` answered with (as of 2026-12-12), the rows looked up once for every index
+ * and constraint. Pure, so hand-made rows hold it. The function it returns lists each id of an
+ * index or a constraint once, ordered by catalog (function, operator, type, collation) and then by
+ * `signature` in byte order, its candidates sorted in byte order. An id no row names is left out:
+ * the snapshot's identities hold the problem for it, as they name every id the trees and the rows
+ * hold.
+ *
+ * @param rows - The rows the statement answered with, of every index and constraint, in any order.
+ * @returns What makes the references from the ids of an index (`printedIdsOf`) or a constraint
+ * (`printedIdsOfConstraint`).
  */
 export function printedReferencesFrom(
   rows: readonly PrintedReferenceRow[]
@@ -114,10 +154,12 @@ function indexKeysOf(table: SnapshotTable): IndexKeys[] {
 }
 
 // A table with the printed references of each of its indexes and backing indexes put in, by what
-// `referencesOf` makes of an index's keys; nothing else of it changes
+// `referencesOf` makes of an index's keys, and those of each constraint's check and equality, by
+// what `constraintReferencesOf` makes of its trees; nothing else of it changes
 function withReferences(
   table: SnapshotTable,
-  referencesOf: (keys: IndexKeys) => PrintedReference[]
+  referencesOf: (keys: IndexKeys) => PrintedReference[],
+  constraintReferencesOf: (trees: ConstraintTrees) => PrintedReference[]
 ): SnapshotTable {
   // An index's printed form with its references
   const printedOf = <Index extends IndexKeys & { printed: PrintedKeys }>(index: Index): Index => ({
@@ -129,11 +171,11 @@ function withReferences(
     trees: {
       ...table.trees,
       indexes: table.trees.indexes.map(printedOf),
-      constraints: table.trees.constraints.map((constraint) =>
-        constraint.backing === null
-          ? constraint
-          : { ...constraint, backing: printedOf(constraint.backing) }
-      )
+      constraints: table.trees.constraints.map((constraint) => ({
+        ...constraint,
+        backing: constraint.backing === null ? null : printedOf(constraint.backing),
+        printed: { ...constraint.printed, references: constraintReferencesOf(constraint) }
+      }))
     }
   };
 }
@@ -157,11 +199,12 @@ export interface PrintedReferenceClient {
 
 /**
  * Reads what the printed keys and condition of every index of a snapshot's tables refer to (as of
- * 2026-12-11), the indexes behind primary key, unique and exclusion constraints included, in one
- * statement of `PRINTED_REFERENCES` however many tables there are. It is always sent, even when no
- * index refers to anything (its lists are empty), so a snapshot always makes the same number of
- * statements. It must run under the snapshot's pinned path, as the printed keys were read: a type
- * in a signature is written by `format_type`, which follows the path.
+ * 2026-12-11), the indexes behind primary key, unique and exclusion constraints included, and what
+ * the printed check and foreign key equality of every constraint refer to (as of 2026-12-12), in
+ * one statement of `PRINTED_REFERENCES` however many tables there are. It is always sent, even when
+ * nothing refers to anything (its lists are empty), so a snapshot always makes the same number of
+ * statements. It must run under the snapshot's pinned path, as the prints were read: a type in a
+ * signature is written by `format_type`, which follows the path.
  *
  * @param client - An open connection, in the read-only transaction of the snapshot, its
  * `search_path` the pinned one.
@@ -169,7 +212,8 @@ export interface PrintedReferenceClient {
  * @param fields - The table of nodes of the server's major; `undefined` for none.
  * @param byteOrder - The byte order the snapshot read.
  * @param identities - The snapshot's identities, which a constant's types are read with.
- * @returns The tables, each index's printed references put in (`printedReferencesFrom`).
+ * @returns The tables, each index's and constraint's printed references put in
+ * (`printedReferencesFrom`).
  * @throws {unknown} What `pg` throws when the statement fails.
  */
 export async function readPrintedReferences(
@@ -179,15 +223,26 @@ export async function readPrintedReferences(
   byteOrder: ByteOrder,
   identities: Identities
 ): Promise<SnapshotTable[]> {
-  // 1. The ids of each index, each walked once, and all of them together
+  // 1. The ids of each index and of each constraint's check and equality, each walked once, and
+  // all of them together
   const idsByIndex = new Map<IndexKeys, PrintedIds>();
+  const idsByConstraint = new Map<ConstraintTrees, PrintedIds>();
   const every = noPrintedIds();
-  for (const keys of tables.flatMap(indexKeysOf)) {
-    const ids = printedIdsOf(keys, fields, byteOrder, identities);
-    idsByIndex.set(keys, ids);
+  // Adds the ids of one index or constraint to those of all
+  const keep = (ids: PrintedIds): void => {
     for (const catalog of PRINTED_CATALOGS) {
       for (const id of ids[catalog]) every[catalog].add(id);
     }
+  };
+  for (const keys of tables.flatMap(indexKeysOf)) {
+    const ids = printedIdsOf(keys, fields, byteOrder, identities);
+    idsByIndex.set(keys, ids);
+    keep(ids);
+  }
+  for (const trees of tables.flatMap((table) => table.trees.constraints)) {
+    const ids = printedIdsOfConstraint(trees, fields, byteOrder, identities);
+    idsByConstraint.set(trees, ids);
+    keep(ids);
   }
 
   // 2. The database names them all in one statement
@@ -196,9 +251,13 @@ export async function readPrintedReferences(
     PRINTED_CATALOGS.map((catalog) => [...every[catalog]])
   );
 
-  // 3. Each index's references from its own ids
+  // 3. Each index's and each constraint's references from its own ids
   const referencesOf = printedReferencesFrom(answer.rows);
   return tables.map((table) =>
-    withReferences(table, (keys) => referencesOf(idsByIndex.get(keys) ?? noPrintedIds()))
+    withReferences(
+      table,
+      (keys) => referencesOf(idsByIndex.get(keys) ?? noPrintedIds()),
+      (trees) => referencesOf(idsByConstraint.get(trees) ?? noPrintedIds())
+    )
   );
 }

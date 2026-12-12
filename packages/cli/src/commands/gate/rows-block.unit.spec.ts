@@ -4,7 +4,8 @@
 // not made, the names the target has, the numbers with their
 // thousands set apart, the environment's name, the texts in one column whatever the names' lengths,
 // and no block when nothing was counted; and, as of 2026-12-12, the words of what a drop loses (a
-// column, a column replaced, a table, the partitions a sum is over) and of a partition not compared
+// column, a column replaced, a table, the partitions a sum is over) and of a partition not compared,
+// and of a foreign key, with the table it points at
 
 import { describe, expect, test } from 'bun:test';
 
@@ -22,12 +23,14 @@ import {
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { rowsLines } from './rows-block.ts';
 
-// What a count tells of the findings besides their `rows` when it names no problem, no leaf and no
-// partitions
+// What a count tells of the findings besides their `rows` when it names no problem, no leaf, no
+// partitions, no tables and no table a foreign key points at
 const NO_NOTES = {
   problems: new Map<number, Words>(),
   leafNames: new Map<number, string>(),
-  partitions: new Map<number, number>()
+  partitions: new Map<number, number>(),
+  tables: new Map<number, number>(),
+  referenced: new Map<number, { table: string; added: boolean }>()
 };
 
 // Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
@@ -36,7 +39,6 @@ const NO_NOTES = {
 // of a count of duplicates are `DUPLICATE_REASONS`
 const REASONS: [NotCountedReason, string][] = [
   ['drift', 'production differs from the deployed commit'],
-  ['row_security', 'row security shows the role only some rows'],
   ['time_limit', 'the time for counting ran out'],
   ['gave_way', 'another session needed the table'],
   ['locked', 'another session held a lock on the table'],
@@ -110,6 +112,28 @@ function uniqueAdded(index: string, table: string): Finding {
   return foundIndex('unique-index-added', 'warning', { definition: '…' }, index, at(table));
 }
 
+// A count of the rows that break a check: 7 of 9,120 unless the parts say otherwise
+function broken(parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'failing_check', count: 7, tableRows: 9120, ...parts });
+}
+
+// A finding of a check added to a table, which the gate counts the rows that break
+function checkAdded(name: string, table: string): Finding {
+  return foundConstraint('constraint-added', 'danger', { kind: 'check' }, name, at(table));
+}
+
+// A count of the rows whose foreign key matches no referenced row: 3 of 48,310 unless the parts say
+// otherwise
+function orphaned(parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'orphan', count: 3, ...parts });
+}
+
+// A finding of a foreign key added to a table, which the gate counts the rows that match no
+// referenced row of
+function keyAdded(name: string, table: string): Finding {
+  return foundConstraint('constraint-added', 'danger', { kind: 'foreign-key' }, name, at(table));
+}
+
 // A finding the gate does not count, which has no `rows`
 function dropped(): Finding {
   return found('column-dropped', 'danger', 'email', { type: 'text', virtual: false });
@@ -143,6 +167,8 @@ function blockOf(
     environment?: string;
     problems?: ReadonlyMap<number, Words>;
     partitions?: ReadonlyMap<number, number>;
+    tables?: ReadonlyMap<number, number>;
+    referenced?: ReadonlyMap<number, { table: string; added: boolean }>;
   } = {}
 ): string[] {
   const record = gateRecordWith({
@@ -155,7 +181,9 @@ function blockOf(
     rowsLines(record, {
       ...NO_NOTES,
       problems: options.problems ?? new Map(),
-      partitions: options.partitions ?? new Map()
+      partitions: options.partitions ?? new Map(),
+      tables: options.tables ?? new Map(),
+      referenced: options.referenced ?? new Map()
     }),
     0
   )
@@ -203,6 +231,23 @@ describe('rowsLines', () => {
       'Rows in production',
       `  – orders.shipped_at (public.orders.shipped in production)   not counted: ${words}`
     ]);
+  });
+
+  test('says row_security in general words, or in the words given when a table is named', () => {
+    const finding = nullAdded('orders', 'shipped_at');
+    const rows = not('row_security');
+
+    const general = blockOf([{ finding, rows }]);
+    const named = blockOf([{ finding, rows }], {
+      problems: new Map([
+        [0, say`row security on ${asName('auth.users')} shows the role only some rows`]
+      ])
+    });
+
+    expect(general[1]).toContain('not counted: row security shows the role only some rows');
+    expect(named[1]).toContain(
+      'not counted: row security on auth.users shows the role only some rows'
+    );
   });
 
   test('names the column the role may not read for a no_read_right with no words of its own', () => {
@@ -266,6 +311,157 @@ describe('rowsLines', () => {
       '  ✓ orders_number_key                                  no value is held by two rows (48,310 rows)',
       '  ✗ invoices_number_key (public.bills in production)   3 values are held by 7 rows: the migration fails unless it changes them first',
       '  – tags_slug_key                                      not counted: slug is new in this change'
+    ]);
+  });
+
+  test('draws a count of a check: the rows that break it, or none, named by the check', () => {
+    const lines = blockOf(
+      [
+        { finding: checkAdded('price_positive', 'products'), rows: broken() },
+        { finding: checkAdded('price_positive', 'products'), rows: broken({ count: 1 }) },
+        { finding: checkAdded('stock_check', 'products'), rows: broken({ count: 0 }) },
+        {
+          finding: checkAdded('total_check', 'orders'),
+          rows: broken({ nameInTarget: 'public.bills' })
+        },
+        {
+          finding: checkAdded('qty_check', 'items'),
+          rows: not('not_same', { counted: 'failing_check' })
+        }
+      ],
+      { problems: new Map([[4, say`production has no ${asName('public.parse')}`]]) }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ products.price_positive                           7 of 9,120 rows break the check: the migration fails unless they change first',
+      '  ✗ products.price_positive                           1 of 9,120 rows breaks the check: the migration fails unless it changes first',
+      '  ✓ products.stock_check                              no row breaks the check (9,120 rows)',
+      '  ✗ orders.total_check (public.bills in production)   7 of 9,120 rows break the check: the migration fails unless they change first',
+      '  – items.qty_check                                   not counted: production has no public.parse'
+    ]);
+  });
+
+  test('says how many partitions or tables a check was summed over, after its rows', () => {
+    const lines = blockOf(
+      [
+        {
+          finding: checkAdded('amount_positive', 'events'),
+          rows: broken({ count: 0, tableRows: 1_204_511 })
+        },
+        { finding: checkAdded('amount_small', 'events'), rows: broken({ tableRows: 1_204_511 }) },
+        { finding: checkAdded('size_check', 'archive'), rows: broken({ count: 1 }) },
+        { finding: checkAdded('lone_check', 'single'), rows: broken({ count: 1 }) },
+        { finding: checkAdded('empty_check', 'empty'), rows: broken({ count: 0, tableRows: 0 }) }
+      ],
+      {
+        partitions: new Map([
+          [0, 3],
+          [1, 3],
+          [3, 1],
+          [4, 0]
+        ]),
+        tables: new Map([[2, 3]])
+      }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✓ events.amount_positive   no row breaks the check (1,204,511 rows in 3 partitions)',
+      '  ✗ events.amount_small      7 of 1,204,511 rows in 3 partitions break the check: the migration fails unless they change first',
+      '  ✗ archive.size_check       1 of 9,120 rows in 3 tables breaks the check: the migration fails unless it changes first',
+      '  ✗ single.lone_check        1 of 9,120 rows in 1 partition breaks the check: the migration fails unless it changes first',
+      '  ✓ empty.empty_check        no row breaks the check (0 rows)'
+    ]);
+  });
+
+  test('draws a count of a foreign key: the rows that point at no row of the table, or none', () => {
+    const lines = blockOf(
+      [
+        { finding: keyAdded('orders_customer_id_fkey', 'orders'), rows: orphaned() },
+        { finding: keyAdded('orders_customer_id_fkey', 'orders'), rows: orphaned({ count: 1 }) },
+        { finding: keyAdded('orders_region_id_fkey', 'orders'), rows: orphaned({ count: 0 }) },
+        {
+          finding: keyAdded('orders_shop_id_fkey', 'orders'),
+          rows: orphaned({ count: 3120, nameInTarget: 'public.sales' })
+        },
+        { finding: keyAdded('orders_hub_id_fkey', 'orders'), rows: orphaned({ count: 1 }) },
+        { finding: keyAdded('orders_zone_id_fkey', 'orders'), rows: orphaned({ count: 0 }) }
+      ],
+      {
+        referenced: new Map([
+          [0, { table: 'public.customers', added: false }],
+          [1, { table: 'public.customers', added: false }],
+          [2, { table: 'public.regions', added: false }],
+          [3, { table: 'public.shops', added: true }],
+          [4, { table: 'public.hubs', added: true }],
+          [5, { table: 'public.zones', added: true }]
+        ])
+      }
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ orders.orders_customer_id_fkey                            3 of 48,310 rows point at no row of public.customers: the migration fails unless they change first',
+      '  ✗ orders.orders_customer_id_fkey                            1 of 48,310 rows points at no row of public.customers: the migration fails unless it changes first',
+      '  ✓ orders.orders_region_id_fkey                              every row with a key points at a row of public.regions (48,310 rows)',
+      '  ✗ orders.orders_shop_id_fkey (public.sales in production)   3,120 of 48,310 rows have a key, and public.shops is new: the migration fails unless it fills public.shops first',
+      '  ✗ orders.orders_hub_id_fkey                                 1 of 48,310 rows has a key, and public.hubs is new: the migration fails unless it fills public.hubs first',
+      '  ✓ orders.orders_zone_id_fkey                                no row has a key (48,310 rows)'
+    ]);
+  });
+
+  test('marks the tables of a foreign key as names, which a pipe shows plain', () => {
+    const record = gateRecordWith({
+      findings: [keyAdded('orders_customer_id_fkey', 'orders')],
+      rows: new Map([[0, orphaned()]])
+    });
+
+    const referenced = new Map([[0, { table: 'public.customers', added: false }]]);
+    const text = render(rowsLines(record, { ...NO_NOTES, referenced }), 16);
+
+    expect(text).toContain('\x1b[1mpublic.customers\x1b[22m');
+  });
+
+  test('refuses a count of a foreign key that names no table: a bug in what made it', () => {
+    const record = gateRecordWith({
+      findings: [keyAdded('orders_customer_id_fkey', 'orders')],
+      rows: new Map([[0, orphaned()]])
+    });
+
+    expect(() => rowsLines(record, NO_NOTES)).toThrow(
+      new Error('A foreign key counted has no table it points at: no name for its line')
+    );
+  });
+
+  test('names the table of a foreign key the role may not read, or whose row security hides rows', () => {
+    const problems = new Map([
+      [0, say`the gate's role may not read ${asName('auth.users')}`],
+      [1, say`row security on ${asName('auth.users')} shows the role only some rows`]
+    ]);
+
+    const lines = blockOf(
+      [
+        {
+          finding: keyAdded('profiles_user_id_fkey', 'profiles'),
+          rows: not('no_read_right', { counted: 'orphan' })
+        },
+        {
+          finding: keyAdded('sessions_user_id_fkey', 'sessions'),
+          rows: not('row_security', { counted: 'orphan' })
+        },
+        {
+          finding: keyAdded('orders_customer_id_fkey', 'orders'),
+          rows: not('row_security', { counted: 'orphan' })
+        }
+      ],
+      { problems }
+    );
+
+    expect(lines.slice(1)).toEqual([
+      "  – profiles.profiles_user_id_fkey   not counted: the gate's role may not read auth.users",
+      '  – sessions.sessions_user_id_fkey   not counted: row security on auth.users shows the role only some rows',
+      '  – orders.orders_customer_id_fkey   not counted: row security shows the role only some rows'
     ]);
   });
 

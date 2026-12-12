@@ -4,7 +4,9 @@
 // class's input type, whether its equality is the one of its input type's default class, and the
 // collation's qualified name; and, for a key with an expression or a condition, whether each
 // function, operator, type and collation its print refers to is on the target as the replay named
-// it, a function or an operator with the same candidates. The SQL is built apart from the run
+// it, a function or an operator with the same candidates; a check's print is asked the same way,
+// with no key place (as of 2026-12-12), and so are the equality operators of a foreign key. The SQL
+// is built apart from the run
 
 import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watched';
 import { asName, say, type Word, type Words } from '@bfloo/words';
@@ -14,11 +16,13 @@ import { functionSignature, operatorSignature } from '../snapshot/catalog.ts';
 import type { NamedIdentity, PrintedReference } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type { Unanswered } from './not-counted.ts';
-import type { DuplicateQuestion, GroupedKey, KeySource } from './types.ts';
+import type { GroupedKey, KeySource, ReferringQuestion } from './types.ts';
 
 /**
- * What the target answered of one question about duplicates: how its key is grouped, or why the
- * count cannot follow the key. Three outcomes, told by `found`.
+ * What the target answered of one question about duplicates, about a check or about a foreign key:
+ * how its key is grouped (none for a check or a foreign key, whose `grouped` is empty), or why the
+ * count cannot follow the key, the check or the foreign key's operators. Three outcomes, told by
+ * `found`.
  *
  * | `found`     | Means                                                                                                                 |
  * | ----------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -100,7 +104,7 @@ function ownedBy(catalog: string, object: string, schema: string, extension: str
 // as one more table of values after `asked`, and the rows that answer for it, joined to the key
 // rows by `UNION ALL`. Both are empty when no question refers to anything, so a read of plain keys
 // is the one it always was
-function referencesSql(questions: readonly DuplicateQuestion[]): { with: string; select: string } {
+function referencesSql(questions: readonly ReferringQuestion[]): { with: string; select: string } {
   // 1. Each reference as a row of values: the finding, its place in the question's list, what it
   // is, its schema, name and signature, and the candidates the replay found (`NULL` for none)
   const rows = questions.flatMap(({ finding, references }) =>
@@ -178,15 +182,18 @@ CROSS JOIN LATERAL (
  * `char(1)` and `bit(1)` and cuts a longer value to, where `-1` writes `bpchar` and `"bit"`, which
  * cast to nothing. Each key place's operator class is found by its owner (a schema, or the
  * extension it is a member of), its name and the method `btree`; its collation by its owner and
- * name, of the database's encoding or of any. Each name is an escape string literal (`escapedLiteral`), and no
- * other value is in it. No table of the target is read.
+ * name, of the database's encoding or of any. Each name is an escape string literal
+ * (`escapedLiteral`), and no other value is in it. No table of the target is read.
  *
  * **The references.** A question whose key has an expression or a condition lists what the prints
- * refer to (`DuplicateQuestion.references`), and the same query asks, for each, whether the target
- * has it as the replay named it: a function or an operator by its schema, name and `signature`,
- * computed on the target by the snapshot's own SQL (`functionSignature`, `operatorSignature`), and
- * its `candidates` (every function or operator of that schema and name, every kind) the same set
- * as the target's; a type or a collation by its schema and name. The target's lists are read by
+ * refer to (`DuplicateQuestion.references`), and so does a question about a check, which has no key
+ * place (`CheckQuestion.references`, as of 2026-12-12), and one about a foreign key, whose
+ * references are its equality operators (`ForeignKeyQuestion.references`, as of 2026-12-12); the
+ * same query asks, for each, whether the target has it as the replay named it: a function or an
+ * operator by its schema, name and `signature`, computed on the target by the snapshot's own SQL
+ * (`functionSignature`, `operatorSignature`), and its `candidates` (every function or operator of
+ * that schema and name, every kind) the same set as the target's; a type or a collation by its
+ * schema and name. The target's lists are read by
  * name from `pg_proc`, `pg_operator`, `pg_type` and `pg_collation`, which every role may read, and
  * a schema or an object the target lacks gives no row to find, never an error.
  *
@@ -206,33 +213,52 @@ CROSS JOIN LATERAL (
  * | `object_found`    | Whether the target has the object by its schema, name and signature (reference)             |
  * | `same_candidates` | Whether the target's candidates are the replay's, as sets; true for a type and a collation  |
  *
- * @param questions - The questions about duplicates, at least one, none `unasked`.
+ * @param questions - The questions about duplicates, about a check or about a foreign key, at least
+ * one, none `unasked`.
  * @returns The read: a `SET LOCAL` and the query, without a closing `;`.
- * @throws {Error} When there is no key place to ask about: a bug of the caller.
+ * @throws {Error} When there is no key place and no reference to ask about: a bug of the caller.
  */
-export function sameOnTargetSql(questions: readonly DuplicateQuestion[]): string {
+export function sameOnTargetSql(questions: readonly ReferringQuestion[]): string {
   // 1. Each key column as a list of values: the finding, its place, the class's owner and name,
-  // the collation's owner and name (`NULL` for none)
-  const asked = questions.flatMap(({ finding, columns }) =>
-    columns.map(({ operatorClass, collation }, place) => {
-      const classOwner = ownerLiterals(operatorClass);
-      const collationOwner =
-        collation === null ? ['NULL::text', 'NULL::text'] : ownerLiterals(collation);
-      const collationName = collation === null ? 'NULL::text' : escapedLiteral(collation.name);
-      return `(${[finding, place, ...classOwner, escapedLiteral(operatorClass.name), ...collationOwner, collationName].join(', ')})`;
-    })
+  // the collation's owner and name (`NULL` for none); a check and a foreign key have none
+  const asked = questions.flatMap((question) =>
+    question.counted !== 'duplicate'
+      ? []
+      : question.columns.map(({ operatorClass, collation }, place) => {
+          const classOwner = ownerLiterals(operatorClass);
+          const collationOwner =
+            collation === null ? ['NULL::text', 'NULL::text'] : ownerLiterals(collation);
+          const collationName = collation === null ? 'NULL::text' : escapedLiteral(collation.name);
+          const values = [
+            question.finding,
+            place,
+            ...classOwner,
+            escapedLiteral(operatorClass.name),
+            ...collationOwner,
+            collationName
+          ];
+          return `(${values.join(', ')})`;
+        })
   );
-  if (asked.length === 0) {
-    throw new Error('sameOnTargetSql needs at least one key place to ask the catalog about.');
+  const references = referencesSql(questions);
+  if (asked.length === 0 && references.with === '') {
+    throw new Error(
+      'sameOnTargetSql needs at least one key place or reference to ask the catalog about.'
+    );
   }
 
-  // 2. The path pinned for the read, then each class and collation found by its owner and name,
+  // 2. The key places as a table of values, none at all for checks and foreign keys alone (a table
+  // of no row, whose columns have their types from the casts)
+  const none =
+    'SELECT NULL::int, NULL::int, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text WHERE false';
+  const places = asked.length === 0 ? none : `VALUES ${asked.join(', ')}`;
+
+  // 3. The path pinned for the read, then each class and collation found by its owner and name,
   // the class's equality beside that of the default class of its input type, and each reference
   // found by its schema and name
-  const references = referencesSql(questions);
   return `${PIN_SEARCH_PATH}
 WITH asked (finding, place, class_schema, class_extension, class_name, collation_schema, collation_extension, collation_name) AS (
-  VALUES ${asked.join(', ')}
+  ${places}
 )${references.with}
 SELECT
   'key' AS kind,
@@ -369,17 +395,19 @@ function referenceDifferenceOf(
 // differs, says why; then the first reference the target lacks or has other candidates for; else
 // every place as the count groups it
 function sameOf(
-  question: DuplicateQuestion,
+  question: ReferringQuestion,
   answers: Answers | undefined,
   environment: string
 ): SameOnTarget {
-  // 1. No answer, or not one row for each key place and each reference
+  // 1. No answer, or not one row for each key place and each reference; a check and a foreign key
+  // have no key place
   const notUnderstood: SameOnTarget = {
     found: 'failed',
     problem: [`the server's answer to how the key is compared was not understood`]
   };
+  const columns = question.counted === 'duplicate' ? question.columns : [];
   if (
-    answers?.keys.length !== question.columns.length ||
+    answers?.keys.length !== columns.length ||
     answers.references.length !== question.references.length
   ) {
     return notUnderstood;
@@ -388,7 +416,7 @@ function sameOf(
   // 2. Each place in key order: what the target lacks, then an equality the count cannot follow
   const grouped: GroupedKey[] = [];
   const target = asName(environment);
-  for (const [at, key] of question.columns.entries()) {
+  for (const [at, key] of columns.entries()) {
     const answer = answers.keys[at];
     if (answer === undefined) return notUnderstood;
     if (!answer.classFound) {
@@ -437,7 +465,7 @@ function sameOf(
  * @returns What each question comes to, by its finding.
  */
 export function sameOnTargetOf(
-  questions: readonly DuplicateQuestion[],
+  questions: readonly ReferringQuestion[],
   rows: readonly Record<string, unknown>[],
   environment: string
 ): Map<number, SameOnTarget> {
@@ -471,7 +499,8 @@ export function sameOnTargetOf(
  * table.
  *
  * @param session - The session the counts run in.
- * @param questions - The questions about duplicates, at least one, none `unasked`.
+ * @param questions - The questions about duplicates, about a check or about a foreign key, at least
+ * one, none `unasked`.
  * @param limits - How long the read may take.
  * @param environment - The environment whose database is the target, which the words name.
  * @returns What each question comes to (`sameOnTargetOf`); or the read that gave no rows, which
@@ -479,7 +508,7 @@ export function sameOnTargetOf(
  */
 export async function readSameOnTarget(
   session: WatchedSession,
-  questions: readonly DuplicateQuestion[],
+  questions: readonly ReferringQuestion[],
   limits: ReadLimits,
   environment: string
 ): Promise<{ same: Map<number, SameOnTarget> } | { unanswered: Unanswered }> {

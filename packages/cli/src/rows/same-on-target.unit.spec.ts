@@ -12,7 +12,14 @@ import type { WatchedRead, WatchedSession } from '@bfloo/database/connection/wat
 import { plain } from '@bfloo/words';
 
 import type { PrintedReference } from '../snapshot/types.ts';
-import { duplicates, keyColumn, keyExpression, namedKeyPart, tableOf } from './rows.fixtures.ts';
+import {
+  duplicates,
+  keyColumn,
+  keyExpression,
+  namedKeyPart,
+  pointing,
+  tableOf
+} from './rows.fixtures.ts';
 import {
   readSameOnTarget,
   type SameOnTarget,
@@ -507,6 +514,49 @@ describe('sameOnTargetOf', () => {
         problem: "the server's answer to how the key is compared was not understood"
       }
     ]);
+  });
+});
+
+// A foreign key over `customer_id` whose equality is an operator of `public`, `public.###`
+function keyedBy(...references: PrintedReference[]) {
+  return pointing(0, tableOf('orders'), ['customer_id'], tableOf('customers'), { references });
+}
+
+describe('sameOnTargetSql and sameOnTargetOf, a foreign key (as of 2026-12-12)', () => {
+  test('asks for the equality operator the key refers to, and no key place', () => {
+    const sql = sameOnTargetSql([keyedBy(CONTAINS)]);
+
+    expect(sql).toContain(
+      `VALUES (0, 0, E'operator', E'public', E'###', E'public.###(integer,integer)', ARRAY[E'public.###(integer,integer)', E'public.###(text,text)']::text[])`
+    );
+    expect(sql).not.toContain('keys AS');
+  });
+
+  test('says same, with no key grouped, when the target has the operator as the replay named it', () => {
+    const same = sameOnTargetOf([keyedBy(CONTAINS)], [referenceRow(0, 0)], 'production');
+
+    expect(same.get(0)).toEqual({ found: 'same', grouped: [] });
+  });
+
+  test('says not_same, naming the operator, for one the target lacks', () => {
+    const same = sameOnTargetOf(
+      [keyedBy(CONTAINS)],
+      [referenceRow(0, 0, { object_found: false })],
+      'production'
+    );
+
+    expect(shown(same.get(0))).toEqual({
+      found: 'differs',
+      reason: 'not_same',
+      problem: 'production has no public.###(integer,integer)'
+    });
+  });
+
+  test('says failed for a key whose operator the answer has no row for', () => {
+    expect(shown(sameOnTargetOf([keyedBy(CONTAINS)], [], 'production').get(0))).toEqual({
+      found: 'failed',
+      problem: "the server's answer to how the key is compared was not understood"
+    });
   });
 });
 

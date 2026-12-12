@@ -10,6 +10,7 @@ import type {
   ConstraintReference,
   ConstraintTrees,
   MatchType,
+  PrintedEquality,
   ReferentialAction,
   SnapshotConstraint
 } from './types.ts';
@@ -144,13 +145,74 @@ function backingOf(
   };
 }
 
+// One side of an equality as the row holds it: the type's text, or null for a pseudo-type or an
+// operator the catalog lacks; anything else is a bug of the query
+function equalitySideOf(side: unknown): string | null {
+  if (side === null || typeof side === 'string') {
+    return side;
+  }
+  throw new Error(`PostgreSQL gave an equality type that is no text: ${JSON.stringify(side)}`);
+}
+
+// An equality operator's schema and name as the row holds them, or null for an operator the catalog
+// lacks; anything else is a bug of the query
+function equalityOperatorOf(operator: unknown): PrintedEquality['operator'] {
+  if (operator === null) {
+    return null;
+  }
+  if (
+    typeof operator === 'object' &&
+    'schema' in operator &&
+    'name' in operator &&
+    typeof operator.schema === 'string' &&
+    typeof operator.name === 'string'
+  ) {
+    return { schema: operator.schema, name: operator.name };
+  }
+  throw new Error(
+    `PostgreSQL gave an equality operator that is no name: ${JSON.stringify(operator)}`
+  );
+}
+
+// A foreign key's equality operators by their name and the types on each side, one entry per key
+// column in key order (as of 2026-12-12), narrowed at run time from the row's `jsonb`; empty for a
+// constraint that is not a foreign key
+function printedEqualityOf(row: ConstraintRow): PrintedEquality[] {
+  // 1. A constraint that is no foreign key has none
+  if (row.equality_types === null) {
+    return [];
+  }
+
+  // 2. The array the query builds, one object for each key column
+  if (!Array.isArray(row.equality_types)) {
+    throw new Error('PostgreSQL gave foreign key equality types that are no array');
+  }
+  return row.equality_types.map((entry: unknown) => {
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      !('referenced' in entry) ||
+      !('referencing' in entry) ||
+      !('operator' in entry)
+    ) {
+      throw new Error('PostgreSQL gave a foreign key equality that is no object');
+    }
+    return {
+      referenced: equalitySideOf(entry.referenced),
+      referencing: equalitySideOf(entry.referencing),
+      operator: equalityOperatorOf(entry.operator)
+    };
+  });
+}
+
 /**
  * A constraint row's trees and ids as the snapshot holds them for a comparison across two
  * databases (as of 2026-12-10): whether it is over a period, the check's tree, the lists of
  * operators, the referenced columns' names and the backing index's, converted explicitly as pg
  * may type them. The backing index's printed keys and condition are carried over, with no
  * reference yet: `readPrintedReferences` puts them in, once the trees of every table are read
- * (as of 2026-12-11).
+ * (as of 2026-12-11); so are the check's print and the foreign key's equality types, which carry
+ * their references the same way (as of 2026-12-12).
  *
  * @param row - A row of the constraints query (`CONSTRAINTS`).
  * @param check - The check's expression as `readExpression` read it; `null` for a constraint
@@ -176,6 +238,11 @@ export function constraintTreesOf(
     primaryForeignEquality: (row.primary_foreign_equality ?? []).map(Number),
     primaryEquality: (row.primary_equality ?? []).map(Number),
     foreignEquality: (row.foreign_equality ?? []).map(Number),
-    exclusion: (row.exclusion ?? []).map(Number)
+    exclusion: (row.exclusion ?? []).map(Number),
+    printed: {
+      check: row.check_printed,
+      equality: printedEqualityOf(row),
+      references: []
+    }
   };
 }
