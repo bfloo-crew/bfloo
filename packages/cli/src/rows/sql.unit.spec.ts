@@ -7,7 +7,9 @@
 // a drop and the query to copy for one; and the one for the rows a foreign key refuses (as of
 // 2026-12-12): its key set for MATCH SIMPLE and FULL, each pair compared by its own operator and
 // cast by the types printed, the referenced collation, `ONLY` by each table's kind, a table the
-// change adds, and the query to copy
+// change adds, and the query to copy; and, as of 2026-12-18, the scan of a table for the rows that
+// hold an enum label (one question, two, two columns, an array's text cast, a label that needs
+// escaping, `FROM ONLY`) and the query to copy for it
 
 import { describe, expect, test } from 'bun:test';
 
@@ -20,6 +22,7 @@ import {
   everyRow,
   groupedAs,
   keyExpression,
+  labelled,
   lostTable,
   lostValues,
   nulls,
@@ -31,6 +34,9 @@ import {
   answerColumn,
   checkScanSql,
   duplicateScanSql,
+  labelColumn,
+  labelRowsQuery,
+  labelScanSql,
   orphanScanSql,
   rowsQuery,
   tableScanSql
@@ -680,5 +686,73 @@ describe('answerColumn', () => {
 
   test('names the table’s rows as the column that answers the count of a dropped table', () => {
     expect(answerColumn(readAs(lostTable(5, at('orders'), []), OWN))).toBe('table_rows');
+  });
+});
+
+describe('labelScanSql', () => {
+  const orders = at('orders');
+  const read = (finding: number, label: string, columns: { column: string; array: boolean }[]) => ({
+    question: labelled(finding, 'order_status', label, []),
+    columns
+  });
+
+  test('counts the table’s rows, the rows that hold the label in any column and in each, FROM ONLY', () => {
+    const sql = labelScanSql(orders, [
+      read(3, 'cancelled', [
+        { column: 'status', array: false },
+        { column: 'tags', array: true }
+      ])
+    ]);
+
+    expect(sql).toBe(
+      "SELECT count(*) AS table_rows, count(*) FILTER (WHERE status::pg_catalog.text = E'cancelled' OR E'cancelled' = ANY (tags::pg_catalog.text[])) AS q3, " +
+        "count(*) FILTER (WHERE status::pg_catalog.text = E'cancelled') AS q3_0, " +
+        "count(*) FILTER (WHERE E'cancelled' = ANY (tags::pg_catalog.text[])) AS q3_1 FROM ONLY public.orders"
+    );
+  });
+
+  test('reads two questions of a table in one statement, each with its own columns', () => {
+    const sql = labelScanSql(orders, [
+      read(1, 'void', [{ column: 'status', array: false }]),
+      read(2, 'lost', [{ column: 'state', array: false }])
+    ]);
+
+    expect(sql).toContain('AS q1, count(*) FILTER');
+    expect(sql).toContain("state::pg_catalog.text = E'lost') AS q2");
+    expect(sql.match(/FROM ONLY/g)).toHaveLength(1);
+  });
+
+  test('writes a label that needs escaping and a column that needs quotes', () => {
+    const sql = labelScanSql(orders, [
+      read(0, "it's Odd", [{ column: 'Odd Status', array: false }])
+    ]);
+
+    expect(sql).toContain(`"Odd Status"::pg_catalog.text = E'it''s Odd'`);
+  });
+
+  test('names the columns after the finding and the place', () => {
+    expect([labelColumn(4), labelColumn(4, 2)]).toEqual(['q4', 'q4_2']);
+  });
+});
+
+describe('labelRowsQuery', () => {
+  test('lists the rows of each table that holds the label, one statement each, joined by a space', () => {
+    const question = labelled(0, 'order_status', 'cancelled', []);
+
+    const query = labelRowsQuery([
+      {
+        table: at('orders'),
+        read: { question, columns: [{ column: 'status', array: false }] }
+      },
+      {
+        table: at('refunds'),
+        read: { question, columns: [{ column: 'tags', array: true }] }
+      }
+    ]);
+
+    expect(query).toBe(
+      "SELECT * FROM ONLY public.orders WHERE status::pg_catalog.text = E'cancelled' LIMIT 100; " +
+        "SELECT * FROM ONLY public.refunds WHERE E'cancelled' = ANY (tags::pg_catalog.text[]) LIMIT 100;"
+    );
   });
 });

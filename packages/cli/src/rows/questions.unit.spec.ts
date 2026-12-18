@@ -12,7 +12,11 @@
 // but never a dropped name, a partitioned parent, its partitions and the ones detached first; and
 // the rows a check would refuse (as of 2026-12-12): a check added, validated or enforced, never one
 // added NOT VALID or NOT ENFORCED, its print, what it refers to and the columns it reads, a table
-// renamed, a column renamed, new or rewritten, `NO INHERIT`, and a check the head's snapshot lacks
+// renamed, a column renamed, new or rewritten, `NO INHERIT`, and a check the head's snapshot lacks;
+// and the columns a label removed from an enum type is asked of (as of 2026-12-18): by the type's
+// name on the target, plain, array, domain, domain over a domain, domain over an array and array of
+// a domain columns, and a range, a multirange and a composite apart, never a column dropped,
+// retyped or added, a table added, nor a type the head lacks
 
 import { describe, expect, test } from 'bun:test';
 
@@ -39,12 +43,13 @@ import type {
   SnapshotColumn,
   SnapshotConstraint,
   SnapshotIndex,
-  StoredTree
+  StoredTree,
+  TypeFacts
 } from '../snapshot/types.ts';
-import { isDropQuestion } from './question-guards.ts';
+import { isDropQuestion, isLabelQuestion } from './question-guards.ts';
 import { questionsOf } from './questions.ts';
 import { keyColumn, keyExpression, namedKeyPart } from './rows.fixtures.ts';
-import type { RowQuestion } from './types.ts';
+import type { LabelQuestion, RowQuestion, TableQuestion } from './types.ts';
 
 // The database the deployed commit's migrations make: `orders` with the columns the changes name
 const DEPLOYED: Snapshot = snapshotOf([
@@ -94,7 +99,22 @@ function columnAsked(question: RowQuestion): string | null {
 // The questions of the findings the changes make, as the run asks them: the findings from the
 // rules, the changes as the diff gives them, the deployed commit's database and the head's (the
 // deployed one when not given, as a NOT NULL's question does not read it)
-function ask(changes: readonly Change[], deployed: Snapshot = DEPLOYED, head: Snapshot = deployed) {
+function ask(
+  changes: readonly Change[],
+  deployed: Snapshot = DEPLOYED,
+  head: Snapshot = deployed
+): TableQuestion[] {
+  return askAll(changes, deployed, head).filter(
+    (question): question is TableQuestion => !isLabelQuestion(question)
+  );
+}
+
+// Every question of the findings the changes make, those about an enum label too
+function askAll(
+  changes: readonly Change[],
+  deployed: Snapshot = DEPLOYED,
+  head: Snapshot = deployed
+): RowQuestion[] {
   return questionsOf({ findings: findingsOf([...changes]), changes, deployed, head });
 }
 
@@ -678,7 +698,7 @@ const REPLACED_KEYS = REPLACED_STATES.flatMap(([state, parts, asks]) =>
 );
 
 // The kind of count a question of a rule replaced is, which is asked only when `asks`
-function askedOf(asks: boolean, counted: RowQuestion['counted']): RowQuestion['counted'][] {
+function askedOf(asks: boolean, counted: TableQuestion['counted']): TableQuestion['counted'][] {
   return asks ? [counted] : [];
 }
 
@@ -2605,3 +2625,307 @@ describe('questionsOf, the rows a foreign key would refuse (as of 2026-12-12)', 
 function isForeignKey(question: RowQuestion): boolean {
   return question.counted === 'orphan';
 }
+
+describe('questionsOf: an enum label removed (as of 2026-12-18)', () => {
+  // The type ids of the head's database: the enum `mood` and its array, and the types made of it
+  const MOOD = 500;
+  const MOODS = 501;
+  const DOMAIN = 510;
+  const DOMAIN_OF_DOMAIN = 511;
+  const DOMAIN_OF_ARRAY = 512;
+  const ARRAY_OF_DOMAIN = 513;
+  const RANGE = 520;
+  const MULTIRANGE = 521;
+  const COMPOSITE = 530;
+  const OTHER = 540;
+
+  // What a type of the head is, with the fields a test does not set at their plain values
+  function facts(parts: Partial<TypeFacts>): TypeFacts {
+    return {
+      kind: 'base',
+      length: -1,
+      byValue: false,
+      alignment: 4,
+      element: null,
+      baseType: null,
+      subtype: null,
+      rangeType: null,
+      attributes: null,
+      ...parts
+    };
+  }
+
+  // The types of the head that reach `mood`, by their ids
+  const TYPES = new Map<number, TypeFacts>([
+    [MOODS, facts({ element: MOOD })],
+    [DOMAIN, facts({ kind: 'domain', baseType: MOOD })],
+    [DOMAIN_OF_DOMAIN, facts({ kind: 'domain', baseType: DOMAIN })],
+    [DOMAIN_OF_ARRAY, facts({ kind: 'domain', baseType: MOODS })],
+    [ARRAY_OF_DOMAIN, facts({ element: DOMAIN })],
+    [RANGE, facts({ kind: 'range', subtype: MOOD })],
+    [MULTIRANGE, facts({ kind: 'multirange', rangeType: RANGE })],
+    [
+      COMPOSITE,
+      facts({
+        kind: 'composite',
+        attributes: [{ number: 1, name: 'm', type: MOOD, dropped: false, length: 4, alignment: 4 }]
+      })
+    ]
+  ]);
+
+  // The head: `orders` and `refunds` with the columns given, each a name and a type id, and `mood`
+  // with the labels `sad` and `ok`
+  function headOf(
+    orders: readonly [name: string, type: number][],
+    refunds: readonly [name: string, type: number][] = []
+  ): Snapshot {
+    const asColumns = (named: readonly [string, number][]) =>
+      named.map(([name, typeOid]) => columnOf(name, 'mood', { typeOid }));
+    const snapshot = snapshotOf(
+      [
+        tableOf(1, 'orders', asColumns(orders)),
+        ...(refunds.length === 0 ? [] : [tableOf(2, 'refunds', asColumns(refunds))])
+      ],
+      [{ oid: MOOD, arrayOid: MOODS, namespace: 'public', name: 'mood', labels: [] }]
+    );
+    return { ...snapshot, identities: { ...snapshot.identities, types: TYPES } };
+  }
+
+  // The database the deployed commit made: `orders` and `refunds` with the columns named
+  function deployedOf(orders: readonly string[], refunds: readonly string[] = []): Snapshot {
+    return snapshotOf([
+      tableOf(
+        1,
+        'orders',
+        orders.map((name) => columnOf(name))
+      ),
+      ...(refunds.length === 0
+        ? []
+        : [
+            tableOf(
+              2,
+              'refunds',
+              refunds.map((name) => columnOf(name))
+            )
+          ])
+    ]);
+  }
+
+  // The change that removes the label `sad` from `mood`
+  const REMOVED: Change = {
+    type: 'enum-label-removed',
+    enumType: { namespace: 'public', name: 'mood' },
+    label: 'sad',
+    index: 0
+  };
+
+  // The questions about a label of the changes given, with the one that removes `sad` first
+  function labelsAsked(
+    head: Snapshot,
+    deployed: Snapshot,
+    more: readonly Change[] = []
+  ): LabelQuestion[] {
+    return askAll([REMOVED, ...more], deployed, head).filter(isLabelQuestion);
+  }
+
+  test('asks the columns of the head that are of the type, an array of it or a domain over either', () => {
+    const head = headOf([
+      ['plain', MOOD],
+      ['array', MOODS],
+      ['domain', DOMAIN],
+      ['domain_domain', DOMAIN_OF_DOMAIN],
+      ['domain_array', DOMAIN_OF_ARRAY],
+      ['array_domain', ARRAY_OF_DOMAIN],
+      ['other', OTHER]
+    ]);
+    const deployed = deployedOf([
+      'plain',
+      'array',
+      'domain',
+      'domain_domain',
+      'domain_array',
+      'array_domain',
+      'other'
+    ]);
+
+    expect(labelsAsked(head, deployed)).toEqual([
+      {
+        finding: 0,
+        counted: 'label',
+        enumType: { namespace: 'public', name: 'mood' },
+        label: 'sad',
+        nameInTarget: null,
+        converted: [
+          'plain',
+          'array',
+          'domain',
+          'domain_domain',
+          'domain_array',
+          'array_domain'
+        ].map((name) => ({ namespace: 'public', table: 'orders', column: name })),
+        nested: []
+      }
+    ]);
+  });
+
+  test('asks the columns of every table of the head, in the head’s order', () => {
+    const head = headOf([['status', MOOD]], [['tags', MOODS]]);
+    const deployed = deployedOf(['status'], ['tags']);
+
+    const [question] = labelsAsked(head, deployed);
+
+    expect(question?.converted).toEqual([
+      { namespace: 'public', table: 'orders', column: 'status' },
+      { namespace: 'public', table: 'refunds', column: 'tags' }
+    ]);
+  });
+
+  test('tells a column that holds the type inside a range, a multirange or a composite apart', () => {
+    const head = headOf([
+      ['span', RANGE],
+      ['spans', MULTIRANGE],
+      ['pair', COMPOSITE],
+      ['status', MOOD]
+    ]);
+    const deployed = deployedOf(['span', 'spans', 'pair', 'status']);
+
+    const [question] = labelsAsked(head, deployed);
+
+    expect(question?.converted).toEqual([
+      { namespace: 'public', table: 'orders', column: 'status' }
+    ]);
+    expect(question?.nested).toEqual([
+      { namespace: 'public', table: 'orders', column: 'span', kind: 'range' },
+      { namespace: 'public', table: 'orders', column: 'spans', kind: 'multirange' },
+      { namespace: 'public', table: 'orders', column: 'pair', kind: 'composite' }
+    ]);
+  });
+
+  test('leaves out a column the deployed commit’s database lacks, which the target does not have', () => {
+    const head = headOf([
+      ['status', MOOD],
+      ['added', MOOD]
+    ]);
+    const deployed = deployedOf(['status']);
+
+    const [question] = labelsAsked(head, deployed);
+
+    expect(question?.converted.map(({ column }) => column)).toEqual(['status']);
+  });
+
+  test('leaves out a column the change adds, even under the name of one the target has', () => {
+    const head = headOf([['status', MOOD]]);
+    const deployed = deployedOf(['status']);
+    const added: Change = {
+      type: 'column-added',
+      table: at('orders'),
+      column: columnOf('status', 'mood', { typeOid: MOOD })
+    };
+
+    const [question] = labelsAsked(head, deployed, [added]);
+
+    expect(question?.converted).toEqual([]);
+  });
+
+  test('leaves out a column the head gives another type, which nothing converts', () => {
+    const head = headOf([['status', OTHER]]);
+    const deployed = deployedOf(['status']);
+
+    const [question] = labelsAsked(head, deployed);
+
+    expect(question?.converted).toEqual([]);
+  });
+
+  test('leaves out a column the head no longer has, and a table the head no longer has', () => {
+    const head = headOf([['status', MOOD]]);
+    const deployed = deployedOf(['status', 'dropped'], ['tags']);
+
+    const [question] = labelsAsked(head, deployed);
+
+    expect(question?.converted.map(({ table, column }) => `${table}.${column}`)).toEqual([
+      'orders.status'
+    ]);
+  });
+
+  test('leaves out the columns of a table the change adds', () => {
+    const head = headOf([['status', MOOD]]);
+    const deployed = deployedOf(['other']);
+    const added: Change = { type: 'table-added', table: at('orders'), tableKind: 'table' };
+
+    const [question] = labelsAsked(head, deployed, [added]);
+
+    expect(question?.converted).toEqual([]);
+  });
+
+  test('names a table the change renamed, and a column it renamed, as the target has them', () => {
+    const head = headOf([['state', MOOD]]);
+    const deployed = snapshotOf([tableOf(1, 'old_orders', [columnOf('status')])]);
+    const changes: Change[] = [
+      { type: 'table-renamed', before: at('old_orders'), after: at('orders') },
+      { type: 'column-renamed', table: at('orders'), attnum: 1, before: 'status', after: 'state' }
+    ];
+
+    const [question] = labelsAsked(head, deployed, changes);
+
+    expect(question?.converted).toEqual([
+      { namespace: 'public', table: 'old_orders', column: 'status' }
+    ]);
+  });
+
+  test('walks the type back to the name the target has when the change renames or moves it', () => {
+    const head = headOf([['status', MOOD]]);
+    const deployed = deployedOf(['status']);
+    const renamed: Change = {
+      type: 'enum-renamed',
+      before: { namespace: 'public', name: 'feeling' },
+      after: { namespace: 'public', name: 'mood' }
+    };
+    const moved: Change = {
+      type: 'enum-moved',
+      before: { namespace: 'old', name: 'feeling' },
+      after: { namespace: 'public', name: 'mood' }
+    };
+
+    const [byRename] = labelsAsked(head, deployed, [renamed]);
+    const [byMove] = labelsAsked(head, deployed, [moved]);
+
+    expect(byRename).toMatchObject({
+      enumType: { namespace: 'public', name: 'feeling' },
+      nameInTarget: 'public.feeling'
+    });
+    expect(byMove).toMatchObject({
+      enumType: { namespace: 'old', name: 'feeling' },
+      nameInTarget: 'old.feeling'
+    });
+  });
+
+  test('asks nothing of a type the head’s snapshot lacks, or of any other finding', () => {
+    const lacking = { ...headOf([['status', MOOD]]), enums: [] };
+    const other: Change = {
+      type: 'enum-label-added',
+      enumType: { namespace: 'public', name: 'mood' },
+      label: 'new',
+      index: 2,
+      precededBy: 'ok'
+    };
+
+    expect(labelsAsked(lacking, deployedOf(['status']))).toEqual([]);
+    expect(askAll([other], deployedOf(['status']), headOf([['status', MOOD]]))).toEqual([]);
+  });
+
+  test('gives the question the place of its finding among the findings', () => {
+    const head = headOf([['status', MOOD]]);
+    const deployed = deployedOf(['status']);
+    const dropped: Change = {
+      type: 'column-removed',
+      table: at('orders'),
+      column: columnOf('gone')
+    };
+
+    const places = askAll([dropped, REMOVED], deployed, head).map(({ finding }) => finding);
+
+    expect(places.at(-1)).toBe(
+      findingsOf([dropped, REMOVED]).findIndex(({ code }) => code === 'enum-label-removed')
+    );
+  });
+});

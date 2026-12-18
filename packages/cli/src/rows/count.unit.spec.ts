@@ -20,6 +20,7 @@ import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import type { PrintedReference } from '../snapshot/types.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { countRows, limitsOf, type Scan, scansOf } from './count.ts';
+import type { LabelReading } from './label-sum.ts';
 import {
   checkedAs,
   checking,
@@ -29,6 +30,7 @@ import {
   groupedAs,
   keyColumn,
   keyExpression,
+  labelled,
   leafRow,
   lostTable,
   lostValues,
@@ -262,6 +264,7 @@ function reasons(
 
 // The findings of the questions a scan answers
 function findingsOf(scan: Scan): number[] {
+  if (scan.kind === 'label') return scan.reads.map(({ reading }) => reading.question.finding);
   return scan.kind === 'duplicate' || scan.kind === 'orphan'
     ? [scan.question.finding]
     : scan.questions.map(({ finding }) => finding);
@@ -374,6 +377,48 @@ describe('scansOf', () => {
 
   test('makes no scan for no question', () => {
     expect(scansOf([])).toEqual([]);
+  });
+
+  // A question about a label that reads the tables given, one column each, with their estimates
+  function reading(finding: number, tables: [name: string, tuples: number | null][]): LabelReading {
+    const question = labelled(finding, 'mood', 'sad', []);
+    return {
+      question,
+      tables: tables.map(([name, tuples]) => ({
+        table: tableOf(name),
+        tuples,
+        read: { question, columns: [{ column: 'm', array: false }] },
+        entries: [{ name: `${name}.m`, partition: false }]
+      }))
+    };
+  }
+
+  test('makes one scan for a table of the questions about a label that read it, and orders it with the others', () => {
+    const scans = scansOf(
+      [{ question: nulls(9, tableOf('middle'), 'a'), tuples: 50 }],
+      [
+        reading(0, [
+          ['large', 1000],
+          ['small', 5]
+        ]),
+        reading(1, [['large', 1000]])
+      ]
+    );
+
+    expect(scans.map((scan) => [scan.kind, scan.table.name, findingsOf(scan)])).toEqual([
+      ['label', 'small', [0]],
+      ['table', 'middle', [9]],
+      ['label', 'large', [0, 1]]
+    ]);
+  });
+
+  test('never joins a label’s scan to the scan of a table of NULLs', () => {
+    const scans = scansOf(
+      [{ question: nulls(0, tableOf('orders'), 'a'), tuples: 10 }],
+      [reading(1, [['orders', 10]])]
+    );
+
+    expect(scans.map(({ kind }) => kind)).toEqual(['table', 'label']);
   });
 
   test('scans each leaf of a question apart, FROM ONLY, ordered by the leaf’s own estimate', () => {
@@ -499,7 +544,8 @@ describe('countRows, the session', () => {
       leafNames: new Map(),
       partitions: new Map(),
       tables: new Map(),
-      referenced: new Map()
+      referenced: new Map(),
+      labels: new Map()
     });
     expect(seen.opens).toEqual([]);
   });

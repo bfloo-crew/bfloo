@@ -32,6 +32,7 @@ import type { GateMajorNote } from '../../report/scope-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { GateRecord } from '../../review/types.ts';
 import type { CountedRows } from '../../rows/count.ts';
+import { failsMigration } from '../../rows/fails-migration.ts';
 import { SHOWN_DRIFT } from './constants.ts';
 import { rowsLines } from './rows-block.ts';
 
@@ -40,12 +41,23 @@ function refusedDangers(record: GateRecord): number {
   return record.counts.danger - record.counts.accepted;
 }
 
+// How many of the record's counts say the migration fails (`failsMigration`), as of 2026-12-18
+function failingCounts(record: GateRecord): number {
+  return record.findings.filter((finding) => failsMigration(finding)).length;
+}
+
 // The sentence of the verdict: what blocks the deploy, or that nothing does, or, for a pass that
-// accepted dangers, how many were and how many by an earlier entry (`acceptedWords`)
+// accepted dangers, how many were and how many by an earlier entry (`acceptedWords`); a pass whose
+// counts say the migration fails says so after those words, as the gate still lets it through
 function verdictSentence(record: GateRecord): Line {
-  // 1. A pass: nothing blocks it, or the dangers that were accepted are counted
+  // 1. A pass: nothing blocks it, or the dangers that were accepted are counted, and then the
+  // counts that say the migration fails, when there are any
   if (record.outcome === 'passed') {
-    return record.counts.accepted === 0 ? ['nothing blocks this deploy'] : acceptedWords(record);
+    const failing = failingCounts(record);
+    const failure = `the migration fails on rows in ${record.environment} (${howMany(failing, 'count')})`;
+    const accepted = record.counts.accepted === 0 ? [] : acceptedWords(record);
+    if (failing === 0) return accepted.length === 0 ? ['nothing blocks this deploy'] : accepted;
+    return accepted.length === 0 ? [failure] : [...accepted, ` · ${failure}`];
   }
 
   // 2. A block: the drift, the dangers not accepted, or both
@@ -58,10 +70,11 @@ function verdictSentence(record: GateRecord): Line {
 }
 
 // The verdict's label: blocked in red, passed in green, and passed in yellow when dangers were
-// accepted, as it is a pass someone should know the cost of
+// accepted or a count says the migration fails, as it is a pass someone should know the cost of
 function verdictLabel(record: GateRecord): Label {
   if (record.outcome === 'blocked') return { label: 'blocked', tone: 'red' };
-  return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
+  const costly = record.counts.accepted > 0 || failingCounts(record) > 0;
+  return { label: 'passed', tone: costly ? 'yellow' : 'green' };
 }
 
 // Which way the gate looked: the target against the deployed commit, with how many differences at
@@ -131,7 +144,8 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
 // there is drift, which nothing lets through, and which may be a wrong `--deployed`, so it says
 // what that is; else the danger's, with the entries to paste under it, with the way at deploy and
-// the link to how to accept a danger: `acceptingAdvice`), and a link to the page that tells every
+// the link to how to accept a danger: `acceptingAdvice`), or, for a pass whose counts say the
+// migration fails, to change those rows (as of 2026-12-18), and a link to the page that tells every
 // finding when there is any
 function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] {
   const refused = refusedDangers(record);
@@ -149,6 +163,13 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
     );
   } else if (refused > 0) {
     next.push(...acceptingAdvice('gate', refused, accepting, record.bflooVersion));
+  } else if (record.outcome === 'passed' && failingCounts(record) > 0) {
+    next.push(
+      nextStep([
+        'change the rows counted above, or make the migration change them first. ',
+        'The gate does not block on rows in this version.'
+      ])
+    );
   }
   return [...next, ...(record.findings.length > 0 ? [findingsLink(record.bflooVersion)] : [])];
 }
@@ -158,8 +179,12 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * (`bfloo gate`, `blocked` or `passed`, and one sentence: the drift, the dangers not accepted, that
  * nothing blocks, or, for a pass that accepted dangers, how many (`2 dangers accepted`, and `, 1 of
  * them earlier` for those by an entry the commit deployed already held; as of 2026-11-24 neither
- * the file nor `--accept-danger` is named: the rows say it)), under it, each part moved in two
- * spaces and set apart by a blank line:
+ * the file nor `--accept-danger` is named: the rows say it); a pass with counts that say the
+ * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails on rows in
+ * production (2 counts)` in place of `nothing blocks this deploy`, or after the dangers accepted,
+ * `1 danger accepted · the migration fails on rows in production (1 count)`, and its label is
+ * yellow, as the gate still passes), under it, each part moved in two spaces and set apart by a
+ * blank line:
  *
  * - the direction, two lines: the target against the deployed commit (`production ≠ main
  *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
@@ -193,6 +218,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
  *   of 2026-11-23);
+ * - when it passes with counts that say the migration fails, the next step `change the rows counted
+ *   above, or make the migration change them first. The gate does not block on rows in this
+ *   version.` (as of 2026-12-18);
  * - when it is blocked, the next step (for drift: put the target right, or deploy what it holds,
  *   and, if the target is not at the commit `--deployed` names, give the commit deployed there
  *   with `--deployed`, naming the environment, the ref and its short commit (as of 2026-11-23);
@@ -228,7 +256,7 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * @param notes - What the run adds to the footer beyond the record (as of 2026-11-28): the image
  * the config gave, after the version, or the lines of a note to end with, which come after
  * `note`'s ({@link FooterNotes}); left out: none.
- * @param counted - What the count told besides the findings' `rows`, the five maps that travel
+ * @param counted - What the count told besides the findings' `rows`, the six maps that travel
  * together (`CountedRows`), by the finding's place among the record's findings; left out: all
  * empty.
  * @param counted.problems - The sentence of each count that failed (as of 2026-12-10), as the server
@@ -245,6 +273,8 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * tables`).
  * @param counted.referenced - The table each foreign key counted points at, and whether the change
  * adds it (as of 2026-12-12): the rows block names it in the line.
+ * @param counted.labels - The columns each enum label counted was read in, each with its own count,
+ * or that no column holds the type (as of 2026-12-18): the rows block names them in the line.
  * @returns The lines to print.
  */
 export function renderGate(
@@ -254,12 +284,16 @@ export function renderGate(
   accepting: Accepting = NO_ACCEPTING,
   note?: GateMajorNote,
   notes: FooterNotes = {},
-  counted: Pick<CountedRows, 'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced'> = {
+  counted: Pick<
+    CountedRows,
+    'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced' | 'labels'
+  > = {
     problems: new Map(),
     leafNames: new Map(),
     partitions: new Map(),
     tables: new Map(),
-    referenced: new Map()
+    referenced: new Map(),
+    labels: new Map()
   }
 ): Text {
   // 1. The verdict

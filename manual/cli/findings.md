@@ -564,6 +564,9 @@ holds the label. Safe way: move every row off the label first, then replace the 
 new type, run `ALTER TABLE t ALTER COLUMN c TYPE new_type USING c::text::new_type`, then drop the
 old type.
 
+`bfloo gate` counts the rows that still hold the label, in every column the migration converts
+([rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
+
 ### `enum-label-renamed`
 
 - Severity: warning
@@ -771,8 +774,9 @@ re-wrote for its column's new type is `constraint-retyped`, not this. For a chec
 unique key or a primary key whose new rule is validated and enforced, `bfloo gate` counts the rows
 the new rule refuses, as it does for the constraint added: the rows whose expression is false, the
 rows whose key points at no row, the values more than one row holds
-([the rows it counts](gate.md#rows-it-counts-in-the-target)); a new rule that is NOT VALID or NOT
-ENFORCED checks no row, so it counts none.
+([the rows it counts](gate.md#rows-it-counts-in-the-target)), and marks its line `(changed rule)`,
+as the count is of the rule after the change; a new rule that is NOT VALID or NOT ENFORCED checks no
+row, so it counts none.
 
 ### `constraint-retyped`
 

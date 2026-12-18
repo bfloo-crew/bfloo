@@ -999,13 +999,14 @@ describe('renderGate: the rows counted of the target', () => {
     const lines = linesOf(record);
     const heading = lines.indexOf('  Rows in production');
 
-    expect(lines.slice(heading - 2, heading + 5)).toEqual([
+    expect(lines.slice(heading - 2, heading + 6)).toEqual([
       '  └─ ⚠ due_at   has its NOT NULL validated: the migration fails if any row holds NULL  not-null-validated',
       '',
       '  Rows in production',
       '    ✗ orders.shipped_at (public.orders.shipped in production)   12 of 48,310 rows hold NULL: the migration fails unless it fills them first',
       '    – invoices.due_at                                           not counted: another session needed the table',
       '',
+      '  Next: change the rows counted above, or make the migration change them first. The gate does not block on rows in this version.',
       DOCS_LINE
     ]);
   });
@@ -1048,7 +1049,8 @@ describe('renderGate: the rows counted of the target', () => {
           leafNames: new Map(),
           partitions: new Map(),
           tables: new Map(),
-          referenced: new Map()
+          referenced: new Map(),
+          labels: new Map()
         }
       ),
       0
@@ -1124,6 +1126,93 @@ describe('renderGate: the rows counted of the target', () => {
     const text = render(renderGate(record), 16);
 
     expect(text).toContain('\x1b[1mRows in production\x1b[22m\n    \x1b[31m✗\x1b[39m ');
+  });
+});
+
+describe('renderGate: counts that say the migration fails', () => {
+  // A warning finding of NULLs, which passes without an entry, with `rows` for it
+  const WARNED = found('not-null-validated', 'warning', 'due_at', {}, at('invoices'));
+
+  // A gate that passes, its first finding counted as given
+  function counting(
+    rows: FindingRows,
+    finding: Parameters<typeof found>[0] = 'not-null-validated'
+  ) {
+    return gateRecordWith({
+      findings: [found(finding, 'warning', 'due_at', {}, at('invoices'))],
+      rows: new Map([[0, rows]])
+    });
+  }
+
+  test.each([
+    { counts: 1, sentence: 'the migration fails on rows in production (1 count)' },
+    { counts: 2, sentence: 'the migration fails on rows in production (2 counts)' }
+  ])('says $sentence on a pass', ({ counts, sentence }) => {
+    const findings = Array.from({ length: counts }, () => WARNED);
+    const rows = new Map(findings.map((_, index) => [index, nullsFound()]));
+
+    expect(linesOf(gateRecordWith({ findings, rows }))[0]).toBe(
+      `bfloo gate · passed · ${sentence}`
+    );
+  });
+
+  test('says it after the accepted dangers, with a dot between', () => {
+    const record = gateRecordWith({
+      findings: [NOT_NULL_ADDED],
+      acceptDanger: true,
+      rows: new Map([[0, nullsFound()]])
+    });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+    );
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('paints the label yellow, and green again when nothing fails', () => {
+    const failing = render(renderGate(counting(nullsFound())), 16);
+    const clear = render(renderGate(counting(nullsFound({ count: 0 }))), 16);
+
+    expect(failing).toContain('\x1b[43m passed \x1b[49m');
+    expect(clear).toContain('\x1b[42m passed \x1b[49m');
+  });
+
+  test('adds the next step before the findings link, and only on such a pass', () => {
+    const next =
+      '  Next: change the rows counted above, or make the migration change them first. The gate does not block on rows in this version.';
+    const lines = linesOf(counting(nullsFound()));
+    const at = lines.indexOf(next);
+
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toBe(DOCS_LINE);
+    expect(shown(counting(nullsFound({ count: 0 })))).not.toContain('Next:');
+    expect(shown(counting(notCounted('gave_way')))).not.toContain('Next:');
+  });
+
+  test('leaves a blocked gate as it was: its sentence, its label and its next step', () => {
+    const record = gateRecordWith({
+      findings: [NOT_NULL_ADDED],
+      rows: new Map([[0, nullsFound()]])
+    });
+    const text = shown(record);
+
+    expect(linesOf(record)[0]).toBe('bfloo gate · blocked · 1 danger is not accepted');
+    expect(text).not.toContain('the migration fails on rows in');
+    expect(text).not.toContain('The gate does not block on rows');
+    expect(render(renderGate(record), 16)).toContain('\x1b[41m blocked \x1b[49m');
+  });
+
+  test('leaves a pass whose only count is what a drop loses as it was', () => {
+    const lost: FindingRows = { ...nullsFound(), counted: 'all', count: 5 };
+    const record = gateRecordWith({
+      findings: [FINDINGS['table-dropped']],
+      acceptDanger: true,
+      rows: new Map([[0, lost]])
+    });
+
+    expect(linesOf(record)[0]).toBe('bfloo gate · passed · 1 danger accepted');
+    expect(shown(record)).not.toContain('Next: change the rows');
+    expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
   });
 });
 

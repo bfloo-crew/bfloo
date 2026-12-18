@@ -3,7 +3,7 @@
 // questions and the count (rights.unit.spec.ts, leaves.unit.spec.ts, same-on-target.unit.spec.ts,
 // sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
 // count.integration.spec.ts, count-pooler.docker.spec.ts), among them, as of 2026-12-12, the
-// questions about a check and about a foreign key
+// questions about a check and about a foreign key, and, as of 2026-12-18, one about an enum label
 
 import { expect } from 'bun:test';
 
@@ -26,6 +26,7 @@ import type {
   GroupedKey,
   GroupedQuestion,
   KeyColumn,
+  LabelQuestion,
   NullQuestion,
   ReadyCheckQuestion,
   ReadyDropQuestion,
@@ -366,6 +367,37 @@ export function lostTable(
     dropped: true,
     nameInTarget: null,
     detached
+  };
+}
+
+/**
+ * A question about an enum label the change removes, for the finding at a place (as of 2026-12-18),
+ * with the columns the migration converts, all of `public`.
+ *
+ * @param finding - The finding's place among the findings.
+ * @param type - The enum type's name in `public`, by the name the target has.
+ * @param label - The label the change removes.
+ * @param converted - The columns the migration converts, each a table and a column of `public`.
+ * @param parts - The fields to give another value (`nameInTarget`, `nested`, or `converted` of
+ * other schemas).
+ * @returns The question, named in the target as the finding names it.
+ */
+export function labelled(
+  finding: number,
+  type: string,
+  label: string,
+  converted: readonly (readonly [table: string, column: string])[],
+  parts: Partial<LabelQuestion> = {}
+): LabelQuestion {
+  return {
+    finding,
+    counted: 'label',
+    enumType: tableOf(type),
+    label,
+    nameInTarget: null,
+    converted: converted.map(([table, column]) => ({ namespace: 'public', table, column })),
+    nested: [],
+    ...parts
   };
 }
 

@@ -1520,12 +1520,23 @@ this list: a change that adds, moves or removes a file updates it.
   refers to found by its signature, with its candidates compared as a set), `not-counted.ts`
   (pure: a read that gave no rows as the reason a count was not made, and a scan that failed on a
   row as the SQLSTATE alone, never the server's message, a check's too as of 2026-12-12),
-  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `answer.ts` (what one
-  question came to, and a scan's row read as numbers, `orphanAnswerOf` for a foreign key's, with
-  the table it points at as `referenced`, as of 2026-12-12), `leaf-sum.ts` (the
+  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `fails-migration.ts`
+  (pure: whether a finding's count says the migration fails, which the gate's verdict reads, as
+  of 2026-12-18), `answer.ts` (what one question came to, and a scan's row read as numbers,
+  `orphanAnswerOf` for a foreign key's, with the table it points at as `referenced`, as of
+  2026-12-12), `leaf-sum.ts` (the
   count of a question over its leaves, summed: which leaves it has and may be read, a partition
   of a table the gate does not compare, `partition_not_compared`, the sum and the partitions
-  counted, as of 2026-12-12) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
+  counted, as of 2026-12-12), `label-columns.ts` (as of 2026-12-18: one query of the catalog,
+  just before the scans, for the columns of the target that hold the enum type of a label the change
+  removes, through arrays and domains, and inside a range or a composite, with what the role may
+  read of each, the root of a partition, a pending detach and the table's size; read apart from
+  `rights.ts`, as a label names a type and no table) and `label-sum.ts` (as of 2026-12-18: what a
+  label's question comes to: the first reason that applies, a column in a schema the gate does not
+  compare, a nested one, no column at all, or none the change keeps, a column that may not be
+  read, then the tables to scan, each once for every label that reads it, and the sum of their
+  counts, each row once, by column, by partitioned table's root, with the query to copy that lists
+  the tables that hold the label) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
   `connection/watched.ts`, the rights first, then the leaves of a table with a foreign
   descendant, then how each key compares, then the scans, the smallest table first, inside one
   time budget; every failure a value, the server's words for a failed count kept apart from the

@@ -4505,7 +4505,7 @@ describePostgres("the run's server", () => {
         }
       ]);
       expect(text.stdout).toMatch(
-        /✗ users\.users_id_small +1 of 5 rows breaks the check: the migration fails unless it changes first/
+        /✗ users\.users_id_small \(changed rule\) +1 of 5 rows breaks the check: the migration fails unless it changes first/
       );
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });
@@ -4722,6 +4722,54 @@ describePostgres("the run's server", () => {
       ]);
       expect(text.stdout).toMatch(
         /✗ events\.kind +2 of 3 rows in 2 partitions hold a value: dropping the column loses them/
+      );
+    });
+
+    test('counts the rows that hold an enum label the change removes, in the record, the text and the verdict', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': [
+            "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');",
+            'CREATE TABLE people (id integer, m mood);'
+          ].join('\n')
+        },
+        {
+          // PostgreSQL cannot drop a label in place: the column goes through text while the type is
+          // made again without one
+          'migrations/002.sql': [
+            'ALTER TABLE people ALTER COLUMN m TYPE text;',
+            'DROP TYPE mood;',
+            "CREATE TYPE mood AS ENUM ('sad', 'ok');",
+            'ALTER TABLE people ALTER COLUMN m TYPE mood USING m::mood;'
+          ].join('\n')
+        }
+      );
+      await target.sql.query("INSERT INTO people VALUES (1, 'happy'), (2, 'sad'), (3, 'happy')");
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+      const accepted = await gate(
+        argsOf('--accept-danger'),
+        repo,
+        (await withEmptyThrowaway(shell)).shell
+      );
+
+      expect(countedOf(json)).toMatchObject([
+        {
+          counted: 'label',
+          count: 2,
+          table_rows: 3,
+          values: null,
+          name_in_target: null,
+          query: "SELECT * FROM ONLY public.people WHERE m::pg_catalog.text = E'happy' LIMIT 100;",
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ mood\.happy +2 of 3 rows hold it \(people\.m 2\): the migration fails unless they change first/
+      );
+      expect(accepted.stdout).toStartWith(
+        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
       );
     });
 

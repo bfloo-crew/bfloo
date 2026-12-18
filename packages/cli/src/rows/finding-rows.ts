@@ -3,7 +3,7 @@
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import { rowsQuery } from './sql.ts';
-import type { ReadyQuestion, RowQuestion } from './types.ts';
+import type { LabelQuestion, ReadyQuestion, RowQuestion } from './types.ts';
 
 /**
  * Makes the `rows` of a finding whose rows were counted: the number the question asked for, the
@@ -45,6 +45,35 @@ export function countedRows(
     values: counts.values,
     nameInTarget: question.nameInTarget,
     query: query && counts.count > 0 ? rowsQuery(question) : null,
+    notCounted: null
+  };
+}
+
+/**
+ * Makes the `rows` of a finding about an enum label whose rows were counted (as of 2026-12-18): the
+ * rows that hold the label, each once, over the tables read, the rows those tables held, and the
+ * statements that list the rows when there are any. The query is made by the caller
+ * (`labelRowsQuery`), as it lists each table's rows apart.
+ *
+ * @param question - What was asked.
+ * @param counts - What the scans answered.
+ * @param counts.count - The rows that hold the label.
+ * @param counts.tableRows - The rows the tables read held.
+ * @param query - The statements that list the rows; `null` when `count` is 0.
+ * @returns The finding's `rows`, with no reason (`notCounted: null`) and no `values`.
+ */
+export function countedLabelRows(
+  question: LabelQuestion,
+  counts: { count: number; tableRows: number },
+  query: string | null
+): FindingRows {
+  return {
+    counted: question.counted,
+    count: counts.count,
+    tableRows: counts.tableRows,
+    values: null,
+    nameInTarget: question.nameInTarget,
+    query,
     notCounted: null
   };
 }

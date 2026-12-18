@@ -48,9 +48,13 @@ differs, and counts the rows its findings are about.
   findings in a block headed `Rows in <environment>`, and gives each finding a `rows` in the JSON
   record (a finding it does not count has `rows` `null`).
   A count never changes a verdict or an exit code; one that cannot be made says why
-  (`not_counted`). `--no-rows` turns it off, and `--rows-time-limit <seconds>` (60 when left out,
-  1 to 3600) bounds the time all the counts may take. The counts are exact and read-only, and give
-  way to any other session that waits on them
+  (`not_counted`). A pass with counts that say the migration fails (NULLs, duplicates, rows that
+  break a check or point at no row) no longer reads `nothing blocks this deploy` over them: the
+  sentence names them (`the migration fails on rows in production (2 counts)`, after any accepted
+  dangers), the label is yellow and a next step says to change those rows; the outcome, the exit
+  code and the JSON record are as they were. `--no-rows` turns it off, and
+  `--rows-time-limit <seconds>` (60 when left out, 1 to 3600) bounds the time all the counts may
+  take. The counts are exact and read-only, and give way to any other session that waits on them
   ([what the gate counts](manual/cli/gate.md#rows-it-counts-in-the-target)). A count never reads a
   foreign table (a partition or an inheritance child on another server): a table with one is
   counted over its local tables, and a unique key on a partitioned table with a foreign partition,
@@ -79,7 +83,12 @@ differs, and counts the rows its findings are about.
   (`not_same`, `operator_class`), and one on a partitioned table with a foreign partition is
   `foreign_partition`. A check, a foreign key, a unique key or a primary key whose rule the change
   replaces (`constraint-replaced`) is counted as one added, when its new rule is validated and
-  enforced.
+  enforced, and its line is marked `(changed rule)` after its name.
+  For an enum label the change removes (`enum-label-removed`), it counts the rows that still hold
+  the label in every column the migration converts, plain, array and domain columns alike, each
+  row once, with each column's own count and a query that lists them (`"counted": "label"`). When
+  a column holds the type inside a range or a composite type, or a column in a schema the gate does
+  not compare uses it, the label is not counted (`nested_type`, `column_not_compared`).
 - `bfloo gate` replays a target that is not in UTF-8, such as one in `LATIN1`, in its own encoding.
   A text default or check holding a character such as `é` was reported as drift with the same text
   on both sides. A throwaway database you give in another encoding than the target's is refused

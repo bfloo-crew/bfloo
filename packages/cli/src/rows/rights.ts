@@ -15,7 +15,7 @@ import type { TableName } from '../diff/types.ts';
 import { escapedLiteral } from '../lib/sql-names.ts';
 import { ANSWER_NOT_UNDERSTOOD, type Unanswered } from './not-counted.ts';
 import { nameOfTable } from './table-name.ts';
-import type { RowQuestion } from './types.ts';
+import type { TableQuestion } from './types.ts';
 
 /**
  * What the catalog says of one question: whether the count can be made, and if not, why. Three
@@ -120,7 +120,7 @@ export type Right =
  * @returns The columns of the question's own table, by the names the target has; `[null]` for a
  * question that names none.
  */
-export function columnsRead(question: RowQuestion): (string | null)[] {
+export function columnsRead(question: TableQuestion): (string | null)[] {
   if (question.counted === 'failing_check') {
     return question.reads.length === 0 ? [null] : question.reads;
   }
@@ -158,7 +158,7 @@ export interface ReadPlace {
  * @param question - What is asked.
  * @returns The places, own columns first, in the order of the question's columns.
  */
-export function placesRead(question: RowQuestion): ReadPlace[] {
+export function placesRead(question: TableQuestion): ReadPlace[] {
   // 1. The columns of the question's own table
   const own = columnsRead(question).map((column) => ({
     table: question.table,
@@ -238,7 +238,7 @@ export function placesRead(question: RowQuestion): ReadPlace[] {
  * @returns The statement, without a closing `;`.
  * @throws {Error} When there is no question: a bug of the caller, which has nothing to ask.
  */
-export function rightsSql(questions: readonly RowQuestion[]): string {
+export function rightsSql(questions: readonly TableQuestion[]): string {
   // 1. The places the questions read as a list of values: the finding, the place's order, then the
   // schema, the table and the column (none for a question of every row) as literals
   if (questions.length === 0) {
@@ -424,7 +424,7 @@ export function withheldOf(facts: {
 // What one question's answer comes to, from the rows of the places it reads, in order: the target
 // lacks a table or a column, the role may not read one, row security would show it only some rows,
 // or it may be counted
-function rightOf(question: RowQuestion, answered: readonly Answered[] | undefined): Right {
+function rightOf(question: TableQuestion, answered: readonly Answered[] | undefined): Right {
   // 1. No answer, or not one row for each place the question reads
   const places = placesRead(question);
   const [first] = answered ?? [];
@@ -506,7 +506,7 @@ function rightOf(question: RowQuestion, answered: readonly Answered[] | undefine
  * @returns What each question may be given, by its finding.
  */
 export function rightsOf(
-  questions: readonly RowQuestion[],
+  questions: readonly TableQuestion[],
   rows: readonly Record<string, unknown>[]
 ): Map<number, Right> {
   // 1. Each row read as its types, by its finding, in the order of the question's columns; a row
@@ -541,7 +541,7 @@ export function rightsOf(
  */
 export async function readRights(
   session: WatchedSession,
-  questions: readonly RowQuestion[],
+  questions: readonly TableQuestion[],
   limits: ReadLimits
 ): Promise<{ rights: Map<number, Right> } | { unanswered: Unanswered }> {
   const answer = await session.read(rightsSql(questions), limits);

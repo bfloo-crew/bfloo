@@ -1,0 +1,53 @@
+// Whether a finding's count says the migration fails: the one rule the gate's verdict reads, so a
+// count of what a change loses never reads as one of what it breaks
+
+import type { GateFinding, RowsCounted } from '../review/types.ts';
+
+// Whether rows found by each kind of count break the migration, one entry for every kind, so a
+// kind added without one is a type error. `all` is narrowed in `failsMigration`: it fails for any
+// finding but a table's drop, where every row is what the drop loses (as of 2026-12-18)
+const FAILS: Record<RowsCounted, boolean> = {
+  null: true,
+  duplicate: true,
+  failing_check: true,
+  orphan: true,
+  all: true,
+  label: true,
+  value: false
+};
+
+/**
+ * Whether a finding's count says the migration fails (as of 2026-12-18): the gate counted, found
+ * at least one row, and the rows found are ones the change refuses, not ones it loses.
+ *
+ * | `counted`       | Fails the migration           | Because                                                |
+ * | --------------- | ----------------------------- | ------------------------------------------------------ |
+ * | `null`          | yes                           | a NOT NULL cannot be added while a row holds NULL      |
+ * | `duplicate`     | yes                           | a unique key cannot be added over repeated values      |
+ * | `failing_check` | yes                           | a check cannot be added while a row breaks it          |
+ * | `orphan`        | yes                           | a foreign key cannot be added over a key with no match |
+ * | `label`         | yes                           | a column cannot be converted to a type without the     |
+ * |                 |                               | label while a row holds it                             |
+ * | `all`           | yes, but for `table-dropped`  | a new NOT NULL column has nothing in the rows there;   |
+ * |                 |                               | a dropped table's rows are what the drop deletes       |
+ * | `value`         | no                            | the rows a column drop loses, which fails nothing      |
+ *
+ * A count of 0, a finding with no `rows` and one that was not counted (`notCounted` set) say
+ * nothing of failing.
+ *
+ * @param finding - The gate record's finding: its code and what was counted of it.
+ * @returns Whether its count says the migration fails.
+ */
+export function failsMigration(finding: Pick<GateFinding, 'code' | 'rows'>): boolean {
+  // 1. No count, no number, or none found: nothing is said
+  const { rows } = finding;
+  if (rows === null || rows.notCounted !== null || rows.count === null || rows.count <= 0) {
+    return false;
+  }
+
+  // 2. A drop's every row is what it loses; any other `all` is rows a change refuses
+  if (rows.counted === 'all') return finding.code !== 'table-dropped';
+
+  // 3. The other kinds of count by what they are
+  return FAILS[rows.counted];
+}

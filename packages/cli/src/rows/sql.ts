@@ -1,16 +1,18 @@
 // The SQL of a count: the one statement that reads a table for all the questions about its NULLs
 // and rows, the one statement that groups a table by a unique key to count its duplicates (as of
 // 2026-12-11), the one statement that counts the rows that break a check (as of 2026-12-12), the one
-// that counts the rows whose foreign key matches no referenced row (as of 2026-12-12), and the query
-// a person copies to see the rows found. Pure. The values in them are names (a table, its columns,
-// a type, an operator and a collation, written as PostgreSQL's SQL takes them) and, for a key over
-// an expression or with a condition, and for a check, the prints the replay made of them
+// that counts the rows whose foreign key matches no referenced row (as of 2026-12-12), the one that
+// counts the rows of a table that hold an enum label in the columns of its type (as of 2026-12-18),
+// and the query a person copies to see the rows found. Pure. The values in them are names (a
+// table, its columns, a type, an operator and a collation, written as PostgreSQL's SQL takes them),
+// the labels of an enum type, as escape strings, and, for a key over an expression or with a
+// condition, and for a check, the prints the replay made of them
 // (`pg_get_indexdef`, `pg_get_expr`, as of 2026-12-11): SQL text that comes from the migrations the
 // replay ran and the snapshot kept, which a read of the target resolves under the path they were
 // printed under. Nothing a person typed reaches them
 
 import type { TableName } from '../diff/types.ts';
-import { qualified, quoteIdent } from '../lib/sql-names.ts';
+import { escapedLiteral, qualified, quoteIdent } from '../lib/sql-names.ts';
 import {
   CLOSE_PINNED_READ,
   COUNT_COLUMN,
@@ -24,6 +26,8 @@ import type {
   GroupedKey,
   GroupedQuestion,
   KeySource,
+  LabelColumnRead,
+  LabelTableRead,
   ReadyCheckQuestion,
   ReadyForeignKeyQuestion,
   ReadyQuestion,
@@ -41,6 +45,98 @@ import type {
  */
 export function answerColumn(question: ScanQuestion): string {
   return question.counted === 'all' ? TABLE_ROWS_COLUMN : `q${question.finding}`;
+}
+
+/**
+ * Names the column of a table's scan of labels that answers a question about a label (as of
+ * 2026-12-18): `q` and the finding for the rows that hold the label in any column of the table
+ * (`q3`), and for one column also its place among the columns the scan reads for the question
+ * (`q3_0`, `q3_1`).
+ *
+ * @param finding - The question's finding.
+ * @param at - The column's place among the question's columns of the table; left out for the rows
+ * that hold the label in any of them.
+ * @returns The name of the column that holds the answer.
+ */
+export function labelColumn(finding: number, at?: number): string {
+  return at === undefined ? `q${finding}` : `q${finding}_${at}`;
+}
+
+// The test that a row holds a label in a column (as of 2026-12-18): the column's text, the cast the
+// conversion itself makes (`col::text::new_type`), equal to the label; for a column read as an array
+// the label equal to any element of its text array, in every dimension. An enum, an array of one
+// and a domain over either have no `=` with text, so the cast is always written. Every name is
+// qualified, so no schema of the role's path stands in for `pg_catalog`
+function holdsTest(read: LabelColumnRead, label: string): string {
+  const column = quoteIdent(read.column);
+  return read.array
+    ? `${escapedLiteral(label)} = ANY (${column}::pg_catalog.text[])`
+    : `${column}::pg_catalog.text = ${escapedLiteral(label)}`;
+}
+
+// The test that a row holds a label in any of a question's columns of a table
+function holdsAnyTest({ question, columns }: LabelTableRead): string {
+  return columns.map((read) => holdsTest(read, question.label)).join(' OR ');
+}
+
+/**
+ * Writes the one statement that reads a table for all the questions about a label that name one of
+ * its columns (as of 2026-12-18): its rows (`table_rows`) and, for each question, the rows that hold
+ * the label in any of the columns it reads (`q3`, each row once whatever the number of its columns
+ * that hold it) and, for each of those columns, the rows that hold it in that one (`q3_0`), in one
+ * pass over the table: `SELECT count(*) AS table_rows, count(*) FILTER (WHERE status::pg_catalog.text
+ * = E'cancelled' OR E'cancelled' = ANY (tags::pg_catalog.text[])) AS q3, count(*) FILTER (WHERE
+ * status::pg_catalog.text = E'cancelled') AS q3_0, count(*) FILTER (WHERE E'cancelled' = ANY
+ * (tags::pg_catalog.text[])) AS q3_1 FROM ONLY public.orders`.
+ *
+ * It always reads `FROM ONLY` the table, whose own rows an `ALTER COLUMN TYPE` of it converts: a
+ * partition and an inheritance child are tables of their own, read by a scan of their own. Every
+ * name is written as `quoteIdent` and `qualified` write it and every label as `escapedLiteral`
+ * writes it. The counts are `bigint`, which the server gives as text.
+ *
+ * @param table - The table to scan, by the names the target has.
+ * @param reads - The questions about a label that name columns of the table, each with the columns
+ * to test, at least one, each with at least one column.
+ * @returns The statement, without a closing `;`.
+ */
+export function labelScanSql(table: TableName, reads: readonly LabelTableRead[]): string {
+  // 1. The rows of the table, then for each question the rows that hold its label in any column and
+  // in each
+  const columns = [`count(*) AS ${TABLE_ROWS_COLUMN}`];
+  for (const read of reads) {
+    const { finding, label } = read.question;
+    columns.push(`count(*) FILTER (WHERE ${holdsAnyTest(read)}) AS ${labelColumn(finding)}`);
+    for (const [at, column] of read.columns.entries()) {
+      const filter = `count(*) FILTER (WHERE ${holdsTest(column, label)})`;
+      columns.push(`${filter} AS ${labelColumn(finding, at)}`);
+    }
+  }
+
+  // 2. The scan, of the table's own rows
+  return `SELECT ${columns.join(', ')} FROM ${fromOf(table, true)}`;
+}
+
+// The query that lists the rows of one table that hold a label in a column the migration converts
+// (as of 2026-12-18): the table's own rows, as the scan reads them, under the same tests
+function labelQuery(table: TableName, read: LabelTableRead): string {
+  const where = holdsAnyTest(read);
+  return `SELECT * FROM ${fromOf(table, true)} WHERE ${where} LIMIT ${QUERY_ROW_LIMIT};`;
+}
+
+/**
+ * Writes the query a person copies to see the rows that hold a label (as of 2026-12-18): one
+ * statement for each table whose own rows hold it, in the order given, joined by a space, each
+ * listing at most `QUERY_ROW_LIMIT` rows `FROM ONLY` its table under the tests the scan makes. The
+ * Bfloo CLI never runs it, and shows no row.
+ *
+ * @param tables - The tables whose own count is above 0, in the order to list them, each with the
+ * question's columns of it.
+ * @returns The statements, each ending with `;`.
+ */
+export function labelRowsQuery(
+  tables: readonly { table: TableName; read: LabelTableRead }[]
+): string {
+  return tables.map(({ table, read }) => labelQuery(table, read)).join(' ');
 }
 
 // The test of a column's value that `NOT NULL` refuses, and that a unique key leaves out of its
