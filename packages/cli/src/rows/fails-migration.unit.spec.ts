@@ -27,6 +27,7 @@ describe('failsMigration', () => {
     ['duplicate', 'constraint-added', true],
     ['failing_check', 'constraint-added', true],
     ['orphan', 'constraint-added', true],
+    ['label', 'enum-label-removed', true],
     ['all', 'not-null-added', true],
     ['all', 'table-dropped', false],
     ['value', 'column-dropped', false]

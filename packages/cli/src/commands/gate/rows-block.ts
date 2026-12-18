@@ -7,7 +7,7 @@
 // review never reads a row
 
 import { displayWidth, printableLine } from '@bfloo/terminal';
-import { asName, say, sentence, type Words } from '@bfloo/words';
+import { asName, say, sentence, type Word, type Words } from '@bfloo/words';
 
 import type { FindingCode } from '../../findings/types.ts';
 import { COLUMN_GAP } from '../../output/constants.ts';
@@ -18,6 +18,7 @@ import { findingParts } from '../../report/finding-parts.ts';
 import { wordFor } from '../../report/plural.ts';
 import type { FindingRows, GateFinding, GateRecord, NotCountedReason } from '../../review/types.ts';
 import type { CountedRows } from '../../rows/count.ts';
+import type { LabelCount, LabelEntry } from '../../rows/types.ts';
 
 // What a line of a replaced check, key or foreign key says after its name (as of 2026-12-18): its
 // count is of the rule after the change
@@ -74,6 +75,10 @@ const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
     say`${asName(read)} has a foreign partition, so the key cannot be made on it`,
   partition_not_compared: ({ problem }) =>
     problem ?? say`a partition is in a schema the gate does not compare`,
+  column_not_compared: ({ problem }) =>
+    problem ?? say`a column of the type is in a schema the gate does not compare`,
+  nested_type: ({ problem }) =>
+    problem ?? say`a column holds the type inside another type, which the count does not read`,
   failed: ({ problem }) => problem ?? say`the count could not be made`
 };
 
@@ -202,6 +207,66 @@ function orphanWords(
   };
 }
 
+// How many columns a line of a label names before it says how many more (as of 2026-12-18)
+const LABEL_COLUMNS_SHOWN = 3;
+
+// The columns a line of a label names (as of 2026-12-18): the first three, each name in bold, with
+// its own count after it when `counts` is set (`orders.status 200`, and `in 2 partitions` for a
+// column of partitions), then how many are left out: `orders.status 200, refunds.tags 14 and 2
+// more columns`
+function labelColumns(entries: readonly LabelEntry[], counts: boolean): Words {
+  const shown = entries.slice(0, LABEL_COLUMNS_SHOWN);
+  const words: Word[] = [];
+  for (const [at, { name, count, partitions }] of shown.entries()) {
+    const after = counts ? ` ${numberText(count)}${partitionsText(partitions)}` : '';
+    const last = at === shown.length - 1;
+    words.push(asName(name), `${after}${last ? '' : ', '}`);
+  }
+  const more = entries.length - shown.length;
+  if (more > 0) words.push(` and ${numberText(more)} more ${wordFor(more, 'column')}`);
+  return words;
+}
+
+// The mark and the words of a count of the rows that hold an enum label the change removes (as of
+// 2026-12-18): of all the rows of the columns read, each row once, those that hold the label, which
+// the migration fails on unless they change first, with each column's own count; none of them
+// when no row holds it, with the columns read; or that no column of the type exists, or none the
+// change keeps (`LabelCount.none`)
+function labelWords(
+  counts: { count: number; tableRows: number },
+  label: LabelCount | undefined,
+  type: { name: string; environment: string }
+): { mark: MarkName; words: Words } {
+  // 1. A label counted always has its columns
+  if (label === undefined) throw new Error('A label counted has no columns: no names for its line');
+
+  // 2. A type no column holds, or none the change keeps converting
+  const { count, tableRows } = counts;
+  const name = asName(type.name);
+  if (label.none === 'target') {
+    return { mark: 'ok', words: say`no column in ${asName(type.environment)} uses ${name}` };
+  }
+  if (label.none === 'kept') {
+    return { mark: 'ok', words: say`no column the change keeps uses ${name}` };
+  }
+
+  // 3. No row holds the label: the columns read, with the rows of them
+  if (count === 0) {
+    const columns = labelColumns(label.entries, false);
+    return { mark: 'ok', words: say`no row holds it (${columns}; ${rowsText(tableRows)})` };
+  }
+
+  // 4. The rows that hold it, and the columns that hold them, each with its own count
+  const columns = labelColumns(
+    label.entries.filter((entry) => entry.count > 0),
+    true
+  );
+  const found = say`${numberText(count)} of ${rowsText(tableRows)}`;
+  const fails = count === 1 ? 'it changes' : 'they change';
+  const holds = say`${count === 1 ? 'holds' : 'hold'} it (${columns})`;
+  return { mark: 'fail', words: say`${found} ${holds}: the migration fails unless ${fails} first` };
+}
+
 // The mark and the words of a count of what dropping a table loses (as of 2026-12-12): every row of
 // it, and of its partitions when it is a partitioned one (`1,204,511 rows in 2 partitions`)
 function droppedTableWords(
@@ -250,12 +315,20 @@ function foundWords(
     partitions: number | undefined;
     tables: number | undefined;
     referenced: { table: string; added: boolean } | undefined;
+    label: LabelCount | undefined;
+    environment: string;
   }
 ): { mark: MarkName; words: Words } {
   // 1. A count made always has both numbers
   const { count, tableRows } = rows;
   if (count === null || tableRows === null) {
     throw new Error('A finding counted has no number: its rows hold neither a count nor a reason');
+  }
+
+  // 1.1 The rows that hold an enum label the change removes
+  if (rows.counted === 'label') {
+    const type = { name: place.table, environment: finding.environment };
+    return labelWords({ count, tableRows }, finding.label, type);
   }
 
   // 2. What dropping a column or a table loses: told by the finding's code, as the record's
@@ -313,6 +386,7 @@ function lineWords(
     partitions: number | undefined;
     tables: number | undefined;
     referenced: { table: string; added: boolean } | undefined;
+    label: LabelCount | undefined;
   }
 ): { mark: MarkName; text: readonly Span[] } {
   // 1. A reason: what the role would have to read is the target's name for what was counted,
@@ -334,7 +408,7 @@ function lineWords(
   }
 
   // 2. A number
-  const found = foundWords(rows, place, finding);
+  const found = foundWords(rows, place, { ...finding, environment: facts.environment });
   return { mark: found.mark, text: found.words };
 }
 
@@ -382,10 +456,18 @@ function lineWords(
  * of 48,310 rows have a key, and public.shops is new: the migration fails unless it fills
  * public.shops first`, `✓` `no row has a key (48,310 rows)` when none has.
  *
+ * A count of an enum label (as of 2026-12-18) is named as the findings' tree names it, the type and
+ * the label (`order_status.cancelled`), and says `214 of 57,430 rows hold it (orders.status 200,
+ * refunds.tags 14): the migration fails unless they change first` (`1 of 1,000 rows holds it
+ * (events.status 1 in 2 partitions): ... unless it changes first`): each column read with its own
+ * count, the first three and then `and 2 more columns`, a column of a partitioned table once, by
+ * its root, with the partitions it sums. `✓` says `no row holds it (accounts.plan, accounts.plans;
+ * 9,120 rows)`, or that no column in the environment uses the type, or none the change keeps.
+ *
  * It never shows a row's contents, and a count never changes the verdict.
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
- * @param counted - What the count told besides the findings' `rows`, the five maps that travel
+ * @param counted - What the count told besides the findings' `rows`, the six maps that travel
  * together (`CountedRows`), by the finding's place among the findings.
  * @param counted.problems - The sentence of each count that failed (`failed`), as the server said
  * it, or that names what a key, a check or a foreign key lacks (`new_column`, `renamed`,
@@ -406,14 +488,20 @@ function lineWords(
  * none for any other count.
  * @param counted.referenced - The table each foreign key counted points at, as `schema.table`, and
  * whether the change adds it (as of 2026-12-12), which the line names; none for any other count.
+ * @param counted.labels - The columns each enum label counted was read in, each with its own count,
+ * or that no column holds the type or none the change keeps (as of 2026-12-18), which the line
+ * names; none for any other count.
  * @returns The lines, none when no finding has `rows`.
  * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
- * duplicates has no values, or a count of a foreign key has no table it points at: a bug in what
- * made them.
+ * duplicates has no values, or a count of a foreign key has no table it points at, or a count of a
+ * label has no columns: a bug in what made them.
  */
 export function rowsLines(
   record: GateRecord,
-  counted: Pick<CountedRows, 'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced'>
+  counted: Pick<
+    CountedRows,
+    'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced' | 'labels'
+  >
 ): Line[] {
   // 1. Each finding counted, with its label (the mark, the name, the target's name for it when the
   // change renames it, and, dim, `(changed rule)` for a constraint the change replaces, as its
@@ -432,7 +520,8 @@ export function rowsLines(
         leaf: counted.leafNames.get(place),
         partitions: counted.partitions.get(place),
         tables: counted.tables.get(place),
-        referenced: counted.referenced.get(place)
+        referenced: counted.referenced.get(place),
+        label: counted.labels.get(place)
       }
     );
     const target =

@@ -12,6 +12,7 @@ const FAILS: Record<RowsCounted, boolean> = {
   failing_check: true,
   orphan: true,
   all: true,
+  label: true,
   value: false
 };
 
@@ -25,6 +26,8 @@ const FAILS: Record<RowsCounted, boolean> = {
  * | `duplicate`     | yes                           | a unique key cannot be added over repeated values      |
  * | `failing_check` | yes                           | a check cannot be added while a row breaks it          |
  * | `orphan`        | yes                           | a foreign key cannot be added over a key with no match |
+ * | `label`         | yes                           | a column cannot be converted to a type without the     |
+ * |                 |                               | label while a row holds it                             |
  * | `all`           | yes, but for `table-dropped`  | a new NOT NULL column has nothing in the rows there;   |
  * |                 |                               | a dropped table's rows are what the drop deletes       |
  * | `value`         | no                            | the rows a column drop loses, which fails nothing      |

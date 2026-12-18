@@ -4,7 +4,9 @@
 // (as of 2026-12-11), and a question about what dropping a column or a table loses, with how the
 // catalog says its table is read (as of 2026-12-12), and a question about the rows a new check
 // refuses, with how its table is read (as of 2026-12-12), and a question about the rows a new
-// foreign key refuses, with how both its tables are read (as of 2026-12-12)
+// foreign key refuses, with how both its tables are read (as of 2026-12-12), and a question about
+// the rows that hold an enum label the change removes, with the columns of the target it reads
+// (as of 2026-12-18)
 
 import type { Words } from '@bfloo/words';
 
@@ -503,21 +505,172 @@ export type ReadyForeignKeyQuestion = ForeignKeyQuestion & {
 export type ReferringQuestion = DuplicateQuestion | CheckQuestion | ForeignKeyQuestion;
 
 /**
- * What one finding asks of the target: the rows to count, told by `counted`, and where, under the
- * names the target has. Plain data, made by `questionsOf` before anything connects, and read by
- * `rightsSql`, `sameOnTargetSql`, the scans' SQL and `rowsQuery`. A question of what a drop loses
- * (`ValueQuestion`, `DroppedTableQuestion`, as of 2026-12-12) is told by its tag, `counted` for a
- * column's and `dropped` for a table's (`isDropQuestion`, `isDroppedTable`); the words of its line
- * are told by the finding's code instead, as the record's `counted` is `all` for a table dropped
- * and for a column added alike.
+ * A question about one table, the kind every question was before the one about an enum label
+ * (`LabelQuestion`, as of 2026-12-18): it has a `table`, which the rights, the leaves and the scans
+ * are asked by.
  */
-export type RowQuestion =
+export type TableQuestion =
   | NullQuestion
   | AllQuestion
   | DropQuestion
   | DuplicateQuestion
   | CheckQuestion
   | ForeignKeyQuestion;
+
+/** A column of the target, by the names the target has (as of 2026-12-18). */
+export interface LabelColumn {
+  /** The schema of the column's table. */
+  namespace: string;
+  /** The column's table. */
+  table: string;
+  /** The column. */
+  column: string;
+}
+
+/**
+ * A column of the head that holds the enum type inside another type (as of 2026-12-18), by the
+ * names the target has, with what holds it.
+ */
+export interface NestedLabelColumn extends LabelColumn {
+  /**
+   * What holds the type: a `range` over it, a `multirange` over one, or a `composite` type with an
+   * attribute of it (through any array or domain). The count does not read a value of any.
+   */
+  kind: 'range' | 'multirange' | 'composite';
+}
+
+/**
+ * The question of a finding about an enum label the change removes (`enum-label-removed`, as of
+ * 2026-12-18): how many rows still hold the label, in every column the migration converts to the
+ * type without it, each row once. It names no table of its own: the columns are found on the target
+ * (`readLabelColumns`), and the question says which of them the change keeps converting.
+ */
+export interface LabelQuestion {
+  /**
+   * The finding's place among the findings it was made from, which is its place in the record's
+   * findings (`QuestionAbout.finding`).
+   */
+  finding: number;
+  /** What is counted: the rows that hold `label` in a column of `enumType`. */
+  counted: 'label';
+  /**
+   * The enum type by the schema and name the target has, which are the earlier ones when the change
+   * renames or moves it: the names of the deployed commit's migrations, not the head's.
+   */
+  enumType: TableName;
+  /** The label the change removes. */
+  label: string;
+  /**
+   * The target's full name of the type (`public.status`), set only when the change renames or moves
+   * it, since the finding names it as it is after the change; `null` when both sides call it the
+   * same.
+   */
+  nameInTarget: string | null;
+  /**
+   * The columns the migration converts, by the names the target has: every column of the head that
+   * reaches the type through arrays and domains, walked back through the renames of its table and of
+   * the column. A column the change adds, drops, or gives a type that does not reach the type is
+   * not in it, nor is one of a table the change adds.
+   */
+  converted: LabelColumn[];
+  /** The columns of the head that hold the type inside a range, a multirange or a composite type. */
+  nested: NestedLabelColumn[];
+}
+
+/**
+ * What one finding asks of the target: the rows to count, told by `counted`, and where, under the
+ * names the target has. Plain data, made by `questionsOf` before anything connects, and read by
+ * `rightsSql`, `sameOnTargetSql`, the scans' SQL and `rowsQuery`. A question of what a drop loses
+ * (`ValueQuestion`, `DroppedTableQuestion`, as of 2026-12-12) is told by its tag, `counted` for a
+ * column's and `dropped` for a table's (`isDropQuestion`, `isDroppedTable`); the words of its line
+ * are told by the finding's code instead, as the record's `counted` is `all` for a table dropped
+ * and for a column added alike. A question about an enum label (`LabelQuestion`, as of 2026-12-18)
+ * is the one that has no `table`, told by `counted` (`isLabelQuestion`).
+ */
+export type RowQuestion = TableQuestion | LabelQuestion;
+
+/**
+ * One column of the target that holds the enum type, as the catalog says it (as of 2026-12-18),
+ * with what the count needs to read it.
+ */
+export interface TargetLabelColumn {
+  /** The column's table, by the schema and name the target has. */
+  table: TableName;
+  /** The column. */
+  column: string;
+  /**
+   * How the column holds the type: `plain` for the type itself, an array of it or a domain over
+   * either, or what holds it inside, `range`, `multirange` or `composite`.
+   */
+  kind: 'plain' | 'range' | 'multirange' | 'composite';
+  /** Whether the column is read as an array (an array, a domain over one, or an array of a domain). */
+  array: boolean;
+  /**
+   * The table the column's entry is named by: the root of the partition tree when the table is a
+   * partition, else the table itself.
+   */
+  root: TableName;
+  /** Whether the table is a partition. */
+  partition: boolean;
+  /**
+   * Whether the table's detach is pending, or a partition above it: the migration's conversion
+   * through its parent never reaches it.
+   */
+  pending: boolean;
+  /** Whether the role may use the table's schema and read the column. */
+  readable: boolean;
+  /** Whether row security applies to the role on the table. */
+  rowSecurity: boolean;
+  /** The rows the table is estimated to hold (`pg_class.reltuples`); `null` for none. */
+  tuples: number | null;
+}
+
+/**
+ * What one table's scan reads for a question about a label (as of 2026-12-18): the question and the
+ * columns of the table the migration converts, which the scan tests for the label.
+ */
+export interface LabelTableRead {
+  /** The question the columns are read for. */
+  question: LabelQuestion;
+  /** The table's columns of the type, in the order their own counts are asked in. */
+  columns: readonly LabelColumnRead[];
+}
+
+/** One column a scan tests for a label: its name and whether it is read as an array. */
+export interface LabelColumnRead {
+  /** The column, by the name the target has. */
+  column: string;
+  /** Whether the column is read as an array (`TargetLabelColumn.array`). */
+  array: boolean;
+}
+
+/**
+ * What the line of a counted label needs besides the record's numbers (as of 2026-12-18): the
+ * columns read, each with its own count, and whether the type has no column at all or none the
+ * change keeps converting.
+ */
+export interface LabelCount {
+  /**
+   * Each column read, in byte order of its name, with the rows of it that hold the label. A column of
+   * a partitioned table is one entry, named by the root table, over all its partitions.
+   */
+  entries: LabelEntry[];
+  /**
+   * `target` when no column of the target uses the type, `kept` when some do but none the change
+   * keeps converting; `null` when columns were read.
+   */
+  none: 'target' | 'kept' | null;
+}
+
+/** One column the count of a label read: its name, its own count and how many partitions it sums. */
+export interface LabelEntry {
+  /** The table, as the tree names it, and the column: `orders.status`, `audit.log.flag`. */
+  name: string;
+  /** The rows of this column that hold the label, over all its partitions. */
+  count: number;
+  /** How many partitions the count is over; `undefined` for a column of a table that is no partition. */
+  partitions: number | undefined;
+}
 
 /**
  * A key place as the count groups it on the target, from what the target answered of its

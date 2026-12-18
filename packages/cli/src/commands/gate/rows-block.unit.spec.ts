@@ -5,7 +5,9 @@
 // thousands set apart, the environment's name, the texts in one column whatever the names' lengths,
 // and no block when nothing was counted; and, as of 2026-12-12, the words of what a drop loses (a
 // column, a column replaced, a table, the partitions a sum is over) and of a partition not compared,
-// and of a foreign key, with the table it points at
+// and of a foreign key, with the table it points at; and, as of 2026-12-18, of an enum label (the
+// columns named with their own counts, three at most, partitions, no column, the two reasons it is
+// not counted, the target's name for the type)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -15,12 +17,15 @@ import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
 import {
   at,
+  enumAt,
   found,
   foundConstraint,
+  foundEnum,
   foundIndex,
   gateRecordWith
 } from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
+import type { LabelCount } from '../../rows/types.ts';
 import { rowsLines } from './rows-block.ts';
 
 // What a count tells of the findings besides their `rows` when it names no problem, no leaf, no
@@ -30,7 +35,8 @@ const NO_NOTES = {
   leafNames: new Map<number, string>(),
   partitions: new Map<number, number>(),
   tables: new Map<number, number>(),
-  referenced: new Map<number, { table: string; added: boolean }>()
+  referenced: new Map<number, { table: string; added: boolean }>(),
+  labels: new Map<number, LabelCount>()
 };
 
 // Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
@@ -1070,5 +1076,183 @@ describe('rowsLines: a replaced constraint', () => {
     ]);
 
     expect(lines[1]?.indexOf('7 of 9,120')).toBe(lines[2]?.indexOf('no row breaks'));
+  });
+});
+
+describe('rowsLines: an enum label removed (as of 2026-12-18)', () => {
+  // A finding of a label removed from an enum type
+  function removed(type: string, label: string): Finding {
+    return foundEnum('enum-label-removed', 'danger', { label }, enumAt(type));
+  }
+
+  // A count of the rows that hold a label: the given of 57,430 unless the parts say otherwise
+  function holding(count: number, parts: Partial<FindingRows> = {}): FindingRows {
+    return nulls({ counted: 'label', count, tableRows: 57_430, ...parts });
+  }
+
+  // The lines of a block of one label finding, with what the count read
+  function labelBlock(
+    finding: Finding,
+    rows: FindingRows,
+    label?: LabelCount,
+    problem?: Words
+  ): string[] {
+    const record = gateRecordWith({ findings: [finding], rows: new Map([[0, rows]]) });
+    const labels = new Map(label === undefined ? [] : [[0, label]]);
+    const problems = new Map(problem === undefined ? [] : [[0, problem]]);
+    return render(rowsLines(record, { ...NO_NOTES, labels, problems }), 0)
+      .split('\n')
+      .slice(0, -1);
+  }
+
+  // The entries of a count, each a column with its own count
+  function entries(...named: [string, number, number?][]): LabelCount {
+    return {
+      entries: named.map(([name, count, partitions]) => ({ name, count, partitions })),
+      none: null
+    };
+  }
+
+  test('names each column that holds the label with its count, and says the migration fails', () => {
+    const lines = labelBlock(
+      removed('order_status', 'cancelled'),
+      holding(214),
+      entries(['orders.status', 200], ['refunds.tags', 14])
+    );
+
+    expect(lines).toEqual([
+      'Rows in production',
+      '  ✗ order_status.cancelled   214 of 57,430 rows hold it (orders.status 200, refunds.tags 14): the migration fails unless they change first'
+    ]);
+  });
+
+  test('says holds and it for a single row, and names the partitions a column sums', () => {
+    const lines = labelBlock(
+      removed('order_status', 'void'),
+      holding(1, { tableRows: 1000 }),
+      entries(['events.status', 1, 2])
+    );
+
+    expect(lines[1]).toContain(
+      '1 of 1,000 rows holds it (events.status 1 in 2 partitions): the migration fails unless it changes first'
+    );
+  });
+
+  test('says one partition in the singular', () => {
+    const lines = labelBlock(
+      removed('order_status', 'void'),
+      holding(1),
+      entries(['events.status', 1, 1])
+    );
+
+    expect(lines[1]).toContain('events.status 1 in 1 partition)');
+  });
+
+  test('names three columns and says how many more', () => {
+    const lines = labelBlock(
+      removed('order_status', 'lost'),
+      holding(9, { tableRows: 90_000 }),
+      entries(['a.s', 1], ['b.s', 2], ['c.s', 3], ['d.s', 4], ['e.s', 5])
+    );
+
+    expect(lines[1]).toContain('(a.s 1, b.s 2, c.s 3 and 2 more columns)');
+  });
+
+  test('says one more column in the singular', () => {
+    const lines = labelBlock(
+      removed('order_status', 'lost'),
+      holding(9),
+      entries(['a.s', 1], ['b.s', 2], ['c.s', 3], ['d.s', 4])
+    );
+
+    expect(lines[1]).toContain('c.s 3 and 1 more column)');
+  });
+
+  test('names only the columns that hold the label on a line that fails', () => {
+    const lines = labelBlock(
+      removed('order_status', 'cancelled'),
+      holding(5),
+      entries(['a.s', 0], ['b.s', 5])
+    );
+
+    expect(lines[1]).toContain('(b.s 5)');
+  });
+
+  test('says no row holds it, naming the columns read and the rows of them, with no numbers each', () => {
+    const lines = labelBlock(
+      removed('plan', 'legacy'),
+      holding(0, { tableRows: 9120 }),
+      entries(['accounts.plan', 0], ['accounts.plans', 0])
+    );
+
+    expect(lines[1]).toBe(
+      '  ✓ plan.legacy   no row holds it (accounts.plan, accounts.plans; 9,120 rows)'
+    );
+  });
+
+  test('says no column in production uses the type, or none the change keeps', () => {
+    const none = (word: 'target' | 'kept') => ({ entries: [], none: word }) satisfies LabelCount;
+
+    const target = labelBlock(
+      removed('ticket_state', 'lost'),
+      holding(0, { tableRows: 0 }),
+      none('target')
+    );
+    const kept = labelBlock(
+      removed('ticket_state', 'old'),
+      holding(0, { tableRows: 0 }),
+      none('kept')
+    );
+
+    expect(target[1]).toBe('  ✓ ticket_state.lost   no column in production uses ticket_state');
+    expect(kept[1]).toBe('  ✓ ticket_state.old   no column the change keeps uses ticket_state');
+  });
+
+  test('says nested_type and column_not_compared with the words the count gave', () => {
+    const nested = labelBlock(
+      removed('mood', 'sad'),
+      not('nested_type'),
+      undefined,
+      say`${asName('orders.period')} holds ${asName('mood')} inside a range, which the count does not read`
+    );
+    const other = labelBlock(
+      removed('flag', 'off'),
+      not('column_not_compared'),
+      undefined,
+      say`${asName('audit.log.flag')} uses ${asName('flag')}, in a schema the gate does not compare`
+    );
+
+    expect(nested[1]).toBe(
+      '  – mood.sad   not counted: orders.period holds mood inside a range, which the count does not read'
+    );
+    expect(other[1]).toBe(
+      '  – flag.off   not counted: audit.log.flag uses flag, in a schema the gate does not compare'
+    );
+  });
+
+  test('has words of its own for the two reasons when the count gave none', () => {
+    const nested = labelBlock(removed('mood', 'sad'), not('nested_type'));
+    const other = labelBlock(removed('flag', 'off'), not('column_not_compared'));
+
+    expect(nested[1]).toBe(
+      '  – mood.sad   not counted: a column holds the type inside another type, which the count does not read'
+    );
+    expect(other[1]).toBe(
+      '  – flag.off   not counted: a column of the type is in a schema the gate does not compare'
+    );
+  });
+
+  test('says the type is called otherwise in production when the change renames it', () => {
+    const lines = labelBlock(
+      removed('order_status', 'cancelled'),
+      holding(3, { nameInTarget: 'public.order_state' }),
+      entries(['orders.status', 3])
+    );
+
+    expect(lines[1]).toContain('order_status.cancelled (public.order_state in production)   3 of');
+  });
+
+  test('throws, as a bug, for a label counted that has no columns', () => {
+    expect(() => labelBlock(removed('mood', 'sad'), holding(2))).toThrow('no columns');
   });
 });

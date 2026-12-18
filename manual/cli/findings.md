@@ -564,6 +564,9 @@ holds the label. Safe way: move every row off the label first, then replace the 
 new type, run `ALTER TABLE t ALTER COLUMN c TYPE new_type USING c::text::new_type`, then drop the
 old type.
 
+`bfloo gate` counts the rows that still hold the label, in every column the migration converts
+([rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
+
 ### `enum-label-renamed`
 
 - Severity: warning

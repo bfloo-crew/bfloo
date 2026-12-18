@@ -14,6 +14,7 @@ import { answerColumn } from './sql.ts';
 import { nameOfTable } from './table-name.ts';
 import type {
   GroupedQuestion,
+  LabelCount,
   LeafQuestion,
   ReadyForeignKeyQuestion,
   ReferencedTable,
@@ -49,6 +50,11 @@ export interface Answer {
    * 2026-12-12): what the words of the line name.
    */
   referenced?: ReferencedTable;
+  /**
+   * What the line of a counted label needs besides the record's numbers (as of 2026-12-18): each
+   * column read with its own count, or that no column holds the type (`CountedRows`).
+   */
+  label?: LabelCount;
 }
 
 /**
@@ -68,10 +74,14 @@ export function unanswered(question: RowQuestion, why: NotCounted): Answer {
   };
 }
 
-// A count the server gave as a number, or as the text of a whole number (`bigint` and `numeric`,
-// which `pg` gives as text), when it is one the record can hold exactly; undefined for anything
-// else
-function numberOf(value: unknown): number | undefined {
+/**
+ * Reads a count the server gave as a number, or as the text of a whole number (`bigint` and
+ * `numeric`, which `pg` gives as text), when it is one the record can hold exactly.
+ *
+ * @param value - A value of a scan's row.
+ * @returns The number, or `undefined` for anything else.
+ */
+export function numberOf(value: unknown): number | undefined {
   const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
   return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0
     ? number

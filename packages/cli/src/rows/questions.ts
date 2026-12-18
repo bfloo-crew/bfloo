@@ -8,7 +8,9 @@
 // the change adds, validates or enforces asks for the rows whose key matches no referenced row,
 // under the names of both its tables, walked back as a column's are (as of 2026-12-12). A check,
 // a foreign key or a unique key the change replaces by a validated, enforced rule asks what an added
-// one does (as of 2026-12-12)
+// one does (as of 2026-12-12). A label the change removes from an enum type asks for the rows that
+// still hold it in the columns the migration converts, read through the head's snapshot (as of
+// 2026-12-18)
 
 import { asName, say, type Words } from '@bfloo/words';
 
@@ -45,6 +47,9 @@ import type {
   ForeignKeyTarget,
   KeyColumn,
   KeySource,
+  LabelColumn,
+  LabelQuestion,
+  NestedLabelColumn,
   RowQuestion,
   Unasked
 } from './types.ts';
@@ -61,9 +66,12 @@ function columnKey(table: TableName, column: string): string {
 // the column's; the columns the change adds, even under the name of one it drops or renames; and
 // the columns whose values the change rewrites (as of 2026-12-11), by the table's later name and the
 // column's later name, each with what the change rewrites of it: its `type`, or else its
-// `generation expression` (as of 2026-12-12), which the words of a count not made say
+// `generation expression` (as of 2026-12-12), which the words of a count not made say; and (as of
+// 2026-12-18) the target's names for the enum types the change renamed or moved, by the later name
+// (keyed as the tables are)
 interface Renames {
   tables: Map<string, TableName>;
+  enums: Map<string, TableName>;
   added: Set<string>;
   columns: Map<string, string>;
   newColumns: Set<string>;
@@ -99,6 +107,7 @@ interface Asking {
 function renamesOf(changes: readonly Change[]): Renames {
   const renames: Renames = {
     tables: new Map(),
+    enums: new Map(),
     added: new Set(),
     columns: new Map(),
     newColumns: new Set(),
@@ -107,6 +116,9 @@ function renamesOf(changes: readonly Change[]): Renames {
   for (const change of changes) {
     if (change.type === 'table-renamed' || change.type === 'table-moved') {
       renames.tables.set(tableKey(change.after), change.before);
+    } else if (change.type === 'enum-renamed' || change.type === 'enum-moved') {
+      // One change tells a type renamed and moved at once, so no chain is walked
+      renames.enums.set(tableKey(change.after), change.before);
     } else if (change.type === 'table-added') {
       renames.added.add(tableKey(change.table));
     } else if (change.type === 'column-renamed') {
@@ -907,6 +919,101 @@ function foreignKeyQuestionOf(
   };
 }
 
+// How a type of the head reaches an enum type (as of 2026-12-18): `plain` through arrays and
+// domains alone, which the migration converts as `col::text::new_type`, or inside a range, a
+// multirange or a composite type, which it converts no better than the count reads; `null` when it
+// does not reach it
+type Reach = 'plain' | NestedLabelColumn['kind'];
+
+// Whether the head's type `oid` reaches the enum type (the type itself, or its array type), by the
+// head's identities: through `element` of an array and `baseType` of a domain at any depth, and
+// through a range's subtype, a multirange's range and a composite's attributes as nested; `seen`
+// keeps a walk that meets a type twice from going on
+function reachOf(
+  oid: number,
+  enumOids: ReadonlySet<number>,
+  types: Identities['types'],
+  seen: Set<number> = new Set()
+): Reach | null {
+  // 1. The enum type itself, or what the walk has seen already
+  if (enumOids.has(oid)) return 'plain';
+  if (seen.has(oid)) return null;
+  seen.add(oid);
+
+  // 2. An array and a domain are the type they hold, as the conversion reads them
+  const facts = types.get(oid);
+  if (facts === undefined) return null;
+  const through = facts.element ?? facts.baseType;
+  if (through !== null) return reachOf(through, enumOids, types, seen);
+
+  // 3. A range, a multirange and a composite hold the type inside another one
+  if (facts.kind === 'range' && facts.subtype !== null) {
+    return reachOf(facts.subtype, enumOids, types, seen) === null ? null : 'range';
+  }
+  if (facts.kind === 'multirange' && facts.rangeType !== null) {
+    return reachOf(facts.rangeType, enumOids, types, seen) === null ? null : 'multirange';
+  }
+  const held = facts.attributes ?? [];
+  const inside = held.some(
+    ({ type, dropped }) => !dropped && reachOf(type, enumOids, types, seen) !== null
+  );
+  return facts.kind === 'composite' && inside ? 'composite' : null;
+}
+
+// The question of a finding about an enum label the change removes, or undefined when the finding is
+// none or the head holds no such type (as of 2026-12-18). The type is walked back to the name the
+// target has through the change's rename or move of it; the columns are those of the head's tables
+// that reach the type, each walked back to the names the target has, so a column the change adds,
+// drops or gives another type is never asked, nor is one of a table the change adds
+function labelQuestionOf(
+  finding: Finding,
+  place: number,
+  asking: Asking
+): LabelQuestion | undefined {
+  // 1. Only the removal of a label, and a type the head holds, which names the columns that convert
+  if (finding.code !== 'enum-label-removed' || !('enumType' in finding)) return undefined;
+  const { label } = finding.facts;
+  if (typeof label !== 'string') return undefined;
+  const { enumType } = finding;
+  const held = asking.head.enums.find(
+    ({ namespace, name }) => namespace === enumType.namespace && name === enumType.name
+  );
+  if (held === undefined) return undefined;
+
+  // 2. The type by the name the target has
+  const moved = asking.renames.enums.get(tableKey(enumType));
+  const target = moved ?? enumType;
+
+  // 3. Each column of the head that reaches the type, under the names the target has
+  const enumOids = new Set([held.oid, held.arrayOid]);
+  const converted: LabelColumn[] = [];
+  const nested: NestedLabelColumn[] = [];
+  for (const table of asking.head.tables) {
+    const where = targetTableOf(table, asking);
+    if (where === undefined) continue;
+    for (const column of table.columns) {
+      const here = columnKey(table, column.name);
+      const name = asking.renames.columns.get(here) ?? column.name;
+      if (asking.renames.newColumns.has(here) || !where.columns.has(name)) continue;
+      const reach = reachOf(column.typeOid, enumOids, asking.head.identities.types);
+      const at = { namespace: where.table.namespace, table: where.table.name, column: name };
+      if (reach === 'plain') converted.push(at);
+      else if (reach !== null) nested.push({ ...at, kind: reach });
+    }
+  }
+
+  // 4. The question
+  return {
+    finding: place,
+    counted: 'label',
+    enumType: target,
+    label,
+    nameInTarget: moved === undefined ? null : `${target.namespace}.${target.name}`,
+    converted,
+    nested
+  };
+}
+
 /**
  * Makes the questions the target's rows answer, one for each finding a count can settle, under the
  * names the target has. The findings name the head's tables and columns, and the target has the
@@ -930,6 +1037,16 @@ function foreignKeyQuestionOf(
  * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a check (as of 2026-12-12) | the rows whose expression is false (`failing_check`) |
  * | `constraint-added`, `constraint-validated`, `constraint-enforced` of a foreign key (as of 2026-12-12) | the rows whose key is set and matches no row of the table it points at (`orphan`) |
  * | `constraint-replaced` of a check or a foreign key whose new rule is validated and enforced (as of 2026-12-12) | the same as for the one added, by the new rule |
+ * | `enum-label-removed` (as of 2026-12-18) | the rows that hold the label in a column the migration converts (`label`) |
+ *
+ * **A label removed** (as of 2026-12-18) is asked by the type's name on the target, which the
+ * change's `enum-renamed` or `enum-moved` walks back to, and by the columns the migration converts:
+ * every column of the head's tables that reaches the type through arrays and domains, at any depth
+ * (`converted`), walked back to the target's names as every question's columns are, so a column
+ * the change adds, drops or gives a type that does not reach the type, and a table it adds, are
+ * not in it. A column that holds the type inside a range, a multirange or a composite type is told
+ * apart (`nested`). Which columns the target has is asked of it (`readLabelColumns`). A finding of
+ * a type the head's snapshot lacks is never asked.
  *
  * **A replaced constraint** (as of 2026-12-12) is asked as an added one of its kind is, by the new
  * rule the head's snapshot holds under the finding's name, when that rule is validated and enforced
@@ -1040,7 +1157,8 @@ export function questionsOf(input: {
       dropQuestionOf(finding, place, asking) ??
       duplicateQuestionOf(finding, place, asking) ??
       checkQuestionOf(finding, place, asking) ??
-      foreignKeyQuestionOf(finding, place, asking);
+      foreignKeyQuestionOf(finding, place, asking) ??
+      labelQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

@@ -56,6 +56,7 @@ import {
   everyRow,
   keyColumn,
   keyExpression,
+  labelled,
   lingeringScans,
   lostTable,
   lostValues,
@@ -102,7 +103,8 @@ async function countAs(
     leafNames: counted.leafNames,
     partitions: counted.partitions,
     tables: counted.tables,
-    referenced: counted.referenced
+    referenced: counted.referenced,
+    labels: counted.labels
   };
 }
 
@@ -3296,6 +3298,453 @@ describePostgres(
 
         expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
         expect(await columnsOf(sql, 'orders')).toContain('extra');
+      });
+    });
+
+    describe('countRows, the rows that hold an enum label the change removes (as of 2026-12-18)', () => {
+      // The SQLSTATE PostgreSQL ends the statements with, run in a transaction that is rolled back
+      // whatever they do, or null for statements that go through: the verdict each count is held
+      // against. The conversion is the one every tool makes: the type again without the label, and
+      // each column cast through its text
+      async function verdictOf(sql: Client, statements: string[]): Promise<string | null> {
+        await sql.query('BEGIN');
+        try {
+          for (const statement of statements) await sql.query(statement);
+          return null;
+        } catch (error) {
+          const code = typeof error === 'object' && error !== null && 'code' in error && error.code;
+          return typeof code === 'string' ? code : 'unknown';
+        } finally {
+          await sql.query('ROLLBACK');
+        }
+      }
+
+      // The statements that make the type `mood` again as `mood_new` without the label `sad`, and
+      // convert the plain columns given, each a table and a column
+      function convertingTo(...columns: [table: string, column: string][]): string[] {
+        return [
+          "CREATE TYPE mood_new AS ENUM ('happy', 'meh')",
+          ...columns.map(
+            ([table, column]) =>
+              `ALTER TABLE ${table} ALTER COLUMN ${column} TYPE mood_new USING ${column}::text::mood_new`
+          )
+        ];
+      }
+
+      // The rows of the statements a count gives to copy, which hold no transaction of their own
+      async function listedRows(sql: Client, query: string): Promise<Record<string, unknown>[]> {
+        const result = await sql.query(query);
+        return (Array.isArray(result) ? result : [result]).flatMap(({ rows }) => rows);
+      }
+
+      // The type `mood`, and a table `people` of an id and a mood, with a row for each mood given
+      async function peopleWith(sql: Client, moods: string): Promise<void> {
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (id serial, m mood)');
+        await sql.query(`INSERT INTO people (m) VALUES ${moods}`);
+      }
+
+      // The question about the label `sad` of `mood`, over the columns given
+      function sad(...converted: [table: string, column: string][]) {
+        return labelled(0, 'mood', 'sad', converted);
+      }
+
+      test('counts the rows that hold the label in a plain column, and lists them by the query', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('happy'), ('sad'), ('sad'), (NULL), ('meh')");
+
+        const counted = await countAs(connection, [sad(['people', 'm'])]);
+
+        expect(rowsOf(counted, 0)).toEqual({
+          counted: 'label',
+          count: 2,
+          tableRows: 5,
+          values: null,
+          nameInTarget: null,
+          query: "SELECT * FROM ONLY public.people WHERE m::pg_catalog.text = E'sad' LIMIT 100;",
+          notCounted: null
+        });
+        expect(counted.labels.get(0)).toEqual({
+          entries: [{ name: 'people.m', count: 2, partitions: undefined }],
+          none: null
+        });
+        expect((await listedRows(sql, rowsOf(counted, 0).query ?? '')).map(({ id }) => id)).toEqual(
+          [2, 3]
+        );
+        expect(await verdictOf(sql, convertingTo(['people', 'm']))).toBe('22P02');
+      });
+
+      test('counts none, with no query, when no row holds the label, and the conversion goes through', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('happy'), (NULL), ('meh')");
+
+        const counted = await countAs(connection, [sad(['people', 'm'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 3, query: null });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'people.m', count: 0, partitions: undefined }
+        ]);
+        expect(await verdictOf(sql, convertingTo(['people', 'm']))).toBeNull();
+      });
+
+      test('counts the rows that hold the label in an array, in every dimension', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (id serial, one mood[], two mood[][])');
+        await sql.query(
+          `INSERT INTO people (one, two) VALUES
+             ('{happy,sad}', NULL),
+             ('{happy}', '{{happy,meh},{meh,sad}}'),
+             ('{}', '{{happy,meh},{meh,meh}}'),
+             (NULL, NULL)`
+        );
+
+        const counted = await countAs(connection, [sad(['people', 'one'], ['people', 'two'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 4, notCounted: null });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'people.one', count: 1, partitions: undefined },
+          { name: 'people.two', count: 1, partitions: undefined }
+        ]);
+        expect(
+          await verdictOf(sql, [
+            "CREATE TYPE mood_new AS ENUM ('happy', 'meh')",
+            'ALTER TABLE people ALTER COLUMN one TYPE mood_new[] USING one::text[]::mood_new[]'
+          ])
+        ).toBe('22P02');
+        expect(
+          await verdictOf(sql, [
+            "CREATE TYPE mood_new AS ENUM ('happy', 'meh')",
+            'ALTER TABLE people ALTER COLUMN two TYPE mood_new[] USING two::text[]::mood_new[]'
+          ])
+        ).toBe('22P02');
+      });
+
+      test('counts a domain over the type, a domain over a domain, a domain over an array and an array of a domain', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE DOMAIN mood_d AS mood');
+        await sql.query('CREATE DOMAIN mood_dd AS mood_d');
+        await sql.query('CREATE DOMAIN mood_da AS mood[]');
+        await sql.query(
+          'CREATE TABLE people (id serial, a mood_d, b mood_dd, c mood_da, d mood_d[])'
+        );
+        await sql.query(
+          `INSERT INTO people (a, b, c, d) VALUES
+             ('sad', NULL, NULL, NULL),
+             (NULL, 'sad', NULL, NULL),
+             (NULL, NULL, '{happy,sad}', NULL),
+             (NULL, NULL, NULL, '{sad,meh}'),
+             ('happy', 'meh', '{meh}', '{happy}')`
+        );
+
+        const counted = await countAs(connection, [
+          sad(['people', 'a'], ['people', 'b'], ['people', 'c'], ['people', 'd'])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 4, tableRows: 5, notCounted: null });
+        expect(counted.labels.get(0)?.entries.map(({ name, count }) => [name, count])).toEqual([
+          ['people.a', 1],
+          ['people.b', 1],
+          ['people.c', 1],
+          ['people.d', 1]
+        ]);
+        expect(
+          await verdictOf(sql, [
+            "CREATE TYPE mood_new AS ENUM ('happy', 'meh')",
+            'CREATE DOMAIN mood_d_new AS mood_new',
+            'ALTER TABLE people ALTER COLUMN a TYPE mood_d_new USING a::text::mood_d_new'
+          ])
+        ).toBe('22P02');
+      });
+
+      test('counts a row once when two of its columns hold the label', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (a mood, b mood)');
+        await sql.query(
+          "INSERT INTO people VALUES ('sad', 'sad'), ('sad', 'happy'), ('meh', 'sad')"
+        );
+
+        const counted = await countAs(connection, [sad(['people', 'a'], ['people', 'b'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 3 });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'people.a', count: 2, partitions: undefined },
+          { name: 'people.b', count: 2, partitions: undefined }
+        ]);
+        expect(rowsOf(counted, 0).query).toBe(
+          "SELECT * FROM ONLY public.people WHERE a::pg_catalog.text = E'sad' OR b::pg_catalog.text = E'sad' LIMIT 100;"
+        );
+      });
+
+      test('sums the tables, names the query of each one that holds the label, and reads a label that needs escaping', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('happy', 'it''s \\ odd')`);
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query('CREATE TABLE pets (m mood)');
+        await sql.query('CREATE TABLE tools (m mood)');
+        await sql.query(`INSERT INTO people VALUES ('it''s \\ odd'), ('happy')`);
+        await sql.query(`INSERT INTO pets VALUES ('it''s \\ odd'), ('it''s \\ odd')`);
+        await sql.query(`INSERT INTO tools VALUES ('happy')`);
+
+        const counted = await countAs(connection, [
+          labelled(0, 'mood', "it's \\ odd", [
+            ['people', 'm'],
+            ['pets', 'm'],
+            ['tools', 'm']
+          ])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 5, notCounted: null });
+        expect(rowsOf(counted, 0).query).toBe(
+          "SELECT * FROM ONLY public.people WHERE m::pg_catalog.text = E'it''s \\\\ odd' LIMIT 100; " +
+            "SELECT * FROM ONLY public.pets WHERE m::pg_catalog.text = E'it''s \\\\ odd' LIMIT 100;"
+        );
+        expect(await listedRows(sql, rowsOf(counted, 0).query ?? '')).toHaveLength(3);
+      });
+
+      test('names a partitioned table’s column once, by its root, over its partitions', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE events (id int, m mood) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query(
+          "INSERT INTO events VALUES (1, 'sad'), (2, 'happy'), (101, 'sad'), (102, 'sad')"
+        );
+
+        const counted = await countAs(connection, [sad(['events_a', 'm'], ['events_b', 'm'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 4, notCounted: null });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'events.m', count: 3, partitions: 2 }
+        ]);
+        expect(rowsOf(counted, 0).query).toBe(
+          "SELECT * FROM ONLY public.events_a WHERE m::pg_catalog.text = E'sad' LIMIT 100; " +
+            "SELECT * FROM ONLY public.events_b WHERE m::pg_catalog.text = E'sad' LIMIT 100;"
+        );
+        expect(await verdictOf(sql, convertingTo(['events', 'm']))).toBe('22P02');
+      });
+
+      test('leaves out a partition whose detach is pending, which the conversion through the parent never reaches', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE events (id int, m mood) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE events_a PARTITION OF events FOR VALUES FROM (0) TO (100)');
+        await sql.query('CREATE TABLE events_b PARTITION OF events FOR VALUES FROM (100) TO (200)');
+        await sql.query("INSERT INTO events VALUES (1, 'happy'), (101, 'sad'), (102, 'sad')");
+        await leavePendingDetach(connection, sql, 'events', 'events_b');
+
+        const counted = await countAs(connection, [sad(['events_a', 'm'], ['events_b', 'm'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 1, notCounted: null });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'events.m', count: 0, partitions: 1 }
+        ]);
+        expect(await verdictOf(sql, convertingTo(['events', 'm']))).toBeNull();
+      });
+
+      test('reads an inheritance parent’s own rows and its child’s as two columns', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query('CREATE TABLE kids () INHERITS (people)');
+        await sql.query("INSERT INTO people VALUES ('sad'), ('happy')");
+        await sql.query("INSERT INTO kids VALUES ('sad'), ('sad'), ('meh')");
+
+        const counted = await countAs(connection, [sad(['people', 'm'], ['kids', 'm'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 5, notCounted: null });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'kids.m', count: 2, partitions: undefined },
+          { name: 'people.m', count: 1, partitions: undefined }
+        ]);
+      });
+
+      test('never reads a foreign table, a view or a temporary table of the type', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query("INSERT INTO people VALUES ('sad')");
+        await sql.query('CREATE FOREIGN TABLE far_people (m mood) SERVER far');
+        await sql.query('CREATE VIEW people_view AS SELECT m FROM people');
+        await sql.query('CREATE TEMPORARY TABLE scratch (m mood)');
+        await sql.query("INSERT INTO scratch VALUES ('sad')");
+
+        const counted = await countAs(connection, [sad(['people', 'm'])]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 1, notCounted: null });
+        expect(counted.labels.get(0)?.entries).toEqual([
+          { name: 'people.m', count: 1, partitions: undefined }
+        ]);
+      });
+
+      test('counts none of none when no column of the target uses the type, or none the change keeps converting', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query("CREATE TYPE feel AS ENUM ('good', 'bad')");
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query("INSERT INTO people VALUES ('sad')");
+
+        const counted = await countAs(connection, [
+          labelled(0, 'feel', 'bad', []),
+          labelled(1, 'mood', 'sad', [])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 0, tableRows: 0, query: null });
+        expect(counted.labels.get(0)).toEqual({ entries: [], none: 'target' });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 0, tableRows: 0, query: null });
+        expect(counted.labels.get(1)).toEqual({ entries: [], none: 'kept' });
+      });
+
+      test('says failed, naming the type, when the target does not have it', async () => {
+        const { connection } = await freshDatabase();
+
+        const counted = await countAs(connection, [sad()]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'failed']]);
+        expect(counted.said.get(0)).toBe('public.mood is not in the database');
+      });
+
+      test('says nested_type, naming the column, for a range or a composite the migration converts, and counts one the change drops', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TYPE mood_range AS RANGE (subtype = mood)');
+        await sql.query('CREATE TYPE pair AS (a mood, b int)');
+        await sql.query('CREATE TABLE people (m mood, span mood_range, both_of pair)');
+        await sql.query("INSERT INTO people (m) VALUES ('sad')");
+
+        const counted = await countAs(connection, [
+          labelled(0, 'mood', 'sad', [['people', 'm']], {
+            nested: [{ namespace: 'public', table: 'people', column: 'span', kind: 'range' }]
+          }),
+          labelled(1, 'mood', 'sad', [['people', 'm']], {
+            nested: [{ namespace: 'public', table: 'people', column: 'both_of', kind: 'composite' }]
+          }),
+          labelled(2, 'mood', 'sad', [['people', 'm']])
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([
+          [0, 'nested_type'],
+          [1, 'nested_type'],
+          [2, null]
+        ]);
+        expect(counted.said.get(0)).toBe(
+          'people.span holds mood inside a range, which the count does not read'
+        );
+        expect(counted.said.get(1)).toBe(
+          'people.both_of holds mood inside a composite type, which the count does not read'
+        );
+      });
+
+      test('says nested_type for a column of a table’s row type that holds the type', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query('CREATE TABLE groups (lead people)');
+        await sql.query("INSERT INTO people VALUES ('sad')");
+
+        const counted = await countAs(connection, [
+          labelled(0, 'mood', 'sad', [['people', 'm']], {
+            nested: [{ namespace: 'public', table: 'groups', column: 'lead', kind: 'composite' }]
+          })
+        ]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'nested_type']]);
+        expect(counted.said.get(0)).toBe(
+          'groups.lead holds mood inside a composite type, which the count does not read'
+        );
+      });
+
+      test('says column_not_compared, naming the first column in a schema the gate does not compare', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE SCHEMA audit');
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query('CREATE TABLE audit.log (m mood)');
+        await sql.query('CREATE TABLE audit.old_log (mood_ mood[])');
+
+        const counted = await countAs(connection, [sad(['people', 'm'])], {
+          compared: ({ namespace }) => namespace !== 'audit'
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'column_not_compared']]);
+        expect(counted.said.get(0)).toBe(
+          'audit.log.m uses mood, in a schema the gate does not compare'
+        );
+      });
+
+      test('says no_read_right, naming the table, when the role may not read a column, and row_security for a filtered table', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query('CREATE TABLE people (m mood)');
+        await sql.query('CREATE TABLE pets (m mood)');
+        await sql.query("INSERT INTO people VALUES ('sad')");
+        const unreadable = await roleWith(
+          database,
+          'label_rights',
+          'GRANT USAGE ON TYPE mood TO $role',
+          'GRANT SELECT ON people TO $role'
+        );
+        await sql.query('ALTER TABLE people ENABLE ROW LEVEL SECURITY');
+        await sql.query('CREATE POLICY none_of_it ON people FOR SELECT USING (false)');
+
+        const noRight = await countAs(connection, [sad(['people', 'm'], ['pets', 'm'])], {
+          login: unreadable
+        });
+        const filtered = await countAs(connection, [sad(['people', 'm'])], { login: unreadable });
+
+        expect(reasonsOf(noRight)).toEqual([[0, 'no_read_right']]);
+        expect(noRight.leafNames).toEqual(new Map([[0, 'public.pets']]));
+        expect(reasonsOf(filtered)).toEqual([[0, 'row_security']]);
+        expect(filtered.leafNames).toEqual(new Map([[0, 'public.people']]));
+      });
+
+      test('says time_limit for a count that has no time left', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('sad')");
+
+        const counted = await countAs(connection, [sad(['people', 'm'])], { limitSeconds: 0 });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'time_limit']]);
+      });
+
+      test('gives way to a schema change that arrives during the count, naming the table, which then goes through', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('sad')");
+
+        const counted = await withSession(connection, (ddl) =>
+          changeWhileCounting(
+            countAs(connection, [sad(['people', 'm'])], { open: lingeringScans(30) }),
+            () => asleepIn(sql),
+            () => ddl.query('ALTER TABLE people ADD COLUMN extra integer')
+          )
+        );
+
+        expect(reasonsOf(counted)).toEqual([[0, 'gave_way']]);
+        expect(counted.leafNames).toEqual(new Map([[0, 'public.people']]));
+        expect(await columnsOf(sql, 'people')).toContain('extra');
+      });
+
+      test('counts the labels of two types in one pass over a table they share', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('happy', 'sad', 'meh')");
+        await sql.query("CREATE TYPE feel AS ENUM ('good', 'bad')");
+        await sql.query('CREATE TABLE people (m mood, f feel)');
+        await sql.query(
+          "INSERT INTO people VALUES ('sad', 'good'), ('happy', 'bad'), ('sad', 'bad')"
+        );
+
+        const counted = await countAs(connection, [
+          sad(['people', 'm']),
+          labelled(1, 'feel', 'bad', [['people', 'f']])
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 2, tableRows: 3 });
       });
     });
   },

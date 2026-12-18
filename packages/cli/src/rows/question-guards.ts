@@ -1,17 +1,29 @@
 // The guards that tell the kinds of question apart, each by a required tag of its own type (as of
-// 2026-12-12): `counted` for a column's values, a key's duplicates, a check's rows and a foreign
-// key's orphans, `dropped` for a table that is dropped and one that is not, which both count every
-// row. Never by whether a field is there
+// 2026-12-12): `counted` for a column's values, a key's duplicates, a check's rows, a foreign
+// key's orphans and an enum label's rows (as of 2026-12-18), `dropped` for a table that is dropped
+// and one that is not, which both count every row. Never by whether a field is there
 
 import type {
   CheckQuestion,
   DroppedTableQuestion,
   DropQuestion,
   ForeignKeyQuestion,
+  LabelQuestion,
   ReadyQuestion,
   ReferringQuestion,
   RowQuestion
 } from './types.ts';
+
+/**
+ * Whether a question is about an enum label the change removes (as of 2026-12-18): told by its tag,
+ * `counted` is `label`. It is the one question with no table of its own.
+ *
+ * @param question - Any question.
+ * @returns `true` for a `LabelQuestion`; narrows the question to it, and else to a `TableQuestion`.
+ */
+export function isLabelQuestion(question: RowQuestion): question is LabelQuestion {
+  return question.counted === 'label';
+}
 
 /**
  * Whether a question is about a check the change adds, validates, enforces or replaces (as of

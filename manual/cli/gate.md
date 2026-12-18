@@ -393,9 +393,9 @@ reference there is no line. The record lists them in `references`, each with `ad
 
 Some findings turn on the rows a table holds: a `NOT NULL` added to a column fails if one row holds
 NULL, a unique key fails if two rows share a value, a check fails if one row's expression is false,
-a foreign key fails if a row's key matches no row of the table it points at, and a column or a table
-the change drops takes the data in it with it. A review cannot say how much, as it never connects
-to a database. The gate
+a foreign key fails if a row's key matches no row of the table it points at, an enum label the
+change removes fails if a row still holds it, and a column or a table the change drops takes the
+data in it with it. A review cannot say how much, as it never connects to a database. The gate
 can. Unless `--no-rows` is given, it counts those rows on the target itself, and shows the numbers
 in a block of their own under the findings, headed with the environment's name:
 
@@ -416,6 +416,10 @@ in a block of their own under the findings, headed with the environment's name:
     ✗ orders.nickname                                           48,102 of 48,310 rows hold a value: dropping the column loses them
     ✓ orders.legacy                                             no row holds a value (48,310 rows): dropping the column loses nothing
     ✗ orders.status                                             310 of 48,310 rows hold a value: dropping and adding the column again loses them
+    ✗ order_status.cancelled                                    214 of 57,430 rows hold it (orders.status 200, refunds.tags 14): the migration fails unless they change first
+    ✓ plan.legacy                                               no row holds it (accounts.plan, accounts.plans; 9,120 rows)
+    ✓ ticket_state.lost                                         no column in production uses ticket_state
+    – mood.sad                                                  not counted: orders.period holds mood inside a range, which the count does not read
     ✗ audit_log                                                 1,204,511 rows: dropping the table loses them
     ✗ events                                                    1,204,511 rows in 2 partitions: dropping the table loses them
     – invoices.due_at                                           not counted: another session needed the table
@@ -448,6 +452,7 @@ while it runs (`Counting rows in production…`, then `Counted rows in productio
 | [`column-dropped`](findings.md#column-dropped)                                                                                                                                                | The rows that hold a value in the column, which dropping it loses (below)                               |
 | [`column-replaced`](findings.md#column-replaced)                                                                                                                                              | The same, for the old column: dropping it and adding it again loses its values                          |
 | [`table-dropped`](findings.md#table-dropped)                                                                                                                                                  | Every row of the table, which dropping it loses (below)                                                 |
+| [`enum-label-removed`](findings.md#enum-label-removed)                                                                                                                                        | The rows that still hold the label, in every column the migration converts (below)                      |
 
 The gate sees the structure the migrations leave, not their statements, so it cannot tell that a
 migration fills a new column itself: the line for a new column says so
@@ -580,6 +585,42 @@ gate does not compare`.
   that rule is validated and enforced, and not when it is `NOT VALID` or `NOT ENFORCED`. The line
   says the same words.
 
+**Rows that hold a label.** PostgreSQL cannot remove a label from an enum type, so a migration
+that removes one makes the type again without it and converts each column that uses the type
+through its text. The conversion fails on the first row that still holds the label. The gate
+counts those rows in every column the migration converts, each row once even when two of its
+columns hold the label, out of all the rows of the tables it read: `214 of 57,430 rows hold it
+(orders.status 200, refunds.tags 14): the migration fails unless they change first`. The line is
+named as the tree of the findings names the label, its type and the label
+(`order_status.cancelled`), and names each column that holds the label with its own count, three at
+most, then `and 2 more columns`. When no row holds it, the line names every column it read:
+`no row holds it (accounts.plan, accounts.plans; 9,120 rows)`.
+
+- **Which columns.** A column of the type, an array of it in any number of dimensions, and a domain
+  over either, at any depth, as the conversion (`ALTER COLUMN ... TYPE ... USING col::text::...`)
+  reads them all the same. A column the change drops, gives another type or adds, and the columns
+  of a table it adds, are not converted and not counted. A table or a column the change renames is
+  read by the name production has, and so is a type it renames.
+- **Partitions and inheritance.** Each table is read over its own rows (`FROM ONLY`). A
+  partitioned table's column is told once, by the table, summed over its partitions
+  (`events.status 1 in 2 partitions`). A partition whose detach is left pending (a
+  `DETACH PARTITION ... CONCURRENTLY` that did not finish) is left out, as a conversion through
+  the partitioned table does not reach it. A table that inherits from another is told on its own.
+  A foreign table, a view, a materialized view and a temporary table are never read.
+- **No column.** When production has no column of the type, the line says
+  `no column in production uses ticket_state`, and when every column of it is one the change drops
+  or gives another type, `no column the change keeps uses ticket_state`.
+- **Not counted.** A column that holds the type inside a range, a multirange or a composite type
+  is not read, and the whole count is not made (`nested_type`):
+  `orders.period holds mood inside a range, which the count does not read`. Neither is it when a
+  column of a schema the gate does not compare uses the type (`column_not_compared`):
+  `audit.log.flag uses flag, in a schema the gate does not compare`. A count of only the other
+  columns would read as the whole. The column named is the first, by table and column name. A
+  column the role may not read, or a table whose row security shows the role only some rows, is
+  told as for any other count, with the table named.
+- **The query.** The record's `query` lists the rows that hold the label, one statement for each
+  table that holds any, each over the table's own rows (`FROM ONLY`).
+
 **Foreign tables are never read.** A partition, or a table that inherits from the counted one, can
 be a foreign table: its rows live on another server, through a foreign data wrapper such as
 `postgres_fdw`. A count never reads one. The gate would reach a server it was never pointed at, and
@@ -695,10 +736,10 @@ a danger: the file of [accepted dangers](accepted-dangers.md) and `--accept-dang
 A count that cannot be made is told on its line and never fails the run.
 
 **The words of a pass say what a count found.** A count that says the migration fails (rows that
-hold NULL, share a value, break a check or point at no row, and the rows of a table that a new
-`NOT NULL` column has nothing to fill in) does not block, but the verdict does not say `nothing
-blocks this deploy` over it. A `passed` gate with such counts says how many, in yellow, and gives a
-next step:
+hold NULL, share a value, break a check, point at no row or hold a label the change removes, and
+the rows of a table that a new `NOT NULL` column has nothing to fill in) does not block, but the
+verdict does not say `nothing blocks this deploy` over it. A `passed` gate with such counts says
+how many, in yellow, and gives a next step:
 
 ```text
 bfloo gate · passed · the migration fails on rows in production (2 counts)
@@ -831,31 +872,32 @@ A count that is not made has a line with `–` and the reason, and a code in the
 ([`not_counted`](json.md#a-findings-rows)). It is a fact about the run, not a failure of it: the
 gate goes on, and the verdict and the exit code are as without the count.
 
-| The line says                                                                                                     | Because                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `production differs from the deployed commit`                                                                     | The target has drifted, so nothing is counted                                                                                                                                                                                  |
-| `the gate's role may not read orders.shipped`                                                                     | The role has no `SELECT` on the column or table                                                                                                                                                                                |
-| `row security shows the role only some rows`                                                                      | Row security applies to the role on that table                                                                                                                                                                                 |
-| `the time for counting ran out`                                                                                   | `--rows-time-limit` was spent before this count was made                                                                                                                                                                       |
-| `another session needed the table`                                                                                | A session waited on the count, which gave way                                                                                                                                                                                  |
-| `another session held a lock on the table`                                                                        | The table was locked, and the count does not wait for a lock                                                                                                                                                                   |
-| `the replica cancelled the read to apply changes`                                                                 | The target is a replica, and PostgreSQL cancelled the read                                                                                                                                                                     |
-| `public.orders_2024: the time for counting ran out`                                                               | The table has a foreign partition or child, so it is counted over its local tables, and the one named is the first that was not counted: the line puts its name before the reason                                              |
-| `events has a foreign partition, so the key cannot be made on it`                                                 | A unique key or a foreign key on a partitioned table with a foreign partition, which PostgreSQL cannot make (`foreign_partition`)                                                                                              |
-| `old.events_19 is a partition of public.events in a schema the gate does not compare`                             | A partition of a partitioned table the change drops, or drops a column of, is in a schema the gate does not compare, so its fate cannot be seen (`partition_not_compared`)                                                     |
-| `slug is new in this change`                                                                                      | A column a key, a check or a foreign key reads (a foreign key's on either table) is added by the change (`new_column`)                                                                                                         |
-| `region is renamed in this change, and the key's expression reads it by its new name`                             | A column the key's expression or condition reads is renamed by the change (`renamed`)                                                                                                                                          |
-| `production has no public.normalize(text)`, `production has another public.normalize`                             | The target lacks a function, operator, type or collation the key's print names, or has other overloads of it (`not_same`)                                                                                                      |
-| `the key's expression fails on a row (22012, division by zero)`                                                   | The key's expression or condition raised an error on a row, named by its SQLSTATE only (`failed`)                                                                                                                              |
-| `region is renamed in this change, and the check reads it by its new name`                                        | A column a check reads is renamed by the change (`renamed`)                                                                                                                                                                    |
-| `orders.number's type changes in this change`, `products.total's generation expression changes in this change`    | A column a key, a check or a foreign key reads (a foreign key's on either table) is given another type or another generation expression, so its rows hold other values after the change than the target's rows do (`not_same`) |
-| `the gate's role may not read public.customers`, `row security on public.customers shows the role only some rows` | The table a foreign key points at is one the role may not read, or one row security shows it only some of (`no_read_right`, `row_security`)                                                                                    |
-| `public.customers is not in the database`, `the equality of orders_customer_id_fkey could not be named`           | A table the key points at is not on the target, or its equality could not be named (`failed`, `not_same`)                                                                                                                      |
-| `auth.users.id is uuid on production, text in the replay`                                                         | A key column of a table the gate does not compare has another type on the target than the replay's equality takes (`not_same`)                                                                                                 |
-| `bookings.bookings_room_fkey is over a period, whose ranges the gate does not compare`                            | A foreign key over a period (PostgreSQL 18), which the count cannot follow (`operator_class`)                                                                                                                                  |
-| `the check fails on a row (22012, division by zero)`                                                              | A check's expression raised an error on a row, named by its SQLSTATE only (`failed`)                                                                                                                                           |
-| `no second connection could be opened to watch the counts, so nothing was counted`                                | The gate could not open the connection that watches, and counts only with it                                                                                                                                                   |
-| Words of their own                                                                                                | Another reason: a table or column the target turns out not to have, a connection lost while counting, or a count another session cancelled (`another session cancelled the count`)                                             |
+| The line says                                                                                                                               | Because                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `production differs from the deployed commit`                                                                                               | The target has drifted, so nothing is counted                                                                                                                                                                                  |
+| `the gate's role may not read orders.shipped`                                                                                               | The role has no `SELECT` on the column or table                                                                                                                                                                                |
+| `row security shows the role only some rows`                                                                                                | Row security applies to the role on that table                                                                                                                                                                                 |
+| `the time for counting ran out`                                                                                                             | `--rows-time-limit` was spent before this count was made                                                                                                                                                                       |
+| `another session needed the table`                                                                                                          | A session waited on the count, which gave way                                                                                                                                                                                  |
+| `another session held a lock on the table`                                                                                                  | The table was locked, and the count does not wait for a lock                                                                                                                                                                   |
+| `the replica cancelled the read to apply changes`                                                                                           | The target is a replica, and PostgreSQL cancelled the read                                                                                                                                                                     |
+| `public.orders_2024: the time for counting ran out`                                                                                         | The table has a foreign partition or child, so it is counted over its local tables, and the one named is the first that was not counted: the line puts its name before the reason                                              |
+| `events has a foreign partition, so the key cannot be made on it`                                                                           | A unique key or a foreign key on a partitioned table with a foreign partition, which PostgreSQL cannot make (`foreign_partition`)                                                                                              |
+| `old.events_19 is a partition of public.events in a schema the gate does not compare`                                                       | A partition of a partitioned table the change drops, or drops a column of, is in a schema the gate does not compare, so its fate cannot be seen (`partition_not_compared`)                                                     |
+| `slug is new in this change`                                                                                                                | A column a key, a check or a foreign key reads (a foreign key's on either table) is added by the change (`new_column`)                                                                                                         |
+| `region is renamed in this change, and the key's expression reads it by its new name`                                                       | A column the key's expression or condition reads is renamed by the change (`renamed`)                                                                                                                                          |
+| `production has no public.normalize(text)`, `production has another public.normalize`                                                       | The target lacks a function, operator, type or collation the key's print names, or has other overloads of it (`not_same`)                                                                                                      |
+| `the key's expression fails on a row (22012, division by zero)`                                                                             | The key's expression or condition raised an error on a row, named by its SQLSTATE only (`failed`)                                                                                                                              |
+| `region is renamed in this change, and the check reads it by its new name`                                                                  | A column a check reads is renamed by the change (`renamed`)                                                                                                                                                                    |
+| `orders.number's type changes in this change`, `products.total's generation expression changes in this change`                              | A column a key, a check or a foreign key reads (a foreign key's on either table) is given another type or another generation expression, so its rows hold other values after the change than the target's rows do (`not_same`) |
+| `the gate's role may not read public.customers`, `row security on public.customers shows the role only some rows`                           | The table a foreign key points at is one the role may not read, or one row security shows it only some of (`no_read_right`, `row_security`)                                                                                    |
+| `public.customers is not in the database`, `the equality of orders_customer_id_fkey could not be named`                                     | A table the key points at is not on the target, or its equality could not be named (`failed`, `not_same`)                                                                                                                      |
+| `auth.users.id is uuid on production, text in the replay`                                                                                   | A key column of a table the gate does not compare has another type on the target than the replay's equality takes (`not_same`)                                                                                                 |
+| `orders.period holds mood inside a range, which the count does not read`, `audit.log.flag uses flag, in a schema the gate does not compare` | A column the migration converts holds the type of a label the change removes inside a range or a composite type, or is in a schema the gate does not compare (`nested_type`, `column_not_compared`)                            |
+| `bookings.bookings_room_fkey is over a period, whose ranges the gate does not compare`                                                      | A foreign key over a period (PostgreSQL 18), which the count cannot follow (`operator_class`)                                                                                                                                  |
+| `the check fails on a row (22012, division by zero)`                                                                                        | A check's expression raised an error on a row, named by its SQLSTATE only (`failed`)                                                                                                                                           |
+| `no second connection could be opened to watch the counts, so nothing was counted`                                                          | The gate could not open the connection that watches, and counts only with it                                                                                                                                                   |
+| Words of their own                                                                                                                          | Another reason: a table or column the target turns out not to have, a connection lost while counting, or a count another session cancelled (`another session cancelled the count`)                                             |
 
 ### A danger the project's file accepts
 

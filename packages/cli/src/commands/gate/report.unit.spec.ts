@@ -1049,7 +1049,8 @@ describe('renderGate: the rows counted of the target', () => {
           leafNames: new Map(),
           partitions: new Map(),
           tables: new Map(),
-          referenced: new Map()
+          referenced: new Map(),
+          labels: new Map()
         }
       ),
       0
