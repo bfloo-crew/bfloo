@@ -9,6 +9,7 @@
 
 import { type Acceptance, acceptingOf } from '../acceptance/accepting.ts';
 import { diffSnapshots } from '../diff/compare.ts';
+import { steadyParentOf } from '../diff/partition-parents.ts';
 import type { Change } from '../diff/types.ts';
 import { findingsOf } from '../findings/rules.ts';
 import type { Finding } from '../findings/types.ts';
@@ -361,18 +362,22 @@ export function judge(input: {
   matching?: Matching;
 }): Judged {
   // 1. What the head's migrations did, and the destructive and risky steps among it; whether a key
-  // counts NULLs as equal is read from the index behind it in the head's snapshot
+  // counts NULLs as equal is read from the index behind it in the head's snapshot, and a partition
+  // that stays one tells what its partitioned table's finding already says in that finding
   const { before, after } = input.replayed;
   const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
-  const findings = findingsOf(changes, (table, constraint) =>
-    after.snapshot.tables.some(
-      (held) =>
-        held.namespace === table.namespace &&
-        held.name === table.name &&
-        held.trees.constraints.some(
-          (trees) => trees.name === constraint && trees.backing?.nullsNotDistinct === true
-        )
-    )
+  const findings = findingsOf(
+    changes,
+    (table, constraint) =>
+      after.snapshot.tables.some(
+        (held) =>
+          held.namespace === table.namespace &&
+          held.name === table.name &&
+          held.trees.constraints.some(
+            (trees) => trees.name === constraint && trees.backing?.nullsNotDistinct === true
+          )
+      ),
+    (table) => steadyParentOf(before.snapshot, after.snapshot, table)
   );
 
   // 2. The dangers the file accepts among them, and what the texts add

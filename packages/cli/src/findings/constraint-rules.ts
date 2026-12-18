@@ -86,7 +86,7 @@ function constraintFinding(
   facts: FindingFacts,
   severity = severityOf(code)
 ): ConstraintFinding {
-  return { code, severity, table, constraint, changes: [change], facts };
+  return { code, severity, table, constraint, changes: [change], facts, partitions: [] };
 }
 
 // The facts of a constraint's move between states: its kind and definition, and for the two codes

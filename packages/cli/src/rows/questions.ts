@@ -270,7 +270,8 @@ function dropQuestionOf(finding: Finding, place: number, asking: Asking): DropQu
     const { table } = finding;
     if (!asking.held.has(tableKey(table))) return undefined;
     // The partitions the change detaches first survive the drop; those it drops as tables go with
-    // it and are in the sum, beside their own lines, as the plan shows
+    // it and are in the sum, with no question of their own: their findings are folded into the
+    // table's (`foldPartitions`, as of 2026-12-18)
     const detached = leftOutUnder(table, asking, asking.detaches);
     return {
       finding: place,
@@ -294,7 +295,8 @@ function dropQuestionOf(finding: Finding, place: number, asking: Asking): DropQu
   const { table, moved } = target;
 
   // 4. The partitions the count leaves out: those the change detaches first, which keep the column,
-  // and those it drops as tables, which lose their rows to their own drop and have their own lines
+  // and those it drops as tables, which lose their rows to their own drop, told by the finding of
+  // that drop: the table's, when it is dropped too, else their own (as of 2026-12-18)
   const leaving = [...asking.detaches, ...asking.removals];
   return {
     finding: place,
@@ -970,7 +972,9 @@ function foreignKeyQuestionOf(
  * partitions the change detaches first (`partition-detached`), which the drop leaves alone. A
  * dropped column leaves out those too, which keep the column, and the partitions the change drops
  * as tables (`table-removed` with a `parent`), which lose their rows to their own drop and are in
- * a `table-dropped` line of their own: counting them under the column would count them twice.
+ * the `table-dropped` line of the table that drops with them, or of their own when it is kept (a
+ * partition dropped alone; as of 2026-12-18): counting them under the column would count them
+ * twice.
  *
  * A key's places are the head's (`head`): attnums of its table, named through its columns and
  * walked back through `column-renamed`, each with the operator class and the collation its index

@@ -422,6 +422,74 @@ describe('findingWords', () => {
     );
   });
 
+  test('tells a partitioned table dropped with its partitions, and still as a table', () => {
+    const table = at('events');
+    const partitions = [at('events_2026'), at('events_2027')];
+    const removal: Change = { type: 'table-removed', table, tableKind: 'partitioned' };
+    const inPartition: Change = {
+      type: 'table-removed',
+      table: at('events_2026'),
+      tableKind: 'table',
+      parent: table
+    };
+    const host = { ...found('table-dropped', 'danger', null, {}, table), partitions };
+
+    expect(sentenceOf(host, [removal, inPartition])).toBe(
+      'Table **`events`** dropped with its 2 partitions: its data is lost.'
+    );
+  });
+
+  test('puts what a partitioned table’s drop takes in after its partitions, never a partition’s own', () => {
+    const table = at('events');
+    const partitions = [at('events_2026')];
+    const own = {
+      type: 'constraint-removed',
+      table,
+      constraint: constraint('events_pkey', 'PRIMARY KEY (id)', { kind: 'primary-key' })
+    } satisfies Change;
+    const inPartition = {
+      type: 'constraint-removed',
+      table: at('events_2026'),
+      constraint: constraint('events_2026_pkey', 'PRIMARY KEY (id)', { kind: 'primary-key' })
+    } satisfies Change;
+    const partitionIndex = {
+      type: 'index-removed',
+      table: at('events_2026'),
+      index: indexOf('events_2026_idx', 'CREATE INDEX events_2026_idx ON events_2026 (a)')
+    } satisfies Change;
+    const other = {
+      type: 'constraint-removed',
+      table: at('fills'),
+      constraint: constraint('fills_fkey', 'FOREIGN KEY (e) REFERENCES events(id)', {
+        kind: 'foreign-key'
+      })
+    } satisfies Change;
+    const host = { ...found('table-dropped', 'danger', null, {}, table), partitions };
+
+    expect(sentenceOf(host, [own, inPartition, partitionIndex, other])).toBe(
+      'Table **`events`** dropped with its 1 partition, with its primary key `events_pkey` and the foreign key `fills_fkey` of `fills` that points at it: its data is lost.'
+    );
+  });
+
+  test('tells a partition dropped alone as a partition, and a column with partitions as a column', () => {
+    const removal: Change = {
+      type: 'table-removed',
+      table: at('orders_old'),
+      tableKind: 'table',
+      parent: at('orders')
+    };
+    const alone = found('table-dropped', 'danger', null, {}, at('orders_old'));
+    const column = {
+      ...found('column-dropped', 'danger', 'payload', {}, at('orders')),
+      partitions: [at('orders_eu')]
+    };
+
+    expect(sentenceOf(alone, [removal])).toBe(
+      'Partition **`orders_old`** of `orders` dropped: its data is lost.'
+    );
+    expect(sentenceOf(column)).toBe('Column **`orders.payload`** dropped: its data is lost.');
+  });
+
   test('keeps a hostile name in one code span on one line', () => {
     const hostile = 'a`b</details>|c\n# @octocat';
     const sentence = sentenceOf(

@@ -226,6 +226,7 @@ drops a column, from a real run (written over several lines here):
         "type": "text",
         "virtual": false
       },
+      "partitions": [],
       "sentence": "`users.nickname` is dropped: its data is lost.",
       "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped",
       "accepted": null
@@ -473,20 +474,21 @@ every `danger` has an `accepted` that is not `null`. These fields were added wit
 
 Each finding has these fields:
 
-| Field        | Type            | Holds                                                                                       |
-| ------------ | --------------- | ------------------------------------------------------------------------------------------- |
-| `code`       | string          | The finding's code, such as `column-dropped`                                                |
-| `severity`   | string          | `danger`, `warning` or `note`                                                               |
-| `table`      | object          | `namespace` and `name`. Every finding but an enum type's                                    |
-| `column`     | string or null  | The column. A finding about a table or a partition has `null`                               |
-| `constraint` | string          | The constraint's name. A constraint finding only                                            |
-| `index`      | string          | The index's name. An index finding only                                                     |
-| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                                           |
-| `changes`    | list of objects | Every change it takes in, in the diff's order ([below](#a-findings-changes))                |
-| `facts`      | object          | Details behind it, such as the type before and after                                        |
-| `sentence`   | string          | One sentence in Markdown, each name in a code span; its words are not kept between releases |
-| `docs`       | string          | The link to its section of the [findings page](findings.md), at the release's tag           |
-| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))                              |
+| Field        | Type            | Holds                                                                                                                |
+| ------------ | --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `code`       | string          | The finding's code, such as `column-dropped`                                                                         |
+| `severity`   | string          | `danger`, `warning` or `note`                                                                                        |
+| `table`      | object          | `namespace` and `name`. Every finding but an enum type's                                                             |
+| `column`     | string or null  | The column. A finding about a table or a partition has `null`                                                        |
+| `constraint` | string          | The constraint's name. A constraint finding only                                                                     |
+| `index`      | string          | The index's name. An index finding only                                                                              |
+| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                                                                    |
+| `changes`    | list of objects | Every change it takes in, in the diff's order ([below](#a-findings-changes))                                         |
+| `partitions` | array           | The partitions the finding also holds for: `[]`, or `{ "namespace", "name" }` each ([below](#a-findings-partitions)) |
+| `facts`      | object          | Details behind it, such as the type before and after                                                                 |
+| `sentence`   | string          | One sentence in Markdown, each name in a code span; its words are not kept between releases                          |
+| `docs`       | string          | The link to its section of the [findings page](findings.md), at the release's tag                                    |
+| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))                                                       |
 
 `docs` opens the page of the release that wrote the record, at that release's tag, so it keeps
 leading to the section that release meant. A build from source links the page on the `main` branch.
@@ -505,6 +507,19 @@ replaced two (the column removed and the one added). A table dropped (`table-dro
 an index on the dropped column, a check over it, a foreign key of the table or of another table
 that points at the dropped table or column. Those removals tell no finding of their own, and are in
 the finding of the drop, so a program can see what a drop took with it.
+
+#### A finding's partitions
+
+A change made on a partitioned table, which PostgreSQL makes on every partition too, is one finding
+on the table ([A change to a partitioned table](findings.md#a-change-to-a-partitioned-table)), and
+its `partitions` lists the partitions it was folded from: `{ "namespace", "name" }` each, at any
+depth, ordered by schema then name. It is `[]` for a finding that covers none, and every finding has
+the field. A `table-dropped` lists every partition the drop takes, and its `sentence` says how many,
+as in "`events` is dropped with its 6 partitions: its data is lost."; any other finding's `sentence`
+ends with them, as in "`orders.payload` is dropped: its data is lost. Also in its 3 partitions:
+`orders_asia`, `orders_eu` and `orders_us`." The `changes` of the finding is its own, followed by
+the changes of its partitions, each as in the record's `changes`, which still lists every
+partition's change. The counts count findings, so a partition folded in is not counted again.
 
 Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the Bfloo CLI's own),
 `extension` (a table an extension made, with its `extension` name) or `bookkeeping` (a migration
@@ -907,7 +922,9 @@ row.
 A partitioned table holds no row of its own, so for a finding about one that the change drops, or
 drops a column of, `count` and `table_rows` are the sums over its local partitions, less those the
 change detaches first (and, for a dropped column, those it drops as tables), and a foreign
-partition is never in them. Each partition has a finding and a `rows` of its own. A finding's code
+partition is never in them. A partition listed in a finding's `partitions` has no
+finding and no `rows` of its own: the table's finding holds the sum. A partition dropped alone, its
+table kept, keeps a finding and a `rows` of its own. A finding's code
 tells a dropped table from a column added `NOT NULL`, as both are `"all"`.
 
 #### The values of `not_counted`

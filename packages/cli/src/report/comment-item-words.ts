@@ -156,6 +156,16 @@ function droppedWith(finding: RecordFinding, marks: Marks): string {
   // 2. Each key or index taken in, told as what it belongs to: the table's own as `its`, another
   // table's as the foreign key of that table that points at it
   const phrases = finding.changes.flatMap((change): string[] => {
+    // A partition's own keys and indexes, which the finding takes in with it (as of 2026-12-18),
+    // are told by the count of its partitions
+    if (
+      (change.type === 'index-removed' || change.type === 'constraint-removed') &&
+      finding.partitions.some(
+        (one) => one.namespace === change.table.namespace && one.name === change.table.name
+      )
+    ) {
+      return [];
+    }
     if (change.type === 'index-removed') {
       return [
         `its ${change.index.unique ? 'unique index' : 'index'} ${inlineCode(change.index.name)}`
@@ -172,9 +182,16 @@ function droppedWith(finding: RecordFinding, marks: Marks): string {
   return phrases.length === 0 ? '' : `, with ${listed(phrases)}`;
 }
 
-// A finding's predicate with what a drop takes in put after its first word, `dropped`
+// The start of the predicate of a table dropped with partitions, `dropped with its 6 partitions`
+const DROPPED_WITH_PARTITIONS = /^dropped with its \d+ partitions?/;
+
+// A finding's predicate with what a drop takes in put after its first words, `dropped`, or
+// `dropped with its 6 partitions` for a partitioned table
 function withDropped(predicate: string, taken: string): string {
   if (taken === '') return predicate;
+  const partitioned = DROPPED_WITH_PARTITIONS.exec(predicate)?.[0];
+  if (partitioned !== undefined)
+    return `${partitioned}${taken}${predicate.slice(partitioned.length)}`;
   return predicate.startsWith('dropped')
     ? `dropped${taken}${predicate.slice('dropped'.length)}`
     : `${predicate}${taken}`;

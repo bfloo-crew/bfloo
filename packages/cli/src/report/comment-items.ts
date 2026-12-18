@@ -10,7 +10,7 @@ import type { AcceptedWay, RecordChange, RecordFinding, ReviewRecord } from '../
 import { changeWords, findingWords } from './comment-item-words.ts';
 import { ACCEPT_DANGER_FLAG, COMMENT_GROUP_ORDER } from './constants.ts';
 import { markdownText, markdownWords } from './markdown-words.ts';
-import { findingEntries } from './tree-entries.ts';
+import { findingEntries, partitionNote } from './tree-entries.ts';
 import type { CommentGroup } from './types.ts';
 
 /** One item of a group of the comment. */
@@ -63,14 +63,20 @@ function acceptedLine(way: AcceptedWay): string {
 }
 
 // A finding as an item: its words and its code as a link to its section of the findings page, then
-// under it how it was accepted, and the notes of a near miss or an entry for another database
+// under it the partitions it also holds for, how it was accepted, and the notes of a near miss or
+// an entry for another database
 function findingItem(finding: RecordFinding, notes: readonly string[]): CommentItem {
   const { schema, sentence } = findingWords(finding);
   const way = finding.accepted;
+  const partitions = partitionNote(finding);
   return {
     schema,
     text: `${sentence} [${inlineCode(finding.code)}](${finding.docs})`,
-    notes: [...(way === null ? [] : [acceptedLine(way)]), ...notes],
+    notes: [
+      ...(partitions === undefined ? [] : [markdownWords(partitions)]),
+      ...(way === null ? [] : [acceptedLine(way)]),
+      ...notes
+    ],
     finding,
     changes: finding.changes
   };
@@ -84,7 +90,8 @@ function notesOf(record: ReviewRecord, accepting: Accepting): Map<RecordFinding,
     file: accepting.file,
     nearMisses: accepting.nearMisses,
     skipped: accepting.skipped,
-    marks: CODE_MARKS
+    marks: CODE_MARKS,
+    withoutPartitionNote: true
   });
   return new Map(
     rows.flatMap((row) =>

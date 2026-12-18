@@ -13,6 +13,7 @@ import { fact, factCode } from './finding-facts.ts';
 import { indexFindingSentence } from './index-finding-words.ts';
 import { inlineCode } from './inline-code.ts';
 import { columnCode, enumCode, tableCode } from './names.ts';
+import { partitionNames, partitionsPhrase } from './partition-words.ts';
 import { shownDefinition } from './shown-definition.ts';
 
 // The finding's column in a code span with its table; a finding about the table is the table
@@ -313,7 +314,10 @@ function notNullAdded(finding: TableFinding): string {
 // every code, so a code added to the findings without words here is a type error, and a test holds
 // each one's sentence
 const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => string> = {
-  'table-dropped': (finding) => `${subject(finding)} is dropped: its data is lost.`,
+  'table-dropped': (finding) =>
+    finding.partitions.length === 0
+      ? `${subject(finding)} is dropped: its data is lost.`
+      : `${subject(finding)} is dropped with its ${partitionsPhrase(finding.partitions.length)}: its data is lost.`,
   'column-dropped': (finding) =>
     finding.facts.virtual === true
       ? `${subject(finding)} is dropped: ${DROPPED_VIRTUAL_EFFECT}.`
@@ -393,10 +397,17 @@ const ENUM_SENTENCES: Record<EnumFindingCode, (finding: EnumFinding) => string> 
  * @returns The sentence, ended with its stop, on one line.
  */
 export function findingSentence(finding: Finding): string {
-  // A finding about an enum type has an `enumType` where a table finding has a `table`, and one
+  // 1. A finding about an enum type has an `enumType` where a table finding has a `table`, and one
   // about a constraint or an index has a `constraint` or an `index` beside its table
   if ('enumType' in finding) return ENUM_SENTENCES[finding.code](finding);
-  if ('constraint' in finding) return constraintFindingSentence(finding);
-  if ('index' in finding) return indexFindingSentence(finding);
-  return TABLE_SENTENCES[finding.code](finding);
+  const sentence =
+    'constraint' in finding
+      ? constraintFindingSentence(finding)
+      : 'index' in finding
+        ? indexFindingSentence(finding)
+        : TABLE_SENTENCES[finding.code](finding);
+
+  // 2. The partitions it also holds for, but for a table dropped, whose sentence says them
+  if (finding.partitions.length === 0 || finding.code === 'table-dropped') return sentence;
+  return `${sentence} Also in its ${partitionsPhrase(finding.partitions.length)}: ${partitionNames(finding.partitions, tableCode)}.`;
 }

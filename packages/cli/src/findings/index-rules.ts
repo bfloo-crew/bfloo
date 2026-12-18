@@ -27,7 +27,7 @@ function indexFinding(
   facts: FindingFacts,
   severity = severityOf(code)
 ): IndexFinding {
-  return { code, severity, table, index, changes: [change], facts };
+  return { code, severity, table, index, changes: [change], facts, partitions: [] };
 }
 
 // The finding of an index added: INVALID is the one that matters; a unique index warns, unless it

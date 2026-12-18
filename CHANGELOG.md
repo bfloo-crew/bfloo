@@ -98,6 +98,12 @@ differs, and counts the rows its findings are about.
   `predicate_stored`; `oid` from a `constraint-renamed`, `index-renamed` and `enum-label-renamed`
   change, and `attnum` from a `column-renamed` change. The JSON page of the manual lists the
   fields of each.
+- A change to a partitioned table, which PostgreSQL makes on every partition too, is now told once:
+  one finding on the table, not one for each partition, with a new field of each finding in the
+  JSON, `partitions`, listing the partitions it holds for (`[]` for most). A table dropped says
+  `dropped with its 6 partitions`, and the gate counts its rows on one line. One entry in
+  `bfloo/accepted-dangers.yaml` for the partitioned table accepts it; a file with an entry for
+  each partition as well still passes, those entries matching nothing.
 
 ## 0.1.1 - 2026-12-09
 

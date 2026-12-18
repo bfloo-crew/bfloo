@@ -134,6 +134,7 @@ const KEYS = [
   'parent_name',
   'parent_namespace',
   'partition_key',
+  'partitions',
   'path',
   'preceded_by',
   'reads_can_fail',
