@@ -413,6 +413,15 @@ whether the change loses data or rewrites the table. Assume the worst: it may lo
 rewrite the table. Safe way: add a column of the new type, copy the values in batches, switch the
 code over, and drop the old column in a later deploy.
 
+A domain that a migration drops and makes again under the same name, over the same types, is no
+change, so its columns have no finding: PostgreSQL has no way to remove a label from an enum type
+in place, and a domain over the type must be dropped while the type is made again. The label's own
+finding, [`enum-label-removed`](#enum-label-removed), still tells what the migration does. A domain
+made again over another type or another modifier (`integer` to `bigint`, `varchar(5)` to
+`varchar(9)`) is this finding. So is one over a composite or range type made again, as the
+Bfloo CLI does not compare what those hold. A domain's checks and default are not compared, so a
+domain made again with another check is no change either.
+
 How to accept it: an entry for `type-changed-unknown`, written as for
 [`type-changed`](#type-changed): both types in a review, the type after alone at the gate. An entry
 of one of the two codes never accepts a finding of the other.

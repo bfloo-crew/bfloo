@@ -2648,6 +2648,128 @@ describePostgres(
             }
           ]);
         });
+
+        describe('a domain made again under its name', () => {
+          // The columns a migration changes the type of, by name
+          const retyped = (changes: Change[]) =>
+            changes.flatMap((change) =>
+              change.type === 'column-changed' && change.fields.type !== undefined
+                ? [change.column.name]
+                : []
+            );
+
+          test.each([
+            [
+              'over integer, with an array of it',
+              'CREATE DOMAIN d AS integer CHECK (VALUE > 0); CREATE TABLE t (x d, y d[])',
+              `ALTER TABLE t ALTER x TYPE integer, ALTER y TYPE integer[]; DROP DOMAIN d;
+              CREATE DOMAIN d AS integer CHECK (VALUE > 1);
+              ALTER TABLE t ALTER x TYPE d USING x::d, ALTER y TYPE d[] USING y::d[]`
+            ],
+            [
+              'with a default, a check and an index on its column',
+              `CREATE DOMAIN d AS text;
+              CREATE TABLE t (x d DEFAULT 'a'::d, CONSTRAINT t_x CHECK (x <> 'z'::d));
+              CREATE INDEX t_x_i ON t (x)`,
+              `ALTER TABLE t ALTER x DROP DEFAULT; ALTER TABLE t DROP CONSTRAINT t_x;
+              ALTER TABLE t ALTER x TYPE text; DROP DOMAIN d; CREATE DOMAIN d AS text;
+              ALTER TABLE t ALTER x TYPE d USING x::d; ALTER TABLE t ALTER x SET DEFAULT 'a'::d;
+              ALTER TABLE t ADD CONSTRAINT t_x CHECK (x <> 'z'::d)`
+            ],
+            [
+              'over a domain made again too',
+              'CREATE DOMAIN d1 AS integer; CREATE DOMAIN d2 AS d1; CREATE TABLE t (x d2)',
+              `ALTER TABLE t ALTER x TYPE integer; DROP DOMAIN d2; DROP DOMAIN d1;
+              CREATE DOMAIN d1 AS integer; CREATE DOMAIN d2 AS d1;
+              ALTER TABLE t ALTER x TYPE d2 USING x::d2`
+            ],
+            [
+              'renamed away and dropped, another made under its name',
+              'CREATE DOMAIN d AS integer; CREATE TABLE t (x d)',
+              `ALTER DOMAIN d RENAME TO d_old; CREATE DOMAIN d AS integer;
+              ALTER TABLE t ALTER x TYPE d USING x::d; DROP DOMAIN d_old`
+            ],
+            [
+              'in another schema',
+              'CREATE SCHEMA o; CREATE DOMAIN o.d AS integer; CREATE TABLE t (x o.d)',
+              `ALTER TABLE t ALTER x TYPE integer; DROP DOMAIN o.d; CREATE DOMAIN o.d AS integer;
+              ALTER TABLE t ALTER x TYPE o.d USING x::o.d`
+            ]
+          ])('tells a domain %s as no change', async (_case, setup, migration) => {
+            const { connection, sql } = await freshDatabase();
+            await sql.query(setup);
+
+            const changes = await migrate(sql, connection, migration);
+
+            expect(changes).toEqual([]);
+          });
+
+          test('tells a label removed from the enum type under it as that label alone', async () => {
+            const { connection, sql } = await freshDatabase();
+            await sql.query(`CREATE TYPE s AS ENUM ('a', 'b', 'c'); CREATE DOMAIN sd AS s;
+            CREATE TABLE t (x sd, xs sd[], e s)`);
+
+            // As a migration must when a domain is over the type: the columns to text, the domain
+            // and the type dropped, both made again without the label, the columns moved back
+            const changes = await migrate(
+              sql,
+              connection,
+              `ALTER TABLE t ALTER x TYPE text, ALTER xs TYPE text[], ALTER e TYPE text;
+              DROP DOMAIN sd; DROP TYPE s;
+              CREATE TYPE s AS ENUM ('a', 'b'); CREATE DOMAIN sd AS s;
+              ALTER TABLE t ALTER x TYPE sd USING x::sd, ALTER xs TYPE sd[] USING xs::sd[],
+                ALTER e TYPE s USING e::s`
+            );
+
+            expect(changes).toEqual([
+              {
+                type: 'enum-label-removed',
+                enumType: { namespace: 'public', name: 's' },
+                label: 'c',
+                index: 2
+              }
+            ]);
+          });
+
+          test.each([
+            [
+              'over another modifier',
+              'CREATE DOMAIN d AS varchar(5); CREATE TABLE t (x d)',
+              `ALTER TABLE t ALTER x TYPE text; DROP DOMAIN d; CREATE DOMAIN d AS varchar(9);
+              ALTER TABLE t ALTER x TYPE d USING x::d`
+            ],
+            [
+              'over a composite type made again',
+              'CREATE TYPE c AS (a int); CREATE DOMAIN dc AS c; CREATE TABLE t (x dc)',
+              `ALTER TABLE t ALTER x TYPE text USING x::text; DROP DOMAIN dc; DROP TYPE c;
+              CREATE TYPE c AS (a int, b int); CREATE DOMAIN dc AS c;
+              ALTER TABLE t ALTER x TYPE dc USING x::dc`
+            ],
+            [
+              'over an enum type renamed away that a column still uses',
+              `CREATE TYPE s AS ENUM ('a'); CREATE DOMAIN sd AS s; CREATE TABLE t (x sd, keep s)`,
+              `ALTER TABLE t ALTER x TYPE text; DROP DOMAIN sd; ALTER TYPE s RENAME TO s_old;
+              CREATE TYPE s AS ENUM ('a'); CREATE DOMAIN sd AS s;
+              ALTER TABLE t ALTER x TYPE sd USING x::sd`
+            ],
+            [
+              'renamed away while a column still uses it',
+              'CREATE DOMAIN d AS integer; CREATE TABLE t (x d, keep d)',
+              `ALTER DOMAIN d RENAME TO d_old; CREATE DOMAIN d AS integer;
+              ALTER TABLE t ALTER x TYPE d USING x::d`
+            ]
+          ])(
+            'still tells a domain made again %s as a type change',
+            async (_case, setup, migration) => {
+              const { connection, sql } = await freshDatabase();
+              await sql.query(setup);
+
+              const changes = await migrate(sql, connection, migration);
+
+              expect(retyped(changes)).toEqual(['x']);
+            }
+          );
+        });
       });
 
       describe('a type an extension made, across two databases', () => {

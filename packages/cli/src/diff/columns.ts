@@ -53,9 +53,9 @@ type NamedTold = { same: boolean } | { problem: AcrossProblem };
 // printed text alone changes when another object is renamed and the stored form alone when a type
 // is cast again. A collation is a change only where a column names one of its own, as across two
 // databases: a column that follows its type's holds the id its type gives it, so a column moved
-// from `ltree` (0) to `text` (100) changes its type alone. A column moved from an enum type to the
-// same type made again (`madeAgain`) has not changed its type, nor has one moved from its array
-// type to the later's
+// from `ltree` (0) to `text` (100) changes its type alone. A column moved from an enum type or a
+// domain to the same type made again (`madeAgain`) has not changed its type, nor has one moved
+// from its array type to the later's
 function differsWithin(
   before: SnapshotColumn,
   after: SnapshotColumn,
@@ -342,8 +342,9 @@ function fieldsChanged(
  * @param before - The table's columns in the earlier snapshot.
  * @param after - The table's columns in the later snapshot.
  * @param madeAgain - The enum types made again under their name (`pairMadeAgain`), by the earlier
- * type's oid, and its array type's, to the later's; a column moved along one of these pairs has
- * not changed its type. Empty across two databases.
+ * type's oid, and its array type's, to the later's, and the domains made again under theirs
+ * (`pairDomainsMadeAgain`), by the earlier column type's id to the later's; a column moved along
+ * one of these pairs has not changed its type. Empty across two databases.
  * @param across - The table in each snapshot with its snapshot, for a comparison across two
  * databases; `null` when both snapshots were read from one database.
  * @returns The changes, none for identical columns; or, across two databases, the first part of

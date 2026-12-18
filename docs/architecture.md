@@ -1240,6 +1240,10 @@ this list: a change that adds, moves or removes a file updates it.
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
   type, its labels compared by text, and the columns moved to it, or to its array type, have not
   changed their type: a snapshot's enum type carries the oid of its array type for that),
+  `domains-made-again.ts` (in one database, a domain dropped and made again under its name over
+  the same types is the same type to the columns moved to it, told by the snapshots' identities
+  and type facts; a composite, a range or a multirange under it is never paired, as what it holds
+  is not compared),
   `numbers.ts` (two lists of attnums told the same, as a list or as a
   set), `strings.ts` (two lists of strings, as an index's storage options, told the same),
   `compare.ts` (two snapshots compared: tables matched by oid or by schema and name, the changes

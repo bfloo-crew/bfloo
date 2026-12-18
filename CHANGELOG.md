@@ -113,6 +113,11 @@ differs, and counts the rows its findings are about.
   `dropped with its 6 partitions`, and the gate counts its rows on one line. One entry in
   `bfloo/accepted-dangers.yaml` for the partitioned table accepts it; a file with an entry for
   each partition as well still passes, those entries matching nothing.
+- `bfloo review` and `bfloo gate` no longer report `type-changed-unknown` on a column whose domain
+  a migration drops and makes again under the same name, over the same types, as it must to
+  remove a label from the enum type under the domain. The danger said the type changed from the
+  domain to itself. A domain made again over another type, another modifier, or a composite or
+  range type is still reported.
 
 ## 0.1.1 - 2026-12-09
 
