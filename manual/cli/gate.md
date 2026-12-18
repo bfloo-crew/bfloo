@@ -288,7 +288,9 @@ The gate is `blocked` when:
 - the head's migrations have a `danger` finding that neither the project's
   `bfloo/accepted-dangers.yaml` nor `--accept-danger` accepts.
 
-Otherwise it is `passed`. Warnings and notes are shown and never block.
+Otherwise it is `passed`. Warnings and notes are shown and never block, and neither does a count of
+the target's rows: a pass whose counts say the migration fails says so in its first line, in yellow
+([the rows it counts](#rows-it-counts-in-the-target)).
 
 A `passed` gate speaks only for what was checked: the tables, columns, constraints, indexes and
 enum types of the structures it read. Every gate report says so in two lines in its footer, after
@@ -688,6 +690,26 @@ itself before it adds the rule, which the gate cannot see, does not fail on them
 the exit code. A count of `0` does not clear a danger, and a count above `0` does not make a warning
 a danger: the file of [accepted dangers](accepted-dangers.md) and `--accept-danger` work as they did.
 A count that cannot be made is told on its line and never fails the run.
+
+**The words of a pass say what a count found.** A count that says the migration fails (rows that
+hold NULL, share a value, break a check or point at no row, and the rows of a table that a new
+`NOT NULL` column has nothing to fill in) does not block, but the verdict does not say `nothing
+blocks this deploy` over it. A `passed` gate with such counts says how many, in yellow, and gives a
+next step:
+
+```text
+bfloo gate · passed · the migration fails on rows in production (2 counts)
+```
+
+```text
+bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)
+```
+
+The next step, above the link to the findings, reads `change the rows counted above, or make the
+migration change them first. The gate does not block on rows in this version.` The rows a drop
+loses (a column's values, a table's rows) are not such counts: they fail nothing, and a pass with
+only those reads as before. A `blocked` gate says what blocks it, as before. The outcome, the exit
+code and the JSON record are the same with and without these words.
 
 **When the target has drifted, nothing is counted.** A count rests on the target being what the
 deployed commit makes, and the findings name its tables and columns. Each finding that would be

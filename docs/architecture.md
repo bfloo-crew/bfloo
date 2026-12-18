@@ -1520,9 +1520,11 @@ this list: a change that adds, moves or removes a file updates it.
   refers to found by its signature, with its candidates compared as a set), `not-counted.ts`
   (pure: a read that gave no rows as the reason a count was not made, and a scan that failed on a
   row as the SQLSTATE alone, never the server's message, a check's too as of 2026-12-12),
-  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `answer.ts` (what one
-  question came to, and a scan's row read as numbers, `orphanAnswerOf` for a foreign key's, with
-  the table it points at as `referenced`, as of 2026-12-12), `leaf-sum.ts` (the
+  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `fails-migration.ts`
+  (pure: whether a finding's count says the migration fails, which the gate's verdict reads, as
+  of 2026-12-18), `answer.ts` (what one question came to, and a scan's row read as numbers,
+  `orphanAnswerOf` for a foreign key's, with the table it points at as `referenced`, as of
+  2026-12-12), `leaf-sum.ts` (the
   count of a question over its leaves, summed: which leaves it has and may be read, a partition
   of a table the gate does not compare, `partition_not_compared`, the sum and the partitions
   counted, as of 2026-12-12) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
