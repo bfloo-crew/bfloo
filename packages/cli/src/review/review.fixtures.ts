@@ -126,7 +126,7 @@ export function found(
   facts: Finding['facts'] = {},
   table: TableName = at('users')
 ): TableFinding {
-  return { code, severity, table, column: columnName, changes: [], facts };
+  return { code, severity, table, column: columnName, changes: [], facts, partitions: [] };
 }
 
 /** Makes a finding about the enum type `status` (or another) with the given code, severity and facts. */
@@ -136,7 +136,7 @@ export function foundEnum(
   facts: Finding['facts'] = {},
   enumType: EnumName = enumAt('status')
 ): EnumFinding {
-  return { code, severity, enumType, changes: [], facts };
+  return { code, severity, enumType, changes: [], facts, partitions: [] };
 }
 
 /** Makes a finding about the constraint `c` of `users` (or another) with the given code, severity and facts. */
@@ -147,7 +147,7 @@ export function foundConstraint(
   constraint = 'c',
   table: TableName = at('users')
 ): ConstraintFinding {
-  return { code, severity, table, constraint, changes: [], facts };
+  return { code, severity, table, constraint, changes: [], facts, partitions: [] };
 }
 
 /** Makes a finding about the index `i` of `users` (or another) with the given code, severity and facts. */
@@ -158,7 +158,7 @@ export function foundIndex(
   index = 'i',
   table: TableName = at('users')
 ): IndexFinding {
-  return { code, severity, table, index, changes: [], facts };
+  return { code, severity, table, index, changes: [], facts, partitions: [] };
 }
 
 /** One finding of every code: the specs hold each code's words to it. */

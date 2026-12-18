@@ -1,6 +1,7 @@
 // The pieces a change's SQL is made of: a statement with the phase and rank it runs in, a comment
 // line for what cannot be written, and the snapshot lookups the writers share
 
+import { steadyParentOf } from '../diff/partition-parents.ts';
 import type { EnumName, TableName } from '../diff/types.ts';
 import type { SnapshotColumn, SnapshotEnum, SnapshotTable } from '../snapshot/types.ts';
 import {
@@ -138,19 +139,14 @@ export function earlierTable(context: SqlContext, table: TableName): SnapshotTab
  * Tells whether a table's columns come from its parent through the whole run: it is a partition of
  * the same parent with the same bounds on both sides, so it stays attached and the parent's
  * column changes reach it (a partition detached, attached or given other bounds is a plain table
- * while the columns change, and takes its own).
+ * while the columns change, and takes its own); the rule is `steadyParentOf`'s, written once.
  *
  * @param context - The two snapshots.
  * @param table - The table, by its later name.
  * @returns Whether a column change of the table is the parent's to make.
  */
 export function keepsParentColumns(context: SqlContext, table: TableName): boolean {
-  const later = laterTable(context, table);
-  if (later === undefined || later.partitionOf === null) return false;
-  const earlier = context.before.tables.find((candidate) => candidate.oid === later.oid);
-  const parent = earlier?.partitionOf;
-  if (parent === null || parent === undefined) return false;
-  return parent.oid === later.partitionOf.oid && parent.bound === later.partitionOf.bound;
+  return steadyParentOf(context.before, context.after, table) !== undefined;
 }
 
 /**

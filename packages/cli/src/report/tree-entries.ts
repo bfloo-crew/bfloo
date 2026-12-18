@@ -9,6 +9,8 @@ import type { Change } from '../diff/types.ts';
 import type { FindingSeverity } from '../findings/types.ts';
 import type { Line, MarkName } from '../output/types.ts';
 import type { Marks } from '../review/finding-marks.ts';
+import { tableText } from '../review/names.ts';
+import { partitionPieces, partitionsPhrase } from '../review/partition-words.ts';
 import type { AcceptedWay, RecordFinding } from '../review/types.ts';
 import { changeParts } from './change-parts.ts';
 import { ACCEPT_DANGER_FLAG, SEVERITIES } from './constants.ts';
@@ -92,6 +94,11 @@ export interface FindingRows {
    * (the comment passes its code spans).
    */
   marks?: Marks;
+  /**
+   * Leave out the note that names a finding's partitions (`partitionNote`), which the comment puts
+   * first under its item itself (as of 2026-12-18); left out: the note is the row's first.
+   */
+  withoutPartitionNote?: boolean;
 }
 
 // The words that end an accepted finding's row: that it was accepted, by what, for an entry that
@@ -142,6 +149,27 @@ function skippedNote(skip: SkippedMatch, file: string): Words {
 }
 
 /**
+ * The note that names the partitions a finding also holds for (`Finding.partitions`): for a table
+ * dropped, whose predicate counts them, their names alone; for any other finding, `also in its 3
+ * partitions:` and the names. At most three are named, the rest counted. Each name is a marked
+ * word, which the terminal paints as a name and the comment writes in a code span.
+ *
+ * @param finding - The finding.
+ * @returns The note; `undefined` for a finding with no partitions.
+ */
+export function partitionNote(finding: RecordFinding): Words | undefined {
+  // 1. A finding with no partitions has no note
+  if (finding.partitions.length === 0) return undefined;
+
+  // 2. The names, marked as names, and for any finding but a drop the count before them
+  const names = partitionPieces(finding.partitions, (table) => asName(tableText(table)));
+  const dropped = finding.code === 'table-dropped';
+  return dropped
+    ? names
+    : [`also in its ${partitionsPhrase(finding.partitions.length)}: `, ...names];
+}
+
+/**
  * The rows of the findings, in the order the terminal shows them: grouped by table (an enum
  * type's findings under the type), the tables holding a danger first, then a warning, then those
  * with only notes, and within a table the gravest first; ties keep the diff's order, which is the
@@ -153,7 +181,15 @@ function skippedNote(skip: SkippedMatch, file: string): Words {
  */
 export function findingEntries(
   findings: readonly RecordFinding[],
-  { via, file, nearMisses = [], deployed, skipped = [], marks = PLAIN_MARKS }: FindingRows = {}
+  {
+    via,
+    file,
+    nearMisses = [],
+    deployed,
+    skipped = [],
+    marks = PLAIN_MARKS,
+    withoutPartitionNote = false
+  }: FindingRows = {}
 ): TreeEntry[] {
   // 1. Each finding as a row, in its group; the file its notes name is the same for every row
   const groups = new Map<string, RankedGroup>();
@@ -165,7 +201,9 @@ export function findingEntries(
     const told = via === undefined || way === null ? undefined : { way, via };
     const miss = way === null ? nearMisses.find((near) => near.at === at) : undefined;
     const skip = way === null ? skipped.find((one) => one.at === at) : undefined;
+    const partitions = withoutPartitionNote ? undefined : partitionNote(finding);
     const notes = [
+      ...(partitions === undefined ? [] : [partitions]),
       ...(told === undefined ? [] : acceptedNote(told.way, told.via)),
       ...(skip === undefined ? [] : [skippedNote(skip, where)]),
       ...(miss === undefined ? [] : [nearMissNote(miss, where, gate)])

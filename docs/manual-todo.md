@@ -36,7 +36,6 @@ and the item leaves this list.
 - How to run a statement outside a transaction with Prisma, once a Prisma source says how; the page
   tells readers to run it by hand until then.
 - The Rails recipe (`disable_ddl_transaction!`) checked again at its source.
-- A check added on a partitioned table, told for the table and each partition: confirmed by a run.
 - The keys of each finding's `facts` (`json.md` says they are not listed yet).
 
 ## JSON (`json.md`)

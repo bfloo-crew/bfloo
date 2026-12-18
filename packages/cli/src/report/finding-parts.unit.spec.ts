@@ -310,6 +310,18 @@ describe('findingParts', () => {
     }
   );
 
+  test('tells a table dropped with its partitions by their count, and says nothing for any other finding', () => {
+    const partitions = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => at(`events_${name}`));
+    const dropped = { ...found('table-dropped', 'danger', null, {}, at('events')), partitions };
+    const column = { ...found('column-dropped', 'danger', 'id', {}, at('events')), partitions };
+
+    expect(findingParts(dropped).predicate).toBe('dropped with its 6 partitions: its data is lost');
+    expect(findingParts({ ...dropped, partitions: partitions.slice(0, 1) }).predicate).toBe(
+      'dropped with its 1 partition: its data is lost'
+    );
+    expect(findingParts(column).predicate).toBe('dropped: its data is lost');
+  });
+
   test('puts a table in another schema under its schema, and leaves `public` off', () => {
     const audit = found('column-dropped', 'danger', 'id', {}, at('events', 'audit'));
 

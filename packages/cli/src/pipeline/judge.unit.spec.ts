@@ -15,6 +15,7 @@ import type { ServerFacts } from '@bfloo/database/connection/session';
 import { plain } from '@bfloo/words';
 
 import { entryFor } from '../acceptance/match.fixtures.ts';
+import type { Finding } from '../findings/types.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Existing, Replayed, ReplayedCommit } from '../replay/types.ts';
@@ -178,6 +179,58 @@ function narrowedId(): ReplayedOn {
   };
 }
 
+// A finding's code, the name of its table (none for an enum type's) and the names of the partitions
+// folded into it
+function tableAndPartitions(found: Finding): [string, string | null, string[]] {
+  const table = 'table' in found ? found.table.name : null;
+  return [found.code, table, found.partitions.map(({ name }) => name)];
+}
+
+// A replay whose head's migrations dropped the column `payload` from the partitioned table
+// `public.orders` and from each of its two partitions, which stay attached with the same bounds
+function droppedFromPartitioned(): ReplayedOn {
+  const [id] = USERS.columns;
+  if (id === undefined) throw new Error('the table `USERS` has no column');
+  const payload = { ...id, attnum: 2, name: 'payload', type: 'text', typeOid: 25 };
+  const tableOf = (
+    oid: number,
+    name: string,
+    parent: SnapshotTable | null,
+    columns: SnapshotTable['columns']
+  ) => ({
+    ...USERS,
+    oid,
+    name,
+    kind: parent === null ? ('partitioned' as const) : ('table' as const),
+    partitionOf:
+      parent === null
+        ? null
+        : {
+            oid: parent.oid,
+            namespace: 'public',
+            name: parent.name,
+            bound: `FOR VALUES IN (${oid})`
+          },
+    columns
+  });
+  const tables = (columns: SnapshotTable['columns']) => {
+    const orders = tableOf(10, 'orders', null, columns);
+    return [
+      orders,
+      tableOf(11, 'orders_eu', orders, columns),
+      tableOf(12, 'orders_us', orders, columns)
+    ];
+  };
+  return {
+    engineVersion: '16.11',
+    encoding: 'UTF8',
+    image: null,
+    existed: FRESH,
+    before: ranWith(snapshotOf(tables([id, payload]), [])),
+    after: ranWith(snapshotOf(tables([id]), []))
+  };
+}
+
 describe('judge', () => {
   test('compares the snapshots as one database and finds the danger among the changes', () => {
     const judged = judge({ replayed: DROPPED, file: fileWith([]) });
@@ -185,6 +238,14 @@ describe('judge', () => {
     expect(judged.changes.map(({ type }) => type)).toEqual(['table-removed']);
     expect(judged.findings.map(({ code, severity }) => [code, severity])).toEqual([
       ['table-dropped', 'danger']
+    ]);
+  });
+
+  test('tells a column dropped from a partitioned table once, its partitions folded into it', () => {
+    const judged = judge({ replayed: droppedFromPartitioned(), file: fileWith([]) });
+
+    expect(judged.findings.map(tableAndPartitions)).toEqual([
+      ['column-dropped', 'orders', ['orders_eu', 'orders_us']]
     ]);
   });
 

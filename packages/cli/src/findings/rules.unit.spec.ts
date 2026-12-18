@@ -133,7 +133,15 @@ function note(
   change: Change,
   facts: FindingFacts
 ): TableFinding {
-  return { code, severity: 'note', table: at('users'), column: name, changes: [change], facts };
+  return {
+    code,
+    severity: 'note',
+    table: at('users'),
+    column: name,
+    changes: [change],
+    facts,
+    partitions: []
+  };
 }
 
 describe('findingsOf', () => {
@@ -147,7 +155,8 @@ describe('findingsOf', () => {
         table: at('users'),
         column: null,
         changes: [change],
-        facts: { kind: 'table' }
+        facts: { kind: 'table' },
+        partitions: []
       }
     ]);
   });
@@ -162,7 +171,8 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'mail',
         changes: [change],
-        facts: { type: 'integer', virtual: false }
+        facts: { type: 'integer', virtual: false },
+        partitions: []
       }
     ]);
   });
@@ -178,7 +188,8 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'total',
         changes: [change],
-        facts: { type: 'integer', virtual: true }
+        facts: { type: 'integer', virtual: true },
+        partitions: []
       }
     ]);
   });
@@ -215,7 +226,8 @@ describe('findingsOf', () => {
             afterVirtual: false,
             beforeExpression: null,
             afterExpression: null
-          }
+          },
+          partitions: []
         }
       ]);
     });
@@ -355,7 +367,8 @@ describe('findingsOf', () => {
           table: at('users'),
           column: 'b',
           changes: [change],
-          facts: { expression: null }
+          facts: { expression: null },
+          partitions: []
         }
       ]);
     });
@@ -377,7 +390,8 @@ describe('findingsOf', () => {
             table: at('users'),
             column: 'b',
             changes: [change],
-            facts: { expression: '(a * 2)' }
+            facts: { expression: '(a * 2)' },
+            partitions: []
           }
         ]);
       }
@@ -405,7 +419,8 @@ describe('findingsOf', () => {
           table: at('users'),
           column: 'b',
           changes: [change],
-          facts: { expression: null }
+          facts: { expression: null },
+          partitions: []
         }
       ]);
     });
@@ -435,7 +450,8 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'qty',
         changes: [change],
-        facts: { expression: null }
+        facts: { expression: null },
+        partitions: []
       }
     ]);
     expect(findingsOf([changed({ notNull: { before: true, after: false } })])).toEqual([]);
@@ -466,7 +482,8 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'qty',
         changes: [change],
-        facts: {}
+        facts: {},
+        partitions: []
       }
     ]);
   });
@@ -500,7 +517,8 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'qty',
         changes: [change],
-        facts: { expression: null }
+        facts: { expression: null },
+        partitions: []
       }
     ]);
   });
@@ -518,7 +536,8 @@ describe('findingsOf', () => {
           table: at('users'),
           column: 'total',
           changes: [change],
-          facts: { before: '(a + b)', after: '(a * b)', notNull: false }
+          facts: { before: '(a + b)', after: '(a * b)', notNull: false },
+          partitions: []
         }
       ]);
     });
@@ -533,7 +552,8 @@ describe('findingsOf', () => {
           table: at('users'),
           column: 'total',
           changes: [change],
-          facts: { before: '(a + b)', after: '(a * b)', notNull: true }
+          facts: { before: '(a + b)', after: '(a * b)', notNull: true },
+          partitions: []
         }
       ]);
     });
@@ -634,7 +654,8 @@ describe('findingsOf', () => {
             beforeName: 't',
             afterNamespace: 'other',
             afterName: 't'
-          }
+          },
+          partitions: []
         }
       ]);
     });
@@ -646,7 +667,8 @@ describe('findingsOf', () => {
         {
           code: 'table-moved',
           table: at('u', 'other'),
-          facts: { beforeName: 't', afterName: 'u', afterNamespace: 'other' }
+          facts: { beforeName: 't', afterName: 'u', afterNamespace: 'other' },
+          partitions: []
         }
       ]);
     });
@@ -688,7 +710,8 @@ describe('findingsOf', () => {
         table: at('t1'),
         column: null,
         changes: [detached],
-        facts: { parentNamespace: 'audit', parentName: 't' }
+        facts: { parentNamespace: 'audit', parentName: 't' },
+        partitions: []
       },
       {
         code: 'partition-attached',
@@ -696,7 +719,8 @@ describe('findingsOf', () => {
         table: at('t1'),
         column: null,
         changes: [attached],
-        facts: { parentNamespace: 'public', parentName: 'u', bound: 'DEFAULT' }
+        facts: { parentNamespace: 'public', parentName: 'u', bound: 'DEFAULT' },
+        partitions: []
       },
       {
         code: 'partition-bound-changed',
@@ -709,7 +733,8 @@ describe('findingsOf', () => {
           parentName: 'u',
           before: 'FOR VALUES IN (1)',
           after: 'DEFAULT'
-        }
+        },
+        partitions: []
       }
     ]);
   });
@@ -921,7 +946,8 @@ describe('findingsOf', () => {
         table: at('people'),
         column: null,
         changes: [table],
-        facts: { before: 'users', after: 'people' }
+        facts: { before: 'users', after: 'people' },
+        partitions: []
       },
       {
         code: 'column-renamed',
@@ -929,7 +955,8 @@ describe('findingsOf', () => {
         table: at('people'),
         column: 'email',
         changes: [renamed],
-        facts: { before: 'mail', after: 'email' }
+        facts: { before: 'mail', after: 'email' },
+        partitions: []
       }
     ]);
   });
@@ -1034,7 +1061,8 @@ describe('findingsOf', () => {
           severity: 'danger',
           enumType: status,
           changes: [change],
-          facts: { label: 'OLD' }
+          facts: { label: 'OLD' },
+          partitions: []
         }
       ]);
     });
@@ -1052,7 +1080,8 @@ describe('findingsOf', () => {
           severity: 'warning',
           enumType: status,
           changes: [change],
-          facts: { before: 'state', after: 'status' }
+          facts: { before: 'state', after: 'status' },
+          partitions: []
         }
       ]);
     });
@@ -1072,7 +1101,8 @@ describe('findingsOf', () => {
             beforeName: 'status',
             afterNamespace: 'audit',
             afterName: 'status'
-          }
+          },
+          partitions: []
         }
       ]);
     });
@@ -1092,7 +1122,8 @@ describe('findingsOf', () => {
           severity: 'warning',
           enumType: status,
           changes: [change],
-          facts: { before: 'A', after: 'B' }
+          facts: { before: 'A', after: 'B' },
+          partitions: []
         }
       ]);
     });
@@ -1120,7 +1151,8 @@ describe('findingsOf', () => {
           severity: 'note',
           enumType: status,
           changes: [change],
-          facts: {}
+          facts: {},
+          partitions: []
         }
       ]);
     });
@@ -1158,7 +1190,8 @@ describe('findingsOf', () => {
               definition: 'DEF',
               referencesNamespace: null,
               referencesName: null
-            }
+            },
+            partitions: []
           }
         ]);
       }
@@ -1208,7 +1241,8 @@ describe('findingsOf', () => {
           {
             code: 'constraint-added-not-enforced',
             severity: 'note',
-            facts: { kind, definition: 'D' }
+            facts: { kind, definition: 'D' },
+            partitions: []
           }
         ]);
       }
@@ -1251,7 +1285,8 @@ describe('findingsOf', () => {
             definition: 'DEF',
             referencesNamespace: 'audit',
             referencesName: 'teams'
-          }
+          },
+          partitions: []
         }
       ]);
     });
@@ -1380,7 +1415,8 @@ describe('findingsOf', () => {
               validated: true,
               enforced: true,
               fields: field
-            }
+            },
+            partitions: []
           }
         ]);
         expect(findingsOf([unchecked]).map((found) => found.severity)).toEqual(['note']);
@@ -1399,7 +1435,8 @@ describe('findingsOf', () => {
         {
           code: 'constraint-replaced',
           severity: 'note',
-          facts: { validated: false, enforced: false, fields: 'check,enforced' }
+          facts: { validated: false, enforced: false, fields: 'check,enforced' },
+          partitions: []
         }
       ]);
     });
@@ -1428,7 +1465,8 @@ describe('findingsOf', () => {
             table: at('users'),
             constraint: 'c',
             changes: [change],
-            facts: { kind: 'check', before: 'B', after: 'A' }
+            facts: { kind: 'check', before: 'B', after: 'A' },
+            partitions: []
           }
         ]);
       }
@@ -1458,7 +1496,8 @@ describe('findingsOf', () => {
           table: at('users'),
           constraint: 'c',
           changes: [validated],
-          facts: { kind: 'check', definition: 'A' }
+          facts: { kind: 'check', definition: 'A' },
+          partitions: []
         }
       ]);
       expect(findingsOf([notValid])).toEqual([
@@ -1468,7 +1507,8 @@ describe('findingsOf', () => {
           table: at('users'),
           constraint: 'c',
           changes: [notValid],
-          facts: { kind: 'check', definition: 'A', wasNotEnforced: false }
+          facts: { kind: 'check', definition: 'A', wasNotEnforced: false },
+          partitions: []
         }
       ]);
     });
@@ -1539,7 +1579,8 @@ describe('findingsOf', () => {
             table: at('users'),
             constraint: 'c',
             changes: [change],
-            facts: { kind: 'check', before: 'B', after: 'A', ...flags }
+            facts: { kind: 'check', before: 'B', after: 'A', ...flags },
+            partitions: []
           }
         ]);
       }
@@ -1669,7 +1710,8 @@ describe('findingsOf', () => {
             definition: 'A',
             referencesNamespace: 'audit',
             referencesName: 'teams'
-          }
+          },
+          partitions: []
         }
       ]);
     });
@@ -1770,7 +1812,8 @@ describe('findingsOf', () => {
           code: 'constraint-made-again',
           severity: 'warning',
           constraint: 'fk_new',
-          facts: { beforeName: 'fk_old', afterName: 'fk_new' }
+          facts: { beforeName: 'fk_old', afterName: 'fk_new' },
+          partitions: []
         }
       ]);
     });
@@ -1806,7 +1849,8 @@ describe('findingsOf', () => {
                 afterName: 'k',
                 referencesNamespace: null,
                 referencesName: null
-              }
+              },
+              partitions: []
             }
           ]);
         }
@@ -1832,7 +1876,8 @@ describe('findingsOf', () => {
                 afterName: 'k',
                 referencesNamespace: null,
                 referencesName: null
-              }
+              },
+              partitions: []
             }
           ]);
         }
@@ -1916,7 +1961,8 @@ describe('findingsOf', () => {
           table: at('users'),
           constraint: 'fk',
           changes: [change],
-          facts: { kind: 'foreign-key', definition: 'FOREIGN KEY (a)' }
+          facts: { kind: 'foreign-key', definition: 'FOREIGN KEY (a)' },
+          partitions: []
         }
       ]);
     });
@@ -1945,7 +1991,8 @@ describe('findingsOf', () => {
           table: at('users'),
           index: 'd',
           changes: [unique],
-          facts: { definition: 'D' }
+          facts: { definition: 'D' },
+          partitions: []
         }
       ]);
       expect(findingsOf([plain])).toMatchObject([{ code: 'index-added', severity: 'note' }]);
@@ -1967,7 +2014,8 @@ describe('findingsOf', () => {
           table: at('users'),
           index: 'd',
           changes: [change],
-          facts: { definition: 'D', unique: true }
+          facts: { definition: 'D', unique: true },
+          partitions: []
         }
       ]);
     });
@@ -2067,7 +2115,8 @@ describe('findingsOf', () => {
           code: 'unique-index-removed',
           severity: 'warning',
           index: 'd',
-          facts: { definition: 'U' }
+          facts: { definition: 'U' },
+          partitions: []
         }
       ]);
       expect(findingsOf([plain])).toMatchObject([{ code: 'index-removed', severity: 'note' }]);
@@ -2091,7 +2140,8 @@ describe('findingsOf', () => {
           code: 'index-replaced',
           severity: 'note',
           index: 'd',
-          facts: { before: 'B', after: 'A', unique: false, uniqueBefore: false, fields: field }
+          facts: { before: 'B', after: 'A', unique: false, uniqueBefore: false, fields: field },
+          partitions: []
         }
       ]);
       expect(findingsOf([unique])).toMatchObject([
@@ -2106,7 +2156,8 @@ describe('findingsOf', () => {
         {
           code: 'index-replaced',
           severity: 'warning',
-          facts: { unique: false, uniqueBefore: true, fields: 'unique' }
+          facts: { unique: false, uniqueBefore: true, fields: 'unique' },
+          partitions: []
         }
       ]);
     });

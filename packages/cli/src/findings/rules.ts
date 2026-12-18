@@ -16,6 +16,7 @@ import { constraintFindingsOf, type NullsEqual } from './constraint-rules.ts';
 import { dropKeyOf, droppedIn, isDroppedWith, owningDrop } from './dropped-with.ts';
 import { indexFindingsOf } from './index-rules.ts';
 import { newUnfilledColumns } from './new-columns.ts';
+import { foldPartitions, type SteadyParent } from './partitions.ts';
 import {
   droppedSeverity,
   generatedChangedSeverity,
@@ -45,7 +46,7 @@ function finding(
   facts: FindingFacts = {},
   severity: FindingSeverity = severityOf(code)
 ): TableFinding {
-  return { code, severity, table, column, changes, facts };
+  return { code, severity, table, column, changes, facts, partitions: [] };
 }
 
 // A finding about an enum type, with the severity its code has
@@ -55,7 +56,14 @@ function enumFinding(
   change: Change,
   facts: FindingFacts = {}
 ): EnumFinding {
-  return { code, severity: severityOf(code), enumType, changes: [change], facts };
+  return {
+    code,
+    severity: severityOf(code),
+    enumType,
+    changes: [change],
+    facts,
+    partitions: []
+  };
 }
 
 // Whether a changed column is virtual on both sides (PostgreSQL 18): virtual in the later snapshot
@@ -117,7 +125,8 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
     table: change.table,
     column: change.column.name,
     changes: [change],
-    facts
+    facts,
+    partitions: []
   };
 }
 
@@ -489,13 +498,24 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * (`constraint-added-on-new-columns`), unless it counts NULLs as equal (`NULLS NOT DISTINCT`),
  * which `nullsEqual` tells from the later snapshot's index behind the key (as of 2026-12-11).
  *
+ * A partition's finding that only repeats its partitioned table's is folded into it, and the
+ * table's finding lists the partition in `partitions` (`foldPartitions`); which tables are
+ * partitions that stay so is told by `steadyParent`.
+ *
  * @param changes - The diff's changes, from `diffSnapshots`.
  * @param nullsEqual - Whether a key of the later snapshot counts NULLs as equal, by its table's
  * later name and its own (`NullsEqual`); left out, no key does, as for changes made by hand with
  * no snapshot behind them.
+ * @param steadyParent - The partitioned table a table stays a partition of through the change, by
+ * the table's later name (`steadyParentOf`); left out, no table has one, as for changes made by hand
+ * with no snapshot behind them, and only a dropped partition folds, by the parent its removal names.
  * @returns The findings, in the changes' order, a changed column's in the fields' order.
  */
-export function findingsOf(changes: Change[], nullsEqual: NullsEqual = () => false): Finding[] {
+export function findingsOf(
+  changes: Change[],
+  nullsEqual: NullsEqual = () => false,
+  steadyParent: SteadyParent = () => undefined
+): Finding[] {
   // 1. The columns added, by key, to pair with a removed column of the same name and table
   const added = new Map<string, ColumnAdded>();
   const removed = new Set<string>();
@@ -524,7 +544,7 @@ export function findingsOf(changes: Change[], nullsEqual: NullsEqual = () => fal
   // 5. Each change's findings; an added column that replaces a removed one is told with it, not
   // again as a NOT NULL added, a key or index dropped with a column or table is not told but taken
   // in by the finding of the drop
-  return changes.flatMap((change) => {
+  const told = changes.flatMap((change) => {
     const key = change.type === 'column-added' ? columnKey(change.table, change.column.name) : '';
     if (removed.has(key) || isDroppedWith(change, dropped)) return [];
     const drop = dropKeyOf(change, dropped);
@@ -533,4 +553,7 @@ export function findingsOf(changes: Change[], nullsEqual: NullsEqual = () => fal
       taken === undefined ? found : { ...found, changes: taken }
     );
   });
+
+  // 6. A partition's finding that only repeats its partitioned table's goes into that finding
+  return foldPartitions(told, steadyParent);
 }

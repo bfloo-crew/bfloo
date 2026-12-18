@@ -1629,7 +1629,7 @@ describe('questionsOf, what a drop loses', () => {
     expect(ask(changes, DEPLOYED_DROPS)).toEqual([]);
   });
 
-  test('asks one question for the partitioned table and one for each of its partitions, as the diff gives a finding each', () => {
+  test('asks one question for a partitioned table the change drops, none for the partitions it takes with it, at any depth', () => {
     const changes = [
       tableRemoved(at('events')),
       tableRemoved(at('events_a'), at('events')),
@@ -1639,15 +1639,21 @@ describe('questionsOf, what a drop loses', () => {
 
     const questions = ask(changes, DEPLOYED_DROPS);
 
+    expect(questions.map(({ finding, table }) => [finding, table.name])).toEqual([[0, 'events']]);
+  });
+
+  test('asks its own question for a partition dropped alone, its partitioned table kept', () => {
+    const changes = [tableRemoved(at('events_a'), at('events')), tableRemoved(at('ip'))];
+
+    const questions = ask(changes, DEPLOYED_DROPS);
+
     expect(questions.map(({ finding, table }) => [finding, table.name])).toEqual([
-      [0, 'events'],
-      [1, 'events_a'],
-      [2, 'events_b'],
-      [3, 'events_b1']
+      [0, 'events_a'],
+      [1, 'ip']
     ]);
   });
 
-  test('names the partitions the change detaches under a partitioned table, at any depth', () => {
+  test('names the partitions the change detaches under the one question of a partitioned table, at any depth', () => {
     const changes = [
       detached(at('events_a'), at('events')),
       detached(at('events_b1'), at('events_b')),
@@ -1658,12 +1664,11 @@ describe('questionsOf, what a drop loses', () => {
     const questions = ask(changes, DEPLOYED_DROPS);
 
     expect(questions.map((question) => isDropQuestion(question) && question.detached)).toEqual([
-      [at('events_a'), at('events_b1')],
-      [at('events_b1')]
+      [at('events_a'), at('events_b1')]
     ]);
   });
 
-  test('leaves out of a dropped column’s count the partitions the change drops as tables, at any depth, and counts them in a dropped table’s', () => {
+  test('leaves out of a dropped column’s count the partitions the change drops as tables, at any depth, and asks the one question of the table they go with', () => {
     const changes = [
       removed(at('events'), 'kind'),
       tableRemoved(at('events_b'), at('events')),
@@ -1674,18 +1679,17 @@ describe('questionsOf, what a drop loses', () => {
 
     expect(questions.map((question) => isDropQuestion(question) && question.detached)).toEqual([
       [at('events_b'), at('events_b1')],
-      [],
       []
     ]);
+    expect(questions.map(({ table }) => table.name)).toEqual(['events', 'events_b']);
   });
 
-  test('leaves a partition the change drops as a table in the sum of its dropped parent, beside its own line', () => {
+  test('counts a partition the change drops as a table in the sum of its dropped parent, with no line of its own', () => {
     const changes = [tableRemoved(at('events')), tableRemoved(at('events_b'), at('events'))];
 
     const questions = ask(changes, DEPLOYED_DROPS);
 
     expect(questions.map((question) => isDropQuestion(question) && question.detached)).toEqual([
-      [],
       []
     ]);
   });

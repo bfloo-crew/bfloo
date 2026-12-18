@@ -86,6 +86,16 @@ later) stores no data, so one that is dropped or replaced is a warning or a note
 needs no entry. An entry for `column-dropped` or `column-replaced` that names such a column is no
 error: like any entry that matches nothing, it is not mentioned (see [Old entries](#old-entries)).
 
+### Partitioned tables
+
+A change to a partitioned table is told once, on the table, however many partitions PostgreSQL
+makes it on ([A change to a partitioned table](findings.md#a-change-to-a-partitioned-table)). One
+entry for the partitioned table accepts its finding, a `table-dropped` with the table's `schema` and
+`table` for a drop, and it accepts it for every partition the finding holds. An entry that names
+only a partition accepts nothing of the table's finding. A file written before, with an entry for
+each partition as well, still passes: the entries of the partitions match nothing, and nothing is
+said of them.
+
 ### How a value is compared
 
 A value must equal the finding's exactly:

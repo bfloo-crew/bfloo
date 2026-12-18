@@ -98,6 +98,34 @@ Every finding has a code, a stable kebab-case name, and one of three severities:
 
 No constraint, index or partition finding is a danger.
 
+## A change to a partitioned table
+
+PostgreSQL makes a change to a partitioned table on every partition too: `DROP TABLE` takes the
+partitions with it, and a column, a check or an index added, dropped or changed on the table is
+added, dropped or changed on each of them. Such a change is told once, as one finding on the
+partitioned table, never one for each partition:
+
+- **A table dropped** is told in the `table-dropped` of the partitioned table, which says how many
+  partitions it takes (`dropped with its 6 partitions: its data is lost`) and names the first
+  three, then `and 3 more`. A partition of a partition is one of them.
+- **Any other finding** (a column, a check, a NOT NULL, an index) is told on the partitioned table,
+  and a line below it says `also in its 3 partitions`, with their names. A partition is folded
+  into it when it stays a partition of that table with the same bounds, and the table has the same
+  finding, saying exactly the same. It goes up through partitions of partitions.
+- **What a partition says on its own stays its own finding:** its own NOT NULL or check, its own
+  default lost when the table's is removed, a type change where its own NOT NULL differs, a
+  partition dropped alone while its table stays, a partition attached, detached or given other
+  bounds in the same change. A partition detached before its table is dropped survives the drop,
+  and keeps its [`partition-detached`](#partition-detached). A table that inherits (`INHERITS`) is
+  no partition and is never folded, and an enum type's finding never is.
+
+The record lists the partitions a finding holds for in its `partitions`
+([JSON output](json.md#a-findings-partitions)), and still lists each partition's change in
+`changes`, after the table's own. One entry in
+[`bfloo/accepted-dangers.yaml`](accepted-dangers.md#partitioned-tables) for the partitioned table
+accepts its one finding. `bfloo gate` counts the rows once as well, on the line of the partitioned
+table ([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
+
 ## What the Bfloo CLI sees, and what it does not
 
 The Bfloo CLI sees the structure of the database after the migrations ran, not the statements that
@@ -603,8 +631,9 @@ wait. A
 foreign key on the partitions alone leaves the parent without one, so add it on the parent as
 well.
 
-A check added on a partitioned table is told for the table and for each partition, as each one
-holds the check; a primary key, unique key or foreign key is told once.
+A check added on a partitioned table is told once, for the table, as each partition holds it too
+([A change to a partitioned table](#a-change-to-a-partitioned-table)); a primary key, unique key or
+foreign key is told once as well.
 
 `bfloo gate` counts the values that would fail a primary key or a unique key, on the target, beside
 this finding: the values held by more than one row, over columns or expressions, and over only the

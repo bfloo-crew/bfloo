@@ -646,3 +646,43 @@ describe('matchDangers, the review’s way beside the gate’s', () => {
     expect(matchDangers([DANGERS['type-changed']], [entry]).nearMisses).toEqual([]);
   });
 });
+
+describe('matchDangers, a table dropped with its partitions', () => {
+  // `events` dropped with three partitions, folded into its one finding (`foldPartitions`)
+  const partitions = ['events_2026', 'events_2027', 'events_2028'].map((name) => at(name));
+  const dropped: Finding = {
+    ...found('table-dropped', 'danger', null, { kind: 'partitioned' }, at('events')),
+    partitions
+  };
+
+  // The entry of the file for a table of the folded finding, `events` or one of its partitions
+  const entryOfTable = (table: string, line = 5): AcceptedDanger =>
+    entryFor('table-dropped', { keys: { schema: 'public', table }, line });
+
+  test('accepts the finding by one entry for the partitioned table', () => {
+    const entry = entryOfTable('events');
+
+    const matched = matchDangers([dropped], [entry]);
+
+    expect(matched.accepted).toEqual([{ finding: dropped, entry, match: 'exact' }]);
+  });
+
+  test('accepts it by an older file with an entry for each partition, and says nothing of them', () => {
+    const entries = [
+      entryOfTable('events', 5),
+      ...partitions.map((partition, index) => entryOfTable(partition.name, 6 + index))
+    ];
+
+    const matched = matchDangers([dropped], entries);
+
+    expect(matched.accepted).toEqual([{ finding: dropped, entry: entries[0], match: 'exact' }]);
+    expect(matched.nearMisses).toEqual([]);
+    expect(matched.skipped).toEqual([]);
+  });
+
+  test('does not accept it by entries that name only its partitions', () => {
+    const entries = partitions.map((partition) => entryOfTable(partition.name));
+
+    expect(matchDangers([dropped], entries).accepted).toEqual([]);
+  });
+});

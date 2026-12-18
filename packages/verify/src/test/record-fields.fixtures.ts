@@ -1,6 +1,7 @@
 // Test only: the field paths of the review and gate records as the CLI's code builds them, for
 // kept-surface.integration.spec.ts. It builds records that hold every kind of change and finding,
-// each way a finding is accepted and each kind of table left out, writes them as the CLI's JSON
+// a finding with the partitions folded into it, each way a finding is accepted and each kind of
+// table left out, writes them as the CLI's JSON
 // (`recordJson`) and lists the paths the manual keeps. It imports the CLI's source by path, as this
 // package does not depend on the CLI's
 
@@ -30,6 +31,12 @@ const LEFT_OUT: SnapshotLeftOut[] = [
   { namespace: 'public', name: '_prisma_migrations', why: 'bookkeeping', tool: 'Prisma' }
 ];
 
+// A partitioned table dropped with one partition, whose finding lists it (`partitions`)
+const PARTITIONED_DROP = {
+  ...FINDINGS['table-dropped'],
+  partitions: [{ namespace: 'public', name: 'events_2026' }]
+};
+
 // The entry of the file that accepts a danger, as a record holds it
 const ENTRY: AcceptedEntry = {
   path: 'bfloo/accepted-dangers.yaml',
@@ -52,15 +59,15 @@ const ROWS: FindingRows = {
 
 /**
  * The field paths of the review record and of the gate record, as the code builds them: every
- * change kind and finding code, a danger accepted by an entry of the file (exactly, and by its
+ * change kind and finding code, a finding with its partitions, a danger accepted by an entry of the file (exactly, and by its
  * final type with the entry's own `from`) and by `--accept-danger`, each kind of table left out, a
  * reference and, in the gate's, what it counted of the target for a finding (`rows`).
  *
  * @returns The paths of each record, sorted (`fieldPaths`).
  */
 export function builtFieldPaths(): { review: string[]; gate: string[] } {
-  // 1. The inputs both records share: every finding and every change
-  const findings = Object.values(FINDINGS);
+  // 1. The inputs both records share: every finding, one with its partitions, and every change
+  const findings = [...Object.values(FINDINGS), PARTITIONED_DROP];
   const changes = Object.values(CHANGES);
   const shared = {
     findings,

@@ -84,6 +84,12 @@ interface FindingBase {
   changes: Change[];
   /** The facts behind it, such as the type before and after. */
   facts: FindingFacts;
+  /**
+   * The partitions whose findings only repeat this one and were folded into it (`foldPartitions`,
+   * as of 2026-12-18), at any depth, ordered by schema then name in byte order; empty for a
+   * finding that covers none.
+   */
+  partitions: TableName[];
 }
 
 /** One destructive or risky step of a pull request's migrations, about a table or a column. */

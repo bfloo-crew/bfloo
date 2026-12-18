@@ -1365,3 +1365,48 @@ describe('findingSentence', () => {
     );
   });
 });
+
+describe('findingSentence, a finding with partitions', () => {
+  // `count` partitions of `orders`, `orders_1` on
+  const some = (count: number) =>
+    Array.from({ length: count }, (_, index) => at(`orders_${index + 1}`));
+
+  test('says a table dropped with its partitions, and the singular for one', () => {
+    const table = at('orders');
+    const six = { ...found('table-dropped', 'danger', null, {}, table), partitions: some(6) };
+    const one = { ...found('table-dropped', 'danger', null, {}, table), partitions: some(1) };
+
+    expect(findingSentence(six)).toBe(
+      '`orders` is dropped with its 6 partitions: its data is lost.'
+    );
+    expect(findingSentence(one)).toBe(
+      '`orders` is dropped with its 1 partition: its data is lost.'
+    );
+  });
+
+  test('adds the partitions, three by name, after any other finding’s sentence', () => {
+    const dropped = (partitions: ReturnType<typeof some>) => ({
+      ...found('column-dropped', 'danger', 'payload', {}, at('orders')),
+      partitions
+    });
+
+    expect(findingSentence(dropped(some(3)))).toBe(
+      '`orders.payload` is dropped: its data is lost. Also in its 3 partitions: `orders_1`, `orders_2` and `orders_3`.'
+    );
+    expect(findingSentence(dropped(some(7)))).toBe(
+      '`orders.payload` is dropped: its data is lost. Also in its 7 partitions: `orders_1`, `orders_2`, `orders_3` and 4 more.'
+    );
+  });
+
+  test('adds the partitions to a constraint’s and an index’s sentence, and keeps a schema', () => {
+    const partitions = [at('a'), at('b', 'archive')];
+    const check = {
+      ...foundConstraint('constraint-added', 'note', { kind: 'check' }, 'c', at('orders')),
+      partitions
+    };
+    const index = { ...foundIndex('index-removed', 'note', {}, 'i', at('orders')), partitions };
+
+    expect(findingSentence(check)).toEndWith(' Also in its 2 partitions: `a` and `archive.b`.');
+    expect(findingSentence(index)).toEndWith(' Also in its 2 partitions: `a` and `archive.b`.');
+  });
+});

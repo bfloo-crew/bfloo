@@ -415,8 +415,6 @@ in a block of their own under the findings, headed with the environment's name:
     ✗ orders.status                                             310 of 48,310 rows hold a value: dropping and adding the column again loses them
     ✗ audit_log                                                 1,204,511 rows: dropping the table loses them
     ✗ events                                                    1,204,511 rows in 2 partitions: dropping the table loses them
-    ✗ events_2025                                               812,330 rows: dropping the table loses them
-    ✗ events_2026                                               392,181 rows: dropping the table loses them
     – invoices.due_at                                           not counted: another session needed the table
 ```
 
@@ -637,15 +635,18 @@ The gate counts what would be lost, from the rows of the target:
   local partitions, at any depth, each read `FROM ONLY` once, and says how many:
   `1,204,511 rows in 2 partitions: dropping the table loses them`, or
   `48,102 of 1,204,511 rows in 2 partitions hold a value: dropping the column loses them`. The
-  snapshot holds every partition, so each has a finding and a line of its own as well, as the diff
-  tells a drop of the table and of each partition it takes. The sum leaves out a partition that the
-  change detaches first (`DETACH PARTITION`), whose rows survive the drop, and a foreign partition,
-  whose rows live on another server: dropping a foreign table deletes no remote row, and the gate
-  never reads one. A dropped column's sum also leaves out a partition that the change drops as a
-  table: it loses its rows to that drop and has its own line, so the column's line does not count
-  them again. A dropped table's sum keeps its partitions, which the plan shows beside it. A
-  partitioned table with no local partition at all has no partitions to say, and its line reads
-  `no rows: dropping the table loses nothing`. A partition whose
+  snapshot holds every partition, but the drop is told once, in the finding of the table, which
+  lists them (`with its 6 partitions`, counting every partition, those that hold sub-partitions
+  too), so a partition it takes has no line of its own; the count of partitions in the line is of
+  the local partitions it reads, those that hold no sub-partition, empty or not. A partition
+  dropped alone, its table kept, has its own finding and line. The sum leaves out a partition that
+  the change detaches first (`DETACH PARTITION`), whose rows survive the drop, and a foreign
+  partition, whose rows live on another server: dropping a foreign table deletes no remote row, and
+  the gate never reads one. A dropped column's sum also leaves out a partition that the change
+  drops as a table: it loses its rows to that drop and is counted in that drop's line, so the
+  column's line does not count them again. A dropped table's sum keeps its partitions, which the
+  finding lists. A partitioned table with no local partition at all has no partitions to say, and
+  its line reads `no rows: dropping the table loses nothing`. A partition whose
   `DETACH PARTITION ... CONCURRENTLY` was cancelled half way is still dropped with its table, so a
   dropped table's sum holds it; a dropped column stays on it, so that sum does not. The query to
   copy reads through the table
@@ -1514,6 +1515,7 @@ here for reading:
         "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
         "unique": false
       },
+      "partitions": [],
       "sentence": "Index `users_email_idx` on `users` is added: if it is not built CONCURRENTLY, writes to `users` wait until it is done.",
       "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#index-added",
       "accepted": null,
@@ -1567,17 +1569,18 @@ here for reading:
 }
 ```
 
-| Field                 | What it holds                                                                                                                                                                                                                                                                                                                                                                                                               |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deployed`            | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                                                                                                                                                                                                                 |
-| `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                                                                                                                                                                                                      |
-| `drift`               | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                                                                                                                                                                                                     |
-| `drift[].differences` | Of a `column-changed`, `constraint-changed`, `index-changed`, `partition-bound-changed` or `partition-key-changed` in `drift`: what differs, as a list of `{ "part", "kind", "before", "after" }`, `before` as the deployed commit's migrations make it and `after` as the target has it. [The parts and the kinds](json.md#what-differs-in-a-change).                                                                      |
-| `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
-| `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
-| `findings[].rows`     | What the gate counted on the target for the finding, or `null` when it counted nothing for it (a finding that is not counted, or `--no-rows`): `{ "counted", "count", "table_rows", "values", "name_in_target", "query", "not_counted" }`, every field in [JSON output](json.md#a-findings-rows).                                                                                                                           |
-| `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                                                                                                                                                                                                  |
-| `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                                                                                                                                                                                                       |
+| Field                   | What it holds                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployed`              | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                                                                                                                                                                                                                 |
+| `environment`           | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                                                                                                                                                                                                      |
+| `drift`                 | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                                                                                                                                                                                                     |
+| `drift[].differences`   | Of a `column-changed`, `constraint-changed`, `index-changed`, `partition-bound-changed` or `partition-key-changed` in `drift`: what differs, as a list of `{ "part", "kind", "before", "after" }`, `before` as the deployed commit's migrations make it and `after` as the target has it. [The parts and the kinds](json.md#what-differs-in-a-change).                                                                      |
+| `database`              | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
+| `findings[].partitions` | The partitions the finding also holds for, `[]` when none: `{ "namespace", "name" }` each ([JSON output](json.md#a-findings-partitions)). A partition listed has no finding or `rows` of its own.                                                                                                                                                                                                                           |
+| `findings[].accepted`   | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
+| `findings[].rows`       | What the gate counted on the target for the finding, or `null` when it counted nothing for it (a finding that is not counted, or `--no-rows`): `{ "counted", "count", "table_rows", "values", "name_in_target", "query", "not_counted" }`, every field in [JSON output](json.md#a-findings-rows).                                                                                                                           |
+| `counts`                | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                                                                                                                                                                                                  |
+| `outcome`               | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                                                                                                                                                                                                       |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `engine_version` (the version the migrations were replayed on, as `16.16`), `submodules`

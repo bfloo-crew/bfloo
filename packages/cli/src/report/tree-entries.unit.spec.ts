@@ -220,6 +220,76 @@ describe('findingEntries', () => {
     ]);
   });
 
+  describe('a finding that holds for partitions', () => {
+    // `count` partitions of `events`
+    const some = (count: number) =>
+      Array.from({ length: count }, (_, index) => at(`events_${index + 1}`));
+
+    test('puts the names alone under a table dropped, whose predicate counts them', () => {
+      const dropped = {
+        ...found('table-dropped', 'danger', null, {}, at('events')),
+        partitions: some(6)
+      };
+      const [row] = findingEntries([dropped]);
+
+      expect(row?.text).toEqual(['dropped with its 6 partitions: its data is lost']);
+      expect(row?.after).toEqual([
+        [asName('events_1'), ', ', asName('events_2'), ', ', asName('events_3'), ' and 3 more']
+      ]);
+    });
+
+    test('puts `also in its` and the names under any other finding, its predicate unchanged', () => {
+      const column = {
+        ...found('column-dropped', 'danger', 'payload', {}, at('orders')),
+        partitions: [at('orders_asia'), at('orders_eu'), at('orders_us')]
+      };
+      const [row] = findingEntries([column]);
+
+      expect(row?.text).toEqual(['dropped: its data is lost']);
+      expect(row?.after).toEqual([
+        [
+          'also in its 3 partitions: ',
+          asName('orders_asia'),
+          ', ',
+          asName('orders_eu'),
+          ' and ',
+          asName('orders_us')
+        ]
+      ]);
+    });
+
+    test('puts the note before the earlier-entry and near-miss notes, and keeps a schema', () => {
+      const column = {
+        ...found('column-dropped', 'danger', 'payload', {}, at('orders')),
+        partitions: [at('orders_old', 'archive')]
+      };
+      const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 5 } as const;
+      const nearMisses = [
+        { finding: column, at: 0, entry, key: 'column', written: 'emial', found: 'email' }
+      ];
+      const accepted: AcceptedWay = { by: 'file', entry: entryOf({ new: false }), match: 'exact' };
+      const [near] = findingEntries([column], { nearMisses });
+      const [earlier] = findingEntries([{ ...recordFinding(column, accepted) }], { via: 'review' });
+
+      expect(near?.after?.[0]).toEqual(['also in its 1 partition: ', asName('archive.orders_old')]);
+      expect(near?.after).toHaveLength(2);
+      expect(earlier?.after?.[0]).toEqual([
+        'also in its 1 partition: ',
+        asName('archive.orders_old')
+      ]);
+      expect(earlier?.after).toHaveLength(2);
+    });
+
+    test('leaves the note out when asked, for the comment to put first itself', () => {
+      const column = {
+        ...found('column-dropped', 'danger', 'payload', {}, at('orders')),
+        partitions: some(2)
+      };
+
+      expect(findingEntries([column], { withoutPartitionNote: true })[0]?.after).toBeUndefined();
+    });
+  });
+
   test('finds a near miss’s row by its place among the findings, not by the finding', () => {
     const [first, second] = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
     const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 5 } as const;

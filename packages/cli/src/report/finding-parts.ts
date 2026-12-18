@@ -23,6 +23,7 @@ import {
   virtualReplacedTail
 } from '../review/finding-words.ts';
 import { tableText } from '../review/names.ts';
+import { partitionsPhrase } from '../review/partition-words.ts';
 import { constraintPredicate } from './constraint-finding-parts.ts';
 import { indexPredicate } from './index-finding-parts.ts';
 import { PLAIN_MARKS } from './plain-marks.ts';
@@ -79,7 +80,10 @@ function notNullAddedPredicate(finding: TableFinding, marks: Marks): string {
 // a type error, and a test holds each one's two parts
 const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: Marks) => string> =
   {
-    'table-dropped': () => 'dropped: its data is lost',
+    'table-dropped': (finding) =>
+      finding.partitions.length === 0
+        ? 'dropped: its data is lost'
+        : `dropped with its ${partitionsPhrase(finding.partitions.length)}: its data is lost`,
     'column-dropped': (finding) =>
       finding.facts.virtual === true
         ? `dropped: ${DROPPED_VIRTUAL_EFFECT}`

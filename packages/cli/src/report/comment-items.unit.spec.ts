@@ -250,6 +250,61 @@ describe('commentItems', () => {
     ]);
   });
 
+  describe('a finding that holds for partitions', () => {
+    test('gives a table dropped with its partitions one item and none for a partition’s removal', () => {
+      const events = at('events');
+      const partitions = [
+        at('events_2026'),
+        at('events_2027'),
+        at('events_2028'),
+        at('events_2029')
+      ];
+      const removals: Change[] = [
+        { type: 'table-removed', table: events, tableKind: 'partitioned' },
+        ...partitions.map((table): Change => ({
+          type: 'table-removed',
+          table,
+          tableKind: 'table',
+          parent: events
+        }))
+      ];
+      const host = {
+        ...found('table-dropped', 'danger', null, {}, events),
+        changes: removals,
+        partitions
+      };
+      const groups = commentItems(recordOf({ findings: [host], changes: removals }), NO_ACCEPTING);
+
+      expect(groups.map(({ group }) => group)).toEqual(['danger']);
+      expect(groups[0]?.items).toHaveLength(1);
+      expect(groups[0]?.items[0]?.text).toStartWith(
+        'Table **`events`** dropped with its 4 partitions: its data is lost. '
+      );
+      expect(groups[0]?.items[0]?.notes).toEqual([
+        '`events_2026`, `events_2027`, `events_2028` and 1 more'
+      ]);
+    });
+
+    test('says the partitions first, before the accepted line and a near miss', () => {
+      const partitions = [at('orders_eu'), at('orders_us')];
+      const finding = { ...DANGERS['column-dropped'], partitions };
+      const accepted = reviewed([finding], [entryFor('column-dropped')]);
+      const near = reviewed(
+        [finding],
+        [{ ...entryFor('column-dropped', { keys: { column: 'nikname' } }), line: 7 }]
+      );
+
+      expect(commentItems(accepted.record, accepted.accepting)[0]?.items[0]?.notes).toEqual([
+        'also in its 2 partitions: `orders_eu` and `orders_us`',
+        expect.stringMatching(/^Accepted in /)
+      ]);
+      expect(commentItems(near.record, near.accepting)[0]?.items[0]?.notes).toEqual([
+        'also in its 2 partitions: `orders_eu` and `orders_us`',
+        "`bfloo/accepted-dangers.yaml:7` names '`nikname`': did you mean `nickname`?"
+      ]);
+    });
+  });
+
   describe('a danger the file accepts', () => {
     test('keeps its place in the group and says where its entry is and why, under it', () => {
       const { record, accepting } = reviewed(
