@@ -4505,7 +4505,7 @@ describePostgres("the run's server", () => {
         }
       ]);
       expect(text.stdout).toMatch(
-        /✗ users\.users_id_small +1 of 5 rows breaks the check: the migration fails unless it changes first/
+        /✗ users\.users_id_small \(changed rule\) +1 of 5 rows breaks the check: the migration fails unless it changes first/
       );
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });

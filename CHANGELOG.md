@@ -83,7 +83,7 @@ differs, and counts the rows its findings are about.
   (`not_same`, `operator_class`), and one on a partitioned table with a foreign partition is
   `foreign_partition`. A check, a foreign key, a unique key or a primary key whose rule the change
   replaces (`constraint-replaced`) is counted as one added, when its new rule is validated and
-  enforced.
+  enforced, and its line is marked `(changed rule)` after its name.
 - `bfloo gate` replays a target that is not in UTF-8, such as one in `LATIN1`, in its own encoding.
   A text default or check holding a character such as `é` was reported as drift with the same text
   on both sides. A throwaway database you give in another encoding than the target's is refused

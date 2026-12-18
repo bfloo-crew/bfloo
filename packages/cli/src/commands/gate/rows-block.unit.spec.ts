@@ -1026,3 +1026,49 @@ describe('rowsLines', () => {
     );
   });
 });
+
+describe('rowsLines: a replaced constraint', () => {
+  // A finding of a constraint the change replaces, of the given kind
+  function replaced(kind: string, name: string, table: string): Finding {
+    return foundConstraint('constraint-replaced', 'warning', { kind }, name, at(table));
+  }
+
+  test.each([
+    ['check', 'price_positive', 'products', broken()],
+    ['foreign-key', 'orders_customer_id_fkey', 'orders', orphaned()],
+    ['unique', 'orders_number_key', 'orders', shared()]
+  ])('says (changed rule) after the name of a replaced %s', (kind, name, table, rows) => {
+    const referenced = new Map([[0, { table: 'public.customers', added: false }]]);
+    const lines = blockOf([{ finding: replaced(kind, name, table), rows }], { referenced });
+
+    expect(lines[1]).toContain(`${name} (changed rule)   `);
+  });
+
+  test('does not say it of a constraint added', () => {
+    const lines = blockOf([{ finding: checkAdded('price_positive', 'products'), rows: broken() }]);
+
+    expect(lines[1]).not.toContain('changed rule');
+  });
+
+  test('says it after the target’s name when the change renames it too', () => {
+    const lines = blockOf([
+      {
+        finding: replaced('check', 'price_positive', 'products'),
+        rows: broken({ nameInTarget: 'public.products' })
+      }
+    ]);
+
+    expect(lines[1]).toContain(
+      'price_positive (public.products in production) (changed rule)   7 of 9,120 rows break'
+    );
+  });
+
+  test('keeps the texts in one column beside a shorter line', () => {
+    const lines = blockOf([
+      { finding: replaced('check', 'price_positive', 'products'), rows: broken() },
+      { finding: checkAdded('stock_check', 'products'), rows: broken({ count: 0 }) }
+    ]);
+
+    expect(lines[1]?.indexOf('7 of 9,120')).toBe(lines[2]?.indexOf('no row breaks'));
+  });
+});

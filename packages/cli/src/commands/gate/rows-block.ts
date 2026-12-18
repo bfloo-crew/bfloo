@@ -19,6 +19,10 @@ import { wordFor } from '../../report/plural.ts';
 import type { FindingRows, GateFinding, GateRecord, NotCountedReason } from '../../review/types.ts';
 import type { CountedRows } from '../../rows/count.ts';
 
+// What a line of a replaced check, key or foreign key says after its name (as of 2026-12-18): its
+// count is of the rule after the change
+const CHANGED_RULE = ' (changed rule)';
+
 // How far the lines are moved in under the heading, in spaces, as the Schemas block's rows are
 const ROW_INDENT = 2;
 
@@ -344,8 +348,10 @@ function lineWords(
  * alone, `orders_number_key`, as of 2026-12-11), the name the target has for it with the
  * environment, in parentheses, only when the change renames it (`FindingRows.nameInTarget`:
  * `(public.orders.shipped in production)`, the table's for a key), and then, in one column for all
- * the lines, what was found. All numbers have their thousands set apart with commas, whatever the
- * machine's language.
+ * the lines, what was found. A replaced check, key or foreign key (`constraint-replaced`, as of
+ * 2026-12-18) has `(changed rule)` after all that, dim, as its count is of the rule after the
+ * change (`products.price_range (changed rule)`). All numbers have their thousands set apart with
+ * commas, whatever the machine's language.
  *
  * | Mark | The line says                                                                                                            |
  * | ---- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -409,8 +415,9 @@ export function rowsLines(
   record: GateRecord,
   counted: Pick<CountedRows, 'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced'>
 ): Line[] {
-  // 1. Each finding counted, with its label (the mark, the name, and the target's name for it when
-  // the change renames it) and what is said of it
+  // 1. Each finding counted, with its label (the mark, the name, the target's name for it when the
+  // change renames it, and, dim, `(changed rule)` for a constraint the change replaces, as its
+  // count is of the rule after the change) and what is said of it
   const { environment } = record;
   const entries = record.findings.flatMap((finding, place) => {
     const { rows } = finding;
@@ -433,7 +440,15 @@ export function rowsLines(
         ? []
         : say` (${asName(rows.nameInTarget)} in ${asName(environment)})`;
     const name = rows.counted === 'duplicate' ? (where.column ?? where.table) : nameOf(where);
-    const label = [' '.repeat(ROW_INDENT), mark(said.mark), ' ', asName(name), ...target];
+    const changed = finding.code === 'constraint-replaced' ? [asDim(CHANGED_RULE)] : [];
+    const label = [
+      ' '.repeat(ROW_INDENT),
+      mark(said.mark),
+      ' ',
+      asName(name),
+      ...target,
+      ...changed
+    ];
     return [{ label, width: widthOf(label), text: said.text }];
   });
   if (entries.length === 0) return [];

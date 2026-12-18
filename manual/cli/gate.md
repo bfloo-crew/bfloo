@@ -409,6 +409,7 @@ in a block of their own under the findings, headed with the environment's name:
     ✓ orders_number_key                                         no value is held by two rows (48,310 rows)
     ✗ products.price_positive                                   7 of 9,120 rows break the check: the migration fails unless they change first
     ✓ products.stock_check                                      no row breaks the check (9,120 rows)
+    ✗ products.price_range (changed rule)                       2 of 9,120 rows break the check: the migration fails unless they change first
     ✗ orders.orders_customer_id_fkey                            3 of 48,310 rows point at no row of public.customers: the migration fails unless they change first
     ✓ orders.orders_region_id_fkey                              every row with a key points at a row of public.regions (48,310 rows)
     ✗ orders.orders_shop_id_fkey                                3,120 of 48,310 rows have a key, and public.shops is new: the migration fails unless it fills public.shops first
@@ -421,14 +422,16 @@ in a block of their own under the findings, headed with the environment's name:
 ```
 
 There is a line for each finding that was counted, in the findings' order, named as the tree of the
-findings names it (the table and the column, in bold). `✗` says rows were found that the migration
-fails on, or that it would lose, whatever the finding's severity (a `not-null-validated` warning
-too), `✓` that none was, and `–` that the count was not made, with the reason
-([below](#when-a-count-is-not-made)). Without
-colour the marks and the words say the same. A gate with nothing it counts has no block. On a
-terminal, the count is the last line of the checklist while it runs (`Counting rows in production…`,
-then `Counted rows in production`, or `Could not count rows in production` when no count at all
-was made).
+findings names it (the table and the column, in bold); the line of a check, a foreign key, a unique
+key or a primary key whose rule the change replaces
+([`constraint-replaced`](findings.md#constraint-replaced)) says `(changed rule)` after its name, as
+its count is of the rule after the change. `✗` says rows were found that the migration fails on,
+or that it would lose, whatever the finding's severity (a `not-null-validated` warning too), `✓`
+that none was, and `–` that the count was not made, with the reason
+([below](#when-a-count-is-not-made)). Without colour the marks and the words say the same. A gate
+with nothing it counts has no block. On a terminal, the count is the last line of the checklist
+while it runs (`Counting rows in production…`, then `Counted rows in production`, or
+`Could not count rows in production` when no count at all was made).
 
 **What is counted.** The findings below, and no others in this version:
 
