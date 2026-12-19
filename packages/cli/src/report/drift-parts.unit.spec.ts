@@ -120,6 +120,20 @@ describe('driftParts', () => {
     expect(driftParts(CHANGES[type], 'the eu database').text).toContain('on the eu database');
   });
 
+  test('names the types under a domain that differs, on the target and as expected', () => {
+    const change: Change = {
+      type: 'column-changed',
+      table: at('users'),
+      column: { name: 'id' },
+      fields: { type: { before: 'public.d', after: 'public.d' } },
+      typeOver: { before: 'integer', after: 'bigint' }
+    };
+
+    expect(driftParts(change, 'production').text).toBe(
+      'differs: type public.d (over bigint) on production, public.d (over integer) expected'
+    );
+  });
+
   test('names the target as it is given', () => {
     expect(driftParts(CHANGES['table-added'], 'staging').text).toBe('table only on staging');
   });

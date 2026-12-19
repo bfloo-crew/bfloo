@@ -4,6 +4,7 @@
 // shows its names as plain text, the comment in code spans (as of 2026-11-22). The words it shares
 // with the gate's drift are `change-words.ts`'s
 
+import { typeWords } from '../diff/type-words.ts';
 import type { Change, ColumnChanged, EnumName, TableName } from '../diff/types.ts';
 import { addedAs, constraintNoun } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
@@ -74,9 +75,10 @@ function columnFieldWords(change: ColumnChanged, marks: Marks): string {
   const { fields } = change;
   const parts: string[] = [];
   if (fields.type !== undefined) {
-    parts.push(
-      `type changed: ${marks.text(fields.type.before)} to ${marks.text(fields.type.after)}`
-    );
+    const { before, after } = fields.type;
+    const was = typeWords(before, change.typeOver?.before ?? null, marks.text);
+    const is = typeWords(after, change.typeOver?.after ?? null, marks.text);
+    parts.push(`type changed: ${was} to ${is}`);
   }
   if (fields.notNull !== undefined) {
     // A NOT NULL added NOT VALID checks no row already there, as a constraint added so

@@ -1380,6 +1380,26 @@ describePostgres(
         expect(outcome.exitCode).toBe(1);
         expect(record.findings.map(({ code }) => code)).toEqual(['enum-label-removed']);
       });
+
+      test('names the type each side of a domain made again over another type is over', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql':
+              'CREATE DOMAIN d AS integer; CREATE TABLE t (id int PRIMARY KEY, c d);'
+          },
+          {
+            'migrations/002.sql': `ALTER TABLE t ALTER c TYPE integer;
+            DROP DOMAIN d; CREATE DOMAIN d AS bigint;
+            ALTER TABLE t ALTER c TYPE d USING c::bigint;`
+          }
+        );
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stdout).toContain('public.d (over integer) to public.d (over bigint)');
+      });
     });
 
     describe('bfloo review, a unique key and a foreign key', () => {

@@ -373,6 +373,30 @@ describe('findingSentence', () => {
     );
   });
 
+  test('names the types under a domain made again, in a type change and an unknown one', () => {
+    const facts = {
+      before: 'public.d',
+      after: 'public.d',
+      beforeOver: 'integer',
+      afterOver: 'bigint'
+    };
+    const unknown = found('type-changed-unknown', 'danger', 'c', facts);
+    const known = found('type-changed', 'danger', 'c', {
+      ...facts,
+      beforeOver: 'public.d1 over integer',
+      afterOver: null,
+      rewrites: true,
+      canLoseData: false
+    });
+
+    expect(findingSentence(unknown)).toContain(
+      '`users.c` changes from `public.d` (over `integer`) to `public.d` (over `bigint`):'
+    );
+    expect(findingSentence(known)).toContain(
+      'from `public.d` (over `public.d1` over `integer`) to `public.d`:'
+    );
+  });
+
   test('tells a type change that neither rewrites nor loses data', () => {
     const finding = found('type-changed', 'note', 'name', {
       before: 'character varying(10)',

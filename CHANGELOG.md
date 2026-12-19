@@ -117,7 +117,9 @@ differs, and counts the rows its findings are about.
   a migration drops and makes again under the same name, over the same types, as it must to
   remove a label from the enum type under the domain. The danger said the type changed from the
   domain to itself. A domain made again over another type, another modifier, or a composite or
-  range type is still reported.
+  range type is still reported, and now names both sides,
+  `type changes from public.d (over integer) to public.d (over bigint)`, where it said the same
+  name twice; the JSON record's `column-changed` has `type_over` for it.
 
 ## 0.1.1 - 2026-12-09
 

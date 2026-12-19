@@ -17,6 +17,7 @@ import {
   unreadable
 } from './same-across.ts';
 import { shapeAcross } from './shape-across.ts';
+import { typeWords } from './type-words.ts';
 import type {
   Across,
   AcrossProblem,
@@ -237,7 +238,17 @@ function printedWords(
   before: SnapshotColumn,
   after: SnapshotColumn
 ): Difference {
-  if (part === 'type') return { part, kind: 'type', before: before.type, after: after.type };
+  if (part === 'type') {
+    // Two printed names that read alike are told with the types under their domains, as the
+    // change's `typeOver` is
+    const alike = before.type === after.type;
+    return {
+      part,
+      kind: 'type',
+      before: alike ? typeWords(before.type, before.typeOver, (name) => name) : before.type,
+      after: alike ? typeWords(after.type, after.typeOver, (name) => name) : after.type
+    };
+  }
   return {
     part,
     kind: 'collation',
@@ -416,6 +427,15 @@ export function diffColumns(
       // A NOT NULL added NOT VALID says so, as the change's own fact
       if (fields.notNull?.after === true && !column.notNullValidated) {
         changed.notNullNotValid = true;
+      }
+      // A type that prints the same on both sides says what is under each, as the printed name
+      // does not, unless neither has a domain and there is nothing to say
+      if (
+        fields.type !== undefined &&
+        old.type === column.type &&
+        (old.typeOver !== null || column.typeOver !== null)
+      ) {
+        changed.typeOver = { before: old.typeOver, after: column.typeOver };
       }
       // A type change says whether the column is NOT NULL now, as `fields` lists only a move
       if (fields.type !== undefined) changed.notNull = column.notNull;

@@ -398,6 +398,23 @@ describe('changeParts', () => {
       expect(changeParts(label, CODE_MARKS).text).toBe('label added after `A`');
     });
 
+    test('names the types under a domain made again, in a code span each', () => {
+      const changed: Change = {
+        type: 'column-changed',
+        table: at('users'),
+        column: { name: 'age' },
+        fields: { type: { before: 'public.d', after: 'public.d' } },
+        typeOver: { before: 'integer', after: 'bigint' }
+      };
+
+      expect(changeParts(changed, CODE_MARKS).text).toBe(
+        'type changed: `public.d` (over `integer`) to `public.d` (over `bigint`)'
+      );
+      expect(changeParts(changed).text).toBe(
+        'type changed: public.d (over integer) to public.d (over bigint)'
+      );
+    });
+
     test('keeps what a team wrote in one code span on one line, and the group and object plain', () => {
       const hostile = 'a`b\nc';
       const renamed: Change = {

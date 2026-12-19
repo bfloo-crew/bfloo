@@ -39,6 +39,15 @@ export interface SnapshotColumn {
    */
   type: string;
   /**
+   * The types under the column's domain, for a column of a domain or of an array of one: each
+   * type the domain is over as `format_type` writes it (`pg_type.typbasetype` and `typtypmod`),
+   * from the column's domain down to the first type that is no domain, joined by ` over `:
+   * `integer` for a domain over integer, `public.d1 over integer` for a domain over a domain over
+   * integer, and the same for `public.d[]`; `null` for any other column. It names what `type`
+   * does not when a domain is made again over another type (as of 2026-12-19).
+   */
+  typeOver: string | null;
+  /**
    * Whether the column refuses null (`attnotnull`). PostgreSQL 18 sets it for a NOT NULL added
    * NOT VALID too: `notNullValidated` tells those apart (as of 2026-11-25).
    */

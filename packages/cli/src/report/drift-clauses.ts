@@ -2,6 +2,7 @@
 // the tree's row of the gate's drift (`drift-parts.ts`: plain text and the environment's name), as
 // the marks and the target's name given show them
 
+import { typeWords } from '../diff/type-words.ts';
 import type {
   ColumnChanged,
   ConstraintChanged,
@@ -183,7 +184,9 @@ export function columnClauses(change: ColumnChanged, target: string, marks: Mark
   // Each differing field, in the order a column's keys are written
   if (fields.type !== undefined) {
     const { before, after } = fields.type;
-    parts.push(`type ${marks.text(after)} on ${target}, ${marks.text(before)} expected`);
+    const held = typeWords(after, change.typeOver?.after ?? null, marks.text);
+    const expected = typeWords(before, change.typeOver?.before ?? null, marks.text);
+    parts.push(`type ${held} on ${target}, ${expected} expected`);
   }
   if (fields.notNull !== undefined) {
     // A NOT NULL the target holds NOT VALID is told so: it checks no row already there
