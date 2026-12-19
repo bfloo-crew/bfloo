@@ -1354,6 +1354,52 @@ describePostgres(
           )
         );
       });
+
+      test('tells a label removed under a domain as that label alone, the domain made again no type change', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql': `CREATE TYPE status AS ENUM ('open', 'done', 'void');
+            CREATE DOMAIN status_d AS status;
+            CREATE TABLE tasks (id integer PRIMARY KEY, state status_d, states status_d[]);`
+          },
+          {
+            // As a migration must when a domain is over the type, which DROP TYPE refuses while the
+            // domain uses it: the columns to text, both dropped, both made again, the columns back
+            'migrations/002.sql': `ALTER TABLE tasks ALTER state TYPE text, ALTER states TYPE text[];
+            DROP DOMAIN status_d; DROP TYPE status;
+            CREATE TYPE status AS ENUM ('open', 'done'); CREATE DOMAIN status_d AS status;
+            ALTER TABLE tasks ALTER state TYPE status_d USING state::status_d,
+              ALTER states TYPE status_d[] USING states::status_d[];`
+          }
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const record: { findings: { code: string }[] } = JSON.parse(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(record.findings.map(({ code }) => code)).toEqual(['enum-label-removed']);
+      });
+
+      test('names the type each side of a domain made again over another type is over', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql':
+              'CREATE DOMAIN d AS integer; CREATE TABLE t (id int PRIMARY KEY, c d);'
+          },
+          {
+            'migrations/002.sql': `ALTER TABLE t ALTER c TYPE integer;
+            DROP DOMAIN d; CREATE DOMAIN d AS bigint;
+            ALTER TABLE t ALTER c TYPE d USING c::bigint;`
+          }
+        );
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stdout).toContain('public.d (over integer) to public.d (over bigint)');
+      });
     });
 
     describe('bfloo review, a unique key and a foreign key', () => {

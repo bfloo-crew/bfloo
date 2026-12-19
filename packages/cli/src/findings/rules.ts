@@ -85,11 +85,16 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
   // Whether the column is NOT NULL after the change: a generated column's own flag, else the one
   // the diff gives a type change
   const notNull = change.generation?.notNull ?? change.notNull ?? false;
+  // The types under each side's domain, told where the two printed names are the same
+  const beforeOver = change.typeOver?.before ?? null;
+  const afterOver = change.typeOver?.after ?? null;
   if (isVirtualThroughout(change)) {
     const readsCanFail = canLoseData !== false;
     const virtualFacts = {
       before,
       after,
+      beforeOver,
+      afterOver,
       rewrites: false,
       canLoseData: false,
       virtual: true,
@@ -110,6 +115,8 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
   const facts = {
     before,
     after,
+    beforeOver,
+    afterOver,
     rewrites,
     canLoseData,
     virtual: false,
@@ -425,7 +432,7 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `not-null-added` | danger | the generation `expression`, null for a column that has none |
  * | `not-null-added-not-valid` | note | as `not-null-added` |
  * | `not-null-validated` | warning | none |
- * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData`, `virtual`, `readsCanFail`, `notNull` |
+ * | `type-changed` | danger, warning or note | `before`, `after`, `beforeOver`, `afterOver`, `rewrites`, `canLoseData`, `virtual`, `readsCanFail`, `notNull` |
  * | `type-changed-unknown` | danger | as `type-changed` |
  * | `table-renamed`, `column-renamed` | warning | `before` and `after` names |
  * | `table-moved` | warning | `beforeNamespace`, `beforeName`, `afterNamespace`, `afterName` |
@@ -460,12 +467,15 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `index-removed` | note | the `definition` |
  * | `index-replaced` | warning or note | `before`, `after`, `unique`, `uniqueBefore`, `fields` |
  *
- * `rewrites` and `canLoseData` are `null` for `type-changed-unknown`, `referencesNamespace` and
- * `referencesName` for a constraint that is not a foreign key. A virtual generated column stores
- * nothing, so a type change of one that is virtual before and after is always a `type-changed` with
- * `rewrites` and `canLoseData` `false` and `virtual` `true`: a warning when `readsCanFail` (the
- * cast can lose data, or is not known, and a later read of the column fails where a row computes a
- * value the new type cannot hold), else a note; `virtual` and `readsCanFail` are `false` for any
+ * `beforeOver` and `afterOver` are the types under each side's domain (`typeOver` of the change,
+ * `null` for a side with no domain, and both `null` when the change has none), for every
+ * `type-changed` and `type-changed-unknown`. `rewrites` and `canLoseData` are `null` for
+ * `type-changed-unknown`, `referencesNamespace` and `referencesName` for a constraint that is not
+ * a foreign key. A virtual generated column stores nothing, so a type change of one that is
+ * virtual before and after is always a `type-changed` with `rewrites` and `canLoseData` `false`
+ * and `virtual` `true`: a warning when `readsCanFail` (the cast can lose data, or is not known,
+ * and a later read of the column fails where a row computes a value the new type cannot hold),
+ * else a note; `virtual` and `readsCanFail` are `false` for any
  * other column. `notNull` is whether the column is NOT NULL after the change, for every
  * `type-changed` and `type-changed-unknown`. A column dropped that was virtual is a warning, and
  * one replaced a note when the new column is virtual of the same type and expression, else a

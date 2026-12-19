@@ -46,6 +46,7 @@ export type RecordChange = Change & {
  * | `generatedKind`    | yes     | `stored` or `virtual`; `null` for none                |
  * | `collation`        | yes     | The collation, where it differs from the type's       |
  * | `attnum`           | no      | The column's number in its table                      |
+ * | `typeOver`         | no      | The types under its domain                            |
  * | `typeOid`          | no      | The type's oid                                        |
  * | `typeModifier`     | no      | The type's modifier, which `type` prints              |
  * | `collationOid`     | no      | The collation's oid                                   |
@@ -54,7 +55,13 @@ export type RecordChange = Change & {
  */
 export type ColumnRecord = Omit<
   SnapshotColumn,
-  'attnum' | 'typeOid' | 'typeModifier' | 'collationOid' | 'defaultStored' | 'generatedStored'
+  | 'attnum'
+  | 'typeOver'
+  | 'typeOid'
+  | 'typeModifier'
+  | 'collationOid'
+  | 'defaultStored'
+  | 'generatedStored'
 >;
 
 /**

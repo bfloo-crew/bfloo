@@ -80,6 +80,7 @@ function columnOf(
     attnum: Number(row.attnum),
     name: row.name,
     type: row.type,
+    typeOver: row.type_over,
     notNull: row.not_null,
     notNullValidated: row.not_null_validated,
     default: row.default,

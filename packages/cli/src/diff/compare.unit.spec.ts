@@ -114,6 +114,7 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
     generated: null,
     generatedKind: printed.generated === null ? null : 'stored',
     collation: null,
+    typeOver: null,
     typeOid: typeOidOf(printed.type),
     typeModifier: -1,
     collationOid: printed.collation === null ? 0 : printed.collation === '"C"' ? 950 : 951,

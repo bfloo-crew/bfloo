@@ -549,6 +549,23 @@ describe('findingParts', () => {
       );
     });
 
+    test('names the types under a domain made again, plain and in code spans', () => {
+      const facts = {
+        before: 'public.d',
+        after: 'public.d',
+        beforeOver: 'integer',
+        afterOver: 'bigint'
+      };
+      const unknown = found('type-changed-unknown', 'danger', 'c', facts);
+
+      expect(findingParts(unknown).predicate).toStartWith(
+        'type changes from public.d (over integer) to public.d (over bigint):'
+      );
+      expect(findingParts(unknown, CODE_MARKS).predicate).toStartWith(
+        'type changes from `public.d` (over `integer`) to `public.d` (over `bigint`):'
+      );
+    });
+
     test('tells a type change as a note, or a warning where a read can fail', () => {
       const facts = { before: 'integer', after: 'bigint', rewrites: false, canLoseData: false };
       const widened = found('type-changed', 'note', 'total', {

@@ -133,6 +133,13 @@ export interface ColumnRow {
   name: string;
   /** `format_type` of its type and modifier. */
   type: string;
+  /**
+   * The chain of types under the column's domain, each printed by `format_type` of the domain's
+   * `typbasetype` and `typtypmod` and joined by ` over ` (`public.d1 over integer` for a domain
+   * over a domain over integer), for a column of a domain or of an array of one; null for any other
+   * column (as of 2026-12-19).
+   */
+  type_over: string | null;
   /** `attnotnull`; true too for a NOT NULL added NOT VALID (as of 2026-11-25). */
   not_null: boolean;
   /**
@@ -186,7 +193,9 @@ export interface ColumnRow {
  * and `v`, the second from PostgreSQL 18; it never matches before, as of 2026-11-25), with the
  * kind named beside it; its collation is named only where it isn't its type's own,
  * schema-qualified outside `pg_catalog`, and its type, modifier and collation are also given by
- * oid, which a comparison within one database uses. Whether its NOT NULL is validated comes from
+ * oid, which a comparison within one database uses. A column of a domain, or of an array of one,
+ * also gets the chain of the types under the domain (`type_over`, a recursive subquery that walks
+ * down while the type is a domain, as of 2026-12-19). Whether its NOT NULL is validated comes from
  * its NOT NULL constraint row, which PostgreSQL 18 keeps in `pg_constraint` (`contype` `n`, a
  * subquery that finds none on 15 to 17, where it answers true); the row is never a constraint of
  * the snapshot ({@link CONSTRAINTS} leaves it out). Types and
@@ -194,7 +203,20 @@ export interface ColumnRow {
  * caller pins it (`readSnapshotIn`).
  */
 export const COLUMNS = `SELECT a.attrelid AS table_oid, a.attnum, a.attname AS name,
-  format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS not_null,
+  format_type(a.atttypid, a.atttypmod) AS type,
+  (WITH RECURSIVE chain(typid, depth) AS (
+    SELECT dt.oid, 1 FROM pg_catalog.pg_type dt
+    WHERE dt.typtype = 'd' AND dt.oid = CASE
+      WHEN t.typtype = 'd' THEN t.oid
+      WHEN t.typcategory = 'A' AND t.typelem <> 0 THEN t.typelem END
+    UNION ALL
+    SELECT bt.oid, chain.depth + 1 FROM chain
+    JOIN pg_catalog.pg_type dt ON dt.oid = chain.typid
+    JOIN pg_catalog.pg_type bt ON bt.oid = dt.typbasetype AND bt.typtype = 'd'
+  )
+  SELECT string_agg(pg_catalog.format_type(dt.typbasetype, dt.typtypmod), ' over ' ORDER BY chain.depth)
+  FROM chain JOIN pg_catalog.pg_type dt ON dt.oid = chain.typid) AS type_over,
+  a.attnotnull AS not_null,
   COALESCE((
     SELECT bool_and(nn.convalidated) FROM pg_constraint nn
     WHERE nn.conrelid = a.attrelid AND nn.contype = 'n' AND nn.conkey = ARRAY[a.attnum]
