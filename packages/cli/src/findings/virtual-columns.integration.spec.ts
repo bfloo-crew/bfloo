@@ -164,6 +164,8 @@ describePostgres(
       expect(found?.facts).toEqual({
         before: 'integer',
         after: 'smallint',
+        beforeOver: null,
+        afterOver: null,
         rewrites: false,
         canLoseData: false,
         virtual: true,
@@ -192,6 +194,8 @@ describePostgres(
       expect(found?.facts).toEqual({
         before: 'text',
         after: 'integer',
+        beforeOver: null,
+        afterOver: null,
         rewrites: false,
         canLoseData: false,
         virtual: true,

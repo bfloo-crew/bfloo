@@ -20,6 +20,7 @@ import {
   identityEffect,
   notNullAddedWords,
   typeEffect,
+  typeFactWords,
   virtualReplacedTail
 } from '../review/finding-words.ts';
 import { tableText } from '../review/names.ts';
@@ -107,9 +108,9 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
     'not-null-validated': () =>
       'has its NOT NULL validated: the migration fails if any row holds NULL',
     'type-changed': (finding, marks) =>
-      `type changes from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: ${typeEffect(finding)}`,
+      `type changes from ${typeFactWords(finding, 'before', marks.text)} to ${typeFactWords(finding, 'after', marks.text)}: ${typeEffect(finding)}`,
     'type-changed-unknown': (finding, marks) =>
-      `type changes from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: bfloo cannot tell whether this loses data or rewrites the table`,
+      `type changes from ${typeFactWords(finding, 'before', marks.text)} to ${typeFactWords(finding, 'after', marks.text)}: bfloo cannot tell whether this loses data or rewrites the table`,
     'table-renamed': renamedFrom,
     'table-moved': (finding, marks) =>
       `moved from ${movedFrom(finding, marks)}: code that still uses the old name fails`,

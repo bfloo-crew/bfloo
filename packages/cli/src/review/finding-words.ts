@@ -1,5 +1,6 @@
 // The words for each finding code: one plain sentence for a developer reviewing the pull request
 
+import { typeWords } from '../diff/type-words.ts';
 import { numericToIntegerLoss } from '../findings/type-changes.ts';
 import type {
   EnumFinding,
@@ -234,11 +235,30 @@ export function typeEffect(finding: TableFinding): string {
       : `${effects.slice(0, -1).join(', ')}, and ${effects.slice(-1).join('')}`;
 }
 
+/**
+ * A type change's side in words: the type, with the types under its domain when the finding holds
+ * them (`beforeOver`, `afterOver`), each name shown by `show`.
+ *
+ * @param finding - A `type-changed` or `type-changed-unknown` finding.
+ * @param side - `before` or `after`.
+ * @param show - How each type name is shown.
+ * @returns `public.d (over integer)`, or the type alone for a finding with no base.
+ */
+export function typeFactWords(
+  finding: TableFinding,
+  side: 'before' | 'after',
+  show: (name: string) => string
+): string {
+  // The base is a fact that is text, absent or null for a type with none (a record from elsewhere)
+  const over = finding.facts[`${side}Over`];
+  return typeWords(fact(finding, side), typeof over === 'string' ? over : null, show);
+}
+
 // The sentence of a type change, from its effect: a virtual column's names its type, as it stores
 // no values to change
 function typeChanged(finding: TableFinding): string {
   const verb = finding.facts.virtual === true ? "'s type changes" : ' changes';
-  return `${subject(finding)}${verb} from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: ${typeEffect(finding)}.`;
+  return `${subject(finding)}${verb} from ${typeFactWords(finding, 'before', inlineCode)} to ${typeFactWords(finding, 'after', inlineCode)}: ${typeEffect(finding)}.`;
 }
 
 /**
@@ -342,7 +362,7 @@ const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => strin
     `${subject(finding)}'s NOT NULL is validated: the migration fails if any row holds NULL.`,
   'type-changed': typeChanged,
   'type-changed-unknown': (finding) =>
-    `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: bfloo cannot tell whether this loses data or rewrites the table.`,
+    `${subject(finding)} changes from ${typeFactWords(finding, 'before', inlineCode)} to ${typeFactWords(finding, 'after', inlineCode)}: bfloo cannot tell whether this loses data or rewrites the table.`,
   'table-renamed': (finding) => {
     const from = { namespace: finding.table.namespace, name: fact(finding, 'before') };
     return `${tableCode(from)} is renamed to ${subject(finding)}: code that still uses the old name fails.`;

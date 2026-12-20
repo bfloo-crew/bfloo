@@ -59,6 +59,7 @@ const USERS: SnapshotTable = {
       generated: null,
       generatedKind: null,
       collation: null,
+      typeOver: null,
       typeOid: 23,
       typeModifier: -1,
       collationOid: 0,

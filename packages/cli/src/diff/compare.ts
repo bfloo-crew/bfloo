@@ -6,6 +6,7 @@ import { byBytes } from '../snapshot/order.ts';
 import type { Snapshot, SnapshotClone, SnapshotParent, SnapshotTable } from '../snapshot/types.ts';
 import { diffColumns } from './columns.ts';
 import { diffConstraints } from './constraints.ts';
+import { pairDomainsMadeAgain, retypedIds } from './domains-made-again.ts';
 import { diffEnums, pairMadeAgain } from './enums.ts';
 import { diffIndexes } from './indexes.ts';
 import { samePartitionKeyAcross } from './partition-key-across.ts';
@@ -349,8 +350,20 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
   if (apart !== undefined) return { problem: apart };
   const snapshots = across ? { before, after, keys: keysAcross(before, after) } : null;
 
-  // 2. The enum types made again under their name, which the enum types and the columns share
+  // 2. The enum types made again under their name, which the enum types and the columns share, and
+  // the domains made again under theirs, which only the columns read
   const madeAgain = pairMadeAgain(before.enums, after.enums, same);
+  const typesMadeAgain = same
+    ? new Map([
+        ...madeAgain,
+        ...pairDomainsMadeAgain(
+          retypedIds(before, after),
+          before.identities,
+          after.identities,
+          madeAgain
+        )
+      ])
+    : madeAgain;
 
   // 3. The retyped columns of kept tables, which the constraints made again by them need
   const retyped = retypedColumns(before, after, same);
@@ -378,7 +391,7 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
     }
     // Matched by key: it is kept, and its own changes and its columns are compared
     kept.add(keyOf(table));
-    const own = keptChanges(old, table, snapshots, madeAgain, retyped);
+    const own = keptChanges(old, table, snapshots, typesMadeAgain, retyped);
     if ('problem' in own) return own;
     groups.push({ ...at, changes: own.changes });
   }
@@ -420,7 +433,9 @@ function compareSnapshots(before: Snapshot, after: Snapshot, across: boolean): A
  * **Within one database** (`sameDatabase: true`) tables are matched by oid and columns by attnum,
  * so a table or column renamed is told from one dropped and added again, which is a removal and an
  * addition. An enum type dropped and made again under its name (`pairMadeAgain`), as Prisma does
- * to remove a label, is then one kept type, and a column moved to it has not changed its type. The
+ * to remove a label, is then one kept type, and a column moved to it has not changed its type; nor
+ * has a column moved to a domain made again under its name over the same types
+ * (`pairDomainsMadeAgain`), as a migration does to remove a label from the enum type under it. The
  * result is the changes.
  *
  * **Across two databases** (`sameDatabase: false`) tables are matched by schema and name, columns

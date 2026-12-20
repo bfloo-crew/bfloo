@@ -365,6 +365,8 @@ export interface WholeColumnFields {
   generatedStored?: unknown;
   /** The printed collation, where it differs from the type's; `null` when left out. */
   collation?: string | null;
+  /** The types under the column's domain; `null` when left out. */
+  typeOver?: string | null;
   /** The type's modifier; -1 when left out. */
   typeModifier?: number;
 }
@@ -386,6 +388,7 @@ export function wholeColumn(column: WholeColumnFields) {
     generated: column.generated ?? null,
     generatedKind: column.generated === undefined || column.generated === null ? null : 'stored',
     collation: column.collation ?? null,
+    typeOver: column.typeOver ?? null,
     typeModifier: column.typeModifier ?? -1,
     defaultStored: column.defaultStored ?? null,
     generatedStored: column.generatedStored ?? null

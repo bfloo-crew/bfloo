@@ -812,9 +812,14 @@ The `column` of a `column-changed` is an object too, with only `name`, so `colum
 name in all three changes. What changed is in its `fields`.
 
 A `column-changed` that adds `NOT NULL` as `NOT VALID` also has `not_null_not_valid`, `true`; it is
-left out in every other case. A `column-changed` whose column is generated after the change also has
-`generation`, an object of `kind` (`stored` or `virtual`), `expression` and `not_null`, as the later
-snapshot has them, whether or not those changed; it is left out for a column that is not generated.
+left out in every other case. A `column-changed` whose type changes to one that prints the same, as
+when a domain is dropped and made again over another type, also has `type_over`, `{before, after}`:
+the types under each side's domain, such as `{ "before": "integer", "after": "bigint" }`, a chain
+named as `public.d1 over integer` for a domain over a domain, and `null` for a side with no domain;
+it is left out whenever the two type names differ or neither side has a domain. A `column-changed` whose column is generated
+after the change also has `generation`, an object of `kind` (`stored` or `virtual`), `expression`
+and `not_null`, as the later snapshot has them, whether or not those changed; it is left out for a
+column that is not generated.
 A `NOT NULL` is a property of its column: it is never an entry of a table's constraints.
 
 The `fields` of a `column-changed` can hold `not_null_validated` and `generated_kind` (each as

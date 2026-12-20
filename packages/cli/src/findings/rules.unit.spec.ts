@@ -44,6 +44,7 @@ function column(name: string, type = 'integer'): SnapshotColumn {
     generated: null,
     generatedKind: null,
     collation: null,
+    typeOver: null,
     typeOid: 23,
     typeModifier: -1,
     collationOid: 0,
@@ -792,6 +793,8 @@ describe('findingsOf', () => {
       expect(found?.facts).toEqual({
         before: 'date',
         after: 'timestamp without time zone',
+        beforeOver: null,
+        afterOver: null,
         rewrites: null,
         canLoseData: null,
         virtual: false,
@@ -806,12 +809,30 @@ describe('findingsOf', () => {
       expect(found?.facts).toEqual({
         before: 'integer',
         after: 'bigint',
+        beforeOver: null,
+        afterOver: null,
         rewrites: true,
         canLoseData: false,
         virtual: false,
         readsCanFail: false,
         notNull: false
       });
+    });
+
+    test('carries the types under each side’s domain as the facts beforeOver and afterOver', () => {
+      const change: Change = {
+        type: 'column-changed',
+        table: at('users'),
+        column: { name: 'qty' },
+        fields: { type: { before: 'public.d', after: 'public.d' } },
+        typeOver: { before: 'integer', after: 'bigint' },
+        notNull: false
+      };
+
+      const [found] = findingsOf([change]);
+
+      expect(found?.code).toBe('type-changed-unknown');
+      expect([found?.facts.beforeOver, found?.facts.afterOver]).toEqual(['integer', 'bigint']);
     });
 
     test('carries whether the column is NOT NULL after, as the diff tells it', () => {
@@ -851,6 +872,8 @@ describe('findingsOf', () => {
           facts: {
             before: 'integer',
             after: 'bigint',
+            beforeOver: null,
+            afterOver: null,
             rewrites: false,
             canLoseData: false,
             virtual: true,
@@ -867,6 +890,8 @@ describe('findingsOf', () => {
           facts: {
             before: 'integer',
             after: 'smallint',
+            beforeOver: null,
+            afterOver: null,
             rewrites: false,
             canLoseData: false,
             virtual: true,

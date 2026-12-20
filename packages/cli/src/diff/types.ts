@@ -384,6 +384,15 @@ export interface ColumnChanged {
    */
   differences?: Difference[];
   /**
+   * Present only when `fields.type` lists the type, the two printed type names are the same
+   * (`before.type === after.type`) and at least one side is a domain or an array of one, as when a
+   * domain is dropped and made again over another type or modifier: the types under each side's
+   * domain (`SnapshotColumn.typeOver`), which say what the two names do not, `null` for a side
+   * that has no domain (as of 2026-12-19). Absent in every other case, within one database and
+   * across two.
+   */
+  typeOver?: Before<string | null>;
+  /**
    * Present, and `true`, only when the column's NOT NULL is added NOT VALID (`fields.notNull`
    * goes to true and the later column's NOT NULL is not validated): PostgreSQL 18 sets the flag
    * but checks no row already there. Absent in every other case.

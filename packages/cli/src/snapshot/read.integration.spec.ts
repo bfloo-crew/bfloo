@@ -111,6 +111,7 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     generated: null,
     generatedKind: rest.generated === undefined || rest.generated === null ? null : 'stored',
     collation: null,
+    typeOver: null,
     typeModifier: -1,
     defaultStored: null,
     generatedStored: null,
@@ -375,6 +376,32 @@ describePostgres(
         });
       });
 
+      test('reads the types under a domain of a column, and none for any other type', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE s AS ENUM ('a');
+        CREATE DOMAIN d AS integer;
+        CREATE DOMAIN v AS varchar(5);
+        CREATE DOMAIN d1 AS integer;
+        CREATE DOMAIN d2 AS d1;
+        CREATE DOMAIN e AS s;
+        CREATE TABLE t (
+          a d, b v, c d2, x d[], f e, i integer, j integer[], k s
+        )`);
+
+        const columns = tableNamed(await snapshotOf(connection), 't').columns;
+
+        expect(columns.map(({ name, typeOver }) => [name, typeOver])).toEqual([
+          ['a', 'integer'],
+          ['b', 'character varying(5)'],
+          ['c', 'public.d1 over integer'],
+          ['x', 'integer'],
+          ['f', 'public.s'],
+          ['i', null],
+          ['j', null],
+          ['k', null]
+        ]);
+      });
+
       test('puts each column with its own table, and none with a table that has none', async () => {
         const { connection, sql } = await freshDatabase();
         // Two tables with columns of their own, and one with none
@@ -556,7 +583,7 @@ describePostgres(
                 /^(?!.*location)\{"tag":"FUNCEXPR","fields":\{"funcid":480,.*\}\}$/s
               )
             }),
-            column(3, 'd', 'app.dom', { typeOid: dom })
+            column(3, 'd', 'app.dom', { typeOid: dom, typeOver: 'integer' })
           ]
         });
       });
