@@ -2,7 +2,8 @@
 // (`VAR`) of the tree's own query level, with no table of nodes: which a tree's reader needs
 // before it knows what the tree's column numbers mean (as of 2026-12-11)
 
-import type { NodeValue, TreeNode } from './types.ts';
+import { childrenOf, integerField } from './find-nodes.ts';
+import type { NodeValue } from './types.ts';
 
 // The tag of the node that reads a column
 const VARIABLE_TAG = 'VAR';
@@ -24,19 +25,6 @@ export interface ColumnsRead {
   wholeRow: boolean;
 }
 
-// A whole number a node's field holds, or undefined when the field is missing or no whole number
-function integerIn(node: TreeNode, name: string): number | undefined {
-  const value = node.fields.get(name);
-  if (value?.kind !== 'token' || value.quoted || !/^-?\d+$/.test(value.text)) return undefined;
-  return Number(value.text);
-}
-
-// The values a value holds directly: a node's fields, a list's items; none for a leaf
-function childrenOf(value: NodeValue): readonly NodeValue[] {
-  if (value.kind === 'node') return [...value.fields.values()];
-  return value.kind === 'list' ? value.items : [];
-}
-
 /**
  * Finds the columns of its own relation a parsed tree reads: every variable at the tree's own
  * query level (`varlevelsup` 0) gives its column's attribute number, or the whole row for the
@@ -56,8 +44,8 @@ export function columnsReadBy(tree: NodeValue): ColumnsRead | { problem: string 
   for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
     // 2. A variable gives its column, when it is of the tree's own level
     if (value.kind === 'node' && value.tag === VARIABLE_TAG) {
-      const attnum = integerIn(value, ATTRIBUTE_FIELD);
-      const level = integerIn(value, LEVEL_FIELD);
+      const attnum = integerField(value, ATTRIBUTE_FIELD);
+      const level = integerField(value, LEVEL_FIELD);
       if (attnum === undefined || level === undefined) {
         return {
           problem: `a variable of the tree lacks a whole number in '${ATTRIBUTE_FIELD}' or '${LEVEL_FIELD}'`

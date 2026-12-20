@@ -3,10 +3,11 @@
 // 2026-12-11), the one statement that counts the rows that break a check (as of 2026-12-12), the one
 // that counts the rows whose foreign key matches no referenced row (as of 2026-12-12), the one that
 // counts the rows of a table that hold an enum label in the columns of its type (as of 2026-12-18),
-// and the query a person copies to see the rows found. Pure. The values in them are names (a
-// table, its columns, a type, an operator and a collation, written as PostgreSQL's SQL takes them),
-// the labels of an enum type, as escape strings, and, for a key over an expression or with a
-// condition, and for a check, the prints the replay made of them
+// the tests of the rows whose value a narrower type does not fit, which the table's one scan holds
+// (as of 2026-12-20), and the query a person copies to see the rows found. Pure. The values in
+// them are names (a table, its columns, a type, an operator and a collation, written as
+// PostgreSQL's SQL takes them), the labels of an enum type, as escape strings, and, for a key over
+// an expression or with a condition, and for a check, the prints the replay made of them
 // (`pg_get_indexdef`, `pg_get_expr`, as of 2026-12-11): SQL text that comes from the migrations the
 // replay ran and the snapshot kept, which a read of the target resolves under the path they were
 // printed under. Nothing a person typed reaches them
@@ -21,6 +22,7 @@ import {
   QUERY_ROW_LIMIT,
   TABLE_ROWS_COLUMN
 } from './constants.ts';
+import { changesTest, failsTest } from './fitting-sql.ts';
 import { isCheckQuestion, isDropQuestion, isForeignKeyQuestion } from './question-guards.ts';
 import type {
   GroupedKey,
@@ -28,6 +30,7 @@ import type {
   KeySource,
   LabelColumnRead,
   LabelTableRead,
+  NotFittingQuestion,
   ReadyCheckQuestion,
   ReadyForeignKeyQuestion,
   ReadyQuestion,
@@ -37,14 +40,27 @@ import type {
 /**
  * Names the column of a table's scan that answers a question: `table_rows`
  * (`TABLE_ROWS_COLUMN`) for a question that counts every row, and `q` and the question's finding
- * for one that counts NULLs or the rows that hold a value (`q3` for the finding at place 3), so an
- * answer is found by the question alone, whatever else the scan holds.
+ * for one that counts NULLs, the rows that hold a value or, as of 2026-12-20, the rows a narrower
+ * type does not fit (`q3` for the finding at place 3), so an answer is found by the question
+ * alone, whatever else the scan holds.
  *
  * @param question - A question about the table that was scanned.
  * @returns The name of the column that holds its answer.
  */
 export function answerColumn(question: ScanQuestion): string {
   return question.counted === 'all' ? TABLE_ROWS_COLUMN : `q${question.finding}`;
+}
+
+/**
+ * Names the column of a table's scan that holds the rows a narrower type changes without failing
+ * on them (as of 2026-12-20): `q` and the finding, then `_changed` (`q3_changed`), beside the
+ * column of the rows it fails on (`answerColumn`), so the two are found by the question alone.
+ *
+ * @param question - A question about a narrower type.
+ * @returns The name of the column that holds the number of rows changed.
+ */
+export function changedColumn(question: NotFittingQuestion): string {
+  return `${answerColumn(question)}_changed`;
 }
 
 /**
@@ -166,6 +182,13 @@ function valueTest(column: string): string {
  * `SELECT` that reads the table and nothing else, and every name in it is written as `quoteIdent`
  * and `qualified` write it, so a name that needs quotes has them.
  *
+ * A question about a narrower type (as of 2026-12-20) adds the rows its value does not fit
+ * (`failsTest`, in `q<finding>`) and, where the pair can change a value without failing on it, the
+ * rows it would change (`changesTest`, in `q<finding>_changed`, named by `changedColumn`). Its
+ * tests call functions and operators, so a scan that holds one starts with the pinned search path
+ * (`PIN_SEARCH_PATH`), which finds them in `pg_catalog` whatever the role's own path says; any
+ * other scan is the one statement above, as it was.
+ *
  * @param table - The table to scan, by the names the target has.
  * @param questions - The questions about that table, in the order their answers are wanted; each
  * has its own column in the answer (`answerColumn`).
@@ -181,18 +204,29 @@ export function tableScanSql(
   questions: readonly ScanQuestion[],
   only: boolean
 ): string {
-  // 1. The rows of the table, which every question reads, then each count of NULLs and of values
+  // 1. The rows of the table, which every question reads, then each count of NULLs, of values and
+  // of the rows a narrower type does not fit or would change
   const columns = [`count(*) AS ${TABLE_ROWS_COLUMN}`];
   for (const question of questions) {
     if (question.counted === 'null' || question.counted === 'value') {
       const test = question.counted === 'null' ? nullTest : valueTest;
       const filter = `count(*) FILTER (WHERE ${test(question.column)})`;
       columns.push(`${filter} AS ${answerColumn(question)}`);
+    } else if (question.counted === 'not_fitting') {
+      const { narrowing, column } = question;
+      const fails = `count(*) FILTER (WHERE ${failsTest(narrowing, column)})`;
+      columns.push(`${fails} AS ${answerColumn(question)}`);
+      const changes = changesTest(narrowing, column);
+      if (changes !== null) {
+        columns.push(`count(*) FILTER (WHERE ${changes}) AS ${changedColumn(question)}`);
+      }
     }
   }
 
-  // 2. The scan
-  return `SELECT ${columns.join(', ')} FROM ${fromOf(table, only)}`;
+  // 2. The scan, under the pinned path when a test calls a function or an operator
+  const pinned = questions.some(({ counted }) => counted === 'not_fitting');
+  const scan = `SELECT ${columns.join(', ')} FROM ${fromOf(table, only)}`;
+  return pinned ? `${PIN_SEARCH_PATH}\n${scan}` : scan;
 }
 
 // What follows `FROM`: the table, qualified and quoted, with `ONLY` before it for the rows the table
@@ -470,6 +504,21 @@ function orphanQuery(question: ReadyForeignKeyQuestion): string {
   );
 }
 
+// The query that lists the rows whose value a narrower type does not fit (as of 2026-12-20), or
+// that it changes without failing on them: the table read through, as the scan reads it, under the
+// same test, in a read-only transaction under the pinned path. A list of the rows changed for a
+// pair that changes none is a bug of the caller, which only asks for what it counted
+function notFittingQuery(question: NotFittingQuestion, failing: boolean): string {
+  const { narrowing, column } = question;
+  const test = failing ? failsTest(narrowing, column) : changesTest(narrowing, column);
+  if (test === null) throw new Error('A pair that changes no value has no rows changed to list');
+  return (
+    `${OPEN_PINNED_READ}\n` +
+    `SELECT * FROM ${fromOf(question.table, false)} WHERE ${test} LIMIT ${QUERY_ROW_LIMIT};\n` +
+    CLOSE_PINNED_READ
+  );
+}
+
 // The query that lists the rows sharing a value of a key, grouped together: each row with the
 // number of rows of its value, the rows of a value held once and, unless the key counts NULLs as
 // equal, those whose key holds a NULL left out. With a condition only the rows it takes are listed
@@ -511,6 +560,7 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * | `duplicate`              | the rows that share a value, grouped together (below)                              |
  * | `failing_check`          | the rows whose expression is false, under the check's alias (below)                |
  * | `orphan`                 | the rows whose foreign key matches no referenced row (below)                       |
+ * | `not_fitting`            | the rows whose value a narrower type does not fit, or changes (below)              |
  *
  * For a foreign key (as of 2026-12-12): `SELECT f.* FROM ONLY public.orders AS f WHERE
  * f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE
@@ -547,15 +597,25 @@ function duplicatesQuery(question: GroupedQuestion): string {
  * leaves it out): through the table it would reach the foreign table and list rows the statement
  * never checks.
  *
+ * For a narrower type (as of 2026-12-20): `SELECT * FROM public.orders WHERE <test> LIMIT 100;`
+ * through the table, in the same read-only transaction under the pinned path (`BEGIN READ ONLY;`,
+ * `SET LOCAL search_path = pg_catalog, pg_temp;`, the `SELECT`, `COMMIT;`), as the test calls
+ * functions a path of theirs could stand in for. It lists the rows the migration fails on
+ * (`failsTest`), or, when `failing` is `false`, those it changes without failing (`changesTest`).
+ *
  * @param question - The question whose rows are to be listed.
+ * @param failing - For a question about a narrower type, whether to list the rows the migration
+ * fails on (the default) or, when none does, the rows it changes; ignored for any other question.
  * @returns The query, its last statement ending with `;`.
  */
-export function rowsQuery(question: ReadyQuestion): string {
+export function rowsQuery(question: ReadyQuestion, failing = true): string {
   // 1. A key's duplicates are grouped together, a check's rows are those whose expression is false,
-  // and a foreign key's those whose key matches no referenced row
+  // a foreign key's those whose key matches no referenced row, and a narrower type's those whose
+  // value it does not fit, or would change
   if (question.counted === 'duplicate') return duplicatesQuery(question);
   if (isCheckQuestion(question)) return checkQuery(question);
   if (isForeignKeyQuestion(question)) return orphanQuery(question);
+  if (question.counted === 'not_fitting') return notFittingQuery(question, failing);
 
   // 2. The rows a drop deletes: a plain table's own, a partitioned table's through the table
   const only = isDropQuestion(question) && question.reading.kind === 'own';

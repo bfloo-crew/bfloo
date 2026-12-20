@@ -40,6 +40,8 @@ function readable(
     hasChildren?: boolean;
     referencedKind?: 'r' | 'p' | null;
     collations?: (string | null)[];
+    hasInputCheck?: boolean;
+    major?: number;
   } = {}
 ): Right {
   return {
@@ -50,6 +52,8 @@ function readable(
     hasChildren: false,
     referencedKind: null,
     collations: [null],
+    hasInputCheck: true,
+    major: 16,
     ...parts
   };
 }
@@ -154,6 +158,16 @@ describe('rightsSql', () => {
     );
   });
 
+  test('asks the catalog whether pg_input_is_valid exists, and reads the major version for words only', () => {
+    const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
+
+    expect(sql).toContain(
+      "to_regprocedure('pg_catalog.pg_input_is_valid(text, text)') IS NOT NULL AS has_input_check"
+    );
+    expect(sql).toContain("current_setting('server_version_num')::int / 10000 AS server_major");
+    expect(sql).not.toMatch(/server_version_num'\)::int\s*(>=|<|>)/);
+  });
+
   test('still reads only the catalog, no table of the target', () => {
     const sql = rightsSql([nulls(0, tableOf('orders'), 'shipped_at')]);
 
@@ -196,6 +210,22 @@ describe('rightsOf', () => {
     const right = rightsOf(questions, [row(0, { tuples: 0 })]).get(0);
 
     expect(right).toEqual(readable(0));
+  });
+
+  test('says whether the target has the function that tests a text, and its major version', () => {
+    const right = rightsOf(questions, [row(0, { has_input_check: false, server_major: 15 })]).get(
+      0
+    );
+
+    expect(right).toEqual(readable(120, { hasInputCheck: false, major: 15 }));
+  });
+
+  test('says failed for a row that tells no major version or no function', () => {
+    const noMajor = rightsOf(questions, [row(0, { server_major: null })]).get(0);
+    const noFunction = rightsOf(questions, [row(0, { has_input_check: 'yes' })]).get(0);
+
+    expect(noMajor).toMatchObject({ found: 'failed' });
+    expect(noFunction).toMatchObject({ found: 'failed' });
   });
 
   test('says no_read_right for a role that may not read the table or column', () => {

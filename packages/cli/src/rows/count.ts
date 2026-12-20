@@ -10,9 +10,13 @@
 // whose foreign key matches no referenced row (as of 2026-12-12), by one scan for each key, once
 // the target is shown to have the operators of its equality. The rows that hold an enum label the
 // change removes are counted table by table, one scan of a table's own rows for every label that
-// reads it, ordered with the other scans and summed by `label-sum.ts` (as of 2026-12-18).
-// Everything it cannot count is told by its reason, never thrown, and a count never ends the run
-// (as of 2026-12-10)
+// reads it, ordered with the other scans and summed by `label-sum.ts` (as of 2026-12-18). The
+// values a narrower type would not fit are counted in the table's own scan, those that fail and
+// those it changes alone, and a text made an integer is not counted where the target has no safe
+// test of it (`no_safe_test`, as of 2026-12-20). The sequence of an identity column whose type
+// narrows is read after the rights and before the scans, as the migration fails when its last value
+// is outside the new type (`identity-sequence.ts`, as of 2026-12-20). Everything it cannot count is
+// told by its reason, never thrown, and a count never ends the run (as of 2026-12-10)
 
 import { MAX_STATEMENT_TIMEOUT } from '@bfloo/database/connection/constants';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -28,6 +32,7 @@ import type { FindingRows } from '../review/types.ts';
 import { type Answer, answerOf, duplicateAnswerOf, orphanAnswerOf, unanswered } from './answer.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { notCountedRows } from './finding-rows.ts';
+import { type AskedSequence, readSequences } from './identity-sequence.ts';
 import {
   addLabelTable,
   labelQuestions,
@@ -62,6 +67,7 @@ import {
 } from './sql.ts';
 import { nameOfTable, tableKey } from './table-name.ts';
 import type {
+  CheckedAgain,
   DuplicateQuestion,
   Evaluating,
   ForeignKeyQuestion,
@@ -82,8 +88,10 @@ import type {
  *
  * `rows` has an entry for every question, by its finding: the count, or the reason there is none.
  * `problems` has one for each of those that `failed`, and for each of those not counted for a
- * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`, and
- * `no_read_right` for a function the role may not run, as of 2026-12-11, and
+ * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`,
+ * `no_safe_test`, as of 2026-12-20, and
+ * `no_read_right` for a function the role may not run, as of 2026-12-11, or for an identity column's
+ * sequence it may not read, as of 2026-12-20, and
  * `partition_not_compared`, as of 2026-12-12, and `no_read_right` and `row_security` for the table a
  * foreign key points at, which the words name), by its finding: what went wrong, the server's
  * phrase or the gate's own (a table the target lacks, a column new in the change, a partition the
@@ -120,6 +128,12 @@ import type {
  * its own count, which the line says in parentheses (`orders.status 200`), or that no column holds
  * the type, or none the change keeps converting. It is not in the record either. A label that was
  * not counted has none, and is owed to a table (`leafNames`) when one of its tables is why.
+ *
+ * `checkedAgain` has one for each narrower type that was counted (as of 2026-12-20): the keys,
+ * checks, foreign keys and indexes PostgreSQL tries again over the converted values, and those of
+ * them that compute in a narrower integer, which the line says after the rows. It is read from the
+ * head's snapshot by the question and never counted, and is not in the record either. A count that
+ * was not made has none.
  */
 export interface CountedRows {
   /** What each finding's `rows` is in the record, by the finding's place among the findings. */
@@ -142,6 +156,11 @@ export interface CountedRows {
    * the type, by its place.
    */
   labels: ReadonlyMap<number, LabelCount>;
+  /**
+   * What PostgreSQL tries again over the converted values of each narrower type counted, by its
+   * place (`CheckedAgain`).
+   */
+  checkedAgain: ReadonlyMap<number, CheckedAgain>;
 }
 
 /** What a count is given, and what a spec may replace. */
@@ -390,7 +409,10 @@ export function limitsOf(leftMillis: number): ReadLimits {
  * shares, and only when its print, its alias and the rows it reads are the same: through the table,
  * `FROM ONLY` it for a `NO INHERIT` check, or at each leaf, `FROM ONLY` it, for a table with a
  * foreign descendant. A check's error then takes no other count with it, a check of a leaf and a
- * check of the table it belongs to are two scans, and a question of NULLs never joins one.
+ * check of the table it belongs to are two scans, and a question of NULLs never joins one. A
+ * question of the values a narrower type would not fit (as of 2026-12-20) joins its table's scan
+ * as one of NULLs does, with a column for the rows that fail and, where the pair can change a
+ * value, one for the rows it changes without failing.
  *
  * A question about a foreign key (as of 2026-12-12) is a scan of its own, which none shares: it
  * reads the key's table against the table it points at, which no other question reads the same way.
@@ -672,6 +694,12 @@ function readyForeignKey(
   };
 }
 
+// The words of a text made an integer that the target cannot test (as of 2026-12-20): the server's
+// major version, as the rights query read it, and what it lacks
+function noSafeTestWords(major: number): Words {
+  return say`PostgreSQL ${String(major)} cannot test whether text converts to integer`;
+}
+
 // Counts everything the questions ask in a session that is open, inside the budget: what the role
 // may read, how the target compares each key, then each scan; an answer for every question
 async function countIn(
@@ -721,7 +749,9 @@ async function countIn(
   // summed, a question of NULLs or of every row on a table with a foreign descendant is counted
   // over its local tables, a check is read `FROM ONLY` its table when it is `NO INHERIT`, over its
   // local tables when a foreign descendant is below its table (as of 2026-12-12), else through it,
-  // a foreign key is read as its two tables are (as of 2026-12-12), and the rest may be counted
+  // a foreign key is read as its two tables are (as of 2026-12-12), a text made an integer on a
+  // target with no `pg_input_is_valid` is `no_safe_test` (as of 2026-12-20), and the rest may be
+  // counted
   const readable: Readable[] = [];
   const summed: { question: ScanQuestion | ReadyCheckQuestion; tuples: number | null }[] = [];
   for (const question of tableQuestions) {
@@ -735,6 +765,19 @@ async function countIn(
       give([question], {
         reason: 'not_same',
         problem: retypedWords(right, budget.environment),
+        over: false
+      });
+    } else if (
+      question.counted === 'not_fitting' &&
+      question.narrowing.kind === 'text' &&
+      !right.hasInputCheck
+    ) {
+      // A text made an integer is tested with `pg_input_is_valid`, which the target lacks (as of
+      // 2026-12-20): the count is skipped, as no other test of the text is safe to run, so nothing
+      // is scanned for this question
+      give([question], {
+        reason: 'no_safe_test',
+        problem: noSafeTestWords(right.major),
         over: false
       });
     } else if (
@@ -815,6 +858,25 @@ async function countIn(
     labelReadings.map((reading) => [reading.question.finding, labelSumOf(reading)])
   );
 
+  // 6.1 The sequence of each identity column whose type narrows (as of 2026-12-20), read after the
+  // rights and before the scans, for the questions that may still be counted and for those already
+  // counted as none of none (every partition is foreign): the migration fails on one outside the
+  // new type though every row fits. A question whose sequence cannot be read is given its reason
+  // here, so no scan is made for it
+  const sequenced: AskedSequence[] = [];
+  for (const question of tableQuestions) {
+    if (question.counted !== 'not_fitting' || question.sequence === null) continue;
+    const answer = answers.get(question.finding);
+    if (answer !== undefined && answer.rows.notCounted !== null) continue;
+    sequenced.push({ question, range: question.sequence });
+  }
+  const outside = await readSequences(session, sequenced, {
+    left: budget.left,
+    limits: () => limitsOf(budget.left()),
+    notCounted: (read) => readNotCounted(read, budget.left()),
+    give: (question, why) => give([question], why)
+  });
+
   // 7. One scan for each table, leaf, key, check and foreign key, the smallest first, each with the
   // time that is left. When the time is spent the rest are not read; when a read ends the session
   // (a connection lost), neither are they, and each says what the server said. The leaves of a
@@ -885,6 +947,15 @@ async function countIn(
       }
     }
   }
+
+  // 8. The value of each sequence outside its type, put on the answer of the count that was made,
+  // whichever way it was counted (one scan, or a sum over leaves); a count that was not made says
+  // nothing of it
+  for (const [finding, sequenceValue] of outside) {
+    const answer = answers.get(finding);
+    if (answer === undefined || answer.rows.notCounted !== null) continue;
+    answers.set(finding, { ...answer, rows: { ...answer.rows, sequenceValue } });
+  }
   return answers;
 }
 
@@ -916,6 +987,15 @@ async function countIn(
  * finds the columns of their types and what the role may read of each (`readLabelColumns`), just
  * before the scans, and each table they read is one scan of its own, for every label that reads it
  * (`labelScanSql`).
+ *
+ * **The sequence of an identity column** (as of 2026-12-20): a question about a narrower type that
+ * says to read the column's sequence (`NotFittingQuestion.sequence`) has it found and its last
+ * value read (`readSequences`) once the questions are ready and before the first scan, each read
+ * with the time that is left. The value outside the new type is put on the answer of the count, as
+ * `FindingRows.sequenceValue`, whatever way the rows were counted; a question whose sequence cannot
+ * be read is not scanned, and has its reason: `no_read_right` when the role may not use its schema
+ * or select it, with the sequence named in `problems`, the reason of a read that gave no rows, or
+ * `failed`.
  *
  * **The rows that hold a label** (as of 2026-12-18) are counted in every column the migration
  * converts: a column of the type, an array of it or a domain over either, of a plain table, each
@@ -1008,11 +1088,14 @@ async function countIn(
  * | A key or a foreign key on a partitioned table with a foreign partition | `foreign_partition`                         |
  * | The target lacks the table or a column              | `failed`, with words in `problems`                             |
  * | A leaf of a drop is in a schema not compared        | `partition_not_compared`, with words in `problems`             |
+ * | A text made an integer, on a target with no `pg_input_is_valid` (as of 2026-12-20) | `no_safe_test`, with words in `problems`, the major version in them |
  * | A column of a label's type is in a schema not compared (as of 2026-12-18) | `column_not_compared`, with words in `problems` |
  * | A column holds a label's type in a range, multirange or composite (as of 2026-12-18) | `nested_type`, with words in `problems` |
  * | A scan of a label's table gives no number (as of 2026-12-18) | the reason of the first such scan, with its table in `leafNames` |
  * | The role may not read it, or not use its schema     | `no_read_right`; for a leaf of the table, with its name in `leafNames`; for the table a foreign key points at, with its name in `problems` |
  * | The role may not run a function a key's expression or a check calls | `no_read_right`, with words in `problems`      |
+ * | The role may not read an identity column's sequence (as of 2026-12-20) | `no_read_right`, with the sequence's name in `problems` |
+ * | An identity column's sequence is not found, or its last value not understood | `failed`, with words in `problems`      |
  * | Row security shows the role only some rows          | `row_security`; for the table a foreign key points at, with its name in `problems` |
  * | The watcher cancelled the scan, as a session waited | `gave_way`                                                     |
  * | No lock within `ROWS_LOCK_TIMEOUT_MILLIS` (`55P03`) | `locked`                                                       |
@@ -1088,11 +1171,12 @@ export async function countRows(input: CountInput): Promise<CountedRows> {
   }
 }
 
-// The seven maps a count gives, from each question's answer: every question has a `rows`, a count
+// The eight maps a count gives, from each question's answer: every question has a `rows`, a count
 // that failed or names what it lacks has its words, one owed to a leaf its name, the sum over a
 // table's partitions or local tables says how many, a foreign key counted names the table it
-// points at, and a label counted names the columns it was read in; a question with no answer (which
-// a count never leaves) is failed
+// points at, a label counted names the columns it was read in, and a narrower type counted carries
+// what its question read of the head that PostgreSQL tries again (as of 2026-12-20; a count not made
+// carries none); a question with no answer (which a count never leaves) is failed
 function resultOf(
   questions: readonly RowQuestion[],
   answers: ReadonlyMap<number, Answer>
@@ -1104,6 +1188,7 @@ function resultOf(
   const tables = new Map<number, number>();
   const referenced = new Map<number, ReferencedTable>();
   const labels = new Map<number, LabelCount>();
+  const checkedAgain = new Map<number, CheckedAgain>();
   for (const question of questions) {
     const answer = answers.get(question.finding) ?? {
       rows: notCountedRows(question, 'failed'),
@@ -1116,6 +1201,9 @@ function resultOf(
     if (answer.tables !== undefined) tables.set(question.finding, answer.tables);
     if (answer.referenced !== undefined) referenced.set(question.finding, answer.referenced);
     if (answer.label !== undefined) labels.set(question.finding, answer.label);
+    if (question.counted === 'not_fitting' && answer.rows.notCounted === null) {
+      checkedAgain.set(question.finding, question.checkedAgain);
+    }
   }
-  return { rows, problems, leafNames, partitions, tables, referenced, labels };
+  return { rows, problems, leafNames, partitions, tables, referenced, labels, checkedAgain };
 }

@@ -3,7 +3,8 @@
 // questions and the count (rights.unit.spec.ts, leaves.unit.spec.ts, same-on-target.unit.spec.ts,
 // sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
 // count.integration.spec.ts, count-pooler.docker.spec.ts), among them, as of 2026-12-12, the
-// questions about a check and about a foreign key, and, as of 2026-12-18, one about an enum label
+// questions about a check and about a foreign key, and, as of 2026-12-18, one about an enum label,
+// and, as of 2026-12-20, one about a narrower type, with the sequence of an identity column
 
 import { expect } from 'bun:test';
 
@@ -11,10 +12,12 @@ import { openWatchedSession } from '@bfloo/database/connection/watched';
 import { eventually } from '@bfloo/test-harness';
 
 import type { TableName } from '../diff/types.ts';
+import type { Narrowing } from '../findings/type-changes.ts';
 import type { NamedIdentity } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
+  CheckedAgain,
   CheckQuestion,
   CheckReading,
   DroppedTableQuestion,
@@ -27,10 +30,12 @@ import type {
   GroupedQuestion,
   KeyColumn,
   LabelQuestion,
+  NotFittingQuestion,
   NullQuestion,
   ReadyCheckQuestion,
   ReadyDropQuestion,
   ReadyForeignKeyQuestion,
+  SequenceRange,
   ValueQuestion
 } from './types.ts';
 
@@ -119,8 +124,8 @@ export function tableOf(name: string, namespace = 'public'): TableName {
 
 /**
  * A row of the rights query (`rightsSql`), as `pg` gives it, for a table and column the role may
- * read: every right, no row security and an estimate of 120 rows; each field can be overridden by
- * its column's name.
+ * read: every right, no row security and an estimate of 120 rows, on a PostgreSQL 16 that has
+ * `pg_input_is_valid` (as of 2026-12-20); each field can be overridden by its column's name.
  *
  * @param finding - The finding the row answers.
  * @param parts - The columns to give another value.
@@ -144,6 +149,8 @@ export function rightsRow(
     collation: null,
     column_type: null,
     type_same: true,
+    has_input_check: true,
+    server_major: 16,
     ...parts
   };
 }
@@ -193,6 +200,43 @@ export function nulls(
   nameInTarget: string | null = null
 ): NullQuestion {
   return { finding, table, column, counted: 'null', nameInTarget };
+}
+
+/**
+ * A question about the rows whose value a narrower type does not fit, for the finding at a place
+ * (as of 2026-12-20).
+ *
+ * @param finding - The finding's place among the findings.
+ * @param table - The table, by the names the target has.
+ * @param column - The column, by the name the target has.
+ * @param narrowing - What the pair of types narrows to.
+ * @param nameInTarget - The target's full name of the column when the change renames it; `null`
+ * when left out.
+ * @param checkedAgain - What PostgreSQL tries again over the converted values (as of 2026-12-20);
+ * none when left out.
+ * @param sequence - The range the column's sequence has to stay in, for an identity column (as of
+ * 2026-12-20); `null` when left out: no sequence is read.
+ * @returns The question.
+ */
+export function notFitting(
+  finding: number,
+  table: TableName,
+  column: string,
+  narrowing: Narrowing,
+  nameInTarget: string | null = null,
+  checkedAgain: CheckedAgain = { again: [], overflows: [] },
+  sequence: SequenceRange | null = null
+): NotFittingQuestion {
+  return {
+    finding,
+    table,
+    column,
+    counted: 'not_fitting',
+    narrowing,
+    sequence,
+    checkedAgain,
+    nameInTarget
+  };
 }
 
 /**

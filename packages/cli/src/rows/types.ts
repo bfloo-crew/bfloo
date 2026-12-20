@@ -6,11 +6,15 @@
 // refuses, with how its table is read (as of 2026-12-12), and a question about the rows a new
 // foreign key refuses, with how both its tables are read (as of 2026-12-12), and a question about
 // the rows that hold an enum label the change removes, with the columns of the target it reads
-// (as of 2026-12-18)
+// (as of 2026-12-18), and a question about the rows whose value a narrower type does not fit
+// (as of 2026-12-20), with the keys and checks PostgreSQL tries again over the converted values
+// and the arithmetic that can overflow (as of 2026-12-20), and, for an identity column, the range its
+// sequence has to stay in (as of 2026-12-20)
 
 import type { Words } from '@bfloo/words';
 
 import type { TableName } from '../diff/types.ts';
+import type { Narrowing } from '../findings/type-changes.ts';
 import type { NamedIdentity, PrintedReference } from '../snapshot/types.ts';
 
 // What every question holds, whatever it counts
@@ -40,6 +44,100 @@ export interface NullQuestion extends QuestionAbout {
   counted: 'null';
   /** The column by the name the target has, which is the earlier one when the change renames it. */
   column: string;
+}
+
+/**
+ * An index, a constraint or a foreign key as a line of the gate names it (as of 2026-12-20): by
+ * its name alone when it belongs to the table of the finding or to one of its partitions, and with
+ * its table, written as the findings' tree writes one, when it belongs to another.
+ */
+export interface ObjectName {
+  /** The object's own name, as the head holds it. */
+  name: string;
+  /**
+   * The object's table as the findings' tree writes one (`invoices`, `audit.invoices`), set only
+   * for a foreign key of another table that points at the column; `null` for an object of the
+   * finding's own table or of one of its partitions.
+   */
+  table: string | null;
+}
+
+/**
+ * A key, a check, a foreign key or an index that computes in an integer type narrower than the one
+ * the column had (as of 2026-12-20), which a value that itself fits can overflow.
+ */
+export interface Overflow {
+  /** The object. */
+  name: ObjectName;
+  /**
+   * The type its arithmetic with the column comes out in, the narrowest of them when it has more
+   * than one.
+   */
+  type: 'smallint' | 'integer';
+}
+
+/**
+ * What PostgreSQL tries again over the converted values of a column whose type the change narrows
+ * (as of 2026-12-20), which a count of the rows that do not fit does not count: nothing in it is a
+ * number, and no row of the record holds it.
+ */
+export interface CheckedAgain {
+  /**
+   * The unique keys, exclusion constraints, validated checks and foreign keys, and the indexes,
+   * that PostgreSQL checks or computes again over the new values, so the rows that are only
+   * rounded or cut can still make the migration fail; each once, sorted by the table that holds it
+   * and then by name.
+   */
+  again: ObjectName[];
+  /**
+   * The checks and the indexes among them whose expression or condition does arithmetic with the
+   * column in an integer type narrower than the column had, so it can overflow on a value that
+   * fits; sorted as `again` is.
+   */
+  overflows: Overflow[];
+}
+
+/**
+ * The range an identity column's sequence has to stay in for its type to be changed (as of
+ * 2026-12-20): the new integer type's lowest and highest value, each as text, as a `bigint` is
+ * more than a number holds exactly.
+ */
+export interface SequenceRange {
+  /** The lowest value the new type holds, as text. */
+  min: string;
+  /** The highest value the new type holds, as text. */
+  max: string;
+}
+
+/**
+ * The question of a finding about a column whose type the change narrows (`type-changed`, as of
+ * 2026-12-20): how many rows hold a value the new type cannot hold, which the migration fails on,
+ * and how many hold one it would change without failing (rounded, or trailing spaces cut), and,
+ * for an identity column, whether its sequence's last value fits the new type, which the migration
+ * fails on too.
+ */
+export interface NotFittingQuestion extends QuestionAbout {
+  /** What is counted: the rows whose value in `column` the new type does not fit. */
+  counted: 'not_fitting';
+  /** The column by the name the target has, which is the earlier one when the change renames it. */
+  column: string;
+  /** What the pair of types comes to: the tests of the rows that fail and of those that change. */
+  narrowing: Narrowing;
+  /**
+   * The range the column's sequence has to stay in (as of 2026-12-20), set only when the column is
+   * an identity column in the deployed commit's snapshot and in the head's, and the pair is an
+   * integer type made a narrower one: the migration gives the sequence the new type too, and fails
+   * (22023) when its last value is outside it. The count then reads the sequence (`readSequences`).
+   * `null` for any other column, which has no sequence of its own to change: a `serial` column's
+   * stays as it is, and an identity the same change adds or removes is not read.
+   */
+  sequence: SequenceRange | null;
+  /**
+   * What the head holds that PostgreSQL tries again over the converted values (as of 2026-12-20),
+   * read from the head's snapshot and never counted; the line of the gate names it, and only for a
+   * count that was made.
+   */
+  checkedAgain: CheckedAgain;
 }
 
 /**
@@ -146,10 +244,11 @@ export type ReadyDropQuestion = DropQuestion & {
 };
 
 /**
- * A question a scan of a table answers (as of 2026-12-12): about NULLs, about every row, or about
- * what a drop loses, ready to be read.
+ * A question a scan of a table answers (as of 2026-12-12): about NULLs, about values a narrower
+ * type does not fit (as of 2026-12-20), about every row, or about what a drop loses, once it is
+ * ready to be read.
  */
-export type ScanQuestion = NullQuestion | AllQuestion | ReadyDropQuestion;
+export type ScanQuestion = NullQuestion | NotFittingQuestion | AllQuestion | ReadyDropQuestion;
 
 /** A key place that is a column of the table. */
 export interface ColumnSource {
@@ -511,6 +610,7 @@ export type ReferringQuestion = DuplicateQuestion | CheckQuestion | ForeignKeyQu
  */
 export type TableQuestion =
   | NullQuestion
+  | NotFittingQuestion
   | AllQuestion
   | DropQuestion
   | DuplicateQuestion
@@ -713,7 +813,8 @@ export interface GroupedQuestion extends DuplicateQuestion {
  * 2026-12-12), one about duplicates once the target has said how its keys are grouped, one about
  * a check once the catalog has said how its table is read (as of 2026-12-12), or one about a
  * foreign key once it has said how its tables are read and under which collations its columns are
- * compared (as of 2026-12-12).
+ * compared (as of 2026-12-12); a question about a narrower type (as of 2026-12-20) is a question
+ * of a table as it is made.
  */
 export type ReadyQuestion =
   ScanQuestion | GroupedQuestion | ReadyCheckQuestion | ReadyForeignKeyQuestion;

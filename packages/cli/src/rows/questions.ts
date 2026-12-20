@@ -10,18 +10,19 @@
 // a foreign key or a unique key the change replaces by a validated, enforced rule asks what an added
 // one does (as of 2026-12-12). A label the change removes from an enum type asks for the rows that
 // still hold it in the columns the migration converts, read through the head's snapshot (as of
-// 2026-12-18)
+// 2026-12-18). A type the change makes narrower asks for the rows whose value the new type does
+// not fit, under the column's name in the target, with the keys, checks, foreign keys and indexes
+// PostgreSQL tries again over the converted values, read from the head, and, for an identity
+// column, whether its sequence is to be read too (as of 2026-12-20)
 
 import { asName, say, type Words } from '@bfloo/words';
 
 import type { Change, ColumnAdded, ColumnChanged, TableName } from '../diff/types.ts';
+import { type Narrowing, narrowingOfFacts } from '../findings/type-changes.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
-import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import type { NodeValue } from '../lib/node-tree/types.ts';
 import { tableText } from '../review/names.ts';
-import { IDENTITY_CATALOGS } from '../snapshot/constants.ts';
-import { idsOfTrees } from '../snapshot/identities.ts';
 import { treesByName } from '../snapshot/trees-by-name.ts';
 import type {
   ConstraintReference,
@@ -34,10 +35,11 @@ import type {
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
-  SnapshotTable,
-  StoredTree
+  SnapshotTable
 } from '../snapshot/types.ts';
+import { checkedAgainOf } from './checked-again.ts';
 import { tableKey } from './table-name.ts';
+import { type TreeReading, trustedTreeOf } from './trusted-tree.ts';
 import type {
   CheckQuestion,
   DropQuestion,
@@ -51,6 +53,7 @@ import type {
   LabelQuestion,
   NestedLabelColumn,
   RowQuestion,
+  SequenceRange,
   Unasked
 } from './types.ts';
 
@@ -90,11 +93,13 @@ interface Detach {
 // What every question is asked with: the renames, the names of each table's columns in the
 // database the deployed commit's migrations make (by the table's key), the head's snapshot, which
 // holds the keys the change adds, and (as of 2026-12-12) the partitions of each table in that
-// database (by the table's key) with the ones the change detaches and the ones it drops as tables
+// database (by the table's key) with the ones the change detaches and the ones it drops as tables,
+// and (as of 2026-12-20) the changes themselves, which tell what the change adds or replaces
 interface Asking {
   renames: Renames;
   held: ReadonlyMap<string, Set<string>>;
   head: Snapshot;
+  changes: readonly Change[];
   partitions: ReadonlyMap<string, TableName[]>;
   detaches: readonly Detach[];
   removals: readonly Detach[];
@@ -214,6 +219,105 @@ function nullQuestionOf(finding: Finding, place: number, asking: Asking): RowQue
     table,
     column,
     counted: 'null',
+    nameInTarget:
+      moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
+  };
+}
+
+// The range the sequence of a column has to stay in for its type to change (as of 2026-12-20), or
+// null when the sequence is not to be read: the column is an identity column in the deployed
+// commit's snapshot and in the head's, and the pair is an integer type made a narrower one. The
+// identity is the head's column's, and the change's `identity` field says what it was before when
+// it moved. One the same change removes is not read (the gate cannot see whether it goes before the
+// type change or after), one it adds has a new sequence, and a change between `always` and `by
+// default` is read. A `serial` column is no identity column: PostgreSQL leaves its sequence alone
+function sequenceRangeOf(
+  finding: TableFinding,
+  change: ColumnChanged,
+  narrowing: Narrowing,
+  { head }: Asking
+): SequenceRange | null {
+  // 1. Only a pair of integer types: a numeric made an integer rounds, and no identity column is one
+  if (narrowing.kind !== 'range' || narrowing.rounds) return null;
+
+  // 2. The identity the head's column has, unless the change says what it became
+  const table = head.tables.find(
+    ({ namespace, name }) => namespace === finding.table.namespace && name === finding.table.name
+  );
+  const column = table?.columns.find(({ name }) => name === finding.column);
+  const { identity } = change.fields;
+  const after = identity === undefined ? column?.identity : identity.after;
+
+  // 3. The identity it had before, which is the same when the change leaves the field alone; one
+  // side with none is an identity added or removed
+  const before = identity === undefined ? after : identity.before;
+  if (before === null || before === undefined || after === null || after === undefined) return null;
+  return { min: narrowing.min, max: narrowing.max };
+}
+
+// The question of a `type-changed` finding whose pair narrows, or undefined when the finding is
+// none such a count settles, or what it names the target does not have
+function notFittingQuestionOf(
+  finding: Finding,
+  place: number,
+  asking: Asking
+): RowQuestion | undefined {
+  // 1. Only a type change, of a column the change keeps, whose pair of types is known to narrow
+  // (as of 2026-12-20); `type-changed-unknown` has no pair to test
+  if (finding.code !== 'type-changed') return undefined;
+  const change = columnChangeOf(finding);
+  if (finding.column === null || change === undefined || change.type !== 'column-changed') {
+    return undefined;
+  }
+  const narrowing = narrowingOfFacts(finding.facts);
+  if (narrowing === null) return undefined;
+
+  // 2. A virtual generated column stores nothing, so its ALTER fails on no row; a stored one is
+  // counted, unless the same change gives it another generation expression, as the values it
+  // stores are then not the ones the migration converts. The count tests the stored value, while
+  // the ALTER of a stored column computes its expression again and converts that result: the two
+  // differ only for a result whose unrounded value falls on the other side of a bound from the
+  // stored one (as of 2026-12-20)
+  if (finding.facts.virtual === true) return undefined;
+  if (change.fields.generated !== undefined || change.fields.generatedKind !== undefined) {
+    return undefined;
+  }
+
+  // 3. The table by the name the target has
+  const target = targetTableOf(finding.table, asking);
+  if (target === undefined) return undefined;
+  const { table, moved } = target;
+
+  // 4. The column by the name the target has, which is the earlier one when the change renames
+  // it; one the target lacks is not counted
+  const renamed = asking.renames.columns.get(columnKey(finding.table, finding.column));
+  const column = renamed ?? finding.column;
+  if (!target.columns.has(column)) return undefined;
+
+  // 5. The range the column's sequence has to stay in, when it is an identity column and the pair
+  // is an integer type made a narrower one (as of 2026-12-20)
+  const sequence = sequenceRangeOf(finding, change, narrowing, asking);
+
+  // 6. What PostgreSQL tries again over the converted values, read from the head by the head's
+  // names, which the line of the count names and never counts (as of 2026-12-20). A finding with no
+  // type before (every `type-changed` finding has one) gives `''`, which `checkedAgainOf` reads as
+  // a type with no narrower integer: its keys and checks are named, and no overflow
+  const { before } = finding.facts;
+  const checkedAgain = checkedAgainOf({
+    head: asking.head,
+    changes: asking.changes,
+    table: finding.table,
+    column: finding.column,
+    before: typeof before === 'string' ? before : ''
+  });
+  return {
+    finding: place,
+    table,
+    column,
+    counted: 'not_fitting',
+    narrowing,
+    sequence,
+    checkedAgain,
     nameInTarget:
       moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
   };
@@ -416,10 +520,6 @@ function unaskedOf(reason: Unasked['reason'], problem: Words): { unasked: Unaske
 // rewrites
 type Reading = 'key' | TreeReading;
 
-// What a key or a constraint keeps as a tree, and a column is read by: a key's expressions or its
-// condition, or a check's expression (as of 2026-12-12)
-type TreeReading = 'expression' | 'condition' | 'check';
-
 // A column of the head's table as the target has it, or why the question cannot be asked: the head's
 // name walked back through a rename (a key reads it by that name on the target). A column the
 // change adds is new, though the target has a column of its name when the change drops or renames
@@ -455,31 +555,6 @@ function targetColumnOf(
     return unaskedOf('not_same', say`${place}'s ${rewritten} changes in this change`);
   }
   return { name };
-}
-
-// The stored tree of a key's expressions or condition, or of a check, when it can be trusted: read
-// whole, with every id in it named by the head's identities; else the words of why not. A tree
-// that is a problem, or one that holds an id the identities could not name, cannot be (the printed
-// references leave such an id out, so this check keeps the count honest). `name` is the key's or
-// the constraint's, which the words say
-function trustedTreeOf(
-  tree: StoredTree,
-  reading: TreeReading,
-  name: string,
-  head: Snapshot
-): { tree: NodeValue } | { problem: Words } {
-  const unread = { problem: say`the ${reading} of ${asName(name)} could not be read` };
-  if ('problem' in tree) return unread;
-  const fields = nodeFieldsOf(head.server.major);
-  if (fields === undefined) return unread;
-  const ids = idsOfTrees([tree], fields, head.byteOrder, head.identities);
-  for (const catalog of IDENTITY_CATALOGS) {
-    for (const id of ids[catalog]) {
-      const named = head.identities.names[catalog].get(id);
-      if (named === undefined || !('identity' in named)) return unread;
-    }
-  }
-  return tree;
 }
 
 // What a key asks of the target, once its places are read: the places, the condition's print, what
@@ -1029,6 +1104,7 @@ function labelQuestionOf(
  * | `not-null-added` on a column kept | the rows that hold NULL in the column (`null`) |
  * | `not-null-added` on a column added | every row of the table (`all`): nothing fills the column |
  * | `not-null-validated` | the rows that hold NULL in the column (`null`) |
+ * | `type-changed` of a narrower pair (as of 2026-12-20) | the rows that hold a value the new type does not fit (`not_fitting`) |
  * | `unique-index-added` | the rows that share a value of the key (`duplicate`) |
  * | `constraint-added` of a unique key or a primary key | the rows that share a value of the key (`duplicate`), a key added `USING INDEX` or deferrable too |
  * | `constraint-replaced` of a unique key or a primary key whose new rule is validated and enforced (as of 2026-12-12) | the same, for the key's new index |
@@ -1112,6 +1188,23 @@ function labelQuestionOf(
  * condition is a stored tree that could not be read or holds an id the head's identities could
  * not name, or whose operator class or collation it could not name (`not_same`).
  *
+ * **A narrower type** (`type-changed`, as of 2026-12-20): a column kept whose pair of types
+ * narrows (`narrowingOf`) asks how many rows hold a value the new type does not fit, under the
+ * name the target has, walked back through a rename of the table or the column as a NOT NULL's
+ * is. A virtual generated column is not asked, as its change fails on no row, nor a stored one
+ * the change also gives another generation expression, as the values it stores are not those the
+ * migration converts; a `type-changed-unknown` finding has no pair to test. The question also
+ * carries what PostgreSQL tries again over the converted values (`checkedAgain`, `checkedAgainOf`):
+ * the head's keys, checks, foreign keys and indexes over the column, by the head's names, and those
+ * of them that compute in a narrower integer; it is never counted, and the line of the gate names it.
+ * For an integer type made a narrower one, the question also says whether the column's sequence is
+ * to be read (`sequence`, as of 2026-12-20): the column is an identity column in the deployed
+ * commit's snapshot and in the head's, as PostgreSQL gives an identity column's sequence the new
+ * type too and fails when its last value is outside it. An identity the same change removes is not
+ * read, as the gate cannot see whether it goes before the type change or after; one it adds has a
+ * new sequence; a change between `ALWAYS` and `BY DEFAULT` is still read; a `serial` column is no
+ * identity column, and PostgreSQL leaves its sequence alone.
+ *
  * **Never asked:** any other finding, an exclusion constraint among them; a `NOT NULL` column that
  * is generated, as the rows it computes NULL for are another count; a virtual column dropped; and
  * a finding about a table or column the deployed commit's database does not have (a table the
@@ -1145,6 +1238,7 @@ export function questionsOf(input: {
       ])
     ),
     head: input.head,
+    changes: input.changes,
     partitions: partitionsByParent(input.deployed),
     detaches: detachesOf(input.changes, renames),
     removals: removalsOf(input.changes)
@@ -1158,7 +1252,8 @@ export function questionsOf(input: {
       duplicateQuestionOf(finding, place, asking) ??
       checkQuestionOf(finding, place, asking) ??
       foreignKeyQuestionOf(finding, place, asking) ??
-      labelQuestionOf(finding, place, asking);
+      labelQuestionOf(finding, place, asking) ??
+      notFittingQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

@@ -4350,6 +4350,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'all',
           count: 5,
+          changed: null,
+          sequence_value: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4371,6 +4373,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'all',
           count: 0,
+          changed: null,
+          sequence_value: null,
           table_rows: 0,
           values: null,
           name_in_target: null,
@@ -4396,6 +4400,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'duplicate',
           count: 2,
+          changed: null,
+          sequence_value: null,
           table_rows: 6,
           values: 1,
           name_in_target: null,
@@ -4426,6 +4432,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'duplicate',
           count: 2,
+          changed: null,
+          sequence_value: null,
           table_rows: 6,
           values: 1,
           name_in_target: null,
@@ -4456,6 +4464,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'failing_check',
           count: 2,
+          changed: null,
+          sequence_value: null,
           table_rows: 6,
           values: null,
           name_in_target: null,
@@ -4496,6 +4506,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'failing_check',
           count: 1,
+          changed: null,
+          sequence_value: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4532,6 +4544,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'orphan',
           count: 2,
+          changed: null,
+          sequence_value: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4586,6 +4600,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'value',
           count: 2,
+          changed: null,
+          sequence_value: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4621,6 +4637,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'all',
           count: 5,
+          changed: null,
+          sequence_value: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4773,6 +4791,164 @@ describePostgres("the run's server", () => {
       );
     });
 
+    test('counts the values a narrower type would not fit, and those it rounds, in the record and the text', async () => {
+      const { repo, shell, target } = await deploy(
+        { 'migrations/001.sql': 'CREATE TABLE orders (id integer, amount numeric(14,2));' },
+        { 'migrations/002.sql': 'ALTER TABLE orders ALTER COLUMN amount TYPE integer;' }
+      );
+      await target.sql.query(
+        'INSERT INTO orders VALUES (1, 1.50), (2, 3000000000.00), (3, 7.00), (4, 2147483647.49)'
+      );
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(countedOf(json)).toMatchObject([
+        {
+          counted: 'not_fitting',
+          count: 1,
+          changed: 2,
+          sequence_value: null,
+          table_rows: 4,
+          values: null,
+          name_in_target: null,
+          query: expect.stringContaining(
+            'WHERE round(amount) NOT BETWEEN -2147483648 AND 2147483647 LIMIT 100;'
+          ),
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ orders\.amount +1 of 4 rows holds a value integer cannot hold: the migration fails unless it changes first; 2 more hold a fraction, which it rounds/
+      );
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test('names the key a narrower type tries again on the rounded values, in the text only', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE rates (id integer, value numeric(10,2), CONSTRAINT rates_value_key UNIQUE (value));'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE rates ALTER COLUMN value TYPE integer;' }
+      );
+      await target.sql.query('INSERT INTO rates VALUES (1, 1.20), (2, 1.40)');
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(text.stdout).toMatch(
+        /✗ rates\.value +2 of 2 rows hold a fraction: the migration rounds them, and can fail on rates_value_key, which it checks again after/
+      );
+      expect(JSON.stringify(countedOf(json))).not.toContain('rates_value_key');
+      expect(countedOf(json)).toMatchObject([{ counted: 'not_fitting', count: 0, changed: 2 }]);
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test('warns of a check that computes in a narrower integer, though no row fails, never as a failure', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE jobs (id integer, size bigint, CONSTRAINT jobs_size_check CHECK (size * 2 > 0));'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE jobs ALTER COLUMN size TYPE integer;' }
+      );
+      await target.sql.query('INSERT INTO jobs VALUES (1, 5)');
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(text.stdout).toMatch(
+        /⚠ jobs\.size +no row holds a value integer cannot hold \(1 row\), but jobs_size_check then computes in integer, which can overflow/
+      );
+      expect(JSON.stringify(countedOf(json))).not.toContain('jobs_size_check');
+      expect(countedOf(json)).toMatchObject([{ counted: 'not_fitting', count: 0, changed: 0 }]);
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test('fails the migration on an identity column whose sequence is past the new type, though every row fits (as of 2026-12-20)', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' }
+      );
+      await target.sql.query("INSERT INTO users (note) VALUES ('a'), ('b')");
+      await target.sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+      const accepted = await gate(
+        argsOf('--accept-danger'),
+        repo,
+        (await withEmptyThrowaway(shell)).shell
+      );
+
+      expect(countedOf(json)).toMatchObject([
+        {
+          counted: 'not_fitting',
+          count: 0,
+          changed: 0,
+          sequence_value: '3000000000',
+          table_rows: 2,
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ users\.id +no row holds a value integer cannot hold \(2 rows\), but its sequence is at 3,000,000,000: the migration fails unless the sequence is set lower first/
+      );
+      expect(accepted.stdout).toStartWith(
+        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+      );
+      expect(accepted.stdout).toContain(
+        'Next: set the sequence lower, or make the migration do it first. The gate does not block on rows in this version.'
+      );
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test.each([
+      ['a MAXVALUE', 'MAXVALUE 5000000000'],
+      ['a MINVALUE', 'MINVALUE -5000000000 START WITH 1'],
+      ['a START', 'START WITH 3000000000']
+    ])(
+      'fails the replay on an identity column with %s outside the new type, so no count misses it',
+      async (_what, options) => {
+        const { repo, shell } = await deploy(
+          {
+            'migrations/001.sql': `CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY (${options}), note text);`
+          },
+          { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' }
+        );
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain('failed 002.sql: 22023');
+      }
+    );
+
+    test('says nothing of an identity column whose sequence fits the new type', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' }
+      );
+      await target.sql.query("INSERT INTO users (note) VALUES ('a')");
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(countedOf(json)).toMatchObject([
+        { counted: 'not_fitting', count: 0, sequence_value: null }
+      ]);
+      expect(text.stdout).not.toContain('its sequence');
+      expect(text.stdout).not.toContain('the migration fails on rows');
+    });
+
     test('gives every question drift, counting nothing, when the target has drifted', async () => {
       const { repo, shell, target } = await deployingToFiveUsers(NOT_NULL);
       await target.sql.query('ALTER TABLE users ADD COLUMN extra text');
@@ -4790,6 +4966,8 @@ describePostgres("the run's server", () => {
         {
           counted: 'null',
           count: null,
+          changed: null,
+          sequence_value: null,
           table_rows: null,
           values: null,
           name_in_target: null,
@@ -4915,6 +5093,8 @@ describePostgres("the run's server", () => {
       expect(countedOf(json)).toContainEqual({
         counted: 'null',
         count: null,
+        changed: null,
+        sequence_value: null,
         table_rows: null,
         values: null,
         name_in_target: null,

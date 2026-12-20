@@ -13,6 +13,7 @@ import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
+import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
 import {
@@ -90,6 +91,8 @@ function nullsFound(parts: Partial<FindingRows> = {}): FindingRows {
   return {
     counted: 'null',
     count: 12,
+    changed: null,
+    sequenceValue: null,
     tableRows: 48_310,
     values: null,
     nameInTarget: null,
@@ -104,6 +107,8 @@ function notCounted(reason: NotCountedReason): FindingRows {
   return {
     counted: 'null',
     count: null,
+    changed: null,
+    sequenceValue: null,
     tableRows: null,
     values: null,
     nameInTarget: null,
@@ -1050,7 +1055,8 @@ describe('renderGate: the rows counted of the target', () => {
           partitions: new Map(),
           tables: new Map(),
           referenced: new Map(),
-          labels: new Map()
+          labels: new Map(),
+          checkedAgain: new Map()
         }
       ),
       0
@@ -1200,6 +1206,198 @@ describe('renderGate: counts that say the migration fails', () => {
     expect(text).not.toContain('the migration fails on rows in');
     expect(text).not.toContain('The gate does not block on rows');
     expect(render(renderGate(record), 16)).toContain('\x1b[41m blocked \x1b[49m');
+  });
+
+  test.each([[31], [0]])(
+    'says no failure for a narrower type that only rounds %p rows or whose expression can overflow',
+    (changed) => {
+      const narrowed = found(
+        'type-changed',
+        'warning',
+        'value',
+        { before: 'numeric(10,4)', after: 'numeric(8,2)' },
+        at('rates')
+      );
+      const counts = (count: number, changed: number): FindingRows => ({
+        counted: 'not_fitting',
+        count,
+        changed,
+        sequenceValue: null,
+        tableRows: 9120,
+        values: null,
+        nameInTarget: null,
+        query: null,
+        notCounted: null
+      });
+      const checkedAgain = new Map([
+        [
+          0,
+          {
+            again: [{ name: 'rates_value_check', table: null }],
+            overflows: [
+              { name: { name: 'rates_value_check', table: null }, type: 'integer' as const }
+            ]
+          }
+        ]
+      ]);
+
+      const record = gateRecordWith({
+        findings: [narrowed],
+        rows: new Map([[0, counts(0, changed)]])
+      });
+      const text = render(
+        renderGate(
+          record,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {},
+          {
+            problems: new Map(),
+            leafNames: new Map(),
+            partitions: new Map(),
+            tables: new Map(),
+            referenced: new Map(),
+            labels: new Map(),
+            checkedAgain
+          }
+        ),
+        0
+      );
+
+      expect(text).toContain('rates_value_check');
+      expect(text).not.toContain('the migration fails on rows in');
+      expect(text).not.toContain('Next: change the rows');
+      expect(exitCodeOf(record)).toBe(0);
+    }
+  );
+
+  describe('the sequence of an identity column (as of 2026-12-20)', () => {
+    // A bigint column made an integer, counted: the rows that fail, and where its sequence is
+    function sequenced(
+      table: string,
+      before: string,
+      count: number,
+      sequenceValue: string | null
+    ): [Finding, FindingRows] {
+      const finding = found(
+        'type-changed',
+        'danger',
+        'id',
+        { before, after: before === 'bigint' ? 'integer' : 'smallint' },
+        at(table)
+      );
+      const rows: FindingRows = {
+        counted: 'not_fitting',
+        count,
+        changed: 0,
+        sequenceValue,
+        tableRows: 48_310,
+        values: null,
+        nameInTarget: null,
+        query: null,
+        notCounted: null
+      };
+      return [finding, rows];
+    }
+
+    // A passed gate that accepted what it counted, from the findings and their counts
+    function passing(...counts: [Finding, FindingRows][]) {
+      return gateRecordWith({
+        findings: counts.map(([finding]) => finding),
+        acceptDanger: true,
+        rows: new Map(counts.map(([, rows], index) => [index, rows]))
+      });
+    }
+
+    test('counts a sequence outside its type, with no row failing, as a failure of the migration', () => {
+      const record = passing(sequenced('users', 'bigint', 0, '3000000000'));
+
+      expect(linesOf(record)[0]).toBe(
+        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+      );
+      expect(exitCodeOf(record)).toBe(0);
+      expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
+    });
+
+    test('says to set the sequence lower, or have the migration do it, when no row fails', () => {
+      const record = passing(sequenced('users', 'bigint', 0, '3000000000'));
+
+      expect(shown(record)).toContain(
+        '  Next: set the sequence lower, or make the migration do it first. The gate does not block on rows in this version.\n'
+      );
+    });
+
+    test('says to change the rows and set the sequence, when rows fail too', () => {
+      const record = passing(sequenced('users', 'bigint', 2, '3000000000'));
+
+      expect(shown(record)).toContain(
+        '  Next: change the rows counted above and set the sequence lower, or make the migration do both first. The gate does not block on rows in this version.\n'
+      );
+    });
+
+    test('says higher for a sequence below its type', () => {
+      const record = passing(sequenced('users', 'bigint', 0, '-3000000000'));
+
+      expect(shown(record)).toContain('Next: set the sequence higher, or make the migration');
+    });
+
+    test('says the sequences, lower, for several that are all above their types', () => {
+      const record = passing(
+        sequenced('users', 'bigint', 0, '3000000000'),
+        sequenced('orders', 'bigint', 0, '4000000000')
+      );
+
+      expect(shown(record)).toContain(
+        'Next: set the sequences lower, or make the migration do it first.'
+      );
+    });
+
+    test('says higher for several that are all below their types', () => {
+      const record = passing(
+        sequenced('users', 'bigint', 0, '-3000000000'),
+        sequenced('orders', 'bigint', 0, '-4000000000')
+      );
+
+      expect(shown(record)).toContain('Next: set the sequences higher,');
+    });
+
+    test('says to values that fit for sequences that are above and below', () => {
+      const record = passing(
+        sequenced('users', 'bigint', 0, '3000000000'),
+        sequenced('orders', 'bigint', 0, '-4000000000')
+      );
+
+      expect(shown(record)).toContain('Next: set the sequences to values that fit, or make');
+    });
+
+    test('keeps the text of rows alone for rows that fail beside a sequence that fits', () => {
+      const record = passing(sequenced('users', 'bigint', 2, null));
+
+      expect(shown(record)).toContain(
+        '  Next: change the rows counted above, or make the migration change them first. The gate does not block on rows in this version.\n'
+      );
+    });
+
+    test('counts no failure for a sequence that fits and no row that fails', () => {
+      const record = passing(sequenced('users', 'bigint', 0, null));
+
+      expect(linesOf(record)[0]).toBe('bfloo gate · passed · 1 danger accepted');
+      expect(shown(record)).not.toContain('Next: set');
+    });
+
+    test('says rows and sequences together, with the sequences of the findings that fail only', () => {
+      const record = passing(
+        sequenced('users', 'bigint', 2, null),
+        sequenced('orders', 'bigint', 0, '3000000000')
+      );
+
+      expect(shown(record)).toContain(
+        'Next: change the rows counted above and set the sequence lower, or make the migration do both first.'
+      );
+      expect(linesOf(record)[0]).toContain('the migration fails on rows in production (2 counts)');
+    });
   });
 
   test('leaves a pass whose only count is what a drop loses as it was', () => {

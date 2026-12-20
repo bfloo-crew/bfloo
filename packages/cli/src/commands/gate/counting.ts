@@ -79,7 +79,8 @@ export async function countFindings(input: CountingInput): Promise<CountedRows> 
     partitions: new Map(),
     tables: new Map(),
     referenced: new Map(),
-    labels: new Map()
+    labels: new Map(),
+    checkedAgain: new Map()
   };
   if (input.noRows) return nothing;
 

@@ -9,11 +9,14 @@
 // cast by the types printed, the referenced collation, `ONLY` by each table's kind, a table the
 // change adds, and the query to copy; and, as of 2026-12-18, the scan of a table for the rows that
 // hold an enum label (one question, two, two columns, an array's text cast, a label that needs
-// escaping, `FROM ONLY`) and the query to copy for it
+// escaping, `FROM ONLY`) and the query to copy for it; and, as of 2026-12-20, the scan and the query
+// of a narrower type, whose tests run under the pinned path
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Narrowing } from '../findings/type-changes.ts';
 import { at } from '../review/review.fixtures.ts';
+import { PIN_SEARCH_PATH } from './constants.ts';
 import {
   checkedAs,
   checking,
@@ -25,6 +28,7 @@ import {
   labelled,
   lostTable,
   lostValues,
+  notFitting,
   nulls,
   pointedAs,
   pointing,
@@ -32,6 +36,7 @@ import {
 } from './rows.fixtures.ts';
 import {
   answerColumn,
+  changedColumn,
   checkScanSql,
   duplicateScanSql,
   labelColumn,
@@ -660,6 +665,117 @@ describe('rowsQuery, a foreign key (as of 2026-12-12)', () => {
     expect(rowsQuery(question)).toContain(
       'SELECT f.* FROM ONLY public.orders AS f WHERE f.shop_id IS NOT NULL LIMIT 100;'
     );
+  });
+});
+
+// What a pair narrows to, as the questions of a narrower type hold it (as of 2026-12-20)
+const BIGINT_TO_INTEGER: Narrowing = {
+  kind: 'range',
+  type: 'integer',
+  min: '-2147483648',
+  max: '2147483647',
+  rounds: false
+};
+// A numeric made smallint, which rounds
+const NUMERIC_TO_SMALLINT: Narrowing = {
+  kind: 'range',
+  type: 'smallint',
+  min: '-32768',
+  max: '32767',
+  rounds: true
+};
+
+describe('tableScanSql, a narrower type (as of 2026-12-20)', () => {
+  test('counts the rows that fail and, where the pair changes a value, those it changes, under the pinned path', () => {
+    const question = notFitting(3, at('orders'), 'amount', NUMERIC_TO_SMALLINT);
+
+    expect(tableScanSql(at('orders'), [question], false)).toBe(
+      `${PIN_SEARCH_PATH}\nSELECT count(*) AS table_rows,` +
+        ' count(*) FILTER (WHERE round(amount) NOT BETWEEN -32768 AND 32767) AS q3,' +
+        ' count(*) FILTER (WHERE (amount <> round(amount)) AND NOT (round(amount) NOT BETWEEN -32768 AND 32767)) AS q3_changed' +
+        ' FROM public.orders'
+    );
+  });
+
+  test('has no column of changed rows for a pair that changes no value', () => {
+    const question = notFitting(3, at('orders'), 'qty', BIGINT_TO_INTEGER);
+
+    const sql = tableScanSql(at('orders'), [question], false);
+
+    expect(sql).toContain('qty NOT BETWEEN -2147483648 AND 2147483647) AS q3 FROM');
+    expect(sql).not.toContain('_changed');
+  });
+
+  test('reads a table once for a question of NULLs and one of a narrower type', () => {
+    const sql = tableScanSql(
+      at('orders'),
+      [nulls(0, at('orders'), 'shipped_at'), notFitting(1, at('orders'), 'qty', BIGINT_TO_INTEGER)],
+      false
+    );
+
+    expect(sql.match(/SELECT count\(\*\) AS table_rows/g)).toHaveLength(1);
+    expect(sql).toContain('shipped_at IS NOT DISTINCT FROM NULL) AS q0');
+    expect(sql).toContain('AS q1 FROM public.orders');
+  });
+
+  test('reads the table’s own rows only for a leaf, under the same path', () => {
+    const question = notFitting(1, at('fp1'), 'qty', BIGINT_TO_INTEGER);
+
+    expect(tableScanSql(at('fp1'), [question], true)).toEndWith('FROM ONLY public.fp1');
+  });
+
+  test('keeps a scan with no question of a narrower type as it was, with no pinned path', () => {
+    const sql = tableScanSql(at('orders'), [nulls(0, at('orders'), 'shipped_at')], false);
+
+    expect(sql).toBe(
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q0 FROM public.orders'
+    );
+  });
+});
+
+describe('rowsQuery, a narrower type (as of 2026-12-20)', () => {
+  test('lists the rows that fail, through the table, in a read-only transaction under the pinned path', () => {
+    const question = notFitting(3, at('orders'), 'qty', BIGINT_TO_INTEGER);
+
+    expect(rowsQuery(question)).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\n' +
+        'SELECT * FROM public.orders WHERE qty NOT BETWEEN -2147483648 AND 2147483647 LIMIT 100;\n' +
+        'COMMIT;'
+    );
+  });
+
+  test('lists the rows it changes when none fails', () => {
+    const question = notFitting(3, at('orders'), 'amount', NUMERIC_TO_SMALLINT);
+
+    const query = rowsQuery(question, false);
+
+    expect(query).toContain(
+      'WHERE (amount <> round(amount)) AND NOT (round(amount) NOT BETWEEN -32768 AND 32767) LIMIT 100;'
+    );
+  });
+
+  test.each([
+    BIGINT_TO_INTEGER,
+    { kind: 'text', type: 'integer' },
+    { kind: 'length', limit: 50 },
+    { kind: 'digits', precision: 8, scale: 2 }
+  ] as const)('always has a WHERE, never the rows of the whole table, for %j', (narrowing) => {
+    expect(rowsQuery(notFitting(0, at('orders'), 'v', narrowing))).toContain(' WHERE ');
+  });
+
+  test('refuses to list the rows changed for a pair that changes none, which no count asks for', () => {
+    const question = notFitting(3, at('orders'), 'qty', BIGINT_TO_INTEGER);
+
+    expect(() => rowsQuery(question, false)).toThrow('changes no value');
+  });
+});
+
+describe('changedColumn', () => {
+  test('names the column of the rows changed after the finding, beside the one of those that fail', () => {
+    const question = notFitting(7, at('orders'), 'amount', NUMERIC_TO_SMALLINT);
+
+    expect(answerColumn(question)).toBe('q7');
+    expect(changedColumn(question)).toBe('q7_changed');
   });
 });
 

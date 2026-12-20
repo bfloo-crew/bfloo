@@ -36,6 +36,8 @@ const REFERENCE: RecordReference = {
 const COUNTED: FindingRows = {
   counted: 'null',
   count: 12,
+  changed: null,
+  sequenceValue: null,
   tableRows: 48_310,
   values: null,
   nameInTarget: 'public.orders.shipped',
@@ -732,6 +734,7 @@ describe('recordJson', () => {
     expect(keysOf(gate)).toEqual(
       [
         ...KEYS.filter((key) => key !== 'base'),
+        'changed',
         'count',
         'counted',
         'deployed',
@@ -741,6 +744,7 @@ describe('recordJson', () => {
         'not_counted',
         'query',
         'rows',
+        'sequence_value',
         'table_rows',
         'values'
       ].sort()
@@ -758,6 +762,8 @@ describe('recordJson', () => {
     expect(document).toHaveProperty('findings.0.rows', {
       counted: 'null',
       count: 12,
+      changed: null,
+      sequence_value: null,
       table_rows: 48_310,
       values: null,
       name_in_target: 'public.orders.shipped',
@@ -771,6 +777,8 @@ describe('recordJson', () => {
     const notCounted: FindingRows = {
       counted: 'all',
       count: null,
+      changed: null,
+      sequenceValue: null,
       tableRows: null,
       values: null,
       nameInTarget: null,
@@ -786,12 +794,34 @@ describe('recordJson', () => {
     expect(recordJson(record)).toHaveProperty('findings.0.rows', {
       counted: 'all',
       count: null,
+      changed: null,
+      sequence_value: null,
       table_rows: null,
       values: null,
       name_in_target: null,
       query: null,
       not_counted: 'no_read_right'
     });
+  });
+
+  test('writes the sequence of an identity column as `sequence_value`, in text (as of 2026-12-20)', () => {
+    const outside: FindingRows = {
+      ...COUNTED,
+      counted: 'not_fitting',
+      count: 0,
+      changed: 0,
+      sequenceValue: '9223372036854775807'
+    };
+
+    const record = gateRecordWith({
+      findings: [FINDINGS['not-null-added']],
+      rows: new Map([[0, outside]])
+    });
+
+    expect(recordJson(record)).toHaveProperty(
+      'findings.0.rows.sequence_value',
+      '9223372036854775807'
+    );
   });
 
   test('writes no `rows` on a finding of a review record', () => {

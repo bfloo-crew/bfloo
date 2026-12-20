@@ -7,7 +7,12 @@
 // column, a column replaced, a table, the partitions a sum is over) and of a partition not compared,
 // and of a foreign key, with the table it points at; and, as of 2026-12-18, of an enum label (the
 // columns named with their own counts, three at most, partitions, no column, the two reasons it is
-// not counted, the target's name for the type)
+// not counted, the target's name for the type); and, as of 2026-12-20, of a narrower type (the rows
+// that fail, those it rounds or cuts, each alone, none, the pair it names and the reasons), and the
+// keys, checks, foreign keys and indexes PostgreSQL tries again after them, named one, two, three
+// and more, and the `⚠` line of a check or index that computes in a narrower integer; and the
+// sequence of an identity column outside the new type, above and below it, alone and beside rows
+// that fail, one row and several, before the `⚠` line, and the sequence the role may not read
 
 import { describe, expect, test } from 'bun:test';
 
@@ -25,7 +30,7 @@ import {
   gateRecordWith
 } from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
-import type { LabelCount } from '../../rows/types.ts';
+import type { CheckedAgain, LabelCount, ObjectName } from '../../rows/types.ts';
 import { rowsLines } from './rows-block.ts';
 
 // What a count tells of the findings besides their `rows` when it names no problem, no leaf, no
@@ -36,7 +41,8 @@ const NO_NOTES = {
   partitions: new Map<number, number>(),
   tables: new Map<number, number>(),
   referenced: new Map<number, { table: string; added: boolean }>(),
-  labels: new Map<number, LabelCount>()
+  labels: new Map<number, LabelCount>(),
+  checkedAgain: new Map<number, CheckedAgain>()
 };
 
 // Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
@@ -83,6 +89,8 @@ function nulls(parts: Partial<FindingRows> = {}): FindingRows {
   return {
     counted: 'null',
     count: 12,
+    changed: null,
+    sequenceValue: null,
     tableRows: 48_310,
     values: null,
     nameInTarget: null,
@@ -175,6 +183,7 @@ function blockOf(
     partitions?: ReadonlyMap<number, number>;
     tables?: ReadonlyMap<number, number>;
     referenced?: ReadonlyMap<number, { table: string; added: boolean }>;
+    checkedAgain?: ReadonlyMap<number, CheckedAgain>;
   } = {}
 ): string[] {
   const record = gateRecordWith({
@@ -189,7 +198,8 @@ function blockOf(
       problems: options.problems ?? new Map(),
       partitions: options.partitions ?? new Map(),
       tables: options.tables ?? new Map(),
-      referenced: options.referenced ?? new Map()
+      referenced: options.referenced ?? new Map(),
+      checkedAgain: options.checkedAgain ?? new Map()
     }),
     0
   )
@@ -1254,5 +1264,420 @@ describe('rowsLines: an enum label removed (as of 2026-12-18)', () => {
 
   test('throws, as a bug, for a label counted that has no columns', () => {
     expect(() => labelBlock(removed('mood', 'sad'), holding(2))).toThrow('no columns');
+  });
+});
+
+// A finding of a column whose type the change makes narrower, which the gate counts the values of
+function narrowed(table: string, column: string, before: string, after: string): Finding {
+  return found('type-changed', 'danger', column, { before, after }, at(table));
+}
+
+// A count of the rows whose value a narrower type does not fit: the rows that fail, those it
+// changes and the table's, unless the parts say otherwise
+function notFit(count: number, changed: number, parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'not_fitting', count, changed, tableRows: 9120, ...parts });
+}
+
+// The line of one finding of a narrower type, as a pipe gets it
+function narrowedLine(finding: Finding, rows: FindingRows): string {
+  return blockOf([{ finding, rows }])[1] ?? '';
+}
+
+describe('rowsLines, a narrower type (as of 2026-12-20)', () => {
+  test('says the rows that fail, with the value an integer type cannot hold', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+
+    expect(narrowedLine(finding, notFit(3, 0, { tableRows: 48_310 }))).toBe(
+      '  ✗ orders.qty   3 of 48,310 rows hold a value integer cannot hold: the migration fails unless they change first'
+    );
+    expect(narrowedLine(finding, notFit(1, 0))).toContain(
+      '1 of 9,120 rows holds a value integer cannot hold: the migration fails unless it changes first'
+    );
+  });
+
+  test('says the value of a numeric type, and of a length', () => {
+    const digits = narrowed('orders', 'price', 'numeric(10,2)', 'numeric(8,2)');
+    const length = narrowed('orders', 'name', 'character varying(80)', 'character varying(50)');
+    const one = narrowed('orders', 'flag', 'text', 'character varying(1)');
+
+    expect(narrowedLine(digits, notFit(2, 0))).toContain('hold a value numeric(8,2) cannot hold');
+    expect(narrowedLine(length, notFit(2, 0))).toContain('hold a value longer than 50 characters:');
+    expect(narrowedLine(one, notFit(2, 0))).toContain('hold a value longer than 1 character:');
+  });
+
+  test('says a text made an integer fails on the column cast, and its USING can convert it', () => {
+    const finding = narrowed('orders', 'code', 'text', 'integer');
+
+    expect(narrowedLine(finding, notFit(4, 0))).toContain(
+      '4 of 9,120 rows hold a value code::integer fails on: the migration fails unless they change first or its USING converts them'
+    );
+    expect(narrowedLine(finding, notFit(1, 0))).toContain(
+      '1 of 9,120 rows holds a value code::integer fails on: the migration fails unless it changes first or its USING converts it'
+    );
+  });
+
+  test('adds the rows it rounds, as a fraction, when a numeric is made a whole number', () => {
+    const finding = narrowed('orders', 'amount', 'numeric(10,2)', 'smallint');
+
+    expect(narrowedLine(finding, notFit(2, 31))).toContain(
+      '2 of 9,120 rows hold a value smallint cannot hold: the migration fails unless they change first; 31 more hold a fraction, which it rounds'
+    );
+    expect(narrowedLine(finding, notFit(2, 1))).toEndWith(
+      '; 1 more holds a fraction, which it rounds'
+    );
+  });
+
+  test('adds the rows it rounds as more decimals than the scale, a fraction for a scale of 0', () => {
+    const decimals = narrowed('orders', 'price', 'numeric(10,4)', 'numeric(8,2)');
+    const whole = narrowed('orders', 'price', 'numeric(10,2)', 'numeric(8,0)');
+    const one = narrowed('orders', 'price', 'numeric(10,4)', 'numeric(8,1)');
+
+    expect(narrowedLine(decimals, notFit(2, 31))).toEndWith(
+      '; 31 more have more than 2 decimals, which it rounds'
+    );
+    expect(narrowedLine(decimals, notFit(2, 1))).toEndWith(
+      '; 1 more has more than 2 decimals, which it rounds'
+    );
+    expect(narrowedLine(whole, notFit(2, 31))).toEndWith(
+      '; 31 more hold a fraction, which it rounds'
+    );
+    expect(narrowedLine(one, notFit(2, 3))).toEndWith(
+      '; 3 more have more than 1 decimal, which it rounds'
+    );
+  });
+
+  test('adds the rows it cuts, as ending in spaces past the length', () => {
+    const finding = narrowed('orders', 'name', 'text', 'character varying(50)');
+
+    expect(narrowedLine(finding, notFit(2, 3))).toEndWith(
+      '; 3 more end in spaces past 50 characters, which it cuts'
+    );
+    expect(narrowedLine(finding, notFit(2, 1))).toEndWith(
+      '; 1 more ends in spaces past 50 characters, which it cuts'
+    );
+  });
+
+  test('says the rows it changes alone, with the fail mark, when none fails', () => {
+    const rounds = narrowed('orders', 'amount', 'numeric(10,2)', 'integer');
+    const decimals = narrowed('orders', 'price', 'numeric(10,4)', 'numeric(8,2)');
+    const length = narrowed('orders', 'name', 'text', 'character varying(50)');
+
+    expect(narrowedLine(rounds, notFit(0, 31, { tableRows: 9120 }))).toBe(
+      '  ✗ orders.amount   31 of 9,120 rows hold a fraction: the migration rounds them'
+    );
+    expect(narrowedLine(rounds, notFit(0, 1))).toContain(
+      '1 of 9,120 rows holds a fraction: the migration rounds it'
+    );
+    expect(narrowedLine(decimals, notFit(0, 31))).toContain(
+      '31 of 9,120 rows have more than 2 decimals: the migration rounds them'
+    );
+    expect(narrowedLine(length, notFit(0, 3, { tableRows: 12_004 }))).toContain(
+      '3 of 12,004 rows end in spaces past 50 characters: the migration cuts them'
+    );
+    expect(narrowedLine(length, notFit(0, 1))).toContain(
+      '1 of 9,120 rows ends in spaces past 50 characters: the migration cuts them'
+    );
+  });
+
+  test('says no row holds the value, with the ok mark, when none fails and none changes', () => {
+    expect(
+      narrowedLine(
+        narrowed('orders', 'qty', 'bigint', 'integer'),
+        notFit(0, 0, { tableRows: 48_310 })
+      )
+    ).toBe('  ✓ orders.qty   no row holds a value integer cannot hold (48,310 rows)');
+    expect(
+      narrowedLine(narrowed('orders', 'price', 'numeric', 'numeric(8,2)'), notFit(0, 0))
+    ).toContain('no row holds a value numeric(8,2) cannot hold (9,120 rows)');
+    expect(
+      narrowedLine(narrowed('orders', 'name', 'text', 'character varying(5)'), notFit(0, 0))
+    ).toContain('no row holds a value longer than 5 characters (9,120 rows)');
+    expect(narrowedLine(narrowed('orders', 'code', 'text', 'integer'), notFit(0, 0))).toContain(
+      'no row holds a value code::integer fails on (9,120 rows)'
+    );
+  });
+
+  test('is never the words of a count of NULLs, which a kind with no words of its own would fall to', () => {
+    const line = narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 0));
+
+    expect(line).not.toContain('NULL');
+  });
+
+  test('names the column the role may not read, as a count of NULLs does, and the target’s name', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+
+    expect(narrowedLine(finding, not('no_read_right', { counted: 'not_fitting' }))).toContain(
+      "not counted: the gate's role may not read orders.qty"
+    );
+    expect(
+      narrowedLine(
+        finding,
+        not('no_read_right', { counted: 'not_fitting', nameInTarget: 'public.orders.quantity' })
+      )
+    ).toContain("not counted: the gate's role may not read public.orders.quantity");
+  });
+
+  test('says why no safe test exists, in the words of the count or in general ones', () => {
+    const finding = narrowed('orders', 'code', 'text', 'integer');
+    const problems = new Map([
+      [0, say`PostgreSQL 15 cannot test whether text converts to integer`]
+    ]);
+
+    const counted = blockOf([{ finding, rows: not('no_safe_test', { counted: 'not_fitting' }) }], {
+      problems
+    });
+    const general = narrowedLine(finding, not('no_safe_test', { counted: 'not_fitting' }));
+
+    expect(counted[1]).toContain(
+      'not counted: PostgreSQL 15 cannot test whether text converts to integer'
+    );
+    expect(general).toContain(
+      "not counted: the target's PostgreSQL cannot test whether text converts to integer"
+    );
+  });
+
+  test('throws, as a bug, for a count whose finding names no pair that narrows', () => {
+    expect(() =>
+      narrowedLine(narrowed('orders', 'qty', 'integer', 'bigint'), notFit(3, 0))
+    ).toThrow('no pair');
+    expect(() =>
+      narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 0, { changed: null }))
+    ).toThrow('no pair or no rows changed');
+  });
+
+  test('throws, as a bug, for rows changed by a pair that changes no value', () => {
+    expect(() =>
+      narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 2))
+    ).toThrow('changes no value');
+  });
+});
+
+describe('rowsLines, the sequence of an identity column (as of 2026-12-20)', () => {
+  const finding = narrowed('users', 'id', 'bigint', 'integer');
+
+  test('fails a count of no rows when the sequence is above the type, with the rows it holds', () => {
+    const rows = notFit(0, 0, { tableRows: 48_310, sequenceValue: '3000000000' });
+
+    expect(narrowedLine(finding, rows)).toBe(
+      '  ✗ users.id   no row holds a value integer cannot hold (48,310 rows), but its sequence is at 3,000,000,000: the migration fails unless the sequence is set lower first'
+    );
+  });
+
+  test('says higher for a sequence below the type', () => {
+    const rows = notFit(0, 0, { tableRows: 48_310, sequenceValue: '-3000000000' });
+
+    expect(narrowedLine(finding, rows)).toBe(
+      '  ✗ users.id   no row holds a value integer cannot hold (48,310 rows), but its sequence is at -3,000,000,000: the migration fails unless the sequence is set higher first'
+    );
+  });
+
+  test('adds the sequence to the rows that fail, for one row and for several', () => {
+    const many = notFit(2, 0, { tableRows: 48_310, sequenceValue: '3000000000' });
+    const one = notFit(1, 0, { tableRows: 48_310, sequenceValue: '3000000000' });
+
+    expect(narrowedLine(finding, many)).toBe(
+      '  ✗ users.id   2 of 48,310 rows hold a value integer cannot hold: the migration fails unless they change first and its sequence, at 3,000,000,000, is set lower'
+    );
+    expect(narrowedLine(finding, one)).toContain(
+      'unless it changes first and its sequence, at 3,000,000,000, is set lower'
+    );
+  });
+
+  test('says higher beside the rows that fail for a sequence below the type', () => {
+    const rows = notFit(2, 0, { sequenceValue: '-2147483649' });
+
+    expect(narrowedLine(finding, rows)).toEndWith(
+      'they change first and its sequence, at -2,147,483,649, is set higher'
+    );
+  });
+
+  test('writes a value no number holds exactly whole', () => {
+    const rows = notFit(0, 0, { sequenceValue: '9223372036854775807' });
+
+    expect(narrowedLine(finding, rows)).toContain('its sequence is at 9,223,372,036,854,775,807:');
+  });
+
+  test('puts the failure before the warning of an index that computes in a narrower integer', () => {
+    const overflows = [{ name: objectOf('users_id_check'), type: 'integer' as const }];
+    const rows = notFit(0, 0, { sequenceValue: '3000000000' });
+
+    const line = checkedLine(finding, rows, { overflows });
+
+    expect(line).toStartWith('  ✗ users.id');
+    expect(line).not.toContain('overflow');
+  });
+
+  test('says nothing of it for a sequence that fits, which the record leaves out', () => {
+    const rows = notFit(0, 0, { sequenceValue: null });
+
+    expect(narrowedLine(finding, rows)).toBe(
+      '  ✓ users.id   no row holds a value integer cannot hold (9,120 rows)'
+    );
+  });
+
+  test('says the sequence the role may not read, with its name, and the reason', () => {
+    const sequence = asName('public.users_id_seq');
+    const problems = new Map([[0, say`the gate's role may not read the sequence ${sequence}`]]);
+    const rows = not('no_read_right', { counted: 'not_fitting' });
+
+    const lines = blockOf([{ finding, rows }], { problems });
+
+    expect(lines[1]).toBe(
+      "  – users.id   not counted: the gate's role may not read the sequence public.users_id_seq"
+    );
+  });
+
+  test('throws, as a bug, for a sequence that fits the type, or for a pair that is no integer range', () => {
+    const fits = notFit(0, 0, { sequenceValue: '5' });
+    const text = narrowed('users', 'code', 'text', 'integer');
+
+    expect(() => narrowedLine(finding, fits)).toThrow('no integer range');
+    expect(() => narrowedLine(text, notFit(0, 0, { sequenceValue: '5' }))).toThrow(
+      'no integer range'
+    );
+  });
+
+  test('throws, as a bug, for a sequence outside the type with rows changed', () => {
+    const rows = notFit(0, 2, { sequenceValue: '3000000000' });
+
+    expect(() => narrowedLine(narrowed('users', 'id', 'numeric(10,2)', 'smallint'), rows)).toThrow(
+      'rows changed'
+    );
+  });
+});
+
+// An object a line names: its name, and its table when it belongs to another
+function objectOf(name: string, table: string | null = null): ObjectName {
+  return { name, table };
+}
+
+// The line of one finding of a narrower type with what PostgreSQL tries again, as a pipe gets it
+function checkedLine(
+  finding: Finding,
+  rows: FindingRows,
+  checkedAgain: Partial<CheckedAgain> = {}
+): string {
+  const counted = { again: [], overflows: [], ...checkedAgain };
+  return blockOf([{ finding, rows }], { checkedAgain: new Map([[0, counted]]) })[1] ?? '';
+}
+
+describe('rowsLines, a narrower type with what PostgreSQL tries again (as of 2026-12-20)', () => {
+  const rounded = narrowed('rates', 'value', 'numeric(10,4)', 'numeric(8,2)');
+
+  test.each([
+    [['rates_value_key'], 'rates_value_key'],
+    [['a_key', 'b_key'], 'a_key and b_key'],
+    [['a_key', 'b_key', 'c_check'], 'a_key, b_key and c_check'],
+    [['a_key', 'b_key', 'c_check', 'd_idx'], 'a_key, b_key, c_check and 1 more'],
+    [['a_key', 'b_key', 'c_check', 'd_idx', 'e_idx'], 'a_key, b_key, c_check and 2 more']
+  ])('names %p after the rows only rounded, which it checks again', (names, said) => {
+    const again = names.map((name) => objectOf(name));
+
+    expect(checkedLine(rounded, notFit(0, 31, { tableRows: 9120 }), { again })).toBe(
+      `  ✗ rates.value   31 of 9,120 rows have more than 2 decimals: the migration rounds them, and can fail on ${said}, which it checks again after`
+    );
+  });
+
+  test('names them after the rows that fail and those it rounds, as the migration’s own subject', () => {
+    const finding = narrowed('prices', 'amount', 'numeric(10,2)', 'smallint');
+    const again = [objectOf('prices_amount_key')];
+
+    expect(checkedLine(finding, notFit(2, 31), { again })).toBe(
+      '  ✗ prices.amount   2 of 9,120 rows hold a value smallint cannot hold: the migration fails unless they change first; 31 more hold a fraction, which it rounds, and it can fail on prices_amount_key, which it checks again after'
+    );
+  });
+
+  test('says nothing of them when rows fail and none changes, as the line was before', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+    const again = [objectOf('orders_qty_key')];
+
+    expect(checkedLine(finding, notFit(3, 0), { again })).toBe(
+      '  ✗ orders.qty   3 of 9,120 rows hold a value integer cannot hold: the migration fails unless they change first'
+    );
+  });
+
+  test('says nothing of them when rows change and there is nothing to name', () => {
+    expect(checkedLine(rounded, notFit(0, 31))).toBe(
+      '  ✗ rates.value   31 of 9,120 rows have more than 2 decimals: the migration rounds them'
+    );
+  });
+
+  test('says nothing of them when no row fails or changes, as they cannot fail then', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+    const again = [objectOf('orders_qty_key')];
+
+    expect(checkedLine(finding, notFit(0, 0), { again })).toBe(
+      '  ✓ orders.qty   no row holds a value integer cannot hold (9,120 rows)'
+    );
+  });
+
+  test('names a foreign key of another table with its table, and marks every name', () => {
+    const again = [objectOf('invoices_rate_fkey', 'invoices')];
+    const record = gateRecordWith({
+      findings: [rounded],
+      rows: new Map([[0, notFit(0, 3)]])
+    });
+
+    const lines = rowsLines(record, {
+      ...NO_NOTES,
+      checkedAgain: new Map([[0, { again, overflows: [] }]])
+    });
+
+    expect(render(lines, 0)).toContain('can fail on invoices.invoices_rate_fkey, which');
+    expect(render(lines, 16)).toContain('\x1b[1minvoices.invoices_rate_fkey\x1b[22m');
+  });
+
+  test('warns, with no failure, when nothing fails or changes but a check computes in a narrower integer', () => {
+    const finding = narrowed('jobs', 'size', 'bigint', 'integer');
+    const overflows = [{ name: objectOf('jobs_size_check'), type: 'integer' as const }];
+
+    expect(checkedLine(finding, notFit(0, 0, { tableRows: 3120 }), { overflows })).toBe(
+      '  ⚠ jobs.size   no row holds a value integer cannot hold (3,120 rows), but jobs_size_check then computes in integer, which can overflow'
+    );
+  });
+
+  test.each([
+    [['a_check', 'b_idx'], 'a_check and b_idx then compute'],
+    [['a_check', 'b_idx', 'c_idx'], 'a_check, b_idx and c_idx then compute'],
+    [
+      ['a_check', 'b_idx', 'c_idx', 'd_idx', 'e_idx'],
+      'a_check, b_idx, c_idx and 2 more then compute'
+    ]
+  ])('says %p compute in the type, in the plural', (names, said) => {
+    const finding = narrowed('jobs', 'size', 'bigint', 'integer');
+    const overflows = names.map((name) => ({ name: objectOf(name), type: 'integer' as const }));
+
+    expect(checkedLine(finding, notFit(0, 0), { overflows })).toContain(
+      `but ${said} in integer, which can overflow`
+    );
+  });
+
+  test('names the narrowest type among the objects that overflow', () => {
+    const finding = narrowed('jobs', 'size', 'bigint', 'smallint');
+    const overflows = [
+      { name: objectOf('a_check'), type: 'integer' as const },
+      { name: objectOf('b_check'), type: 'smallint' as const }
+    ];
+
+    expect(checkedLine(finding, notFit(0, 0), { overflows })).toContain(
+      'but a_check and b_check then compute in smallint, which can overflow'
+    );
+  });
+
+  test('keeps the fail mark and names the overflowing objects among those tried again when rows change', () => {
+    const again = [objectOf('rates_value_check')];
+    const overflows = [{ name: objectOf('rates_value_check'), type: 'integer' as const }];
+
+    expect(checkedLine(rounded, notFit(0, 31), { again, overflows })).toStartWith(
+      '  ✗ rates.value'
+    );
+  });
+
+  test('says nothing of them for a count that was not made', () => {
+    const rows = not('time_limit', { counted: 'not_fitting' });
+
+    const line = checkedLine(rounded, rows, { again: [objectOf('rates_value_key')] });
+
+    expect(line).toBe('  – rates.value   not counted: the time for counting ran out');
   });
 });

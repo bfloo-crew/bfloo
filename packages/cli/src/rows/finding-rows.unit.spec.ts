@@ -12,6 +12,7 @@ import {
   groupedAs,
   lostTable,
   lostValues,
+  notFitting,
   nulls,
   readAs,
   tableOf
@@ -22,13 +23,15 @@ describe('countedRows', () => {
   test('holds the count, the table’s rows and the query to copy for NULLs found', () => {
     const rows = countedRows(
       nulls(0, tableOf('orders'), 'shipped_at'),
-      { count: 12, tableRows: 48_310, values: null },
+      { count: 12, tableRows: 48_310, values: null, changed: null },
       true
     );
 
     expect(rows).toEqual({
       counted: 'null',
       count: 12,
+      changed: null,
+      sequenceValue: null,
       tableRows: 48_310,
       values: null,
       nameInTarget: null,
@@ -40,7 +43,7 @@ describe('countedRows', () => {
   test('holds no query when no row was counted, as there is none to look at', () => {
     const rows = countedRows(
       nulls(0, tableOf('orders'), 'shipped_at'),
-      { count: 0, tableRows: 48_310, values: null },
+      { count: 0, tableRows: 48_310, values: null, changed: null },
       true
     );
 
@@ -50,7 +53,7 @@ describe('countedRows', () => {
   test('holds no query for a count above 0 when the caller says there may be none', () => {
     const rows = countedRows(
       nulls(0, tableOf('orders'), 'shipped_at'),
-      { count: 12, tableRows: 48_310, values: null },
+      { count: 12, tableRows: 48_310, values: null, changed: null },
       false
     );
 
@@ -63,11 +66,14 @@ describe('countedRows', () => {
       children: false
     });
 
-    const rows = countedRows(question, { count: 48_102, tableRows: 48_310, values: null }, true);
+    const counts = { count: 48_102, tableRows: 48_310, values: null, changed: null };
+    const rows = countedRows(question, counts, true);
 
     expect(rows).toEqual({
       counted: 'value',
       count: 48_102,
+      changed: null,
+      sequenceValue: null,
       tableRows: 48_310,
       values: null,
       nameInTarget: null,
@@ -82,7 +88,7 @@ describe('countedRows', () => {
       kind: 'partitions',
       foreign: false
     });
-    const counts = { count: 3, tableRows: 3, values: null };
+    const counts = { count: 3, tableRows: 3, values: null, changed: null };
 
     expect([
       countedRows(plain, counts, true).query,
@@ -100,16 +106,19 @@ describe('countedRows', () => {
       foreign: true
     });
 
-    const none = { count: 0, tableRows: 0, values: null };
+    const none = { count: 0, tableRows: 0, values: null, changed: null };
 
     expect(countedRows(question, none, true).query).toBeNull();
-    expect(countedRows(question, { count: 4, tableRows: 4, values: null }, false).query).toBeNull();
+
+    const four = { count: 4, tableRows: 4, values: null, changed: null };
+
+    expect(countedRows(question, four, false).query).toBeNull();
   });
 
   test('holds the query of every row for a count of a table’s rows', () => {
     const rows = countedRows(
       everyRow(1, tableOf('appointments')),
-      { count: 3120, tableRows: 3120, values: null },
+      { count: 3120, tableRows: 3120, values: null, changed: null },
       true
     );
 
@@ -124,7 +133,7 @@ describe('countedRows', () => {
   test('holds the target’s name a question gives for what the change renames', () => {
     const rows = countedRows(
       nulls(0, tableOf('orders'), 'shipped', 'public.orders.shipped'),
-      { count: 1, tableRows: 2, values: null },
+      { count: 1, tableRows: 2, values: null, changed: null },
       true
     );
 
@@ -136,11 +145,17 @@ describe('countedRows', () => {
       duplicates(2, tableOf('orders'), ['number'], { nameInTarget: 'public.bills' })
     );
 
-    const rows = countedRows(question, { count: 7, tableRows: 48_310, values: 3 }, true);
+    const rows = countedRows(
+      question,
+      { count: 7, tableRows: 48_310, values: 3, changed: null },
+      true
+    );
 
     expect(rows).toEqual({
       counted: 'duplicate',
       count: 7,
+      changed: null,
+      sequenceValue: null,
       tableRows: 48_310,
       values: 3,
       nameInTarget: 'public.bills',
@@ -149,10 +164,91 @@ describe('countedRows', () => {
     });
   });
 
+  describe('a narrower type (as of 2026-12-20)', () => {
+    // A numeric made a whole number, whose rows can fail or be rounded
+    const question = notFitting(4, tableOf('orders'), 'amount', {
+      kind: 'range',
+      type: 'smallint',
+      min: '-32768',
+      max: '32767',
+      rounds: true
+    });
+
+    test('holds the rows that fail and those it changes, and lists the rows that fail', () => {
+      const rows = countedRows(
+        question,
+        { count: 2, changed: 31, tableRows: 900, values: null },
+        true
+      );
+
+      expect(rows).toEqual({
+        counted: 'not_fitting',
+        count: 2,
+        changed: 31,
+        sequenceValue: null,
+        tableRows: 900,
+        values: null,
+        nameInTarget: null,
+        query: rowsQuery(question, true),
+        notCounted: null
+      });
+      expect(rows.query).toContain('round(amount) NOT BETWEEN');
+    });
+
+    test('lists the rows it changes when none fails', () => {
+      const rows = countedRows(
+        question,
+        { count: 0, changed: 31, tableRows: 900, values: null },
+        true
+      );
+
+      expect(rows.query).toBe(rowsQuery(question, false));
+      expect(rows.query).toContain('amount <> round(amount)');
+    });
+
+    test('holds no query when no row fails and none changes, or when the caller says there is none', () => {
+      const none = { count: 0, changed: 0, tableRows: 900, values: null };
+
+      expect(countedRows(question, none, true).query).toBeNull();
+      expect(
+        countedRows(question, { count: 2, changed: 31, tableRows: 900, values: null }, false).query
+      ).toBeNull();
+    });
+
+    test('says no changed rows, null, for a count of any other kind', () => {
+      const rows = countedRows(
+        nulls(0, tableOf('orders'), 'shipped_at'),
+        {
+          count: 2,
+          tableRows: 9,
+          values: null,
+          changed: null
+        },
+        true
+      );
+
+      expect(rows.changed).toBeNull();
+    });
+
+    test('keeps what was asked and no number for a count not made', () => {
+      expect(notCountedRows(question, 'no_safe_test')).toEqual({
+        counted: 'not_fitting',
+        count: null,
+        changed: null,
+        sequenceValue: null,
+        tableRows: null,
+        values: null,
+        nameInTarget: null,
+        query: null,
+        notCounted: 'no_safe_test'
+      });
+    });
+  });
+
   test('holds no query when no value is held by two rows', () => {
     const question = groupedAs(duplicates(2, tableOf('orders'), ['number']));
 
-    const none = { count: 0, tableRows: 10, values: 0 };
+    const none = { count: 0, tableRows: 10, values: 0, changed: null };
 
     expect(countedRows(question, none, true)).toMatchObject({ values: 0, query: null });
   });
@@ -165,6 +261,8 @@ describe('notCountedRows', () => {
     expect(rows).toEqual({
       counted: 'null',
       count: null,
+      changed: null,
+      sequenceValue: null,
       tableRows: null,
       values: null,
       nameInTarget: null,

@@ -899,15 +899,17 @@ commit's database lacks. A review record's findings have no `rows` at all, as a 
 connects to a database. [What the gate counts, and how](gate.md#rows-it-counts-in-the-target) is on
 its page. The fields of a `rows` that is not `null`:
 
-| Field            | Type           | Holds                                                                                                                                                                                                                                                                                                                                                                    |
-| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `counted`        | string         | What the count is of, `"null"`, `"all"`, `"duplicate"`, `"failing_check"`, `"label"`, `"orphan"` or `"value"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                                                                                           |
-| `count`          | number or null | The rows counted, exactly, never a sample or a cap; for a partitioned table the change drops, or drops a column of, the sum over its partitions; `null` when `not_counted` is set                                                                                                                                                                                        |
-| `table_rows`     | number or null | The rows the table held, from the same read as `count`, or of its local tables, when it has a foreign partition or child; for a partitioned table the change drops, or drops a column of, the sum over its partitions; `null` when `not_counted` is set                                                                                                                  |
-| `values`         | number or null | For a count of `"duplicate"`, the values held by more than one row, `count` being the rows that hold them; `null` for any other count, and when `not_counted` is set                                                                                                                                                                                                     |
-| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table or a key's table, when the change renames or moves it; `null` when the name is the same on both sides                                                                                                                                            |
-| `query`          | string or null | A read-only statement that lists the rows counted, to run on the target with your own access, such as `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`; `null` unless `count` is above `0`, and `null` for a table counted over its local tables, as a query through the table would read its foreign table. The Bfloo CLI never runs it |
-| `not_counted`    | string or null | Why there is no number, one of [the values below](#the-values-of-not_counted); `null` when there is one                                                                                                                                                                                                                                                                  |
+| Field            | Type           | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `counted`        | string         | What the count is of, `"null"`, `"all"`, `"duplicate"`, `"failing_check"`, `"label"`, `"not_fitting"`, `"orphan"` or `"value"` ([below](#the-values-of-counted)). Set even when no count was made, as it says what the count would have been of                                                                                                                                                                                                                 |
+| `count`          | number or null | The rows counted, exactly, never a sample or a cap; for a partitioned table the change drops, or drops a column of, the sum over its partitions; `null` when `not_counted` is set                                                                                                                                                                                                                                                                               |
+| `changed`        | number or null | For a count of `"not_fitting"`, the rows whose value the migration changes without failing on it: a `numeric` it rounds, a text whose trailing spaces it cuts; `0` when there are none, and no row is in both `count` and `changed`; `null` for any other count, and when `not_counted` is set                                                                                                                                                                  |
+| `sequence_value` | string or null | For a count of `"not_fitting"` on an identity column, the last value of the column's sequence when the new type cannot hold it, which the migration fails on whatever the rows hold (`count` can be `0`); text, such as `"3000000000"`, as it can pass what a JSON number holds exactly; `null` when it fits, for any other count, and when `not_counted` is set                                                                                                |
+| `table_rows`     | number or null | The rows the table held, from the same read as `count`, or of its local tables, when it has a foreign partition or child; for a partitioned table the change drops, or drops a column of, the sum over its partitions; `null` when `not_counted` is set                                                                                                                                                                                                         |
+| `values`         | number or null | For a count of `"duplicate"`, the values held by more than one row, `count` being the rows that hold them; `null` for any other count, and when `not_counted` is set                                                                                                                                                                                                                                                                                            |
+| `name_in_target` | string or null | The full name the target has for what was counted, `public.orders.shipped` for a column and `public.orders` for a table or a key's table, when the change renames or moves it; `null` when the name is the same on both sides                                                                                                                                                                                                                                   |
+| `query`          | string or null | A read-only statement that lists the rows counted, to run on the target with your own access, such as `SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`; for `"not_fitting"`, the rows the migration fails on or, when there are none, those it changes; `null` when there is no such row, and for a table counted over its local tables, as a query through the table would read its foreign table. The Bfloo CLI never runs it |
+| `not_counted`    | string or null | Why there is no number, one of [the values below](#the-values-of-not_counted); `null` when there is one                                                                                                                                                                                                                                                                                                                                                         |
 
 Exactly one of `count` and `not_counted` is `null`: a finding with a number has no reason, and one
 with a reason has no number. A record holds numbers and one statement to copy, never the value of a
@@ -922,6 +924,7 @@ row.
 | `"duplicate"`     | the rows of the finding's table that share a value of a new unique key with another row                                                                                                  | [`unique-index-added`](findings.md#unique-index-added), and [`constraint-added`](findings.md#constraint-added) for a unique key or a primary key, over columns or expressions, with or without a condition (a partial index), and [`constraint-replaced`](findings.md#constraint-replaced) by one that is validated and enforced                                                                                                                                                                                                                                                                                                       |
 | `"failing_check"` | the rows of the finding's table whose check is false, which the statement fails on                                                                                                       | [`constraint-added`](findings.md#constraint-added), [`constraint-validated`](findings.md#constraint-validated) and [`constraint-enforced`](findings.md#constraint-enforced) for a check, and [`constraint-replaced`](findings.md#constraint-replaced) by a check that is validated and enforced; `values` is `null`, and `query` lists the rows that break it, such as `SELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;` inside the same read-only transaction as a key's                                                                                                                              |
 | `"label"`         | the rows of the tables that hold the label the change removes in a column the migration converts, each row once, which the conversion fails on                                           | [`enum-label-removed`](findings.md#enum-label-removed); `values` is `null`, and `query` lists the rows of each table that holds the label, one statement for each, such as `SELECT * FROM ONLY public.orders WHERE status::pg_catalog.text = E'cancelled' LIMIT 100;`                                                                                                                                                                                                                                                                                                                                                                  |
+| `"not_fitting"`   | the rows of the finding's table that hold a value the column's new type cannot hold, which the migration fails on; `changed` is the rows it changes instead                              | [`type-changed`](findings.md#type-changed) to a narrower type; `values` is `null`, and `query` lists the rows, such as `SELECT * FROM public.prices WHERE round(amount) NOT BETWEEN -2147483648 AND 2147483647 LIMIT 100;` inside the same read-only transaction as a key's                                                                                                                                                                                                                                                                                                                                                            |
 | `"orphan"`        | the rows of the finding's table whose foreign key is set and points at no row of the table it names, which the statement fails on; for a table the change adds, the rows that have a key | [`constraint-added`](findings.md#constraint-added), [`constraint-validated`](findings.md#constraint-validated) and [`constraint-enforced`](findings.md#constraint-enforced) for a foreign key, and [`constraint-replaced`](findings.md#constraint-replaced) by a foreign key that is validated and enforced; `values` is `null`, and `query` lists the rows, such as `SELECT f.* FROM ONLY public.orders AS f WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.customer_id::integer) LIMIT 100;` inside the same read-only transaction as a key's |
 | `"value"`         | the rows of the finding's table that hold a value in the column the change drops                                                                                                         | [`column-dropped`](findings.md#column-dropped) and [`column-replaced`](findings.md#column-replaced): the column's values, which the drop loses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -945,7 +948,7 @@ code are as they would be without the count.
 | Value                    | There is no number because                                                                                                                                                                                                                                                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `drift`                  | the target differs from what the deployed commit makes, so nothing was counted                                                                                                                                                                                                                                           |
-| `no_read_right`          | the gate's role may not read the table or a column the count reads (a foreign key's other table too), or run a function a key or a check calls                                                                                                                                                                           |
+| `no_read_right`          | the gate's role may not read the table, a column the count reads (a foreign key's other table too) or the sequence of an identity column made a narrower type, or run a function a key or a check calls                                                                                                                  |
 | `row_security`           | row security shows the role only some of the table's rows, so no smaller number is given                                                                                                                                                                                                                                 |
 | `time_limit`             | the time all the counts of the run may take (`--rows-time-limit`) was spent                                                                                                                                                                                                                                              |
 | `gave_way`               | another session needed the table, so the count stopped                                                                                                                                                                                                                                                                   |
@@ -960,6 +963,7 @@ code are as they would be without the count.
 | `partition_not_compared` | a partition of the table the change drops is in a schema the gate does not compare, so its fate cannot be seen                                                                                                                                                                                                           |
 | `column_not_compared`    | a column of the type the change removes a label of is in a schema the gate does not compare, so the migration's conversion of it cannot be seen                                                                                                                                                                          |
 | `nested_type`            | a column the migration converts holds the type inside a range, a multirange or a composite type, which the count does not read                                                                                                                                                                                           |
+| `no_safe_test`           | the column goes from `text` to `integer`, and the target is PostgreSQL 15, which has no test of a text that cannot fail itself (`pg_input_is_valid`)                                                                                                                                                                     |
 | `failed`                 | another reason, such as a table the target lacks, or a key's expression or condition, or a check, that raises an error on a row; its words are in the report only                                                                                                                                                        |
 
 A table with a foreign partition or child is never read through the table: its rows are counted
@@ -974,15 +978,18 @@ reason: `partition_not_compared`, when one of its partitions is in a schema the 
 A script should take a value it does not know as "not counted, for another reason": a later version
 may add values to both lists.
 
-These are the `rows` of three findings. The first has `12` of `48310` rows holding NULL in a column
+These are the `rows` of four findings. The first has `12` of `48310` rows holding NULL in a column
 the change renames (`name_in_target` is the column's name on the target, and the `query` lists the
 rows). The second is every row of a table that gets a new `NOT NULL` column, which holds none (so
-there is no `query`). The third is a count that gave way to another session:
+there is no `query`). The third is a `numeric` column made an `integer`: the migration fails on `2`
+rows and rounds `31` more. The fourth is a count that gave way to another session:
 
 ```json
 {
   "counted": "null",
   "count": 12,
+  "changed": null,
+  "sequence_value": null,
   "table_rows": 48310,
   "values": null,
   "name_in_target": "public.orders.shipped",
@@ -995,6 +1002,8 @@ there is no `query`). The third is a count that gave way to another session:
 {
   "counted": "all",
   "count": 0,
+  "changed": null,
+  "sequence_value": null,
   "table_rows": 0,
   "values": null,
   "name_in_target": null,
@@ -1005,8 +1014,24 @@ there is no `query`). The third is a count that gave way to another session:
 
 ```json
 {
+  "counted": "not_fitting",
+  "count": 2,
+  "changed": 31,
+  "sequence_value": null,
+  "table_rows": 9120,
+  "values": null,
+  "name_in_target": null,
+  "query": "BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.prices WHERE round(amount) NOT BETWEEN -2147483648 AND 2147483647 LIMIT 100;\nCOMMIT;",
+  "not_counted": null
+}
+```
+
+```json
+{
   "counted": "null",
   "count": null,
+  "changed": null,
+  "sequence_value": null,
   "table_rows": null,
   "values": null,
   "name_in_target": null,

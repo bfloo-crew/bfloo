@@ -16,7 +16,13 @@
 // and the columns a label removed from an enum type is asked of (as of 2026-12-18): by the type's
 // name on the target, plain, array, domain, domain over a domain, domain over an array and array of
 // a domain columns, and a range, a multirange and a composite apart, never a column dropped,
-// retyped or added, a table added, nor a type the head lacks
+// retyped or added, a table added, nor a type the head lacks; and the rows a narrower type would not
+// hold (as of 2026-12-20): each kind of pair, names walked back, never a pair that only widens, a
+// virtual column nor a stored one given another expression, and what the head holds that PostgreSQL
+// tries again over the converted values, by the head's names and without what the change adds, and
+// the range the sequence of an identity column has to stay in: read for an identity in both
+// snapshots, not for one the change adds or removes, a serial column or a pair that is no integer
+// type made narrower
 
 import { describe, expect, test } from 'bun:test';
 
@@ -32,7 +38,12 @@ import {
   indexOf
 } from '../review/review.fixtures.ts';
 import { columnOf, snapshotOf, tableOf } from '../review/sql.fixtures.ts';
-import { NO_TREES, PLAIN_BACKING, storedTreeOf } from '../snapshot/stored.fixtures.ts';
+import {
+  NO_TREES,
+  PLAIN_BACKING,
+  storedTreeOf,
+  treesOfConstraints
+} from '../snapshot/stored.fixtures.ts';
 import type {
   IdentityResult,
   IndexKeys,
@@ -2927,5 +2938,333 @@ describe('questionsOf: an enum label removed (as of 2026-12-18)', () => {
     expect(places.at(-1)).toBe(
       findingsOf([dropped, REMOVED]).findIndex(({ code }) => code === 'enum-label-removed')
     );
+  });
+});
+
+// A column kept whose type changes, as the diff gives it, or what else the parts say
+function retyped(
+  table: TableName,
+  name: string,
+  before: string,
+  after: string,
+  parts: Partial<ColumnChanged> = {}
+): ColumnChanged {
+  return {
+    type: 'column-changed',
+    table,
+    column: { name },
+    fields: { type: { before, after } },
+    notNull: false,
+    ...parts
+  };
+}
+
+describe('questionsOf: a narrower type (as of 2026-12-20)', () => {
+  test('asks for the rows an integer type made narrower does not fit', () => {
+    const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+    expect(ask(changes)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        column: 'paid_at',
+        counted: 'not_fitting',
+        narrowing: {
+          kind: 'range',
+          type: 'smallint',
+          min: '-32768',
+          max: '32767',
+          rounds: false
+        },
+        sequence: null,
+        checkedAgain: { again: [], overflows: [] },
+        nameInTarget: null
+      }
+    ]);
+  });
+
+  test.each([
+    ['bigint', 'integer', 'range'],
+    ['text', 'integer', 'text'],
+    ['character varying(50)', 'character varying(20)', 'length'],
+    ['numeric(10,2)', 'numeric(8,2)', 'digits'],
+    ['numeric(10,2)', 'bigint', 'range'],
+    ['numeric(4,0)', 'smallint', 'range']
+  ])('asks about %s made %s, a narrowing of kind %s', (before, after, kind) => {
+    const asked = ask([retyped(at('orders'), 'paid_at', before, after)]);
+
+    expect(asked).toMatchObject([{ counted: 'not_fitting', narrowing: { kind } }]);
+  });
+
+  test.each([
+    ['integer', 'bigint'],
+    ['character varying(20)', 'character varying(50)'],
+    ['numeric(10,2)', 'numeric(12,2)'],
+    ['integer', 'text'],
+    ['timestamp without time zone', 'timestamp with time zone']
+  ])(
+    'asks nothing of %s made %s, which cannot fail on a value or is not known',
+    (before, after) => {
+      expect(ask([retyped(at('orders'), 'paid_at', before, after)])).toEqual([]);
+    }
+  );
+
+  test('asks about a column renamed in the same change under its earlier name', () => {
+    const changes: Change[] = [
+      {
+        type: 'column-renamed',
+        table: at('orders'),
+        attnum: 3,
+        before: 'paid_at',
+        after: 'settled_at'
+      },
+      retyped(at('orders'), 'settled_at', 'bigint', 'integer')
+    ];
+
+    expect(ask(changes)).toMatchObject([
+      { column: 'paid_at', counted: 'not_fitting', nameInTarget: 'public.orders.paid_at' }
+    ]);
+  });
+
+  test('asks about a table renamed in the same change under its earlier name', () => {
+    const deployed = snapshotOf([tableOf(1, 'old_orders', [columnOf('paid_at')])]);
+    const changes: Change[] = [
+      { type: 'table-renamed', before: at('old_orders'), after: at('orders') },
+      retyped(at('orders'), 'paid_at', 'bigint', 'integer')
+    ];
+
+    expect(ask(changes, deployed)).toMatchObject([
+      { table: at('old_orders'), column: 'paid_at', nameInTarget: 'public.old_orders.paid_at' }
+    ]);
+  });
+
+  test('asks nothing of a column the deployed commit’s table lacks', () => {
+    expect(ask([retyped(at('orders'), 'region', 'bigint', 'integer')])).toEqual([]);
+  });
+
+  test('asks nothing of a table the change adds', () => {
+    const changes: Change[] = [
+      { type: 'table-added', table: at('events'), tableKind: 'table' },
+      retyped(at('events'), 'paid_at', 'bigint', 'integer')
+    ];
+
+    expect(ask(changes)).toEqual([]);
+  });
+
+  test('asks nothing of a virtual generated column, whose change fails on no row', () => {
+    const generation = { kind: 'virtual' as const, expression: '(paid_at + 1)', notNull: false };
+
+    expect(ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation })])).toEqual(
+      []
+    );
+  });
+
+  test('asks about a stored generated column, whose values the migration converts', () => {
+    const generation = { kind: 'stored' as const, expression: '(paid_at + 1)', notNull: false };
+
+    const asked = ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation })]);
+
+    expect(asked.map((question) => question.counted)).toEqual(['not_fitting']);
+  });
+
+  test('asks nothing of a stored generated column the same change gives another expression', () => {
+    const generation = { kind: 'stored' as const, expression: '(paid_at + 2)', notNull: false };
+    const fields = {
+      type: { before: 'bigint', after: 'integer' },
+      generated: { before: '(paid_at + 1)', after: '(paid_at + 2)' }
+    };
+
+    expect(
+      ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation, fields })])
+    ).toEqual([]);
+  });
+
+  describe('the sequence of an identity column (as of 2026-12-20)', () => {
+    // The head's `orders`, whose `paid_at` has the identity given (or none), the type it is made
+    const headWith = (identity: 'always' | 'by default' | null, type = 'smallint'): Snapshot =>
+      snapshotOf([
+        tableOf(1, 'orders', [
+          columnOf('shipped'),
+          columnOf('shipped_at'),
+          columnOf('paid_at', type, { identity })
+        ])
+      ]);
+
+    // The range of a type, as a question carries it
+    const SMALLINT = { min: '-32768', max: '32767' };
+
+    test('reads the sequence of an identity column in the deployed commit and in the head', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+      expect(ask(changes, DEPLOYED, headWith('always'))).toMatchObject([{ sequence: SMALLINT }]);
+    });
+
+    test('carries the range of the type the column is made, whatever the type it was', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'bigint', 'integer')];
+
+      expect(ask(changes, DEPLOYED, headWith('by default', 'integer'))).toMatchObject([
+        { sequence: { min: '-2147483648', max: '2147483647' } }
+      ]);
+    });
+
+    test('reads it when the change only moves the identity between ALWAYS and BY DEFAULT', () => {
+      const fields = {
+        type: { before: 'integer', after: 'smallint' },
+        identity: { before: 'always' as const, after: 'by default' as const }
+      };
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint', { fields })];
+
+      expect(ask(changes, DEPLOYED, headWith('by default'))).toMatchObject([
+        { sequence: SMALLINT }
+      ]);
+    });
+
+    test('does not read the sequence of an identity the same change removes', () => {
+      const fields = {
+        type: { before: 'integer', after: 'smallint' },
+        identity: { before: 'always' as const, after: null }
+      };
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint', { fields })];
+
+      expect(ask(changes, DEPLOYED, headWith(null))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read the sequence of an identity the same change adds', () => {
+      const fields = {
+        type: { before: 'integer', after: 'smallint' },
+        identity: { before: null, after: 'always' as const }
+      };
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint', { fields })];
+
+      expect(ask(changes, DEPLOYED, headWith('always'))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read the sequence of a serial column, which is no identity column', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+      expect(ask(changes, DEPLOYED, headWith(null))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read a sequence for a pair that is not an integer type made narrower', () => {
+      const head = headWith('always', 'integer');
+      const text = ask([retyped(at('orders'), 'paid_at', 'text', 'integer')], DEPLOYED, head);
+      const numeric = retyped(at('orders'), 'paid_at', 'numeric(4,0)', 'smallint');
+      const rounded = ask([numeric], DEPLOYED, headWith('always'));
+
+      expect(text).toMatchObject([{ sequence: null }]);
+      expect(rounded).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read a sequence when the head holds no such table or column', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+      expect(ask(changes, DEPLOYED, snapshotOf([]))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('finds the column by its later name when the change renames it', () => {
+      const changes: Change[] = [
+        {
+          type: 'column-renamed',
+          table: at('orders'),
+          attnum: 3,
+          before: 'paid_at',
+          after: 'settled_at'
+        },
+        retyped(at('orders'), 'settled_at', 'integer', 'smallint')
+      ];
+      const head = snapshotOf([
+        tableOf(1, 'orders', [
+          columnOf('shipped'),
+          columnOf('shipped_at'),
+          columnOf('settled_at', 'smallint', { identity: 'always' })
+        ])
+      ]);
+
+      expect(ask(changes, DEPLOYED, head)).toMatchObject([
+        { column: 'paid_at', sequence: SMALLINT }
+      ]);
+    });
+  });
+
+  describe('what PostgreSQL tries again over the converted values (as of 2026-12-20)', () => {
+    // The head's `orders`, whose `paid_at` is a unique key's column; `column` is its name there
+    const held = constraintOf('orders_paid_key', 'UNIQUE (paid_at)', {
+      kind: 'unique',
+      columns: [3]
+    });
+    function headWithKey(column = 'paid_at'): Snapshot {
+      return snapshotOf([
+        tableOf(1, 'orders', [columnOf('shipped'), columnOf('shipped_at'), columnOf(column)], {
+          constraints: [held],
+          trees: { ...NO_TREES, constraints: treesOfConstraints([held]) }
+        })
+      ]);
+    }
+
+    test('carries the keys of the head over the column, named alone', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'bigint', 'integer')];
+
+      expect(ask(changes, DEPLOYED, headWithKey())).toMatchObject([
+        { checkedAgain: { again: [{ name: 'orders_paid_key', table: null }], overflows: [] } }
+      ]);
+    });
+
+    test('finds them by the head’s names when the change renames the column', () => {
+      const changes: Change[] = [
+        {
+          type: 'column-renamed',
+          table: at('orders'),
+          attnum: 3,
+          before: 'paid_at',
+          after: 'settled_at'
+        },
+        retyped(at('orders'), 'settled_at', 'bigint', 'integer')
+      ];
+
+      expect(ask(changes, DEPLOYED, headWithKey('settled_at'))).toMatchObject([
+        {
+          column: 'paid_at',
+          checkedAgain: { again: [{ name: 'orders_paid_key', table: null }] }
+        }
+      ]);
+    });
+
+    test('leaves out a key the same change adds, which has a finding and a line of its own', () => {
+      const changes: Change[] = [
+        retyped(at('orders'), 'paid_at', 'bigint', 'integer'),
+        { type: 'constraint-added', table: at('orders'), constraint: held }
+      ];
+
+      const asked = ask(changes, DEPLOYED, headWithKey()).filter(
+        ({ counted }) => counted === 'not_fitting'
+      );
+
+      expect(asked).toMatchObject([{ checkedAgain: { again: [], overflows: [] } }]);
+    });
+
+    test('carries none for a table or column the head lacks, and never reads a row', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'bigint', 'integer')];
+
+      expect(ask(changes, DEPLOYED, snapshotOf([]))).toMatchObject([
+        { checkedAgain: { again: [], overflows: [] } }
+      ]);
+    });
+  });
+
+  test('asks beside a NOT NULL question of the same column, each with its own place', () => {
+    const changes = [
+      madeNotNull(at('orders'), 'paid_at', {
+        fields: {
+          type: { before: 'bigint', after: 'integer' },
+          notNull: { before: false, after: true }
+        },
+        notNull: true
+      })
+    ];
+
+    const asked = ask(changes);
+
+    expect(asked.map((question) => question.counted).sort()).toEqual(['not_fitting', 'null']);
+    expect(new Set(asked.map(({ finding }) => finding)).size).toBe(2);
   });
 });

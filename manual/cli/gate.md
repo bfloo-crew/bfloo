@@ -394,10 +394,11 @@ reference there is no line. The record lists them in `references`, each with `ad
 Some findings turn on the rows a table holds: a `NOT NULL` added to a column fails if one row holds
 NULL, a unique key fails if two rows share a value, a check fails if one row's expression is false,
 a foreign key fails if a row's key matches no row of the table it points at, an enum label the
-change removes fails if a row still holds it, and a column or a table the change drops takes the
-data in it with it. A review cannot say how much, as it never connects to a database. The gate
-can. Unless `--no-rows` is given, it counts those rows on the target itself, and shows the numbers
-in a block of their own under the findings, headed with the environment's name:
+change removes fails if a row still holds it, a change to a narrower type fails if a row holds a
+value the type cannot hold, and a column or a table the change drops takes the data in it with it. A
+review cannot say how much, as it never connects to a database. The gate can. Unless `--no-rows` is
+given, it counts those rows on the target itself, and shows the numbers in a block of their own
+under the findings, headed with the environment's name:
 
 ```text
   Rows in production
@@ -420,6 +421,10 @@ in a block of their own under the findings, headed with the environment's name:
     ✓ plan.legacy                                               no row holds it (accounts.plan, accounts.plans; 9,120 rows)
     ✓ ticket_state.lost                                         no column in production uses ticket_state
     – mood.sad                                                  not counted: orders.period holds mood inside a range, which the count does not read
+    ✗ prices.amount                                             2 of 9,120 rows hold a value integer cannot hold: the migration fails unless they change first; 31 more hold a fraction, which it rounds
+    ✗ rates.value                                               31 of 9,120 rows have more than 2 decimals: the migration rounds them, and can fail on rates_value_key, which it checks again after
+    ⚠ jobs.size                                                 no row holds a value integer cannot hold (3,120 rows), but jobs_size_check then computes in integer, which can overflow
+    ✗ users.id                                                  no row holds a value integer cannot hold (48,310 rows), but its sequence is at 3,000,000,000: the migration fails unless the sequence is set lower first
     ✗ audit_log                                                 1,204,511 rows: dropping the table loses them
     ✗ events                                                    1,204,511 rows in 2 partitions: dropping the table loses them
     – invoices.due_at                                           not counted: another session needed the table
@@ -430,8 +435,9 @@ findings names it (the table and the column, in bold); the line of a check, a fo
 key or a primary key whose rule the change replaces
 ([`constraint-replaced`](findings.md#constraint-replaced)) says `(changed rule)` after its name, as
 its count is of the rule after the change. `✗` says rows were found that the migration fails on,
-or that it would lose, whatever the finding's severity (a `not-null-validated` warning too), `✓`
-that none was, and `–` that the count was not made, with the reason
+or that it would change or lose, whatever the finding's severity (a `not-null-validated` warning
+too), or a sequence it fails on, `✓` that none was, `⚠` that none was but a check or an index could
+still fail the migration (below), and `–` that the count was not made, with the reason
 ([below](#when-a-count-is-not-made)). Without colour the marks and the words say the same. A gate
 with nothing it counts has no block. On a terminal, the count is the last line of the checklist
 while it runs (`Counting rows in production…`, then `Counted rows in production`, or
@@ -453,15 +459,16 @@ while it runs (`Counting rows in production…`, then `Counted rows in productio
 | [`column-replaced`](findings.md#column-replaced)                                                                                                                                              | The same, for the old column: dropping it and adding it again loses its values                          |
 | [`table-dropped`](findings.md#table-dropped)                                                                                                                                                  | Every row of the table, which dropping it loses (below)                                                 |
 | [`enum-label-removed`](findings.md#enum-label-removed)                                                                                                                                        | The rows that still hold the label, in every column the migration converts (below)                      |
+| [`type-changed`](findings.md#type-changed) to a narrower type                                                                                                                                 | The rows that hold a value the new type cannot hold, and those the migration rounds or cuts (below)     |
 
 The gate sees the structure the migrations leave, not their statements, so it cannot tell that a
 migration fills a new column itself: the line for a new column says so
 (`the migration fails unless it fills room_id itself`). Not counted in this version: every other
 kind of finding (an exclusion constraint too), a `NOT NULL` column that is generated (what it
-computes decides, not the rows), a virtual generated column that is dropped (it stores no value,
-so nothing is lost), and a finding about a table or column the deployed commit's database does
-not have, such as a table the change adds. Such a finding has no line in the block, and its `rows`
-is `null` in the record.
+computes decides, not the rows), a virtual generated column that is dropped (it stores no value, so
+nothing is lost), a type change that only widens the type or that the CLI does not know, and a
+finding about a table or column the deployed commit's database does not have, such as a table the
+change adds. Such a finding has no line in the block, and its `rows` is `null` in the record.
 
 **Duplicates of a key.** A new unique index, unique key or primary key is counted as the index
 would compare the rows: each key column by its operator class and its collation, a row with a NULL
@@ -621,6 +628,76 @@ most, then `and 2 more columns`. When no row holds it, the line names every colu
 - **The query.** The record's `query` lists the rows that hold the label, one statement for each
   table that holds any, each over the table's own rows (`FROM ONLY`).
 
+**The values a narrower type would not fit.** A change of a column's type converts every row. It
+fails on the first value the new type cannot hold, and it changes some values without an error: a
+`numeric` with a fraction is rounded, and a text loses the trailing spaces past its new length. The
+gate counts both, each row in one of the two at most, with a test for each pair of types that
+cannot fail itself:
+
+| The type changes from | to                                                 | The migration fails on                                                         | The migration changes                                |
+| --------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `bigint`, `integer`   | a smaller integer type                             | A value out of the new type's range                                            | Nothing                                              |
+| `numeric`             | `smallint`, `integer`, `bigint`                    | A value out of the range once it is rounded, `NaN`, `Infinity`, `-Infinity`    | A value with a fraction, which it rounds             |
+| `numeric`             | `numeric(p,s)` with fewer whole digits or decimals | A value with too many whole digits once it is rounded, `Infinity`, `-Infinity` | A value with more than `s` decimals, which it rounds |
+| `text`, `varchar`     | a shorter `varchar(n)`                             | A value longer than `n` characters without its trailing spaces                 | A value with spaces past `n`, which it cuts          |
+| `text`                | `integer`                                          | A value PostgreSQL does not read as an `integer`                               | Nothing                                              |
+
+A NULL fits every type. The line says how many rows the migration fails on, then how many more it
+changes: `2 of 9,120 rows hold a value integer cannot hold: the migration fails unless they change
+first; 31 more hold a fraction, which it rounds`. When none fails, it says only what is changed
+(`31 of 9,120 rows have more than 2 decimals: the migration rounds them`), and with neither,
+`no row holds a value integer cannot hold (48,310 rows)`. The record gives the first number as
+`count` and the second as `changed`.
+
+- **Rows that fit may still fail on a key or a check.** After it converts a column, PostgreSQL
+  checks every unique key, exclusion constraint, check and foreign key over it again, and makes
+  its indexes again, with the new values: 1.001 and 1.002 are both 1.00 in a `numeric(8,2)`, and a
+  unique key then refuses them. The gate does not count those rows. When rows are changed, the
+  line names what is checked again, three at most, then `and 2 more`: `the migration rounds them,
+and can fail on rates_value_key, which it checks again after`. A check or a foreign key that is
+  `NOT VALID` or `NOT ENFORCED` is not checked again, and one the same change adds has a line of
+  its own. A key or a check that only a partition has is named too. One that only a table made
+  with `INHERITS` has is not, though the statement converts that table as well.
+- **A check or an index may compute in the narrower type.** With `size` an `integer`, the check
+  `size * 100000 > 0` multiplies as an `integer` and fails on a `size` of 30,000, which fits. The
+  line then has `⚠`, even with no row that fails: `no row holds a value integer cannot hold (3,120
+rows), but jobs_size_check then computes in integer, which can overflow`. Only an expression
+  that adds, subtracts, multiplies, divides by something other than a constant, negates or takes
+  the absolute value in a narrower type than the column had is named.
+- **An identity column's sequence has to fit too.** A column made `GENERATED ... AS IDENTITY` has
+  a sequence, which the type change narrows with it, and the migration fails when the sequence's
+  value is past the new range, whatever the rows hold. The gate reads that value: `no row holds a
+value integer cannot hold (48,310 rows), but its sequence is at 3,000,000,000: the migration
+fails unless the sequence is set lower first`. The record gives it as `sequence_value`. Set it
+  lower in a statement before the type change: in the same `ALTER TABLE` it comes too late. The
+  sequence of a `serial` column keeps its own type, so the migration does not fail on it and the
+  gate does not read it. Nor does it read the sequence of a column whose identity the change
+  removes, as it cannot see whether that comes before the type change.
+- **A sequence's own limits are not read.** A `START`, `MAXVALUE` or `MINVALUE` past the new range
+  fails the same type change. When your migrations set it, the replay fails on it, and the gate
+  stops there. One that was set on the target by hand is not seen, as the definition of a sequence
+  is not compared.
+- **A `USING` clause is not seen.** The gate compares the structure before and after, so it counts
+  as if the migration converted each value the way PostgreSQL does on its own (`amount::integer`).
+  A migration whose `USING` does something else (`USING left(code, 50)`) may not fail where the
+  line says it does. A `text` column needs one to become an `integer`, so its line names the
+  conversion it assumes: `3 of 9,120 rows hold a value code::integer fails on: the migration fails
+unless they change first or its USING converts them`.
+- **PostgreSQL 15 cannot test a text.** The test of `text` to `integer` is `pg_input_is_valid`,
+  which PostgreSQL 16 brought. On 15 the count is not made (`no_safe_test`). Every other pair is
+  counted there.
+- **Which rows.** The table is read as the statement reads it: with its partitions and the tables
+  that inherit from it, and over its local tables when one of those is a foreign table, as below.
+  A partition the same change detaches or drops first is still counted. A stored generated column
+  is counted by the values it holds. A column retyped more than once since the deployed commit is
+  counted from its first type to its last.
+- **Not counted:** a change that only widens the type, which fails on no row; one the Bfloo CLI
+  does not know ([`type-changed-unknown`](findings.md#type-changed-unknown)), such as an array, a
+  domain or a `character(n)`; a virtual generated column, which stores nothing to convert; and a
+  stored generated column whose expression changes too.
+- **The query.** The record's `query` lists the rows the migration fails on or, when there are
+  none, the rows it changes.
+
 **Foreign tables are never read.** A partition, or a table that inherits from the counted one, can
 be a foreign table: its rows live on another server, through a foreign data wrapper such as
 `postgres_fdw`. A count never reads one. The gate would reach a server it was never pointed at, and
@@ -711,13 +788,13 @@ name. The gate counts under it, and the line names it as well, after the environ
 `orders.shipped_at (public.orders.shipped in production)`.
 
 **Numbers only.** The text and the record hold counts, never the value of a row, so a deploy job's
-log or an artifact holds nothing of your data. Where rows were found, the record also gives the SQL
-that lists them, `query`, for a person to run with their own access, such as
-`SELECT * FROM public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`. The Bfloo CLI
-never runs it.
+log or an artifact holds nothing of your data. The one other number is the last value of an identity
+column's sequence, when a narrower type cannot hold it. Where rows were found, the record also gives
+the SQL that lists them, `query`, for a person to run with their own access, such as `SELECT * FROM
+public.orders WHERE shipped IS NOT DISTINCT FROM NULL LIMIT 100;`. The Bfloo CLI never runs it.
 
-The query that lists duplicates, the rows that break a check, or the rows whose foreign key points
-at no row, runs in a read-only transaction
+The query that lists duplicates, the rows that break a check, the rows whose foreign key points
+at no row, or the values a narrower type does not fit, runs in a read-only transaction
 of its own: `BEGIN READ ONLY;`, `SET LOCAL search_path = pg_catalog, pg_temp;`, the `SELECT`, then
 `COMMIT;`. The key's expression, condition, types and collations, the check's expression, or the
 foreign key's operators and types, are
@@ -736,10 +813,11 @@ a danger: the file of [accepted dangers](accepted-dangers.md) and `--accept-dang
 A count that cannot be made is told on its line and never fails the run.
 
 **The words of a pass say what a count found.** A count that says the migration fails (rows that
-hold NULL, share a value, break a check, point at no row or hold a label the change removes, and
-the rows of a table that a new `NOT NULL` column has nothing to fill in) does not block, but the
-verdict does not say `nothing blocks this deploy` over it. A `passed` gate with such counts says
-how many, in yellow, and gives a next step:
+hold NULL, share a value, break a check, point at no row, hold a label the change removes or a value
+a narrower type cannot hold, the rows of a table that a new `NOT NULL` column has nothing to fill
+in, and an identity column's sequence past its new type) does not block, but the verdict does not
+say `nothing blocks this deploy` over it. A `passed` gate with such counts says how many, in yellow,
+and gives a next step:
 
 ```text
 bfloo gate · passed · the migration fails on rows in production (2 counts)
@@ -750,10 +828,11 @@ bfloo gate · passed · 1 danger accepted · the migration fails on rows in prod
 ```
 
 The next step, above the link to the findings, reads `change the rows counted above, or make the
-migration change them first. The gate does not block on rows in this version.` The rows a drop
-loses (a column's values, a table's rows) are not such counts: they fail nothing, and a pass with
-only those reads as before. A `blocked` gate says what blocks it, as before. The outcome, the exit
-code and the JSON record are the same with and without these words.
+migration change them first. The gate does not block on rows in this version.` When a sequence is
+past its new type, it says to set the sequence lower, or higher, too. The rows a drop loses (a
+column's values, a table's rows), those a type change only rounds or cuts, and a line marked `⚠` are
+not such counts: a pass with only those reads as before. A `blocked` gate says what blocks it, as
+before. The outcome, the exit code and the JSON record are the same with and without these words.
 
 **When the target has drifted, nothing is counted.** A count rests on the target being what the
 deployed commit makes, and the findings name its tables and columns. Each finding that would be
@@ -774,27 +853,33 @@ The gate counts with the connection it reads the target with, so with the role i
 Counting needs more of that role than reading the structure did: the `SELECT` right. Before it
 counts, the gate asks PostgreSQL what the role may read, and whether row security applies to it.
 
-- **A column counted for NULLs, or for the values a drop loses, needs `SELECT` on the column,**
-  which `SELECT` on its table gives. A count of a table's rows, a dropped table's too, needs
-  `SELECT` on the table or on any one of its columns. A partitioned table that a drop is counted
-  over needs these rights on each of its partitions, which are read on their own, and on the table
-  itself: a role granted only the table gets
-  `not counted: public.events_a: the gate's role may not read events`. A count of a
-  key's duplicates needs `SELECT` on every column the key reads: its own columns, and every column
-  its expressions and its condition read. Each needs `USAGE` on the table's schema. A role without
-  them gets `not counted: the gate's role may not read orders.shipped`, and the run goes on. A
-  role may also lack the right to run a function an expression calls (`EXECUTE`), which the gate
-  tells the same way, though the line then reads
-  `the gate's role may not run a function the key uses or read a column it reads` (`the check uses`
-  for a check, which needs `SELECT` on every column it reads, and every column for a whole-row
-  reference). A count of the rows a foreign key refuses needs `SELECT` on the key's columns of its
-  own table and on the columns it points at in the other table, with `USAGE` on both schemas, and
-  the line names the table it could not read when it is the other one
-  (`the gate's role may not read public.customers`, `row security on public.customers shows the
-role only some rows`). A table with a
-  foreign partition or child is counted over its local tables, and the role needs these rights on
-  each of them, not on the table alone: a role granted the table only gets
-  `not counted: public.orders_2024: the gate's role may not read orders.shipped`.
+- **A column counted for NULLs, for the values a drop loses, or for a narrower type needs `SELECT`
+  on the column,** which `SELECT` on its table gives. A count of a table's rows, a dropped table's
+  too, needs `SELECT` on the table or on any one of its columns. A partitioned table that a drop is
+  counted over needs these rights on each of its partitions, which are read on their own, and on the
+  table itself: a role granted only the table gets `not counted: public.events_a: the gate's role
+may not read events`. A count of a key's duplicates needs `SELECT` on every column the key reads:
+  its own columns, and every column its expressions and its condition read. Each needs `USAGE` on
+  the table's schema. A role without them gets
+  `not counted: the gate's role may not read orders.shipped`, and the run goes on. A role may also
+  lack the right to run a function an expression calls (`EXECUTE`), which the gate tells the same
+  way, though the line then reads `the gate's role may not run a function the key uses or read a
+column it reads` (`the check uses` for a check, which needs `SELECT` on every column it reads, and
+  every column for a whole-row reference). A count of the rows a foreign key refuses needs `SELECT`
+  on the key's columns of its own table and on the columns it points at in the other table, with
+  `USAGE` on both schemas, and the line names the table it could not read when it is the other one
+  (`the gate's role may not read public.customers`, `row security on public.customers shows the role
+only some rows`). A table with a foreign partition or child is counted over its local tables, and
+  the role needs these rights on each of them, not on the table alone: a role granted the table only
+  gets `not counted: public.orders_2024: the gate's role may not read orders.shipped`.
+- **An identity column made a narrower type needs `SELECT` on its sequence too,** which `SELECT` on
+  the table, or `GRANT SELECT ON ALL TABLES`, does not give. A role without it gets `not counted:
+the gate's role may not read the sequence public.users_id_seq`, and this gives it:
+
+  ```sql
+  GRANT SELECT ON SEQUENCE public.users_id_seq TO bfloo_gate;
+  ```
+
 - **Row security may show a role only some rows of a table.** A count of some rows is smaller than
   the truth, so the gate gives no number: `not counted: row security shows the role only some rows`.
   A role row security does not apply to sees every row and is counted: a superuser, a role with
@@ -806,12 +891,12 @@ role only some rows`). A table with a
 A count is exact, never a sample or a cap: a sample cannot say that no row holds NULL, and that is
 what a team wants to know. So counting reads the whole of each table it counts. In plain words:
 
-- **One scan for the table's NULL, value and row questions, however many findings ask them, plus
-  one for each unique key, each check and each foreign key the change adds.** The scans run one after the other,
-  the smallest table first (by PostgreSQL's own estimate of its size), so a table too large for
-  the time limit does not keep the others from being counted. A scan of a large table is as heavy
-  as any full scan of it: it reads what is not in memory from the disk, which the target's other
-  work shares.
+- **One scan for the table's NULL, value, row and narrower type questions, however many findings ask
+  them, plus one for each unique key, each check and each foreign key the change adds.** The scans
+  run one after the other, the smallest table first (by PostgreSQL's own estimate of its size), so a
+  table too large for the time limit does not keep the others from being counted. A scan of a large
+  table is as heavy as any full scan of it: it reads what is not in memory from the disk, which the
+  target's other work shares.
 - **A count of what a drop loses reads a table the deploy itself never reads.** Dropping a column
   or a table reads no row, so a migration that only drops is fast, and its count is a scan of the
   whole table, or of every partition of a partitioned one, as heavy as any other. It is one scan of
@@ -896,6 +981,8 @@ gate goes on, and the verdict and the exit code are as without the count.
 | `orders.period holds mood inside a range, which the count does not read`, `audit.log.flag uses flag, in a schema the gate does not compare` | A column the migration converts holds the type of a label the change removes inside a range or a composite type, or is in a schema the gate does not compare (`nested_type`, `column_not_compared`)                            |
 | `bookings.bookings_room_fkey is over a period, whose ranges the gate does not compare`                                                      | A foreign key over a period (PostgreSQL 18), which the count cannot follow (`operator_class`)                                                                                                                                  |
 | `the check fails on a row (22012, division by zero)`                                                                                        | A check's expression raised an error on a row, named by its SQLSTATE only (`failed`)                                                                                                                                           |
+| `PostgreSQL 15 cannot test whether text converts to integer`                                                                                | A `text` column is made an `integer`, and the target has no `pg_input_is_valid`, the one test of a text that cannot fail itself (`no_safe_test`)                                                                               |
+| `the gate's role may not read the sequence public.users_id_seq`                                                                             | An identity column is made a narrower type, and the role has no `SELECT` on its sequence (`no_read_right`)                                                                                                                     |
 | `no second connection could be opened to watch the counts, so nothing was counted`                                                          | The gate could not open the connection that watches, and counts only with it                                                                                                                                                   |
 | Words of their own                                                                                                                          | Another reason: a table or column the target turns out not to have, a connection lost while counting, or a count another session cancelled (`another session cancelled the count`)                                             |
 
@@ -1645,7 +1732,7 @@ here for reading:
 | `database`              | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
 | `findings[].partitions` | The partitions the finding also holds for, `[]` when none: `{ "namespace", "name" }` each ([JSON output](json.md#a-findings-partitions)). A partition listed has no finding or `rows` of its own.                                                                                                                                                                                                                           |
 | `findings[].accepted`   | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
-| `findings[].rows`       | What the gate counted on the target for the finding, or `null` when it counted nothing for it (a finding that is not counted, or `--no-rows`): `{ "counted", "count", "table_rows", "values", "name_in_target", "query", "not_counted" }`, every field in [JSON output](json.md#a-findings-rows).                                                                                                                           |
+| `findings[].rows`       | What the gate counted on the target for the finding, or `null` when it counted nothing for it (a finding that is not counted, or `--no-rows`): `{ "counted", "count", "changed", "sequence_value", "table_rows", "values", "name_in_target", "query", "not_counted" }`, every field in [JSON output](json.md#a-findings-rows).                                                                                              |
 | `counts`                | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                                                                                                                                                                                                  |
 | `outcome`               | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                                                                                                                                                                                                       |
 

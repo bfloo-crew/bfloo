@@ -27,24 +27,34 @@ import type { LabelQuestion, ReadyQuestion, RowQuestion } from './types.ts';
  * @param counts.tableRows - The rows the table held.
  * @param counts.values - The values held by more than one row for a count of duplicates; `null`
  * for any other count, which groups no rows.
+ * @param counts.changed - For a count of the rows a narrower type does not fit (as of 2026-12-20),
+ * the rows it changes without failing on them, which is 0 for a pair that changes none; `null`
+ * for any other count (every caller says it, so a count never forgets it). The query lists the
+ * rows that fail when `count` is above 0, else the rows changed, and there is none when both are 0.
  * @param query - Whether the finding may have a query to copy; `false` for a count made table by
  * table over the local tables of a table with a foreign partition or child, or of a table with no
  * local table at all. Every caller says it (as of 2026-12-12): a count that forgot it would have a
  * query that lists rows the count never read.
- * @returns The finding's `rows`, with no reason (`notCounted: null`).
+ * @returns The finding's `rows`, with no reason (`notCounted: null`) and no `sequenceValue`: a
+ * sequence is read apart from the scans (`readSequences`), and `countIn` puts the value that does
+ * not fit on the answer of a count that was made (as of 2026-12-20).
  */
 export function countedRows(
   question: ReadyQuestion,
-  counts: { count: number; tableRows: number; values: number | null },
+  counts: { count: number; tableRows: number; values: number | null; changed: number | null },
   query: boolean
 ): FindingRows {
+  const { changed } = counts;
+  const listed = counts.count > 0 || (changed ?? 0) > 0;
   return {
     counted: question.counted,
     count: counts.count,
+    changed,
+    sequenceValue: null,
     tableRows: counts.tableRows,
     values: counts.values,
     nameInTarget: question.nameInTarget,
-    query: query && counts.count > 0 ? rowsQuery(question) : null,
+    query: query && listed ? rowsQuery(question, counts.count > 0) : null,
     notCounted: null
   };
 }
@@ -70,6 +80,8 @@ export function countedLabelRows(
   return {
     counted: question.counted,
     count: counts.count,
+    changed: null,
+    sequenceValue: null,
     tableRows: counts.tableRows,
     values: null,
     nameInTarget: question.nameInTarget,
@@ -91,6 +103,8 @@ export function notCountedRows(question: RowQuestion, reason: NotCountedReason):
   return {
     counted: question.counted,
     count: null,
+    changed: null,
+    sequenceValue: null,
     tableRows: null,
     values: null,
     nameInTarget: question.nameInTarget,
