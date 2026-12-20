@@ -139,12 +139,14 @@ says which detail. A detail is not the whole kind, so the name stays here.
 
 `rows` stays in `Not checked` for a gate too. A snapshot reads no row, so a review cannot tell how
 large a table is, or whether a column holds nulls, and a pass of either speaks for structure alone.
-What `bfloo gate` adds is a count, on the target, of the rows that some of its findings turn on
-(the NULLs a new `NOT NULL` would fail on, the values a new unique key or primary key would fail
-on, and the data a dropped column or table would lose), shown beside those findings and held in
-the record's `findings[].rows` ([JSON output](json.md#a-findings-rows)). It is not part of the
-snapshot, it is no reading of the whole kind, and it never changes a verdict: what it counts and
-what it costs the target is in [the gate's page](gate.md#rows-it-counts-in-the-target).
+What `bfloo gate` adds is a count, on the target, of the rows that some of its findings turn on (the
+NULLs a new `NOT NULL` would fail on, the values a new unique key or primary key would fail on, the
+rows a new check or foreign key would refuse, those that hold an enum label the change removes or a
+value a narrower type cannot hold, and the data a dropped column or table would lose), shown beside
+those findings and held in the record's `findings[].rows` ([JSON output](json.md#a-findings-rows)).
+It is not part of the snapshot, it is no reading of the whole kind, and it never changes a verdict:
+what it counts and what it costs the target is in [the gate's
+page](gate.md#rows-it-counts-in-the-target).
 
 A snapshot also leaves out:
 
@@ -347,20 +349,20 @@ head. Because both lean on `--deployed`, it must be the commit the target is at:
 as drift ([which commit is deployed](gate.md#knowing-which-commit-is-deployed)).
 
 Last, the gate counts rows. Some findings turn on what a table holds: a `NOT NULL` added to a column
-fails if one row holds NULL, a unique key fails if two rows share a value, as the key compares
-them (over columns, over an expression such as `lower(email)`, or over the rows a condition takes),
-a check fails if one row's expression is false, a foreign key fails if a row's key matches no row
-of the table it points at, and a column or table that is dropped takes its
-data with it, which it counts as the rows that hold a value in the column, or every row of the
-table (a partitioned table over its partitions). A snapshot cannot say, so the gate asks the
-target, in read-only
-transactions that give way to any session that waits on them, and shows the numbers beside the
-findings. It counts nothing on a target that has drifted, as the findings name the deployed
-commit's tables and columns, and nothing at all with `--no-rows`. A count is a fact next to a
-finding, never a finding: it changes no severity, no verdict and no exit code. The record holds it
-as the finding's `rows` ([JSON output](json.md#a-findings-rows)), and
-[the gate's page](gate.md#rows-it-counts-in-the-target) says what is counted, what the role needs
-and what it costs the target.
+fails if one row holds NULL, a unique key fails if two rows share a value, as the key compares them
+(over columns, over an expression such as `lower(email)`, or over the rows a condition takes), a
+check fails if one row's expression is false, a foreign key fails if a row's key matches no row of
+the table it points at, an enum label that is removed fails if a row still holds it, a change to a
+narrower type fails if a row holds a value the type cannot hold, or if the sequence of an identity
+column is past it, and a column or table that is dropped takes its data with it, which it counts as
+the rows that hold a value in the column, or every row of the table (a partitioned table over its
+partitions). A snapshot cannot say, so the gate asks the target, in read-only transactions that give
+way to any session that waits on them, and shows the numbers beside the findings. It counts nothing
+on a target that has drifted, as the findings name the deployed commit's tables and columns, and
+nothing at all with `--no-rows`. A count is a fact next to a finding, never a finding: it changes no
+severity, no verdict and no exit code. The record holds it as the finding's `rows` ([JSON
+output](json.md#a-findings-rows)), and [the gate's page](gate.md#rows-it-counts-in-the-target) says
+what is counted, what the role needs and what it costs the target.
 
 ## What the Bfloo CLI never does
 

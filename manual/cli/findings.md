@@ -378,7 +378,8 @@ batches, switch the code over, and drop the old column in a later deploy.
 A `numeric` column made `smallint`, `integer` or `bigint` also fails the migration on any row that
 holds `NaN`, or `Infinity` or `-Infinity` in a `numeric` with no precision: PostgreSQL converts
 none of them to an integer type. The review replays the migrations on an empty database, so it
-cannot see such a row and does not count it in its verdict. Count them in the target first:
+cannot see such a row and does not count it in its verdict. `bfloo gate` counts them with the other
+rows that do not fit (below). To count them yourself:
 
 ```sql
 SELECT count(*) FROM orders WHERE amount IN ('NaN', 'Infinity', '-Infinity');
@@ -397,6 +398,11 @@ fails the migration. A change between types that PostgreSQL does not convert by 
 `integer`) is refused for a generated column whatever the rows hold, as `USING` is not accepted for
 one: a migration that tries it fails. Safe way for a warning: check, in the new type, the value the
 expression gives for every row before the change, or keep the old type and add a column.
+
+`bfloo gate` counts the rows that hold a value a narrower type cannot hold, on the target, beside
+this finding, and the rows whose value the migration would round or cut without an error. For an
+identity column it reads the sequence too, as the migration fails when the sequence is past the new
+type ([what it counts](gate.md#rows-it-counts-in-the-target)).
 
 How to accept it: an entry for `type-changed` in `bfloo/accepted-dangers.yaml` with the `schema`,
 `table`, `column` and both types, `from` and `to`. A review compares both types, as a pull request

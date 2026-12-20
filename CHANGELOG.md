@@ -49,7 +49,8 @@ differs, and counts the rows its findings are about.
   record (a finding it does not count has `rows` `null`).
   A count never changes a verdict or an exit code; one that cannot be made says why
   (`not_counted`). A pass with counts that say the migration fails (NULLs, duplicates, rows that
-  break a check or point at no row) no longer reads `nothing blocks this deploy` over them: the
+  break a check, point at no row, or hold a removed label or a value a narrower type cannot hold)
+  no longer reads `nothing blocks this deploy` over them: the
   sentence names them (`the migration fails on rows in production (2 counts)`, after any accepted
   dangers), the label is yellow and a next step says to change those rows; the outcome, the exit
   code and the JSON record are as they were. `--no-rows` turns it off, and
@@ -89,6 +90,17 @@ differs, and counts the rows its findings are about.
   row once, with each column's own count and a query that lists them (`"counted": "label"`). When
   a column holds the type inside a range or a composite type, or a column in a schema the gate does
   not compare uses it, the label is not counted (`nested_type`, `column_not_compared`).
+  For a column made a narrower type (`type-changed`), it counts the rows that hold a value the new
+  type cannot hold, which the migration fails on, and, in a new field `changed`, those it changes
+  without an error: a `numeric` it rounds, a text whose trailing spaces it cuts
+  (`"counted": "not_fitting"`). It covers an integer type made a smaller one, a `numeric` made an
+  integer type or a `numeric` of fewer digits, a text made a shorter `varchar(n)`, and a `text` made
+  an `integer`, which PostgreSQL 15 has no safe test of (`no_safe_test`). When values are changed,
+  the line names the keys and checks PostgreSQL then checks again, which can still fail, and `⚠`
+  marks a check or an index that then computes in the narrower type. For an identity column it reads
+  the sequence too, which fails the migration when it is past the new type, and gives its value in a
+  new field `sequence_value`; the gate's role needs `SELECT` on the sequence for it
+  ([how values are counted](manual/cli/gate.md#rows-it-counts-in-the-target)).
 - `bfloo gate` replays a target that is not in UTF-8, such as one in `LATIN1`, in its own encoding.
   A text default or check holding a character such as `é` was reported as drift with the same text
   on both sides. A throwaway database you give in another encoding than the target's is refused
