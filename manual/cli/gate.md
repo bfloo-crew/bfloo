@@ -688,9 +688,9 @@ unless they change first or its USING converts them`.
   counted there.
 - **Which rows.** The table is read as the statement reads it: with its partitions and the tables
   that inherit from it, and over its local tables when one of those is a foreign table, as below.
-  A partition the same change detaches or drops first is still counted. A stored generated column
-  is counted by the values it holds. A column retyped more than once since the deployed commit is
-  counted from its first type to its last.
+  A partition the same change detaches or drops is still counted, as below. A stored generated
+  column is counted by the values it holds. A column retyped more than once since the deployed
+  commit is counted from its first type to its last.
 - **Not counted:** a change that only widens the type, which fails on no row; one the Bfloo CLI
   does not know ([`type-changed-unknown`](findings.md#type-changed-unknown)), such as an array, a
   domain or a `character(n)`; a virtual generated column, which stores nothing to convert; and a
@@ -716,6 +716,14 @@ and `orders has no rows: the column can be added` for a count of every row. A pa
 PostgreSQL leaves it out of the statements it runs on the table, but not out of what a dropped
 table loses, as the drop takes it too. The count of what a drop loses never reads a foreign table
 either, as **What a drop loses** below tells.
+
+**A partition that leaves in the same change is still counted.** When the change also detaches a
+partition of the table (`DETACH PARTITION`), or drops it, its rows are still counted with the
+table's, for a `NOT NULL`, a key, a check, a foreign key and a narrower type. A migration that
+detaches or drops the partition first never checks those rows, so the line can say the migration
+fails when it goes through. One that does it last does check them, and fails as the line says. The
+gate does not see the order of the statements, so it keeps the rows in the count. What a drop loses
+has rules of its own, below.
 
 **A key counts the rows it covers.** A unique key on a plain table covers that table's own rows and
 never those of a table that inherits from it, so only the table's own rows are grouped: a value
