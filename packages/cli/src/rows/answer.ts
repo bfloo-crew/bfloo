@@ -1,7 +1,9 @@
 // What one question came to, and how a scan's row becomes it: the finding's `rows`, with the words
 // and the leaf of a count that was not made, and the sums over a partitioned table's partitions
 // (as of 2026-12-12), and the rows a check or a foreign key refuses, whose scan answers by the
-// count of its own column (as of 2026-12-12). Pure: nothing here connects. Split out of the count,
+// count of its own column (as of 2026-12-12), and the rows a narrower type would change without
+// failing, read from the column beside the one of the rows that fail (as of 2026-12-20). Pure:
+// nothing here connects. Split out of the count,
 // whose scans and whose sums over leaves (`leaf-sum.ts`) both make answers
 
 import type { Words } from '@bfloo/words';
@@ -9,8 +11,9 @@ import type { Words } from '@bfloo/words';
 import type { FindingRows } from '../review/types.ts';
 import { COUNT_COLUMN, TABLE_ROWS_COLUMN } from './constants.ts';
 import { countedRows, notCountedRows } from './finding-rows.ts';
+import { canChange } from './fitting-sql.ts';
 import type { NotCounted } from './not-counted.ts';
-import { answerColumn } from './sql.ts';
+import { answerColumn, changedColumn } from './sql.ts';
 import { nameOfTable } from './table-name.ts';
 import type {
   GroupedQuestion,
@@ -114,21 +117,39 @@ function countOf(
   return numberOf(row?.[answerColumn(question)]);
 }
 
+// The rows a scan's row says a narrower type changes without failing on them, as of 2026-12-20:
+// the question's `_changed` column (`changedColumn`) where the pair can change a value, 0 where it
+// cannot (the scan has no such column then), and `null` for any other kind of question, which has
+// no such count. `undefined` for a column the row lacks or holds as no number the record can hold
+function changedOf(
+  question: LeafQuestion,
+  row: Record<string, unknown> | undefined
+): number | null | undefined {
+  if (question.counted !== 'not_fitting') return null;
+  if (!canChange(question.narrowing)) return 0;
+  return numberOf(row?.[changedColumn(question)]);
+}
+
 /**
  * Reads the numbers a table's scan gave for a question: its count and the table's rows (the same
- * for a count of every row).
+ * for a count of every row), and for a narrower type (as of 2026-12-20) the rows it changes
+ * without failing on them.
  *
  * @param question - A question about the table that was scanned.
  * @param row - The row the scan gave, if any.
- * @returns The two numbers, or `undefined` when the row holds no number the record can hold.
+ * @returns The numbers, `changed` being `null` for any question but one about a narrower type, and
+ * 0 for a pair that changes no value; or `undefined` when the row holds no number the record can
+ * hold, a column asked for that is missing included.
  */
 export function numbersOf(
   question: LeafQuestion,
   row: Record<string, unknown> | undefined
-): { count: number; tableRows: number } | undefined {
+): { count: number; tableRows: number; changed: number | null } | undefined {
   const tableRows = numberOf(row?.[TABLE_ROWS_COLUMN]);
   const count = countOf(question, row, tableRows);
-  return tableRows === undefined || count === undefined ? undefined : { count, tableRows };
+  const changed = changedOf(question, row);
+  if (tableRows === undefined || count === undefined || changed === undefined) return undefined;
+  return { count, tableRows, changed };
 }
 
 /**
@@ -163,7 +184,7 @@ export function duplicateAnswerOf(
   if (tableRows === undefined || values === undefined || count === undefined) {
     return notANumber(question);
   }
-  return { rows: countedRows(question, { count, tableRows, values }, true) };
+  return { rows: countedRows(question, { count, tableRows, values, changed: null }, true) };
 }
 
 /**
@@ -184,7 +205,7 @@ export function orphanAnswerOf(
   if (tableRows === undefined || count === undefined) return notANumber(question);
   const { referenced } = question;
   return {
-    rows: countedRows(question, { count, tableRows, values: null }, true),
+    rows: countedRows(question, { count, tableRows, values: null, changed: null }, true),
     referenced: { table: nameOfTable(referenced.table), added: referenced.added }
   };
 }

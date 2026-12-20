@@ -6,11 +6,13 @@
 // refuses, with how its table is read (as of 2026-12-12), and a question about the rows a new
 // foreign key refuses, with how both its tables are read (as of 2026-12-12), and a question about
 // the rows that hold an enum label the change removes, with the columns of the target it reads
-// (as of 2026-12-18)
+// (as of 2026-12-18), and a question about the rows whose value a narrower type does not fit
+// (as of 2026-12-20)
 
 import type { Words } from '@bfloo/words';
 
 import type { TableName } from '../diff/types.ts';
+import type { Narrowing } from '../findings/type-changes.ts';
 import type { NamedIdentity, PrintedReference } from '../snapshot/types.ts';
 
 // What every question holds, whatever it counts
@@ -40,6 +42,20 @@ export interface NullQuestion extends QuestionAbout {
   counted: 'null';
   /** The column by the name the target has, which is the earlier one when the change renames it. */
   column: string;
+}
+
+/**
+ * The question of a finding about a column whose type the change narrows (`type-changed`, as of
+ * 2026-12-20): how many rows hold a value the new type cannot hold, which the migration fails on,
+ * and how many hold one it would change without failing (rounded, or trailing spaces cut).
+ */
+export interface NotFittingQuestion extends QuestionAbout {
+  /** What is counted: the rows whose value in `column` the new type does not fit. */
+  counted: 'not_fitting';
+  /** The column by the name the target has, which is the earlier one when the change renames it. */
+  column: string;
+  /** What the pair of types comes to: the tests of the rows that fail and of those that change. */
+  narrowing: Narrowing;
 }
 
 /**
@@ -146,10 +162,11 @@ export type ReadyDropQuestion = DropQuestion & {
 };
 
 /**
- * A question a scan of a table answers (as of 2026-12-12): about NULLs, about every row, or about
- * what a drop loses, ready to be read.
+ * A question a scan of a table answers (as of 2026-12-12): about NULLs, about values a narrower
+ * type does not fit (as of 2026-12-20), about every row, or about what a drop loses, once it is
+ * ready to be read.
  */
-export type ScanQuestion = NullQuestion | AllQuestion | ReadyDropQuestion;
+export type ScanQuestion = NullQuestion | NotFittingQuestion | AllQuestion | ReadyDropQuestion;
 
 /** A key place that is a column of the table. */
 export interface ColumnSource {
@@ -511,6 +528,7 @@ export type ReferringQuestion = DuplicateQuestion | CheckQuestion | ForeignKeyQu
  */
 export type TableQuestion =
   | NullQuestion
+  | NotFittingQuestion
   | AllQuestion
   | DropQuestion
   | DuplicateQuestion
@@ -713,7 +731,8 @@ export interface GroupedQuestion extends DuplicateQuestion {
  * 2026-12-12), one about duplicates once the target has said how its keys are grouped, one about
  * a check once the catalog has said how its table is read (as of 2026-12-12), or one about a
  * foreign key once it has said how its tables are read and under which collations its columns are
- * compared (as of 2026-12-12).
+ * compared (as of 2026-12-12); a question about a narrower type (as of 2026-12-20) is a question
+ * of a table as it is made.
  */
 export type ReadyQuestion =
   ScanQuestion | GroupedQuestion | ReadyCheckQuestion | ReadyForeignKeyQuestion;

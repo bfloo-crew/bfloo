@@ -50,6 +50,7 @@ const ENTRY: AcceptedEntry = {
 const ROWS: FindingRows = {
   counted: 'null',
   count: 12,
+  changed: null,
   tableRows: 48_310,
   values: null,
   nameInTarget: 'public.orders.shipped',

@@ -25,6 +25,7 @@ const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.',
 const FOUND: FindingRows = {
   counted: 'null',
   count: 12,
+  changed: null,
   tableRows: 48_310,
   values: null,
   nameInTarget: 'public.orders.shipped',
@@ -36,6 +37,7 @@ const FOUND: FindingRows = {
 const NOT_COUNTED: FindingRows = {
   counted: 'all',
   count: null,
+  changed: null,
   tableRows: null,
   values: null,
   nameInTarget: null,

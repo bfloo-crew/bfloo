@@ -13,6 +13,7 @@ const FAILS: Record<RowsCounted, boolean> = {
   orphan: true,
   all: true,
   label: true,
+  not_fitting: true,
   value: false
 };
 
@@ -28,12 +29,16 @@ const FAILS: Record<RowsCounted, boolean> = {
  * | `orphan`        | yes                           | a foreign key cannot be added over a key with no match |
  * | `label`         | yes                           | a column cannot be converted to a type without the     |
  * |                 |                               | label while a row holds it                             |
+ * | `not_fitting`   | yes                           | a column cannot be made a narrower type while a row    |
+ * |                 |                               | holds a value it does not fit                          |
  * | `all`           | yes, but for `table-dropped`  | a new NOT NULL column has nothing in the rows there;   |
  * |                 |                               | a dropped table's rows are what the drop deletes       |
  * | `value`         | no                            | the rows a column drop loses, which fails nothing      |
  *
  * A count of 0, a finding with no `rows` and one that was not counted (`notCounted` set) say
- * nothing of failing.
+ * nothing of failing. A `not_fitting` count fails on `count` alone: the rows the migration changes
+ * without failing on them (`changed`, as of 2026-12-20) fail nothing, so a finding with a count of
+ * 0 and rows changed is false.
  *
  * @param finding - The gate record's finding: its code and what was counted of it.
  * @returns Whether its count says the migration fails.

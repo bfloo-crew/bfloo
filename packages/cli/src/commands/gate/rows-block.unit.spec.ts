@@ -7,7 +7,8 @@
 // column, a column replaced, a table, the partitions a sum is over) and of a partition not compared,
 // and of a foreign key, with the table it points at; and, as of 2026-12-18, of an enum label (the
 // columns named with their own counts, three at most, partitions, no column, the two reasons it is
-// not counted, the target's name for the type)
+// not counted, the target's name for the type); and, as of 2026-12-20, of a narrower type (the rows
+// that fail, those it rounds or cuts, each alone, none, the pair it names and the reasons)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -83,6 +84,7 @@ function nulls(parts: Partial<FindingRows> = {}): FindingRows {
   return {
     counted: 'null',
     count: 12,
+    changed: null,
     tableRows: 48_310,
     values: null,
     nameInTarget: null,
@@ -1254,5 +1256,190 @@ describe('rowsLines: an enum label removed (as of 2026-12-18)', () => {
 
   test('throws, as a bug, for a label counted that has no columns', () => {
     expect(() => labelBlock(removed('mood', 'sad'), holding(2))).toThrow('no columns');
+  });
+});
+
+// A finding of a column whose type the change makes narrower, which the gate counts the values of
+function narrowed(table: string, column: string, before: string, after: string): Finding {
+  return found('type-changed', 'danger', column, { before, after }, at(table));
+}
+
+// A count of the rows whose value a narrower type does not fit: the rows that fail, those it
+// changes and the table's, unless the parts say otherwise
+function notFit(count: number, changed: number, parts: Partial<FindingRows> = {}): FindingRows {
+  return nulls({ counted: 'not_fitting', count, changed, tableRows: 9120, ...parts });
+}
+
+// The line of one finding of a narrower type, as a pipe gets it
+function narrowedLine(finding: Finding, rows: FindingRows): string {
+  return blockOf([{ finding, rows }])[1] ?? '';
+}
+
+describe('rowsLines, a narrower type (as of 2026-12-20)', () => {
+  test('says the rows that fail, with the value an integer type cannot hold', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+
+    expect(narrowedLine(finding, notFit(3, 0, { tableRows: 48_310 }))).toBe(
+      '  ✗ orders.qty   3 of 48,310 rows hold a value integer cannot hold: the migration fails unless they change first'
+    );
+    expect(narrowedLine(finding, notFit(1, 0))).toContain(
+      '1 of 9,120 rows holds a value integer cannot hold: the migration fails unless it changes first'
+    );
+  });
+
+  test('says the value of a numeric type, and of a length', () => {
+    const digits = narrowed('orders', 'price', 'numeric(10,2)', 'numeric(8,2)');
+    const length = narrowed('orders', 'name', 'character varying(80)', 'character varying(50)');
+    const one = narrowed('orders', 'flag', 'text', 'character varying(1)');
+
+    expect(narrowedLine(digits, notFit(2, 0))).toContain('hold a value numeric(8,2) cannot hold');
+    expect(narrowedLine(length, notFit(2, 0))).toContain('hold a value longer than 50 characters:');
+    expect(narrowedLine(one, notFit(2, 0))).toContain('hold a value longer than 1 character:');
+  });
+
+  test('says a text made an integer fails on the column cast, and its USING can convert it', () => {
+    const finding = narrowed('orders', 'code', 'text', 'integer');
+
+    expect(narrowedLine(finding, notFit(4, 0))).toContain(
+      '4 of 9,120 rows hold a value code::integer fails on: the migration fails unless they change first or its USING converts them'
+    );
+    expect(narrowedLine(finding, notFit(1, 0))).toContain(
+      '1 of 9,120 rows holds a value code::integer fails on: the migration fails unless it changes first or its USING converts it'
+    );
+  });
+
+  test('adds the rows it rounds, as a fraction, when a numeric is made a whole number', () => {
+    const finding = narrowed('orders', 'amount', 'numeric(10,2)', 'smallint');
+
+    expect(narrowedLine(finding, notFit(2, 31))).toContain(
+      '2 of 9,120 rows hold a value smallint cannot hold: the migration fails unless they change first; 31 more hold a fraction, which it rounds'
+    );
+    expect(narrowedLine(finding, notFit(2, 1))).toEndWith(
+      '; 1 more holds a fraction, which it rounds'
+    );
+  });
+
+  test('adds the rows it rounds as more decimals than the scale, a fraction for a scale of 0', () => {
+    const decimals = narrowed('orders', 'price', 'numeric(10,4)', 'numeric(8,2)');
+    const whole = narrowed('orders', 'price', 'numeric(10,2)', 'numeric(8,0)');
+    const one = narrowed('orders', 'price', 'numeric(10,4)', 'numeric(8,1)');
+
+    expect(narrowedLine(decimals, notFit(2, 31))).toEndWith(
+      '; 31 more have more than 2 decimals, which it rounds'
+    );
+    expect(narrowedLine(decimals, notFit(2, 1))).toEndWith(
+      '; 1 more has more than 2 decimals, which it rounds'
+    );
+    expect(narrowedLine(whole, notFit(2, 31))).toEndWith(
+      '; 31 more hold a fraction, which it rounds'
+    );
+    expect(narrowedLine(one, notFit(2, 3))).toEndWith(
+      '; 3 more have more than 1 decimal, which it rounds'
+    );
+  });
+
+  test('adds the rows it cuts, as ending in spaces past the length', () => {
+    const finding = narrowed('orders', 'name', 'text', 'character varying(50)');
+
+    expect(narrowedLine(finding, notFit(2, 3))).toEndWith(
+      '; 3 more end in spaces past 50 characters, which it cuts'
+    );
+    expect(narrowedLine(finding, notFit(2, 1))).toEndWith(
+      '; 1 more ends in spaces past 50 characters, which it cuts'
+    );
+  });
+
+  test('says the rows it changes alone, with the fail mark, when none fails', () => {
+    const rounds = narrowed('orders', 'amount', 'numeric(10,2)', 'integer');
+    const decimals = narrowed('orders', 'price', 'numeric(10,4)', 'numeric(8,2)');
+    const length = narrowed('orders', 'name', 'text', 'character varying(50)');
+
+    expect(narrowedLine(rounds, notFit(0, 31, { tableRows: 9120 }))).toBe(
+      '  ✗ orders.amount   31 of 9,120 rows hold a fraction: the migration rounds them'
+    );
+    expect(narrowedLine(rounds, notFit(0, 1))).toContain(
+      '1 of 9,120 rows holds a fraction: the migration rounds it'
+    );
+    expect(narrowedLine(decimals, notFit(0, 31))).toContain(
+      '31 of 9,120 rows have more than 2 decimals: the migration rounds them'
+    );
+    expect(narrowedLine(length, notFit(0, 3, { tableRows: 12_004 }))).toContain(
+      '3 of 12,004 rows end in spaces past 50 characters: the migration cuts them'
+    );
+    expect(narrowedLine(length, notFit(0, 1))).toContain(
+      '1 of 9,120 rows ends in spaces past 50 characters: the migration cuts them'
+    );
+  });
+
+  test('says no row holds the value, with the ok mark, when none fails and none changes', () => {
+    expect(
+      narrowedLine(
+        narrowed('orders', 'qty', 'bigint', 'integer'),
+        notFit(0, 0, { tableRows: 48_310 })
+      )
+    ).toBe('  ✓ orders.qty   no row holds a value integer cannot hold (48,310 rows)');
+    expect(
+      narrowedLine(narrowed('orders', 'price', 'numeric', 'numeric(8,2)'), notFit(0, 0))
+    ).toContain('no row holds a value numeric(8,2) cannot hold (9,120 rows)');
+    expect(
+      narrowedLine(narrowed('orders', 'name', 'text', 'character varying(5)'), notFit(0, 0))
+    ).toContain('no row holds a value longer than 5 characters (9,120 rows)');
+    expect(narrowedLine(narrowed('orders', 'code', 'text', 'integer'), notFit(0, 0))).toContain(
+      'no row holds a value code::integer fails on (9,120 rows)'
+    );
+  });
+
+  test('is never the words of a count of NULLs, which a kind with no words of its own would fall to', () => {
+    const line = narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 0));
+
+    expect(line).not.toContain('NULL');
+  });
+
+  test('names the column the role may not read, as a count of NULLs does, and the target’s name', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+
+    expect(narrowedLine(finding, not('no_read_right', { counted: 'not_fitting' }))).toContain(
+      "not counted: the gate's role may not read orders.qty"
+    );
+    expect(
+      narrowedLine(
+        finding,
+        not('no_read_right', { counted: 'not_fitting', nameInTarget: 'public.orders.quantity' })
+      )
+    ).toContain("not counted: the gate's role may not read public.orders.quantity");
+  });
+
+  test('says why no safe test exists, in the words of the count or in general ones', () => {
+    const finding = narrowed('orders', 'code', 'text', 'integer');
+    const problems = new Map([
+      [0, say`PostgreSQL 15 cannot test whether text converts to integer`]
+    ]);
+
+    const counted = blockOf([{ finding, rows: not('no_safe_test', { counted: 'not_fitting' }) }], {
+      problems
+    });
+    const general = narrowedLine(finding, not('no_safe_test', { counted: 'not_fitting' }));
+
+    expect(counted[1]).toContain(
+      'not counted: PostgreSQL 15 cannot test whether text converts to integer'
+    );
+    expect(general).toContain(
+      "not counted: the target's PostgreSQL cannot test whether text converts to integer"
+    );
+  });
+
+  test('throws, as a bug, for a count whose finding names no pair that narrows', () => {
+    expect(() =>
+      narrowedLine(narrowed('orders', 'qty', 'integer', 'bigint'), notFit(3, 0))
+    ).toThrow('no pair');
+    expect(() =>
+      narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 0, { changed: null }))
+    ).toThrow('no pair or no rows changed');
+  });
+
+  test('throws, as a bug, for rows changed by a pair that changes no value', () => {
+    expect(() =>
+      narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 2))
+    ).toThrow('changes no value');
   });
 });

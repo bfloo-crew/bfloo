@@ -20,8 +20,9 @@ import type { LeafQuestion, RowQuestion } from './types.ts';
 /**
  * A question that is counted leaf by leaf and may be scanned: the question, its table's estimated
  * rows, and the local tables to read for it, each of which the role may read. It never covers the
- * rows of a key (`ownRowsOnly` is `false`), as only a question of NULLs, of every row, of a drop
- * or of a check is counted leaf by leaf.
+ * rows of a key (`ownRowsOnly` is `false`), as only a question of NULLs, of every row, of a drop,
+ * of a check or, as of 2026-12-20, of the values a narrower type would not fit, is counted leaf by
+ * leaf.
  */
 export interface LeafReadable {
   /** The question. */
@@ -44,6 +45,11 @@ export interface Sum {
   count: number;
   /** The rows the leaves read held, in the same reads. */
   tableRows: number;
+  /**
+   * The rows a narrower type changes without failing on them, over the leaves read (as of
+   * 2026-12-20); `null` for a question of any other kind.
+   */
+  changed: number | null;
   /** How many leaves are still to read. */
   left: number;
   /** How many leaves the question has. */
@@ -68,6 +74,12 @@ function hasQueryThroughTable(question: LeafQuestion, leaves: readonly Leaf[]): 
   );
 }
 
+// The rows changed when no leaf has been read (as of 2026-12-20): 0 for a question about a narrower
+// type, `null` for any other, which has no such count
+function changedOfNone(question: LeafQuestion): number | null {
+  return question.counted === 'not_fitting' ? 0 : null;
+}
+
 /**
  * Starts the sum of a question counted leaf by leaf, with nothing counted and every leaf still to
  * read.
@@ -80,6 +92,7 @@ export function sumOf(question: LeafQuestion, leaves: readonly Leaf[]): Sum {
   return {
     count: 0,
     tableRows: 0,
+    changed: changedOfNone(question),
     left: leaves.length,
     leaves: leaves.length,
     query: hasQueryThroughTable(question, leaves)
@@ -130,7 +143,13 @@ export function addLeaf(
   const numbers = numbersOf(question, read.row);
   const count = sum.count + (numbers?.count ?? 0);
   const tableRows = sum.tableRows + (numbers?.tableRows ?? 0);
-  if (numbers === undefined || !Number.isSafeInteger(count) || !Number.isSafeInteger(tableRows)) {
+  const changed = sum.changed === null ? null : sum.changed + (numbers?.changed ?? 0);
+  if (
+    numbers === undefined ||
+    !Number.isSafeInteger(count) ||
+    !Number.isSafeInteger(tableRows) ||
+    (changed !== null && !Number.isSafeInteger(changed))
+  ) {
     const failed = notANumber(question);
     answers.set(
       question.finding,
@@ -142,9 +161,10 @@ export function addLeaf(
   // 2. The sums, and the answer when no leaf is left to read
   sum.count = count;
   sum.tableRows = tableRows;
+  sum.changed = changed;
   sum.left -= 1;
   if (sum.left === 0) {
-    const counts = { count, tableRows, values: null };
+    const counts = { count, tableRows, changed, values: null };
     const rows = countedRows(question, counts, sum.query);
     answers.set(question.finding, { rows, ...summedOf(question, sum.leaves) });
   }
@@ -233,7 +253,7 @@ export async function leafQuestions(
     });
     const [first] = blocked;
     if (first === undefined && found.leaves.length === 0) {
-      const counts = { count: 0, tableRows: 0, values: null };
+      const counts = { count: 0, tableRows: 0, changed: changedOfNone(question), values: null };
       const rows = countedRows(question, counts, false);
       context.settle(question, { rows, ...summedOf(question, 0) });
     } else if (first === undefined) {

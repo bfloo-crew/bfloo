@@ -16,7 +16,9 @@
 // and the columns a label removed from an enum type is asked of (as of 2026-12-18): by the type's
 // name on the target, plain, array, domain, domain over a domain, domain over an array and array of
 // a domain columns, and a range, a multirange and a composite apart, never a column dropped,
-// retyped or added, a table added, nor a type the head lacks
+// retyped or added, a table added, nor a type the head lacks; and the rows a narrower type would not
+// hold (as of 2026-12-20): each kind of pair, names walked back, never a pair that only widens, a
+// virtual column nor a stored one given another expression
 
 import { describe, expect, test } from 'bun:test';
 
@@ -2927,5 +2929,159 @@ describe('questionsOf: an enum label removed (as of 2026-12-18)', () => {
     expect(places.at(-1)).toBe(
       findingsOf([dropped, REMOVED]).findIndex(({ code }) => code === 'enum-label-removed')
     );
+  });
+});
+
+// A column kept whose type changes, as the diff gives it, or what else the parts say
+function retyped(
+  table: TableName,
+  name: string,
+  before: string,
+  after: string,
+  parts: Partial<ColumnChanged> = {}
+): ColumnChanged {
+  return {
+    type: 'column-changed',
+    table,
+    column: { name },
+    fields: { type: { before, after } },
+    notNull: false,
+    ...parts
+  };
+}
+
+describe('questionsOf: a narrower type (as of 2026-12-20)', () => {
+  test('asks for the rows an integer type made narrower does not fit', () => {
+    const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+    expect(ask(changes)).toEqual([
+      {
+        finding: 0,
+        table: at('orders'),
+        column: 'paid_at',
+        counted: 'not_fitting',
+        narrowing: {
+          kind: 'range',
+          type: 'smallint',
+          min: '-32768',
+          max: '32767',
+          rounds: false
+        },
+        nameInTarget: null
+      }
+    ]);
+  });
+
+  test.each([
+    ['bigint', 'integer', 'range'],
+    ['text', 'integer', 'text'],
+    ['character varying(50)', 'character varying(20)', 'length'],
+    ['numeric(10,2)', 'numeric(8,2)', 'digits'],
+    ['numeric(10,2)', 'bigint', 'range'],
+    ['numeric(4,0)', 'smallint', 'range']
+  ])('asks about %s made %s, a narrowing of kind %s', (before, after, kind) => {
+    const asked = ask([retyped(at('orders'), 'paid_at', before, after)]);
+
+    expect(asked).toMatchObject([{ counted: 'not_fitting', narrowing: { kind } }]);
+  });
+
+  test.each([
+    ['integer', 'bigint'],
+    ['character varying(20)', 'character varying(50)'],
+    ['numeric(10,2)', 'numeric(12,2)'],
+    ['integer', 'text'],
+    ['timestamp without time zone', 'timestamp with time zone']
+  ])(
+    'asks nothing of %s made %s, which cannot fail on a value or is not known',
+    (before, after) => {
+      expect(ask([retyped(at('orders'), 'paid_at', before, after)])).toEqual([]);
+    }
+  );
+
+  test('asks about a column renamed in the same change under its earlier name', () => {
+    const changes: Change[] = [
+      {
+        type: 'column-renamed',
+        table: at('orders'),
+        attnum: 3,
+        before: 'paid_at',
+        after: 'settled_at'
+      },
+      retyped(at('orders'), 'settled_at', 'bigint', 'integer')
+    ];
+
+    expect(ask(changes)).toMatchObject([
+      { column: 'paid_at', counted: 'not_fitting', nameInTarget: 'public.orders.paid_at' }
+    ]);
+  });
+
+  test('asks about a table renamed in the same change under its earlier name', () => {
+    const deployed = snapshotOf([tableOf(1, 'old_orders', [columnOf('paid_at')])]);
+    const changes: Change[] = [
+      { type: 'table-renamed', before: at('old_orders'), after: at('orders') },
+      retyped(at('orders'), 'paid_at', 'bigint', 'integer')
+    ];
+
+    expect(ask(changes, deployed)).toMatchObject([
+      { table: at('old_orders'), column: 'paid_at', nameInTarget: 'public.old_orders.paid_at' }
+    ]);
+  });
+
+  test('asks nothing of a column the deployed commit’s table lacks', () => {
+    expect(ask([retyped(at('orders'), 'region', 'bigint', 'integer')])).toEqual([]);
+  });
+
+  test('asks nothing of a table the change adds', () => {
+    const changes: Change[] = [
+      { type: 'table-added', table: at('events'), tableKind: 'table' },
+      retyped(at('events'), 'paid_at', 'bigint', 'integer')
+    ];
+
+    expect(ask(changes)).toEqual([]);
+  });
+
+  test('asks nothing of a virtual generated column, whose change fails on no row', () => {
+    const generation = { kind: 'virtual' as const, expression: '(paid_at + 1)', notNull: false };
+
+    expect(ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation })])).toEqual(
+      []
+    );
+  });
+
+  test('asks about a stored generated column, whose values the migration converts', () => {
+    const generation = { kind: 'stored' as const, expression: '(paid_at + 1)', notNull: false };
+
+    const asked = ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation })]);
+
+    expect(asked.map((question) => question.counted)).toEqual(['not_fitting']);
+  });
+
+  test('asks nothing of a stored generated column the same change gives another expression', () => {
+    const generation = { kind: 'stored' as const, expression: '(paid_at + 2)', notNull: false };
+    const fields = {
+      type: { before: 'bigint', after: 'integer' },
+      generated: { before: '(paid_at + 1)', after: '(paid_at + 2)' }
+    };
+
+    expect(
+      ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation, fields })])
+    ).toEqual([]);
+  });
+
+  test('asks beside a NOT NULL question of the same column, each with its own place', () => {
+    const changes = [
+      madeNotNull(at('orders'), 'paid_at', {
+        fields: {
+          type: { before: 'bigint', after: 'integer' },
+          notNull: { before: false, after: true }
+        },
+        notNull: true
+      })
+    ];
+
+    const asked = ask(changes);
+
+    expect(asked.map((question) => question.counted).sort()).toEqual(['not_fitting', 'null']);
+    expect(new Set(asked.map(({ finding }) => finding)).size).toBe(2);
   });
 });

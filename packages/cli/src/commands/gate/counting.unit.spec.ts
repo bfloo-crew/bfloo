@@ -53,6 +53,7 @@ const DROPPED: Change[] = [{ type: 'column-removed', table: at('orders'), column
 const COUNTED: FindingRows = {
   counted: 'null',
   count: 3,
+  changed: null,
   tableRows: 10,
   values: null,
   nameInTarget: null,

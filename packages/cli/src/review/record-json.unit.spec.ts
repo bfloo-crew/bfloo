@@ -36,6 +36,7 @@ const REFERENCE: RecordReference = {
 const COUNTED: FindingRows = {
   counted: 'null',
   count: 12,
+  changed: null,
   tableRows: 48_310,
   values: null,
   nameInTarget: 'public.orders.shipped',
@@ -732,6 +733,7 @@ describe('recordJson', () => {
     expect(keysOf(gate)).toEqual(
       [
         ...KEYS.filter((key) => key !== 'base'),
+        'changed',
         'count',
         'counted',
         'deployed',
@@ -758,6 +760,7 @@ describe('recordJson', () => {
     expect(document).toHaveProperty('findings.0.rows', {
       counted: 'null',
       count: 12,
+      changed: null,
       table_rows: 48_310,
       values: null,
       name_in_target: 'public.orders.shipped',
@@ -771,6 +774,7 @@ describe('recordJson', () => {
     const notCounted: FindingRows = {
       counted: 'all',
       count: null,
+      changed: null,
       tableRows: null,
       values: null,
       nameInTarget: null,
@@ -786,6 +790,7 @@ describe('recordJson', () => {
     expect(recordJson(record)).toHaveProperty('findings.0.rows', {
       counted: 'all',
       count: null,
+      changed: null,
       table_rows: null,
       values: null,
       name_in_target: null,

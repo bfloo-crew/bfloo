@@ -487,17 +487,20 @@ export type GateOutcome = 'passed' | 'blocked';
  * | `failing_check` | the rows whose expression is false (as of 2026-12-12)                  |
  * | `orphan`        | the rows whose key matches no row it points at (as of 2026-12-12)      |
  * | `label`         | the rows that hold an enum label the change removes (as of 2026-12-18) |
+ * | `not_fitting`   | the rows whose value a narrower type does not fit (as of 2026-12-20)   |
  *
  * `value` is of a column the change drops or replaces. `failing_check` is of a check the change
  * adds, validates, enforces or replaces, and `orphan` of a foreign key it does: the rows whose key
  * is set and matches no row of the table the key points at, or, for a table the change adds, the
  * rows that have a key. `label` is of an enum label the change removes (`enum-label-removed`): the
  * rows that still hold it in a column the migration converts, each row once, summed over the
- * tables read, which PostgreSQL's conversion of the column fails on. Later kinds of count add their
- * own values.
+ * tables read, which PostgreSQL's conversion of the column fails on. `not_fitting` is of a type the
+ * change makes narrower (`type-changed`): the rows whose value the new type cannot hold, which the
+ * migration fails on (`count`), and those it changes without failing (`FindingRows.changed`).
+ * Later kinds of count add their own values.
  */
 export type RowsCounted =
-  'null' | 'all' | 'duplicate' | 'value' | 'failing_check' | 'orphan' | 'label';
+  'null' | 'all' | 'duplicate' | 'value' | 'failing_check' | 'orphan' | 'label' | 'not_fitting';
 
 /**
  * Why a finding has no number (as of 2026-12-10), as a finding's `rows.notCounted` says it. Each
@@ -522,6 +525,7 @@ export type RowsCounted =
  * | `partition_not_compared` | a partition of the dropped table is in a schema the gate does not compare |
  * | `column_not_compared`    | a column of the enum type is in a schema the gate does not compare        |
  * | `nested_type`            | a column holds the enum type inside a range or a composite type           |
+ * | `no_safe_test`           | the target's PostgreSQL has no function to test the values with           |
  * | `failed`                 | the server said something else (its message is in the text only)          |
  *
  * Under `drift` a count would be of names the target may not have, as the finding's names come
@@ -550,7 +554,10 @@ export type RowsCounted =
  * hold an enum label the change removes (as of 2026-12-18): a column of the type is in a schema the
  * gate does not compare, so what the change does to it cannot be seen, or a column the migration
  * converts holds the type inside a range, a multirange or a composite type, whose values the count
- * does not read; the text names the column. Every code is listed for users in `manual/cli/json.md`.
+ * does not read; the text names the column. `no_safe_test` is of a count of the rows whose text a
+ * change to `integer` cannot convert (as of 2026-12-20): PostgreSQL 15 has no `pg_input_is_valid`,
+ * the one way to test a text without failing on it, so none is counted there. Every code is listed
+ * for users in `manual/cli/json.md`.
  */
 export type NotCountedReason =
   | 'drift'
@@ -569,6 +576,7 @@ export type NotCountedReason =
   | 'partition_not_compared'
   | 'column_not_compared'
   | 'nested_type'
+  | 'no_safe_test'
   | 'failed';
 
 /**
@@ -586,11 +594,18 @@ export interface FindingRows {
    * column the change drops, those whose expression is false for a check the change adds, or those
    * whose key matches no row of the table a foreign key the change adds points at (as of
    * 2026-12-12), or those that hold a label the change removes, each row once, over every column
-   * the migration converts (as of 2026-12-18). An exact count, never a cap or a sample; `null` when
-   * `notCounted` is set. For a partitioned table that the change drops, or drops a column of, it is
-   * the sum over the table's local partitions, less those the change detaches first.
+   * the migration converts (as of 2026-12-18), or those whose value a narrower type does not fit,
+   * which the migration fails on (as of 2026-12-20). An exact count, never a cap or a sample; `null`
+   * when `notCounted` is set. For a partitioned table that the change drops, or drops a column of,
+   * it is the sum over the table's local partitions, less those the change detaches first.
    */
   count: number | null;
+  /**
+   * For a narrower type (`not_fitting`, as of 2026-12-20): the rows the migration changes without
+   * failing on them, rounded or with trailing spaces cut, never one that is in `count`; 0 for a
+   * pair that changes no value. `null` for every other count, and when `notCounted` is set.
+   */
+  changed: number | null;
   /**
    * The rows the table held when the count was made (a partitioned table's: the sum over the
    * partitions counted, as of 2026-12-12); `null` when `notCounted` is set.

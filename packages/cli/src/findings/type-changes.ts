@@ -55,10 +55,12 @@ const INTEGER_DIGITS = new Map<string, number>([
 /**
  * What a change from a `numeric` type to `smallint`, `integer` or `bigint` can do to a value
  * (measured against PostgreSQL 15 to 18, which always rewrite the table for it, as of 2026-11-25):
- * it rounds a value that has decimals, and fails (22003) on a value out of the integer type's range. A `NaN`, which any
- * numeric column can hold, is not counted, nor `Infinity` and `-Infinity`, which only a `numeric`
- * with no precision can hold: PostgreSQL refuses to make any of them an integer, so the change
- * fails on a row that holds one (as of 2026-12-05; `findings.md` says so).
+ * it rounds a value that has decimals, and fails (22003) on a value out of the integer type's range.
+ * A `NaN`, which any numeric column can hold, is no value of the range, nor are `Infinity` and
+ * `-Infinity`, which only a `numeric` with no precision can hold: PostgreSQL refuses to make any
+ * of them an integer, so the change fails on a row that holds one (as of 2026-12-05; `findings.md`
+ * says so). The gate counts the rows that hold one with the rows out of range (`narrowingOf`, as
+ * of 2026-12-20).
  *
  * @param before - The type before, as `format_type` writes it.
  * @param after - The type after, the same way.
@@ -81,6 +83,134 @@ export function numericToIntegerLoss(
     rounds: from.of.scale > 0,
     overflows: from.of.precision - from.of.scale > fits
   };
+}
+
+// An integer type the gate counts values for: its name and the lowest and highest value it holds,
+// written as text, since bigint's do not fit a JavaScript number exactly
+interface IntegerRange {
+  type: IntegerType;
+  min: string;
+  max: string;
+}
+
+/** The three integer types a value can fail to fit. */
+export type IntegerType = 'smallint' | 'integer' | 'bigint';
+
+// The range of each integer type, by the name `format_type` writes
+const INTEGER_RANGES = new Map<string, IntegerRange>([
+  ['smallint', { type: 'smallint', min: '-32768', max: '32767' }],
+  ['integer', { type: 'integer', min: '-2147483648', max: '2147483647' }],
+  ['bigint', { type: 'bigint', min: '-9223372036854775808', max: '9223372036854775807' }]
+]);
+
+/**
+ * What a change to a narrower type comes to, told by `kind` (as of 2026-12-20): which values the
+ * migration fails on, and for some kinds which it changes without failing.
+ *
+ * | `kind`     | The pair                                       | Fails on                                  | Changes                       |
+ * | ---------- | ---------------------------------------------- | ----------------------------------------- | ----------------------------- |
+ * | `'range'`  | an integer type or `numeric` to a narrower one | a value outside `min` to `max`            | a fraction, when `rounds`     |
+ * | `'text'`   | `text` to `integer`                            | text that is no integer                   | nothing                       |
+ * | `'length'` | a character type to a shorter `varchar(limit)` | more than `limit` characters, spaces cut  | trailing spaces past `limit`  |
+ * | `'digits'` | a numeric type to `numeric(precision, scale)`  | a value with too many whole digits        | digits past the scale         |
+ */
+export type Narrowing =
+  | {
+      /** Always `range`. */
+      kind: 'range';
+      /** The integer type after. */
+      type: IntegerType;
+      /** The lowest value the type holds, as text. */
+      min: string;
+      /** The highest value the type holds, as text. */
+      max: string;
+      /** Whether the type before is `numeric`, whose value is rounded to a whole number first. */
+      rounds: boolean;
+    }
+  | {
+      /** Always `text`. */
+      kind: 'text';
+      /** The integer type after. */
+      type: 'integer';
+    }
+  | {
+      /** Always `length`. */
+      kind: 'length';
+      /** The most characters the type after holds. */
+      limit: number;
+    }
+  | {
+      /** Always `digits`. */
+      kind: 'digits';
+      /** The precision after. */
+      precision: number;
+      /** The scale after. */
+      scale: number;
+    };
+
+/**
+ * What a pair of printed types narrows to, for counting the rows that hold a value the new type
+ * cannot hold. It reads a type through the same parser and digit rules as `typeChangeFacts`, so a
+ * pair that finding calls able to lose data always has a narrowing here. A `numeric` type made an
+ * integer type has one even when its digits always fit (`numeric(4,0)` to `smallint`), as a `NaN`
+ * fits none of the three.
+ *
+ * @param before - The type before, as `format_type` writes it.
+ * @param after - The type after, the same way.
+ * @returns What the pair narrows to, or `null` when no value can fail or change, or when the pair
+ * is not known.
+ */
+export function narrowingOf(before: string, after: string): Narrowing | null {
+  // 1. A pair measured one by one that can lose data: an integer type to a narrower one, or text
+  // to an integer
+  const into = INTEGER_RANGES.get(after);
+  if (FIXED.get(`${before}>${after}`)?.canLoseData === true) {
+    const from = INTEGER_RANGES.get(before);
+    if (from !== undefined && into !== undefined) {
+      return { kind: 'range', ...into, rounds: false };
+    }
+    if (before === 'text' && after === 'integer') return { kind: 'text', type: 'integer' };
+    return null;
+  }
+
+  // 2. A numeric type made an integer type, whatever its digits: rounded, and a NaN fits none
+  if (into !== undefined && numericToIntegerLoss(before, after) !== null) {
+    return { kind: 'range', ...into, rounds: true };
+  }
+
+  // 3. A character type made shorter: the new limit
+  const from = parse(before);
+  const to = parse(after);
+  if (from?.kind === 'characters' && to?.kind === 'characters') {
+    const { limit } = to.of;
+    if (limit === null || !charactersChange(from.of, to.of).canLoseData) return null;
+    return { kind: 'length', limit };
+  }
+
+  // 4. A numeric type made one with fewer digits: the new precision and scale
+  if (from?.kind === 'numeric' && to?.kind === 'numeric') {
+    if (to.of === null || !numericChange(from.of, to.of).canLoseData) return null;
+    return { kind: 'digits', precision: to.of.precision, scale: to.of.scale };
+  }
+
+  // 5. Anything else changes no value or is not known
+  return null;
+}
+
+/**
+ * Reads the pair of a `type-changed` finding from its facts (`before` and `after`) and says what
+ * it narrows to (as of 2026-12-20), so the question and the line of the gate read one pair the
+ * same way.
+ *
+ * @param facts - The finding's facts.
+ * @returns What the pair narrows to (`narrowingOf`), or `null` when the facts name no pair of
+ * printed types.
+ */
+export function narrowingOfFacts(facts: Readonly<Record<string, unknown>>): Narrowing | null {
+  const { before, after } = facts;
+  return typeof before === 'string' && typeof after === 'string'
+    ? narrowingOf(before, after)
+    : null;
 }
 
 // A number from a regular expression's group, or null when the group did not match

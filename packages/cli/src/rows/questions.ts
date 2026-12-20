@@ -10,11 +10,13 @@
 // a foreign key or a unique key the change replaces by a validated, enforced rule asks what an added
 // one does (as of 2026-12-12). A label the change removes from an enum type asks for the rows that
 // still hold it in the columns the migration converts, read through the head's snapshot (as of
-// 2026-12-18)
+// 2026-12-18). A type the change makes narrower asks for the rows whose value the new type does
+// not fit, under the column's name in the target (as of 2026-12-20)
 
 import { asName, say, type Words } from '@bfloo/words';
 
 import type { Change, ColumnAdded, ColumnChanged, TableName } from '../diff/types.ts';
+import { narrowingOfFacts } from '../findings/type-changes.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
 import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
@@ -214,6 +216,55 @@ function nullQuestionOf(finding: Finding, place: number, asking: Asking): RowQue
     table,
     column,
     counted: 'null',
+    nameInTarget:
+      moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
+  };
+}
+
+// The question of a `type-changed` finding whose pair narrows, or undefined when the finding is
+// none such a count settles, or what it names the target does not have
+function notFittingQuestionOf(
+  finding: Finding,
+  place: number,
+  asking: Asking
+): RowQuestion | undefined {
+  // 1. Only a type change, of a column the change keeps, whose pair of types is known to narrow
+  // (as of 2026-12-20); `type-changed-unknown` has no pair to test
+  if (finding.code !== 'type-changed') return undefined;
+  const change = columnChangeOf(finding);
+  if (finding.column === null || change === undefined || change.type !== 'column-changed') {
+    return undefined;
+  }
+  const narrowing = narrowingOfFacts(finding.facts);
+  if (narrowing === null) return undefined;
+
+  // 2. A virtual generated column stores nothing, so its ALTER fails on no row; a stored one is
+  // counted, unless the same change gives it another generation expression, as the values it
+  // stores are then not the ones the migration converts. The count tests the stored value, while
+  // the ALTER of a stored column computes its expression again and converts that result: the two
+  // differ only for a result whose unrounded value falls on the other side of a bound from the
+  // stored one (as of 2026-12-20)
+  if (finding.facts.virtual === true) return undefined;
+  if (change.fields.generated !== undefined || change.fields.generatedKind !== undefined) {
+    return undefined;
+  }
+
+  // 3. The table by the name the target has
+  const target = targetTableOf(finding.table, asking);
+  if (target === undefined) return undefined;
+  const { table, moved } = target;
+
+  // 4. The column by the name the target has, which is the earlier one when the change renames
+  // it; one the target lacks is not counted
+  const renamed = asking.renames.columns.get(columnKey(finding.table, finding.column));
+  const column = renamed ?? finding.column;
+  if (!target.columns.has(column)) return undefined;
+  return {
+    finding: place,
+    table,
+    column,
+    counted: 'not_fitting',
+    narrowing,
     nameInTarget:
       moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
   };
@@ -1029,6 +1080,7 @@ function labelQuestionOf(
  * | `not-null-added` on a column kept | the rows that hold NULL in the column (`null`) |
  * | `not-null-added` on a column added | every row of the table (`all`): nothing fills the column |
  * | `not-null-validated` | the rows that hold NULL in the column (`null`) |
+ * | `type-changed` of a narrower pair (as of 2026-12-20) | the rows that hold a value the new type does not fit (`not_fitting`) |
  * | `unique-index-added` | the rows that share a value of the key (`duplicate`) |
  * | `constraint-added` of a unique key or a primary key | the rows that share a value of the key (`duplicate`), a key added `USING INDEX` or deferrable too |
  * | `constraint-replaced` of a unique key or a primary key whose new rule is validated and enforced (as of 2026-12-12) | the same, for the key's new index |
@@ -1112,6 +1164,13 @@ function labelQuestionOf(
  * condition is a stored tree that could not be read or holds an id the head's identities could
  * not name, or whose operator class or collation it could not name (`not_same`).
  *
+ * **A narrower type** (`type-changed`, as of 2026-12-20): a column kept whose pair of types
+ * narrows (`narrowingOf`) asks how many rows hold a value the new type does not fit, under the
+ * name the target has, walked back through a rename of the table or the column as a NOT NULL's
+ * is. A virtual generated column is not asked, as its change fails on no row, nor a stored one
+ * the change also gives another generation expression, as the values it stores are not those the
+ * migration converts; a `type-changed-unknown` finding has no pair to test.
+ *
  * **Never asked:** any other finding, an exclusion constraint among them; a `NOT NULL` column that
  * is generated, as the rows it computes NULL for are another count; a virtual column dropped; and
  * a finding about a table or column the deployed commit's database does not have (a table the
@@ -1158,7 +1217,8 @@ export function questionsOf(input: {
       duplicateQuestionOf(finding, place, asking) ??
       checkQuestionOf(finding, place, asking) ??
       foreignKeyQuestionOf(finding, place, asking) ??
-      labelQuestionOf(finding, place, asking);
+      labelQuestionOf(finding, place, asking) ??
+      notFittingQuestionOf(finding, place, asking);
     return question === undefined ? [] : [question];
   });
 }

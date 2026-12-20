@@ -66,6 +66,17 @@ export type Right =
        * referenced column's collation where the two differ.
        */
       collations: (string | null)[];
+      /**
+       * Whether the target's catalog has `pg_catalog.pg_input_is_valid(text, text)` (as of
+       * 2026-12-20), the one way to test whether a text converts to a type without failing on it:
+       * PostgreSQL 16 and later have it. Asked of the catalog, never worked out from a version.
+       */
+      hasInputCheck: boolean;
+      /**
+       * The target's major version (`15`), read from `server_version_num`, for the words of a
+       * count that cannot be made without the function above; never decides anything.
+       */
+      major: number;
     }
   | {
       /** The count must not be made. */
@@ -108,7 +119,8 @@ export type Right =
 
 /**
  * The columns a question reads, each one row of the rights query, in order: its column for a count
- * of NULLs or of the rows that hold a value (as of 2026-12-12), none (`null`) for a count of every
+ * of NULLs, of the rows that hold a value (as of 2026-12-12) or of the rows a narrower type does
+ * not fit (as of 2026-12-20), none (`null`) for a count of every
  * row (a dropped table's included), and for a count of duplicates (as of
  * 2026-12-11) the key's own columns, then every other column its expressions and its condition
  * read, each once; `[null]` for a key that reads none (an expression of constants), as the scan's
@@ -213,6 +225,8 @@ export function placesRead(question: TableQuestion): ReadPlace[] {
  * | `collation`      | The column's collation, `quote_ident(schema).quote_ident(name)`; none for a column of a type without one, or one the target lacks (as of 2026-12-12) |
  * | `column_type`    | The column's type with a domain read as its base type and `format_type`'s own writing, none for a column the target lacks (as of 2026-12-12) |
  * | `type_same`      | Whether the column has the type the place says it must (`ReadPlace.type`); true for a place that says none (as of 2026-12-12) |
+ * | `has_input_check` | Whether the catalog has `pg_catalog.pg_input_is_valid(text, text)` (`to_regprocedure`, as of 2026-12-20) |
+ * | `server_major`   | The server's major version, from `server_version_num`, for words only (as of 2026-12-20) |
  *
  * A type a place says it must have is held against the column's as the type the equality takes
  * (`to_regtype` of the text the snapshot printed, against the column's type with a domain read as
@@ -296,7 +310,9 @@ SELECT
   CASE WHEN bt.oid IS NOT NULL THEN format_type(bt.oid, NULL) END AS column_type,
   typed.column_type IS NULL OR a.attnum IS NULL
     OR to_regtype(typed.column_type)::oid IS NOT DISTINCT FROM
-      CASE WHEN bt.oid = 'pg_catalog.varchar'::regtype::oid THEN 'pg_catalog.text'::regtype::oid ELSE bt.oid END AS type_same
+      CASE WHEN bt.oid = 'pg_catalog.varchar'::regtype::oid THEN 'pg_catalog.text'::regtype::oid ELSE bt.oid END AS type_same,
+  to_regprocedure('pg_catalog.pg_input_is_valid(text, text)') IS NOT NULL AS has_input_check,
+  current_setting('server_version_num')::int / 10000 AS server_major
 FROM asked
 LEFT JOIN typed ON typed.finding = asked.finding AND typed.place = asked.place
 LEFT JOIN pg_namespace n ON n.nspname = asked.namespace
@@ -324,6 +340,8 @@ interface Answered {
   collation: string | null;
   columnType: string | null;
   typeSame: boolean;
+  hasInputCheck: boolean;
+  major: number;
 }
 
 // A row of the query read as its types, or undefined when it is not one: a finding that is no whole
@@ -336,6 +354,11 @@ function answeredOf(
   const { finding, table_found: tableFound, column_found: columnFound } = row;
   if (typeof finding !== 'number' || typeof tableFound !== 'boolean') return undefined;
   if (typeof columnFound !== 'boolean') return undefined;
+
+  // 1.1 What the server says of itself, whatever the table: whether it has the function that tests
+  // a text, and its major version
+  const { has_input_check: hasInputCheck, server_major: major } = row;
+  if (typeof hasInputCheck !== 'boolean' || typeof major !== 'number') return undefined;
 
   // 2. A table that is not there has no rights to read
   if (!tableFound) {
@@ -353,7 +376,9 @@ function answeredOf(
         hasChildren: false,
         collation: null,
         columnType: null,
-        typeSame: true
+        typeSame: true,
+        hasInputCheck,
+        major
       }
     };
   }
@@ -393,7 +418,9 @@ function answeredOf(
       hasChildren,
       collation,
       columnType,
-      typeSame
+      typeSame,
+      hasInputCheck,
+      major
     }
   };
 }
@@ -482,7 +509,9 @@ function rightOf(question: TableQuestion, answered: readonly Answered[] | undefi
     foreignBelow: first.foreignBelow,
     hasChildren: first.hasChildren,
     referencedKind: pointed?.relkind ?? null,
-    collations: answered.map(({ collation }) => collation)
+    collations: answered.map(({ collation }) => collation),
+    hasInputCheck: first.hasInputCheck,
+    major: first.major
   };
 }
 

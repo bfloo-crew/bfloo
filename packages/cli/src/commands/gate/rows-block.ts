@@ -3,13 +3,15 @@
 // the findings' order, with a mark, the finding's name as the findings' tree names it and what was
 // found (the NULLs, the rows, the duplicates, and, as of 2026-12-12, what a dropped column or table
 // loses, with the partitions a sum is over, the rows a new check refuses, and the rows a new foreign
-// key refuses, with the table it points at), or why nothing was counted. It is the gate's own, as a
-// review never reads a row
+// key refuses, with the table it points at, and, as of 2026-12-20, the rows a narrower type does not
+// fit and those it changes), or why nothing was counted. It is the gate's own, as a review never
+// reads a row
 
 import { displayWidth, printableLine } from '@bfloo/terminal';
 import { asName, say, sentence, type Word, type Words } from '@bfloo/words';
 
-import type { FindingCode } from '../../findings/types.ts';
+import { type Narrowing, narrowingOfFacts } from '../../findings/type-changes.ts';
+import type { FindingCode, FindingFacts } from '../../findings/types.ts';
 import { COLUMN_GAP } from '../../output/constants.ts';
 import { columnLine } from '../../output/layout.ts';
 import { asDim, mark } from '../../output/spans.ts';
@@ -79,6 +81,8 @@ const REASON_WORDS: Record<NotCountedReason, (facts: ReasonFacts) => Words> = {
     problem ?? say`a column of the type is in a schema the gate does not compare`,
   nested_type: ({ problem }) =>
     problem ?? say`a column holds the type inside another type, which the count does not read`,
+  no_safe_test: ({ problem }) =>
+    problem ?? say`the target's PostgreSQL cannot test whether text converts to integer`,
   failed: ({ problem }) => problem ?? say`the count could not be made`
 };
 
@@ -267,6 +271,103 @@ function labelWords(
   return { mark: 'fail', words: say`${found} ${holds}: the migration fails unless ${fails} first` };
 }
 
+// What a value the pair of types cannot hold is, after `hold`: `a value integer cannot hold`,
+// `a value numeric(8,2) cannot hold`, `a value longer than 50 characters`, and for a text made an
+// integer `a value code::integer fails on`, where `code` is the column
+function cannotHold(narrowing: Narrowing, column: string): Words {
+  // 1. An integer type: its own name
+  if (narrowing.kind === 'range') return say`a value ${narrowing.type} cannot hold`;
+
+  // 2. Fewer digits: the type with its precision and scale
+  if (narrowing.kind === 'digits') {
+    return say`a value ${`numeric(${narrowing.precision},${narrowing.scale})`} cannot hold`;
+  }
+
+  // 3. A shorter length: the limit in characters
+  if (narrowing.kind === 'length') {
+    return say`a value longer than ${numberText(narrowing.limit)} ${wordFor(narrowing.limit, 'character')}`;
+  }
+
+  // 4. A text made an integer: the cast of the column that fails
+  return say`a value ${asName(`${column}::integer`)} fails on`;
+}
+
+// What the migration changes without failing, in the words of `count` rows: what the rows hold
+// (`hold a fraction`, `have more than 2 decimals`, `end in spaces past 50 characters`) and what the
+// migration does to them (`rounds`, `cuts`); a pair that changes no value has none to say, so a
+// count of rows changed for one is a bug
+function changeOf(narrowing: Narrowing, count: number): { holds: string; does: string } {
+  // 1. A shorter length: trailing spaces past the limit are cut
+  if (narrowing.kind === 'length') {
+    const ends = count === 1 ? 'ends' : 'end';
+    const past = `${numberText(narrowing.limit)} ${wordFor(narrowing.limit, 'character')}`;
+    return { holds: `${ends} in spaces past ${past}`, does: 'cuts' };
+  }
+
+  // 2. Fewer decimals: the decimals past the new scale are rounded
+  if (narrowing.kind === 'digits' && narrowing.scale > 0) {
+    const has = count === 1 ? 'has' : 'have';
+    const decimals = `${narrowing.scale} ${wordFor(narrowing.scale, 'decimal')}`;
+    return { holds: `${has} more than ${decimals}`, does: 'rounds' };
+  }
+
+  // 3. A whole number (a scale of 0, or an integer type): a fraction is rounded
+  if (narrowing.kind === 'digits' || (narrowing.kind === 'range' && narrowing.rounds)) {
+    return { holds: `${count === 1 ? 'holds' : 'hold'} a fraction`, does: 'rounds' };
+  }
+  throw new Error('A pair of types that changes no value has rows changed: no words for them');
+}
+
+// The mark and the words of a count of the rows whose value a narrower type does not fit (as of
+// 2026-12-20): those it fails on, which the migration fails on unless they change first (or, for a
+// text made an integer, unless its USING converts them), and those it changes without failing, which
+// it rounds or cuts, told after them or alone when none fails; none of either, with the table's rows
+function notFittingWords(
+  counts: { count: number; changed: number | null; tableRows: number },
+  narrowing: Narrowing | null,
+  column: string | null
+): { mark: MarkName; words: Words } {
+  // 1. A count of a narrower type always has its pair, its column and the rows it changes
+  const { count, changed, tableRows } = counts;
+  if (narrowing === null || column === null || changed === null) {
+    throw new Error(
+      'A narrower type counted has no pair or no rows changed: no words for its line'
+    );
+  }
+  const what = cannotHold(narrowing, column);
+  const held = rowsText(tableRows);
+
+  // 2. No row fails and none changes
+  if (count === 0 && changed === 0) {
+    return { mark: 'ok', words: say`no row holds ${what} (${held})` };
+  }
+
+  // 3. No row fails, some change: what the migration does to them
+  if (count === 0) {
+    const { holds, does } = changeOf(narrowing, changed);
+    const them = changed === 1 && does === 'rounds' ? 'it' : 'them';
+    return {
+      mark: 'fail',
+      words: say`${numberText(changed)} of ${held} ${holds}: the migration ${does} ${them}`
+    };
+  }
+
+  // 4. Rows fail, and the migration fails unless they change first, or its USING converts them
+  const holds = count === 1 ? 'holds' : 'hold';
+  const first = count === 1 ? 'it changes first' : 'they change first';
+  const using = count === 1 ? 'its USING converts it' : 'its USING converts them';
+  const fix = narrowing.kind === 'text' ? `${first} or ${using}` : first;
+  const fails = say`${numberText(count)} of ${held} ${holds} ${what}: the migration fails unless ${fix}`;
+
+  // 5. Those it changes without failing, after them
+  if (changed === 0) return { mark: 'fail', words: fails };
+  const more = changeOf(narrowing, changed);
+  return {
+    mark: 'fail',
+    words: say`${fails}; ${numberText(changed)} more ${more.holds}, which it ${more.does}`
+  };
+}
+
 // The mark and the words of a count of what dropping a table loses (as of 2026-12-12): every row of
 // it, and of its partitions when it is a partitioned one (`1,204,511 rows in 2 partitions`)
 function droppedTableWords(
@@ -312,6 +413,7 @@ function foundWords(
   place: Place,
   finding: {
     code: FindingCode;
+    facts: FindingFacts;
     partitions: number | undefined;
     tables: number | undefined;
     referenced: { table: string; added: boolean } | undefined;
@@ -364,6 +466,12 @@ function foundWords(
   // 6. The rows that share a value of a key, and the values they share
   if (rows.counted === 'duplicate') return duplicateWords(rows.values, count, tableRows);
 
+  // 6.1 The rows whose value a narrower type does not fit, and those it changes (as of 2026-12-20)
+  if (rows.counted === 'not_fitting') {
+    const counts = { count, changed: rows.changed, tableRows };
+    return notFittingWords(counts, narrowingOfFacts(finding.facts), place.column);
+  }
+
   // 7. The rows that hold NULL, of all the table holds
   if (count === 0) return { mark: 'ok', words: say`no row holds NULL (${rowsText(tableRows)})` };
   const holds = count === 1 ? 'holds' : 'hold';
@@ -382,6 +490,7 @@ function lineWords(
   facts: Omit<ReasonFacts, 'read'>,
   finding: {
     code: FindingCode;
+    facts: FindingFacts;
     leaf: string | undefined;
     partitions: number | undefined;
     tables: number | undefined;
@@ -395,7 +504,8 @@ function lineWords(
   // the leaf, a name, before the reason: `not counted: public.fp1: the time for counting ran out`
   const { leaf } = finding;
   if (rows.notCounted !== null) {
-    const byColumn = rows.counted === 'null' || rows.counted === 'value';
+    const byColumn =
+      rows.counted === 'null' || rows.counted === 'value' || rows.counted === 'not_fitting';
     const read = rows.nameInTarget ?? (byColumn ? nameOf(place) : place.table);
     const reason = REASON_WORDS[rows.notCounted]({ ...facts, read });
     const named = leaf === undefined ? [] : say`${asName(leaf)}: `;
@@ -464,6 +574,15 @@ function lineWords(
  * its root, with the partitions it sums. `✓` says `no row holds it (accounts.plan, accounts.plans;
  * 9,120 rows)`, or that no column in the environment uses the type, or none the change keeps.
  *
+ * A count of a narrower type (as of 2026-12-20) is named as a NULL's is, the table and the column,
+ * and says `3 of 48,310 rows hold a value integer cannot hold: the migration fails unless they
+ * change first` (`a value numeric(8,2) cannot hold`, `a value longer than 50 characters`, and for
+ * text made an integer `a value code::integer fails on`, which ends `first or its USING converts
+ * them`), then, when others change without failing, `; 31 more hold a fraction, which it rounds`
+ * (`have more than 2 decimals`, `end in spaces past 50 characters, which it cuts`). With none
+ * failing, `31 of 9,120 rows hold a fraction: the migration rounds them` (`✗` still), and with
+ * neither `no row holds a value integer cannot hold (48,310 rows)` (`✓`).
+ *
  * It never shows a row's contents, and a count never changes the verdict.
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
@@ -494,7 +613,8 @@ function lineWords(
  * @returns The lines, none when no finding has `rows`.
  * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
  * duplicates has no values, or a count of a foreign key has no table it points at, or a count of a
- * label has no columns: a bug in what made them.
+ * label has no columns, or a count of a narrower type has no pair of types that narrows in its
+ * finding's facts: a bug in what made them.
  */
 export function rowsLines(
   record: GateRecord,
@@ -517,6 +637,7 @@ export function rowsLines(
       { environment, problem: counted.problems.get(place) },
       {
         code: finding.code,
+        facts: finding.facts,
         leaf: counted.leafNames.get(place),
         partitions: counted.partitions.get(place),
         tables: counted.tables.get(place),

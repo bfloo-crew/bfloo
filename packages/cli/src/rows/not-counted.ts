@@ -38,8 +38,9 @@ export interface NotCounted {
    * case letter or a marked name, and has no full stop), or the words of a reason of a count of
    * duplicates, which name the column, the class or the collation (`new_column`, `not_same`,
    * `operator_class`, as of 2026-12-11), or the right a scan of a key's expression lacked
-   * (`no_read_right`, which then names a function as well as a column); left out for every other
-   * reason, which the record's code says whole.
+   * (`no_read_right`, which then names a function as well as a column), or the major version a
+   * text made an integer cannot be tested on (`no_safe_test`, as of 2026-12-20); left out for every
+   * other reason, which the record's code says whole.
    */
   problem?: Words;
   /**

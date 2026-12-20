@@ -115,7 +115,7 @@ const REVIEW_ONLY_FIELDS = ['base', 'base.commit', 'base.ref'];
 
 // What only the gate record has: the commit deployed, the target's environment, the drift, the
 // entry's own `from` of a danger accepted by its final type, which only the gate does, and what the
-// gate counted of the target for each finding (`rows`, with its seven fields; as of 2026-12-10)
+// gate counted of the target for each finding (`rows`, with its eight fields; as of 2026-12-20)
 const GATE_ONLY_FIELDS = [
   'deployed',
   'deployed.commit',
@@ -135,6 +135,7 @@ const GATE_ONLY_FIELDS = [
   'environment',
   'findings[].accepted.entry.from',
   'findings[].rows',
+  'findings[].rows.changed',
   'findings[].rows.count',
   'findings[].rows.counted',
   'findings[].rows.name_in_target',

@@ -90,6 +90,7 @@ function nullsFound(parts: Partial<FindingRows> = {}): FindingRows {
   return {
     counted: 'null',
     count: 12,
+    changed: null,
     tableRows: 48_310,
     values: null,
     nameInTarget: null,
@@ -104,6 +105,7 @@ function notCounted(reason: NotCountedReason): FindingRows {
   return {
     counted: 'null',
     count: null,
+    changed: null,
     tableRows: null,
     values: null,
     nameInTarget: null,

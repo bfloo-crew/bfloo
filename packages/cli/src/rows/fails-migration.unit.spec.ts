@@ -12,6 +12,7 @@ function rowsOf(counted: RowsCounted, parts: Partial<FindingRows> = {}): Finding
   return {
     counted,
     count: 3,
+    changed: null,
     tableRows: 100,
     values: null,
     nameInTarget: null,
@@ -28,6 +29,7 @@ describe('failsMigration', () => {
     ['failing_check', 'constraint-added', true],
     ['orphan', 'constraint-added', true],
     ['label', 'enum-label-removed', true],
+    ['not_fitting', 'type-changed', true],
     ['all', 'not-null-added', true],
     ['all', 'table-dropped', false],
     ['value', 'column-dropped', false]
@@ -39,6 +41,13 @@ describe('failsMigration', () => {
     expect(failsMigration({ code: 'not-null-added', rows: rowsOf('null', { count: 0 }) })).toBe(
       false
     );
+  });
+
+  test('says nothing fails for a narrower type whose rows are changed and none is failed', () => {
+    const rows = rowsOf('not_fitting', { count: 0, changed: 31 });
+
+    expect(failsMigration({ code: 'type-changed', rows })).toBe(false);
+    expect(failsMigration({ code: 'type-changed', rows: { ...rows, count: 1 } })).toBe(true);
   });
 
   test('says nothing fails for a count that was not made, whatever its number', () => {

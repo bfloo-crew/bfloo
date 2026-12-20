@@ -10,9 +10,11 @@
 // whose foreign key matches no referenced row (as of 2026-12-12), by one scan for each key, once
 // the target is shown to have the operators of its equality. The rows that hold an enum label the
 // change removes are counted table by table, one scan of a table's own rows for every label that
-// reads it, ordered with the other scans and summed by `label-sum.ts` (as of 2026-12-18).
-// Everything it cannot count is told by its reason, never thrown, and a count never ends the run
-// (as of 2026-12-10)
+// reads it, ordered with the other scans and summed by `label-sum.ts` (as of 2026-12-18). The
+// values a narrower type would not fit are counted in the table's own scan, those that fail and
+// those it changes alone, and a text made an integer is not counted where the target has no safe
+// test of it (`no_safe_test`, as of 2026-12-20). Everything it cannot count is told by its reason,
+// never thrown, and a count never ends the run (as of 2026-12-10)
 
 import { MAX_STATEMENT_TIMEOUT } from '@bfloo/database/connection/constants';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -82,7 +84,8 @@ import type {
  *
  * `rows` has an entry for every question, by its finding: the count, or the reason there is none.
  * `problems` has one for each of those that `failed`, and for each of those not counted for a
- * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`, and
+ * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`,
+ * `no_safe_test`, as of 2026-12-20, and
  * `no_read_right` for a function the role may not run, as of 2026-12-11, and
  * `partition_not_compared`, as of 2026-12-12, and `no_read_right` and `row_security` for the table a
  * foreign key points at, which the words name), by its finding: what went wrong, the server's
@@ -390,7 +393,10 @@ export function limitsOf(leftMillis: number): ReadLimits {
  * shares, and only when its print, its alias and the rows it reads are the same: through the table,
  * `FROM ONLY` it for a `NO INHERIT` check, or at each leaf, `FROM ONLY` it, for a table with a
  * foreign descendant. A check's error then takes no other count with it, a check of a leaf and a
- * check of the table it belongs to are two scans, and a question of NULLs never joins one.
+ * check of the table it belongs to are two scans, and a question of NULLs never joins one. A
+ * question of the values a narrower type would not fit (as of 2026-12-20) joins its table's scan
+ * as one of NULLs does, with a column for the rows that fail and, where the pair can change a
+ * value, one for the rows it changes without failing.
  *
  * A question about a foreign key (as of 2026-12-12) is a scan of its own, which none shares: it
  * reads the key's table against the table it points at, which no other question reads the same way.
@@ -672,6 +678,12 @@ function readyForeignKey(
   };
 }
 
+// The words of a text made an integer that the target cannot test (as of 2026-12-20): the server's
+// major version, as the rights query read it, and what it lacks
+function noSafeTestWords(major: number): Words {
+  return say`PostgreSQL ${String(major)} cannot test whether text converts to integer`;
+}
+
 // Counts everything the questions ask in a session that is open, inside the budget: what the role
 // may read, how the target compares each key, then each scan; an answer for every question
 async function countIn(
@@ -721,7 +733,9 @@ async function countIn(
   // summed, a question of NULLs or of every row on a table with a foreign descendant is counted
   // over its local tables, a check is read `FROM ONLY` its table when it is `NO INHERIT`, over its
   // local tables when a foreign descendant is below its table (as of 2026-12-12), else through it,
-  // a foreign key is read as its two tables are (as of 2026-12-12), and the rest may be counted
+  // a foreign key is read as its two tables are (as of 2026-12-12), a text made an integer on a
+  // target with no `pg_input_is_valid` is `no_safe_test` (as of 2026-12-20), and the rest may be
+  // counted
   const readable: Readable[] = [];
   const summed: { question: ScanQuestion | ReadyCheckQuestion; tuples: number | null }[] = [];
   for (const question of tableQuestions) {
@@ -735,6 +749,19 @@ async function countIn(
       give([question], {
         reason: 'not_same',
         problem: retypedWords(right, budget.environment),
+        over: false
+      });
+    } else if (
+      question.counted === 'not_fitting' &&
+      question.narrowing.kind === 'text' &&
+      !right.hasInputCheck
+    ) {
+      // A text made an integer is tested with `pg_input_is_valid`, which the target lacks (as of
+      // 2026-12-20): the count is skipped, as no other test of the text is safe to run, so nothing
+      // is scanned for this question
+      give([question], {
+        reason: 'no_safe_test',
+        problem: noSafeTestWords(right.major),
         over: false
       });
     } else if (
@@ -1008,6 +1035,7 @@ async function countIn(
  * | A key or a foreign key on a partitioned table with a foreign partition | `foreign_partition`                         |
  * | The target lacks the table or a column              | `failed`, with words in `problems`                             |
  * | A leaf of a drop is in a schema not compared        | `partition_not_compared`, with words in `problems`             |
+ * | A text made an integer, on a target with no `pg_input_is_valid` (as of 2026-12-20) | `no_safe_test`, with words in `problems`, the major version in them |
  * | A column of a label's type is in a schema not compared (as of 2026-12-18) | `column_not_compared`, with words in `problems` |
  * | A column holds a label's type in a range, multirange or composite (as of 2026-12-18) | `nested_type`, with words in `problems` |
  * | A scan of a label's table gives no number (as of 2026-12-18) | the reason of the first such scan, with its table in `leafNames` |

@@ -29,7 +29,11 @@
 // foreign partition, a pending detach, a referenced table of another schema (read, not readable,
 // row security), a referenced table the change adds, DEFERRABLE, NOT VALID, the time limit and a
 // schema change it gives way to; and, from PostgreSQL 18, a key made enforced and one added NOT
-// VALID to a partitioned table
+// VALID to a partitioned table; and the values a narrower type would not fit (as of 2026-12-20),
+// every pair held against the real `ALTER COLUMN ... TYPE` (what fails, what it changes, each
+// bound exactly and one past), a text made an integer where the server has no safe test of it, a
+// renamed column, partitions, a foreign partition, inheritance, one scan with NULLs, and a role
+// whose path puts a function of `public` first
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -45,6 +49,7 @@ import {
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
+import { type Narrowing, narrowingOf } from '../findings/type-changes.ts';
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import type { PrintedReference } from '../snapshot/types.ts';
 import { countRows } from './count.ts';
@@ -61,6 +66,7 @@ import {
   lostTable,
   lostValues,
   namedKeyPart,
+  notFitting,
   nulls,
   pointing,
   tableOf
@@ -314,6 +320,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'null',
           count: 3,
+          changed: null,
           tableRows: 10,
           values: null,
           nameInTarget: null,
@@ -386,6 +393,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'all',
           count: 7,
+          changed: null,
           tableRows: 7,
           values: null,
           nameInTarget: null,
@@ -556,6 +564,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'duplicate',
           count: null,
+          changed: null,
           tableRows: null,
           values: null,
           nameInTarget: null,
@@ -805,6 +814,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'value',
           count: 3,
+          changed: null,
           tableRows: 4,
           values: null,
           nameInTarget: null,
@@ -862,6 +872,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'all',
           count: 3,
+          changed: null,
           tableRows: 3,
           values: null,
           nameInTarget: null,
@@ -909,6 +920,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'all',
           count: 5,
+          changed: null,
           tableRows: 5,
           values: null,
           nameInTarget: null,
@@ -1234,6 +1246,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'null',
           count: null,
+          changed: null,
           tableRows: null,
           values: null,
           nameInTarget: null,
@@ -1565,6 +1578,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'duplicate',
           count: 5,
+          changed: null,
           tableRows: 8,
           values: 2,
           nameInTarget: null,
@@ -2262,6 +2276,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'failing_check',
           count: 3,
+          changed: null,
           tableRows: 6,
           values: null,
           nameInTarget: null,
@@ -2751,6 +2766,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'orphan',
           count: 2,
+          changed: null,
           tableRows: 7,
           values: null,
           nameInTarget: null,
@@ -3358,6 +3374,7 @@ describePostgres(
         expect(rowsOf(counted, 0)).toEqual({
           counted: 'label',
           count: 2,
+          changed: null,
           tableRows: 5,
           values: null,
           nameInTarget: null,
@@ -3745,6 +3762,517 @@ describePostgres(
 
         expect(rowsOf(counted, 0)).toMatchObject({ count: 2, tableRows: 3 });
         expect(rowsOf(counted, 1)).toMatchObject({ count: 2, tableRows: 3 });
+      });
+    });
+
+    describe('countRows, the values a narrower type would not fit (as of 2026-12-20)', () => {
+      // What PostgreSQL ends a conversion with when a value does not fit, by the kind of the pair:
+      // out of range or out of digits (22003), not an integer's text (22P02), too long (22001), and
+      // for a numeric made an integer type also its NaN (0A000), which fits none of them
+      function sqlstatesOf(narrowing: Narrowing): string[] {
+        if (narrowing.kind === 'text') return ['22P02'];
+        if (narrowing.kind === 'length') return ['22001'];
+        if (narrowing.kind === 'range' && narrowing.rounds) return ['22003', '0A000'];
+        return ['22003'];
+      }
+
+      // A pair of types, the values a column of the first holds, and what each count must come to:
+      // the rows the conversion fails on (`'by cast'`: each value cast to integer on its own, which
+      // the server's own parsing settles) and the rows it changes without failing
+      interface Pair {
+        before: string;
+        after: string;
+        using?: string;
+        values: string[];
+        failing: number | 'by cast';
+        changed: number;
+        compare: 'numeric' | 'text' | 'integer';
+      }
+
+      // Every pair a narrowing is made of, with values on each side of each bound
+      const PAIRS: Pair[] = [
+        {
+          before: 'bigint',
+          after: 'integer',
+          values: ['0', '2147483647', '-2147483648', '2147483648', '-2147483649'],
+          failing: 2,
+          changed: 0,
+          compare: 'numeric'
+        },
+        {
+          before: 'bigint',
+          after: 'smallint',
+          values: ['32767', '-32768', '32768', '-32769', '0'],
+          failing: 2,
+          changed: 0,
+          compare: 'numeric'
+        },
+        {
+          before: 'integer',
+          after: 'smallint',
+          values: ['32767', '-32768', '32768', '-32769', '0'],
+          failing: 2,
+          changed: 0,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric',
+          after: 'integer',
+          values: [
+            '0.5',
+            '2147483647.4',
+            '2147483647.5',
+            '-2147483648.5',
+            'NaN',
+            'Infinity',
+            '-Infinity',
+            '7'
+          ],
+          failing: 5,
+          changed: 2,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric(10,2)',
+          after: 'smallint',
+          values: ['1.50', '32767.49', '32767.50', '-32768.49', '-32768.50', '0.00'],
+          failing: 2,
+          changed: 3,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric',
+          after: 'bigint',
+          values: [
+            '9223372036854775807',
+            '9223372036854775807.5',
+            '9223372036854775808',
+            '-9223372036854775808',
+            '-9223372036854775808.4',
+            '0.4'
+          ],
+          failing: 2,
+          changed: 2,
+          compare: 'numeric'
+        },
+        {
+          before: 'text',
+          after: 'integer',
+          using: 'v::integer',
+          values: ['1', '-5', ' 42 ', 'abc', '1.5', '', '99999999999', '0x1F', '1_000', '+7'],
+          failing: 'by cast',
+          changed: 0,
+          compare: 'integer'
+        },
+        {
+          before: 'character varying(20)',
+          after: 'character varying(3)',
+          values: ['abc', 'ab', 'abcd', 'abc   ', 'abcd  ', 'abc\t', 'abc\u00a0'],
+          failing: 4,
+          changed: 1,
+          compare: 'text'
+        },
+        {
+          before: 'text',
+          after: 'character varying(3)',
+          values: ['abc', 'ab', 'abcd', 'abc   ', 'abcd  ', 'abc\t', 'abc\u00a0'],
+          failing: 4,
+          changed: 1,
+          compare: 'text'
+        },
+        {
+          before: 'character varying',
+          after: 'character varying(3)',
+          values: ['abc', 'abcd', 'abc  '],
+          failing: 1,
+          changed: 1,
+          compare: 'text'
+        },
+        {
+          before: 'numeric',
+          after: 'numeric(3,2)',
+          values: [
+            '9.995',
+            '9.99',
+            '0.005',
+            '1.234',
+            'NaN',
+            'Infinity',
+            '-9.995',
+            '-9.99',
+            '0',
+            '1.2'
+          ],
+          failing: 3,
+          changed: 2,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric(10,2)',
+          after: 'numeric(5,2)',
+          values: ['999.99', '1000.00', '-1000.00', '0.01'],
+          failing: 2,
+          changed: 0,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric(10,2)',
+          after: 'numeric(8,0)',
+          values: ['123456.50', '99999999.50', '99999999.49', '0.00', '5.00'],
+          failing: 1,
+          changed: 2,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric(10,2)',
+          after: 'numeric(10,1)',
+          values: ['1.25', '1.20', '99999999.95', '0.04'],
+          failing: 0,
+          changed: 3,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric(5,2)',
+          after: 'numeric(4,2)',
+          values: ['99.99', '100.00', '1.5'],
+          failing: 1,
+          changed: 0,
+          compare: 'numeric'
+        },
+        {
+          before: 'numeric',
+          after: 'numeric(1000,0)',
+          values: [
+            '9'.repeat(1000),
+            `1${'0'.repeat(1000)}`,
+            '0.5',
+            'NaN',
+            'Infinity',
+            '-Infinity',
+            '12'
+          ],
+          failing: 3,
+          changed: 1,
+          compare: 'numeric'
+        }
+      ];
+
+      // What a bigint made an integer narrows to
+      const BIGINT_TO_INTEGER: Narrowing = {
+        kind: 'range',
+        type: 'integer',
+        min: '-2147483648',
+        max: '2147483647',
+        rounds: false
+      };
+
+      // The SQLSTATE PostgreSQL ends the statements with, or null when they go through, rolled
+      // back either way
+      async function verdictOf(sql: Client, statements: string[]): Promise<string | null> {
+        await sql.query('BEGIN');
+        try {
+          for (const statement of statements) await sql.query(statement);
+          return null;
+        } catch (error) {
+          const code = typeof error === 'object' && error !== null && 'code' in error && error.code;
+          return typeof code === 'string' ? code : 'unknown';
+        } finally {
+          await sql.query('ROLLBACK');
+        }
+      }
+
+      // The ids a query to copy lists, run as written
+      async function idsOf(sql: Client, query: string | null): Promise<number[]> {
+        const rows = await listed(sql, query ?? 'BEGIN;COMMIT;');
+        return rows.map(({ id }) => Number(id));
+      }
+
+      // How many values a cast to integer refuses, each on its own, as the server parses text
+      async function refusedAsInteger(sql: Client, values: string[]): Promise<number> {
+        let refused = 0;
+        for (const value of values) {
+          try {
+            await sql.query('SELECT $1::text::integer', [value]);
+          } catch {
+            refused += 1;
+          }
+        }
+        return refused;
+      }
+
+      // The table `t` of an id and a `v` of the given type, holding the values, one row each
+      async function tableHolding(sql: Client, type: string, values: string[]): Promise<void> {
+        await sql.query(`CREATE TABLE t (id serial PRIMARY KEY, v ${type})`);
+        for (const value of values) await sql.query('INSERT INTO t (v) VALUES ($1)', [value]);
+      }
+
+      // How many rows the conversion changes without failing, when it goes through: the table `t`
+      // converted in a transaction that is rolled back, each value compared with the one before
+      async function rowsChangedBy(sql: Client, pair: Pair): Promise<number> {
+        // A text made an integer is compared as the integer its text reads as
+        const changedWhere =
+          pair.compare === 'integer'
+            ? 't.v IS DISTINCT FROM b.v::integer'
+            : `t.v::${pair.compare} IS DISTINCT FROM b.v::${pair.compare}`;
+        const using = pair.using === undefined ? '' : ` USING ${pair.using}`;
+        await sql.query('BEGIN');
+        try {
+          await sql.query('CREATE TEMP TABLE before_change AS SELECT id, v FROM t');
+          await sql.query(`ALTER TABLE t ALTER COLUMN v TYPE ${pair.after}${using}`);
+          const { rows } = await sql.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM t JOIN before_change b USING (id)
+             WHERE ${changedWhere}`
+          );
+          return rows[0]?.n ?? -1;
+        } finally {
+          await sql.query('ROLLBACK');
+        }
+      }
+
+      // Holds a pair's count to the real conversion (steps 1 to 3 below), on a table of its own
+      async function holdsToConversion(
+        connection: DatabaseConnection,
+        sql: Client,
+        pair: Pair
+      ): Promise<void> {
+        await tableHolding(sql, pair.before, pair.values);
+        const narrowing = narrowingOf(pair.before, pair.after);
+        if (narrowing === null)
+          throw new Error(`No narrowing for ${pair.before} to ${pair.after}.`);
+
+        // PostgreSQL 15 has no safe test of text: the pair is told so, and nothing else is held
+        if (narrowing.kind === 'text' && connection.major === 15) {
+          const told = await countAs(connection, [notFitting(0, tableOf('t'), 'v', narrowing)]);
+
+          expect(reasonsOf(told)).toEqual([[0, 'no_safe_test']]);
+
+          return;
+        }
+        const failing =
+          pair.failing === 'by cast' ? await refusedAsInteger(sql, pair.values) : pair.failing;
+        const using = pair.using === undefined ? '' : ` USING ${pair.using}`;
+        const alter = `ALTER TABLE t ALTER COLUMN v TYPE ${pair.after}${using}`;
+
+        // 1. The count, and the conversion's own verdict on the same rows, the SQLSTATE of the
+        // pair's own kind
+        const counted = await countAs(connection, [notFitting(0, tableOf('t'), 'v', narrowing)]);
+        const rows = rowsOf(counted, 0);
+        const verdict = await verdictOf(sql, [alter]);
+
+        expect(rows).toMatchObject({
+          counted: 'not_fitting',
+          count: failing,
+          changed: narrowing.kind === 'text' ? 0 : pair.changed,
+          tableRows: pair.values.length,
+          notCounted: null
+        });
+
+        if (failing > 0) expect(sqlstatesOf(narrowing)).toContain(verdict ?? '');
+        else expect(verdict).toBeNull();
+
+        // 2. The query to copy lists the rows that fail, or else those it changes, as written
+        const listedIds = await idsOf(sql, rows.query);
+
+        expect(listedIds).toHaveLength(failing > 0 ? failing : pair.changed);
+
+        // 3. Without the rows that fail the conversion goes through, and changes as many rows as
+        // counted
+        if (failing > 0) await sql.query('DELETE FROM t WHERE id = ANY($1)', [listedIds]);
+
+        expect(await verdictOf(sql, [alter])).toBeNull();
+        expect(await rowsChangedBy(sql, pair)).toBe(pair.changed);
+      }
+
+      test.each(PAIRS)(
+        'counts, as the real conversion goes, $before to $after',
+        async (pair) => {
+          const { connection, sql } = await freshDatabase();
+
+          await expect(holdsToConversion(connection, sql, pair)).resolves.toBeUndefined();
+        },
+        120_000
+      );
+
+      // Holds what a text made an integer is counted as on the server's major: no_safe_test on 15,
+      // the count the cast gives from 16, and the NULLs of the column counted either way
+      async function holdsTextToInteger(
+        connection: DatabaseConnection,
+        sql: Client
+      ): Promise<void> {
+        const values = ['1', 'abc', '0x1F'];
+        await tableHolding(sql, 'text', values);
+
+        const counted = await countAs(connection, [
+          notFitting(0, tableOf('t'), 'v', { kind: 'text', type: 'integer' }),
+          nulls(1, tableOf('t'), 'v')
+        ]);
+
+        if (connection.major === 15) {
+          expect(reasonsOf(counted)).toEqual([
+            [0, 'no_safe_test'],
+            [1, null]
+          ]);
+          expect(counted.said.get(0)).toBe(
+            'PostgreSQL 15 cannot test whether text converts to integer'
+          );
+        } else {
+          expect(rowsOf(counted, 0)).toMatchObject({
+            count: await refusedAsInteger(sql, values),
+            changed: 0
+          });
+        }
+
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 0, tableRows: 3 });
+      }
+
+      test('says no_safe_test on PostgreSQL 15 for a text made an integer and counts it from 16, the rest counted either way', async () => {
+        const { connection, sql } = await freshDatabase();
+
+        await expect(holdsTextToInteger(connection, sql)).resolves.toBeUndefined();
+      });
+
+      test('counts a column renamed in the same change by the name the target has, and says that name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE orders (id serial, old_paid bigint)');
+        await sql.query('INSERT INTO orders (old_paid) VALUES (1), (3000000000)');
+
+        const counted = await countAs(connection, [
+          notFitting(0, tableOf('orders'), 'old_paid', BIGINT_TO_INTEGER, 'public.orders.old_paid')
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 1,
+          tableRows: 2,
+          nameInTarget: 'public.orders.old_paid'
+        });
+        expect(
+          await verdictOf(sql, ['ALTER TABLE orders ALTER COLUMN old_paid TYPE integer'])
+        ).toBe('22003');
+      });
+
+      test('counts a stored generated column by the values it stores, as the conversion goes', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          'CREATE TABLE g (id serial, n bigint, v bigint GENERATED ALWAYS AS (n * 2) STORED)'
+        );
+        await sql.query('INSERT INTO g (n) VALUES (1), (1500000000), (-1500000000)');
+
+        const counted = await countAs(connection, [
+          notFitting(0, tableOf('g'), 'v', BIGINT_TO_INTEGER)
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, changed: 0, tableRows: 3 });
+        expect(await verdictOf(sql, ['ALTER TABLE g ALTER COLUMN v TYPE integer'])).toBe('22003');
+
+        await sql.query('DELETE FROM g WHERE n <> 1');
+
+        expect(await verdictOf(sql, ['ALTER TABLE g ALTER COLUMN v TYPE integer'])).toBeNull();
+      });
+
+      test('counts a partitioned table through its parent, at any depth', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE p (id integer, v bigint) PARTITION BY RANGE (id)');
+        await sql.query('CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (0) TO (100)');
+        await sql.query(
+          'CREATE TABLE p2 PARTITION OF p FOR VALUES FROM (100) TO (200) PARTITION BY RANGE (id)'
+        );
+        await sql.query('CREATE TABLE p21 PARTITION OF p2 FOR VALUES FROM (100) TO (200)');
+        await sql.query(
+          'INSERT INTO p VALUES (1, 5), (2, 3000000000), (150, 3000000001), (151, -3000000000)'
+        );
+
+        const counted = await countAs(connection, [
+          notFitting(0, tableOf('p'), 'v', BIGINT_TO_INTEGER)
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, changed: 0, tableRows: 4 });
+        expect(await verdictOf(sql, ['ALTER TABLE p ALTER COLUMN v TYPE integer'])).toBe('22003');
+      });
+
+      test('counts the local leaves of a table with a foreign partition, never reading the foreign one', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedWithForeign(sql);
+        await sql.query("INSERT INTO fp VALUES (1, 'abcd'), (2, 'abc  '), (3, 'ab')");
+
+        const counted = await countAs(connection, [
+          notFitting(0, tableOf('fp'), 'v', { kind: 'length', limit: 3 })
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 1,
+          changed: 1,
+          tableRows: 3,
+          query: null,
+          notCounted: null
+        });
+      });
+
+      test('counts an inheritance parent with its children, as the conversion changes them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE par (id serial, v bigint)');
+        await sql.query('CREATE TABLE kid () INHERITS (par)');
+        await sql.query('INSERT INTO par (v) VALUES (1), (3000000000)');
+        await sql.query('INSERT INTO kid (v) VALUES (2), (3000000001), (-3000000001)');
+
+        const counted = await countAs(connection, [
+          notFitting(0, tableOf('par'), 'v', BIGINT_TO_INTEGER)
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 3, tableRows: 5 });
+        expect(await verdictOf(sql, ['ALTER TABLE par ALTER COLUMN v TYPE integer'])).toBe('22003');
+      });
+
+      test('counts NULLs and a narrower type of the same column in one scan', async () => {
+        const { connection, sql } = await freshDatabase();
+        await tableHolding(sql, 'bigint', ['1', '3000000000']);
+        await sql.query('INSERT INTO t (v) VALUES (NULL)');
+
+        const counted = await countAs(connection, [
+          nulls(0, tableOf('t'), 'v'),
+          notFitting(1, tableOf('t'), 'v', BIGINT_TO_INTEGER)
+        ]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, tableRows: 3 });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, changed: 0, tableRows: 3 });
+      });
+
+      test('counts as the catalog’s functions do, whatever functions the role’s path puts first', async () => {
+        const database = await freshDatabase();
+        const { connection, sql } = database;
+        await tableHolding(sql, 'numeric', ['2.5', '99999999999.5', '1.2']);
+        await sql.query('CREATE TABLE s (id serial PRIMARY KEY, v text)');
+        await sql.query("INSERT INTO s (v) VALUES ('abcd'), ('abc  '), ('ab')");
+        await sql.query(
+          'CREATE FUNCTION public.round(numeric) RETURNS numeric LANGUAGE sql AS $$ SELECT 0::numeric $$'
+        );
+        await sql.query(
+          'CREATE FUNCTION public.char_length(text) RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$'
+        );
+        const login = await roleWith(
+          database,
+          'path',
+          'GRANT USAGE ON SCHEMA public TO $role',
+          'GRANT SELECT ON ALL TABLES IN SCHEMA public TO $role',
+          'ALTER ROLE $role SET search_path = public, pg_catalog'
+        );
+
+        const counted = await countAs(
+          connection,
+          [
+            notFitting(0, tableOf('t'), 'v', {
+              kind: 'range',
+              type: 'integer',
+              min: '-2147483648',
+              max: '2147483647',
+              rounds: true
+            }),
+            notFitting(1, tableOf('s'), 'v', { kind: 'length', limit: 3 })
+          ],
+          { login }
+        );
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 1, changed: 2 });
+        expect(rowsOf(counted, 1)).toMatchObject({ count: 1, changed: 1 });
       });
     });
   },

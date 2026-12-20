@@ -4350,6 +4350,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'all',
           count: 5,
+          changed: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4371,6 +4372,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'all',
           count: 0,
+          changed: null,
           table_rows: 0,
           values: null,
           name_in_target: null,
@@ -4396,6 +4398,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'duplicate',
           count: 2,
+          changed: null,
           table_rows: 6,
           values: 1,
           name_in_target: null,
@@ -4426,6 +4429,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'duplicate',
           count: 2,
+          changed: null,
           table_rows: 6,
           values: 1,
           name_in_target: null,
@@ -4456,6 +4460,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'failing_check',
           count: 2,
+          changed: null,
           table_rows: 6,
           values: null,
           name_in_target: null,
@@ -4496,6 +4501,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'failing_check',
           count: 1,
+          changed: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4532,6 +4538,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'orphan',
           count: 2,
+          changed: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4586,6 +4593,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'value',
           count: 2,
+          changed: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4621,6 +4629,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'all',
           count: 5,
+          changed: null,
           table_rows: 5,
           values: null,
           name_in_target: null,
@@ -4773,6 +4782,38 @@ describePostgres("the run's server", () => {
       );
     });
 
+    test('counts the values a narrower type would not fit, and those it rounds, in the record and the text', async () => {
+      const { repo, shell, target } = await deploy(
+        { 'migrations/001.sql': 'CREATE TABLE orders (id integer, amount numeric(14,2));' },
+        { 'migrations/002.sql': 'ALTER TABLE orders ALTER COLUMN amount TYPE integer;' }
+      );
+      await target.sql.query(
+        'INSERT INTO orders VALUES (1, 1.50), (2, 3000000000.00), (3, 7.00), (4, 2147483647.49)'
+      );
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(countedOf(json)).toMatchObject([
+        {
+          counted: 'not_fitting',
+          count: 1,
+          changed: 2,
+          table_rows: 4,
+          values: null,
+          name_in_target: null,
+          query: expect.stringContaining(
+            'WHERE round(amount) NOT BETWEEN -2147483648 AND 2147483647 LIMIT 100;'
+          ),
+          not_counted: null
+        }
+      ]);
+      expect(text.stdout).toMatch(
+        /✗ orders\.amount +1 of 4 rows holds a value integer cannot hold: the migration fails unless it changes first; 2 more hold a fraction, which it rounds/
+      );
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
     test('gives every question drift, counting nothing, when the target has drifted', async () => {
       const { repo, shell, target } = await deployingToFiveUsers(NOT_NULL);
       await target.sql.query('ALTER TABLE users ADD COLUMN extra text');
@@ -4790,6 +4831,7 @@ describePostgres("the run's server", () => {
         {
           counted: 'null',
           count: null,
+          changed: null,
           table_rows: null,
           values: null,
           name_in_target: null,
@@ -4915,6 +4957,7 @@ describePostgres("the run's server", () => {
       expect(countedOf(json)).toContainEqual({
         counted: 'null',
         count: null,
+        changed: null,
         table_rows: null,
         values: null,
         name_in_target: null,

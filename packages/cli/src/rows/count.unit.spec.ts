@@ -4,7 +4,10 @@
 // failure that ends the session), what the role may not read left unscanned, a second connection
 // that could not be opened, the session closed on every path, and the numbers read from the
 // scan's row; and what a drop loses (as of 2026-12-12): which scans a drop shares, the sums over a
-// partitioned table's partitions, the partitions left out and the reasons a sum is not made
+// partitioned table's partitions, the partitions left out and the reasons a sum is not made; and
+// the rows a narrower type does not fit (as of 2026-12-20): both counts in the table's one scan,
+// the query of the rows that fail or else of those changed, a text made an integer on a target
+// with no `pg_input_is_valid`, and the sums over the leaves of a table with a foreign partition
 
 import { describe, expect, test } from 'bun:test';
 
@@ -18,7 +21,7 @@ import { plain, say } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import type { PrintedReference } from '../snapshot/types.ts';
-import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
+import { PIN_SEARCH_PATH, ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { countRows, limitsOf, type Scan, scansOf } from './count.ts';
 import type { LabelReading } from './label-sum.ts';
 import {
@@ -35,6 +38,7 @@ import {
   lostTable,
   lostValues,
   namedKeyPart,
+  notFitting,
   nulls,
   pointedAs,
   pointing,
@@ -1034,6 +1038,7 @@ describe('countRows, the duplicates of a key', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'duplicate',
       count: 7,
+      changed: null,
       tableRows: 48_310,
       values: 3,
       nameInTarget: null,
@@ -1324,6 +1329,7 @@ describe('countRows, a table with a foreign partition or child', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'null',
       count: 0,
+      changed: null,
       tableRows: 0,
       values: null,
       nameInTarget: null,
@@ -1615,6 +1621,7 @@ describe('countRows, the rows a key covers', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'duplicate',
       count: null,
+      changed: null,
       tableRows: null,
       values: null,
       nameInTarget: null,
@@ -1657,6 +1664,7 @@ describe('countRows, what a drop loses', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'value',
       count: 1,
+      changed: null,
       tableRows: 10,
       values: null,
       nameInTarget: null,
@@ -1673,6 +1681,7 @@ describe('countRows, what a drop loses', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'all',
       count: 10,
+      changed: null,
       tableRows: 10,
       values: null,
       nameInTarget: null,
@@ -1719,6 +1728,7 @@ describe('countRows, what a drop loses', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'all',
       count: 20,
+      changed: null,
       tableRows: 20,
       values: null,
       nameInTarget: null,
@@ -1966,6 +1976,7 @@ describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
     expect(result.rows.get(0)).toEqual({
       counted: 'failing_check',
       count: 2,
+      changed: null,
       tableRows: 10,
       values: null,
       nameInTarget: null,
@@ -2262,6 +2273,7 @@ describe('countRows, the rows a foreign key would refuse (as of 2026-12-12)', ()
     expect(result.rows.get(0)).toEqual({
       counted: 'orphan',
       count: 2,
+      changed: null,
       tableRows: 10,
       values: null,
       nameInTarget: null,
@@ -2555,6 +2567,7 @@ describe('the rows a count gives', () => {
 
     expect(fields(result.rows.get(0))).toEqual(fields(result.rows.get(1)));
     expect(fields(result.rows.get(0))).toEqual([
+      'changed',
       'count',
       'counted',
       'nameInTarget',
@@ -2563,5 +2576,251 @@ describe('the rows a count gives', () => {
       'tableRows',
       'values'
     ]);
+  });
+});
+
+// The scan of a table that answers a question of a narrower type: the rows that fail, and, where
+// the scan asks for them, the rows it changes, each as the server gives a count, as text
+function scanGiving(failing: string, changed?: string): NonNullable<Script['scan']> {
+  return (_table, sql) => {
+    const extra = sql.includes('_changed') ? { q0_changed: changed } : {};
+    return { rows: [{ table_rows: '10', q0: failing, ...extra }] };
+  };
+}
+
+// A numeric made a whole number, which rounds
+const ROUNDED = {
+  kind: 'range',
+  type: 'smallint',
+  min: '-32768',
+  max: '32767',
+  rounds: true
+} as const;
+
+// A text made an integer, which only fails
+const TEXT_TO_INTEGER = { kind: 'text', type: 'integer' } as const;
+
+// A text made one of at most 5 characters
+const NARROWER_LENGTH = { kind: 'length', limit: 5 } as const;
+
+describe('countRows, a narrower type (as of 2026-12-20)', () => {
+  test('counts the rows that fail and those it changes in the table’s one scan', async () => {
+    const { counted: result, seen } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED)],
+      { scan: scanGiving('2', '3') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({
+      counted: 'not_fitting',
+      count: 2,
+      changed: 3,
+      tableRows: 10,
+      notCounted: null
+    });
+    expect(scanned(seen)).toEqual(['orders']);
+    expect(seen.reads.at(-1)?.sql).toStartWith(PIN_SEARCH_PATH);
+  });
+
+  test('gives the query of the rows that fail when some do, in a read-only transaction', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED)],
+      { scan: scanGiving('2', '3') }
+    );
+
+    expect(result.rows.get(0)?.query).toBe(
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.orders WHERE round(amount) NOT BETWEEN -32768 AND 32767 LIMIT 100;\nCOMMIT;'
+    );
+  });
+
+  test('gives the query of the rows it changes when none fails', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED)],
+      { scan: scanGiving('0', '3') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 0, changed: 3 });
+    expect(result.rows.get(0)?.query).toContain(
+      'WHERE (amount <> round(amount)) AND NOT (round(amount) NOT BETWEEN -32768 AND 32767) LIMIT 100;'
+    );
+  });
+
+  test('gives no query when no row fails and none changes', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED)],
+      { scan: scanGiving('0', '0') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 0, changed: 0, query: null });
+  });
+
+  test('says 0 rows changed, and asks for none, for a pair that changes no value', async () => {
+    const { counted: result, seen } = await counted(
+      [notFitting(0, tableOf('orders'), 'code', TEXT_TO_INTEGER)],
+      { scan: scanGiving('4') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 4, changed: 0, notCounted: null });
+    expect(seen.reads.at(-1)?.sql).not.toContain('_changed');
+  });
+
+  test('says failed when the scan holds no number of changed rows that was asked for', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED)],
+      { scan: scanGiving('2', undefined) }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: null, changed: null, notCounted: 'failed' });
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      "the server's answer was not a count the record can hold"
+    );
+  });
+
+  test('says failed for a number of changed rows the record cannot hold exactly', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED)],
+      { scan: scanGiving('2', '9007199254740993') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ notCounted: 'failed' });
+  });
+
+  test('shares the table’s scan with a question of NULLs, each with its own column', async () => {
+    const { seen } = await counted(
+      [
+        nulls(1, tableOf('orders'), 'shipped_at'),
+        notFitting(0, tableOf('orders'), 'amount', ROUNDED)
+      ],
+      { scan: scanGiving('2', '3') }
+    );
+
+    expect(scanned(seen)).toEqual(['orders']);
+    expect(seen.reads.at(-1)?.sql).toContain('AS q1');
+    expect(seen.reads.at(-1)?.sql).toContain('AS q0_changed');
+  });
+
+  test('walks the names back: the question carries the target’s, the record its full name', async () => {
+    const { counted: result, seen } = await counted(
+      [notFitting(0, tableOf('old_orders'), 'paid', ROUNDED, 'public.old_orders.paid')],
+      { scan: scanGiving('1', '0') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ nameInTarget: 'public.old_orders.paid' });
+    expect(seen.reads.at(-1)?.sql).toContain('round(paid) NOT BETWEEN');
+  });
+
+  test('says no_safe_test for a text made an integer where the target lacks pg_input_is_valid, and scans nothing for it', async () => {
+    const { counted: result, seen } = await counted(
+      [
+        notFitting(0, tableOf('orders'), 'code', TEXT_TO_INTEGER),
+        nulls(1, tableOf('orders'), 'shipped_at')
+      ],
+      { rights: rightsWith({}, { has_input_check: false, server_major: 15 }) }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'no_safe_test'],
+      [1, null]
+    ]);
+    expect(plain(result.problems.get(0) ?? [])).toBe(
+      'PostgreSQL 15 cannot test whether text converts to integer'
+    );
+    expect(result.rows.get(0)).toMatchObject({
+      counted: 'not_fitting',
+      count: null,
+      changed: null
+    });
+    expect(seen.reads.at(-1)?.sql).not.toContain('pg_input_is_valid');
+    expect(seen.reads.at(-1)?.sql).toContain('AS q1');
+  });
+
+  test('counts a text made an integer where the target has pg_input_is_valid', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'code', TEXT_TO_INTEGER)],
+      { rights: rightsWith({}, { has_input_check: true, server_major: 16 }), scan: scanGiving('4') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 4, changed: 0, notCounted: null });
+  });
+
+  test('counts a narrowing of another kind where the target lacks the function', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'name', NARROWER_LENGTH)],
+      {
+        rights: rightsWith({}, { has_input_check: false, server_major: 15 }),
+        scan: scanGiving('1', '2')
+      }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ count: 1, changed: 2, notCounted: null });
+  });
+
+  test('says a right the role lacks before no_safe_test', async () => {
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'code', TEXT_TO_INTEGER)],
+      { rights: rightsWith({}, { has_input_check: false, server_major: 15, can_read: false }) }
+    );
+
+    expect(reasons(result)).toEqual([[0, 'no_read_right']]);
+  });
+
+  test('says no_safe_test for a partitioned table too, with a foreign partition or none, and reads no leaf', async () => {
+    const without = { has_input_check: false, server_major: 15 };
+    const { counted: result, seen } = await counted(
+      [
+        notFitting(0, tableOf('fp'), 'code', TEXT_TO_INTEGER),
+        notFitting(1, tableOf('p'), 'code', TEXT_TO_INTEGER)
+      ],
+      {
+        rights: rightsWith({
+          0: { ...FOREIGN_PARTITION, ...without },
+          1: { relkind: 'p', ...without }
+        }),
+        leaves: leavesFor(0, ['fp1', 'fp2'])
+      }
+    );
+
+    expect(reasons(result)).toEqual([
+      [0, 'no_safe_test'],
+      [1, 'no_safe_test']
+    ]);
+    expect(scanned(seen)).toEqual([]);
+  });
+
+  test('sums both counts over the local leaves of a table with a foreign partition, with no query', async () => {
+    const { counted: result, seen } = await counted(
+      [notFitting(0, tableOf('fp'), 'amount', ROUNDED)],
+      {
+        rights: rightsWith({ 0: FOREIGN_PARTITION }),
+        leaves: leavesFor(0, ['fp1', 'fp2']),
+        scan: scanGiving('2', '3')
+      }
+    );
+
+    expect(scanned(seen)).toEqual(['fp1', 'fp2']);
+    expect(result.rows.get(0)).toMatchObject({
+      count: 4,
+      changed: 6,
+      tableRows: 20,
+      query: null,
+      notCounted: null
+    });
+  });
+
+  test('says 0 changed for a table all of whose partitions are foreign', async () => {
+    const { counted: result } = await counted([notFitting(0, tableOf('fp'), 'amount', ROUNDED)], {
+      rights: rightsWith({ 0: FOREIGN_PARTITION })
+    });
+
+    expect(result.rows.get(0)).toMatchObject({ count: 0, changed: 0, tableRows: 0 });
+  });
+
+  test('says failed when the sum of the changed rows of the leaves is not one the record can hold', async () => {
+    const { counted: result } = await counted([notFitting(0, tableOf('fp'), 'amount', ROUNDED)], {
+      rights: rightsWith({ 0: FOREIGN_PARTITION }),
+      leaves: leavesFor(0, ['fp1', 'fp2']),
+      scan: scanGiving('1', '9007199254740991')
+    });
+
+    expect(result.rows.get(0)).toMatchObject({ notCounted: 'failed' });
   });
 });

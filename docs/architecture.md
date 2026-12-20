@@ -348,7 +348,8 @@ this list: a change that adds, moves or removes a file updates it.
   each finding counted, its mark, its name (a key's by its index or constraint alone, a check's
   and a foreign key's by table and constraint) and what was found (the values a drop loses, a
   partitioned table's partitions, the rows a check refuses, and the rows a foreign key refuses
-  with the table it points at, as of 2026-12-12), or why nothing was counted; the
+  with the table it points at, as of 2026-12-12, and, as of 2026-12-20, the rows a narrower type
+  does not fit, those it fails on and those it rounds or cuts), or why nothing was counted; the
   gate's own, as a review reads no row), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
   lines, the counts, the drift as a tree, the findings, the block of rows counted (`rows-block.ts`),
@@ -1288,7 +1289,10 @@ this list: a change that adds, moves or removes a file updates it.
   changed, a virtual column's type change by whether a read can fail, a column dropped or replaced
   by whether it was virtual, a virtual expression changed by whether it is NOT NULL),
   `type-changes.ts` (what PostgreSQL 15 to 18 do when a column's type changes: whether it rewrites the
-  table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
+  table and whether it can fail on a row, for the pairs measured, else unknown; and, as of
+  2026-12-20, `narrowingOf`, what a narrowing pair comes to for the count of the rows that do not
+  fit, held by a spec to every pair that can lose data, and `narrowingOfFacts`, which reads the
+  pair from a finding's facts), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
   cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
@@ -1501,14 +1505,25 @@ this list: a change that adds, moves or removes a file updates it.
   leaf, as of 2026-12-11, and the query a person copies, which always pins the path first; as of
   2026-12-12, a value counted as `IS DISTINCT FROM NULL`, so a composite of NULL fields is one, a
   plain table's drop read `FROM ONLY`, and a partitioned table's drop listed through the table;
-  a check's table read `AS` the head's name of it, which its print has for the whole row),
+  a check's table read `AS` the head's name of it, which its print has for the whole row; and, as
+  of 2026-12-20, the values a narrower type would not fit, counted in the table's own scan, under
+  the pinned path, as `q<n>` for the rows that fail and `q<n>_changed` for those it changes
+  without failing), `fitting-sql.ts` (pure, as of 2026-12-20: for each kind of pair
+  `findings/type-changes.ts`'s `narrowingOf` gives, a range, a text made an integer, a length and
+  a precision with its scale, the test that says a value fails the conversion and the one that
+  says it changes without failing, written with PostgreSQL's own functions and an exact bound, and
+  `canChange`, whether a pair can change a value at all; `questions.ts`'s `notFittingQuestionOf`
+  asks for them and `rows-block.ts` of `commands/gate` words them),
   `rights.ts` (one query of the
   catalog before any count: the tables and columns the target has, each column a question reads,
   a key's own, those its expressions and condition read and, as of 2026-12-12, those a check
   reads and, for a foreign key, its own columns and the referenced columns of the table it points
   at, with their collations, what the role may read, whether row
   security applies, each table's estimated size, its kind and whether a foreign table is among its
-  partitions or children at any depth, and whether a plain table has children), `leaves.ts` (a
+  partitions or children at any depth, whether a plain table has children and, as of 2026-12-20,
+  whether the target has `pg_input_is_valid` (PostgreSQL 16 and later, found by its signature)
+  and its major, which a count of a text made an integer needs: where it is lacking the count is
+  `no_safe_test`), `leaves.ts` (a
   second query of the catalog, only when a question of NULLs or of every row is about a table with
   a foreign descendant, as of 2026-12-11, or a question of a drop is about a partitioned table, as
   of 2026-12-12: the table's local tables, itself and its partitions and children at any depth,
@@ -1524,12 +1539,14 @@ this list: a change that adds, moves or removes a file updates it.
   refers to found by its signature, with its candidates compared as a set), `not-counted.ts`
   (pure: a read that gave no rows as the reason a count was not made, and a scan that failed on a
   row as the SQLSTATE alone, never the server's message, a check's too as of 2026-12-12),
-  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not), `fails-migration.ts`
+  `finding-rows.ts` (pure: a question's `FindingRows`, counted or not, with `changed` beside the
+  count as of 2026-12-20), `fails-migration.ts`
   (pure: whether a finding's count says the migration fails, which the gate's verdict reads, as
   of 2026-12-18), `answer.ts` (what one question came to, and a scan's row read as numbers,
   `orphanAnswerOf` for a foreign key's, with the table it points at as `referenced`, as of
-  2026-12-12), `leaf-sum.ts` (the
-  count of a question over its leaves, summed: which leaves it has and may be read, a partition
+  2026-12-12, and, as of 2026-12-20, the rows changed without failing, `changed`, beside the
+  count), `leaf-sum.ts` (the
+  count of a question over its leaves, summed, `changed` too: which leaves it has and may be read, a partition
   of a table the gate does not compare, `partition_not_compared`, the sum and the partitions
   counted, as of 2026-12-12), `label-columns.ts` (as of 2026-12-18: one query of the catalog,
   just before the scans, for the columns of the target that hold the enum type of a label the change
@@ -1544,7 +1561,8 @@ this list: a change that adds, moves or removes a file updates it.
   `connection/watched.ts`, the rights first, then the leaves of a table with a foreign
   descendant, then how each key compares, then the scans, the smallest table first, inside one
   time budget; every failure a value, the server's words for a failed count kept apart from the
-  record, and the leaf a count is owed to kept apart too; as of 2026-12-12, the tables the gate
+  record, and the leaf a count is owed to kept apart too; as of 2026-12-20, a text made an
+  integer on a target with no `pg_input_is_valid` is `no_safe_test`; as of 2026-12-12, the tables the gate
   compares as an input (`compared`), a plain table's drop with children read in a scan of its own
   `FROM ONLY`, and the queries a drop's count gives; and, as of 2026-12-12, one scan for each
   check, a check on a table with a foreign descendant summed over its local tables, which says
