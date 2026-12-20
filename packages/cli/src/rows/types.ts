@@ -7,7 +7,8 @@
 // foreign key refuses, with how both its tables are read (as of 2026-12-12), and a question about
 // the rows that hold an enum label the change removes, with the columns of the target it reads
 // (as of 2026-12-18), and a question about the rows whose value a narrower type does not fit
-// (as of 2026-12-20)
+// (as of 2026-12-20), with the keys and checks PostgreSQL tries again over the converted values
+// and the arithmetic that can overflow (as of 2026-12-20)
 
 import type { Words } from '@bfloo/words';
 
@@ -45,6 +46,57 @@ export interface NullQuestion extends QuestionAbout {
 }
 
 /**
+ * An index, a constraint or a foreign key as a line of the gate names it (as of 2026-12-20): by
+ * its name alone when it belongs to the table of the finding or to one of its partitions, and with
+ * its table, written as the findings' tree writes one, when it belongs to another.
+ */
+export interface ObjectName {
+  /** The object's own name, as the head holds it. */
+  name: string;
+  /**
+   * The object's table as the findings' tree writes one (`invoices`, `audit.invoices`), set only
+   * for a foreign key of another table that points at the column; `null` for an object of the
+   * finding's own table or of one of its partitions.
+   */
+  table: string | null;
+}
+
+/**
+ * A key, a check, a foreign key or an index that computes in an integer type narrower than the one
+ * the column had (as of 2026-12-20), which a value that itself fits can overflow.
+ */
+export interface Overflow {
+  /** The object. */
+  name: ObjectName;
+  /**
+   * The type its arithmetic with the column comes out in, the narrowest of them when it has more
+   * than one.
+   */
+  type: 'smallint' | 'integer';
+}
+
+/**
+ * What PostgreSQL tries again over the converted values of a column whose type the change narrows
+ * (as of 2026-12-20), which a count of the rows that do not fit does not count: nothing in it is a
+ * number, and no row of the record holds it.
+ */
+export interface CheckedAgain {
+  /**
+   * The unique keys, exclusion constraints, validated checks and foreign keys, and the indexes,
+   * that PostgreSQL checks or computes again over the new values, so the rows that are only
+   * rounded or cut can still make the migration fail; each once, sorted by the table that holds it
+   * and then by name.
+   */
+  again: ObjectName[];
+  /**
+   * The checks and the indexes among them whose expression or condition does arithmetic with the
+   * column in an integer type narrower than the column had, so it can overflow on a value that
+   * fits; sorted as `again` is.
+   */
+  overflows: Overflow[];
+}
+
+/**
  * The question of a finding about a column whose type the change narrows (`type-changed`, as of
  * 2026-12-20): how many rows hold a value the new type cannot hold, which the migration fails on,
  * and how many hold one it would change without failing (rounded, or trailing spaces cut).
@@ -56,6 +108,12 @@ export interface NotFittingQuestion extends QuestionAbout {
   column: string;
   /** What the pair of types comes to: the tests of the rows that fail and of those that change. */
   narrowing: Narrowing;
+  /**
+   * What the head holds that PostgreSQL tries again over the converted values (as of 2026-12-20),
+   * read from the head's snapshot and never counted; the line of the gate names it, and only for a
+   * count that was made.
+   */
+  checkedAgain: CheckedAgain;
 }
 
 /**

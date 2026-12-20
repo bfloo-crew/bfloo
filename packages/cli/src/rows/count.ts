@@ -64,6 +64,7 @@ import {
 } from './sql.ts';
 import { nameOfTable, tableKey } from './table-name.ts';
 import type {
+  CheckedAgain,
   DuplicateQuestion,
   Evaluating,
   ForeignKeyQuestion,
@@ -123,6 +124,12 @@ import type {
  * its own count, which the line says in parentheses (`orders.status 200`), or that no column holds
  * the type, or none the change keeps converting. It is not in the record either. A label that was
  * not counted has none, and is owed to a table (`leafNames`) when one of its tables is why.
+ *
+ * `checkedAgain` has one for each narrower type that was counted (as of 2026-12-20): the keys,
+ * checks, foreign keys and indexes PostgreSQL tries again over the converted values, and those of
+ * them that compute in a narrower integer, which the line says after the rows. It is read from the
+ * head's snapshot by the question and never counted, and is not in the record either. A count that
+ * was not made has none.
  */
 export interface CountedRows {
   /** What each finding's `rows` is in the record, by the finding's place among the findings. */
@@ -145,6 +152,11 @@ export interface CountedRows {
    * the type, by its place.
    */
   labels: ReadonlyMap<number, LabelCount>;
+  /**
+   * What PostgreSQL tries again over the converted values of each narrower type counted, by its
+   * place (`CheckedAgain`).
+   */
+  checkedAgain: ReadonlyMap<number, CheckedAgain>;
 }
 
 /** What a count is given, and what a spec may replace. */
@@ -1116,11 +1128,12 @@ export async function countRows(input: CountInput): Promise<CountedRows> {
   }
 }
 
-// The seven maps a count gives, from each question's answer: every question has a `rows`, a count
+// The eight maps a count gives, from each question's answer: every question has a `rows`, a count
 // that failed or names what it lacks has its words, one owed to a leaf its name, the sum over a
 // table's partitions or local tables says how many, a foreign key counted names the table it
-// points at, and a label counted names the columns it was read in; a question with no answer (which
-// a count never leaves) is failed
+// points at, a label counted names the columns it was read in, and a narrower type counted carries
+// what its question read of the head that PostgreSQL tries again (as of 2026-12-20; a count not made
+// carries none); a question with no answer (which a count never leaves) is failed
 function resultOf(
   questions: readonly RowQuestion[],
   answers: ReadonlyMap<number, Answer>
@@ -1132,6 +1145,7 @@ function resultOf(
   const tables = new Map<number, number>();
   const referenced = new Map<number, ReferencedTable>();
   const labels = new Map<number, LabelCount>();
+  const checkedAgain = new Map<number, CheckedAgain>();
   for (const question of questions) {
     const answer = answers.get(question.finding) ?? {
       rows: notCountedRows(question, 'failed'),
@@ -1144,6 +1158,9 @@ function resultOf(
     if (answer.tables !== undefined) tables.set(question.finding, answer.tables);
     if (answer.referenced !== undefined) referenced.set(question.finding, answer.referenced);
     if (answer.label !== undefined) labels.set(question.finding, answer.label);
+    if (question.counted === 'not_fitting' && answer.rows.notCounted === null) {
+      checkedAgain.set(question.finding, question.checkedAgain);
+    }
   }
-  return { rows, problems, leafNames, partitions, tables, referenced, labels };
+  return { rows, problems, leafNames, partitions, tables, referenced, labels, checkedAgain };
 }

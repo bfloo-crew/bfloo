@@ -17,6 +17,7 @@ import type { NamedIdentity } from '../snapshot/types.ts';
 import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
+  CheckedAgain,
   CheckQuestion,
   CheckReading,
   DroppedTableQuestion,
@@ -210,6 +211,8 @@ export function nulls(
  * @param narrowing - What the pair of types narrows to.
  * @param nameInTarget - The target's full name of the column when the change renames it; `null`
  * when left out.
+ * @param checkedAgain - What PostgreSQL tries again over the converted values (as of 2026-12-20);
+ * none when left out.
  * @returns The question.
  */
 export function notFitting(
@@ -217,9 +220,18 @@ export function notFitting(
   table: TableName,
   column: string,
   narrowing: Narrowing,
-  nameInTarget: string | null = null
+  nameInTarget: string | null = null,
+  checkedAgain: CheckedAgain = { again: [], overflows: [] }
 ): NotFittingQuestion {
-  return { finding, table, column, counted: 'not_fitting', narrowing, nameInTarget };
+  return {
+    finding,
+    table,
+    column,
+    counted: 'not_fitting',
+    narrowing,
+    checkedAgain,
+    nameInTarget
+  };
 }
 
 /**

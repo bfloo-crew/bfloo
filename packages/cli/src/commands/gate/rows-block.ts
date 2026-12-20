@@ -4,11 +4,11 @@
 // found (the NULLs, the rows, the duplicates, and, as of 2026-12-12, what a dropped column or table
 // loses, with the partitions a sum is over, the rows a new check refuses, and the rows a new foreign
 // key refuses, with the table it points at, and, as of 2026-12-20, the rows a narrower type does not
-// fit and those it changes), or why nothing was counted. It is the gate's own, as a review never
-// reads a row
+// fit and those it changes, with what PostgreSQL then tries again), or why nothing was counted. It
+// is the gate's own, as a review never reads a row
 
 import { displayWidth, printableLine } from '@bfloo/terminal';
-import { asName, say, sentence, type Word, type Words } from '@bfloo/words';
+import { asName, joinedWords, say, sentence, type Word, type Words } from '@bfloo/words';
 
 import { type Narrowing, narrowingOfFacts } from '../../findings/type-changes.ts';
 import type { FindingCode, FindingFacts } from '../../findings/types.ts';
@@ -20,7 +20,13 @@ import { findingParts } from '../../report/finding-parts.ts';
 import { wordFor } from '../../report/plural.ts';
 import type { FindingRows, GateFinding, GateRecord, NotCountedReason } from '../../review/types.ts';
 import type { CountedRows } from '../../rows/count.ts';
-import type { LabelCount, LabelEntry } from '../../rows/types.ts';
+import type {
+  CheckedAgain,
+  LabelCount,
+  LabelEntry,
+  ObjectName,
+  Overflow
+} from '../../rows/types.ts';
 
 // What a line of a replaced check, key or foreign key says after its name (as of 2026-12-18): its
 // count is of the rule after the change
@@ -211,15 +217,16 @@ function orphanWords(
   };
 }
 
-// How many columns a line of a label names before it says how many more (as of 2026-12-18)
-const LABEL_COLUMNS_SHOWN = 3;
+// How many names a line of a label's columns, or of the objects PostgreSQL tries again, shows
+// before it says how many more (as of 2026-12-20)
+const NAMES_SHOWN = 3;
 
 // The columns a line of a label names (as of 2026-12-18): the first three, each name in bold, with
 // its own count after it when `counts` is set (`orders.status 200`, and `in 2 partitions` for a
 // column of partitions), then how many are left out: `orders.status 200, refunds.tags 14 and 2
 // more columns`
 function labelColumns(entries: readonly LabelEntry[], counts: boolean): Words {
-  const shown = entries.slice(0, LABEL_COLUMNS_SHOWN);
+  const shown = entries.slice(0, NAMES_SHOWN);
   const words: Word[] = [];
   for (const [at, { name, count, partitions }] of shown.entries()) {
     const after = counts ? ` ${numberText(count)}${partitionsText(partitions)}` : '';
@@ -318,14 +325,51 @@ function changeOf(narrowing: Narrowing, count: number): { holds: string; does: s
   throw new Error('A pair of types that changes no value has rows changed: no words for them');
 }
 
+// The objects a line of a narrower type names (as of 2026-12-20), each bold and whole, an object of
+// another table with its table (`invoices.invoices_rate_fkey`): `a`, `a and b`, `a, b and c`, and
+// for more than three the first three and how many are left: `a, b, c and 2 more`
+function objectNames(objects: readonly ObjectName[]): Words {
+  const shown = objects
+    .slice(0, NAMES_SHOWN)
+    .map(({ name, table }) => asName(table === null ? name : `${table}.${name}`));
+  const more = objects.length - shown.length;
+  return joinedWords(more > 0 ? [...shown, `${numberText(more)} more`] : shown);
+}
+
+// What a count of rows changed adds after its words when the head holds objects PostgreSQL tries
+// again over the converted values (as of 2026-12-20): they can fail on the rows that were only
+// rounded or cut, which no count says: `, and can fail on a_key, which it checks again after`, with
+// `it` before `can` where the words that come before have the migration for their subject already
+// and `subject` is `it ` (`; 31 more hold a fraction, which it rounds, and it can fail on ...`).
+// Nothing for none
+function checkedAfter(again: readonly ObjectName[], subject: '' | 'it '): Words {
+  if (again.length === 0) return [];
+  return say`, and ${subject}can fail on ${objectNames(again)}, which it checks again after`;
+}
+
+// The words of a line of no row failing and none changing, when the head holds a check or an index
+// that computes with the column in a narrower integer than it had (as of 2026-12-20): which of them
+// compute in which type, which can overflow on a value that fits. The type is the narrowest of the
+// objects'. Nothing for none
+function overflowWords(overflows: readonly Overflow[]): Words {
+  const type = overflows.some((overflow) => overflow.type === 'smallint') ? 'smallint' : 'integer';
+  const compute = overflows.length === 1 ? 'computes' : 'compute';
+  const names = objectNames(overflows.map(({ name }) => name));
+  return say`but ${names} then ${compute} in ${type}, which can overflow`;
+}
+
 // The mark and the words of a count of the rows whose value a narrower type does not fit (as of
 // 2026-12-20): those it fails on, which the migration fails on unless they change first (or, for a
 // text made an integer, unless its USING converts them), and those it changes without failing, which
-// it rounds or cuts, told after them or alone when none fails; none of either, with the table's rows
+// it rounds or cuts, told after them or alone when none fails, each with the keys, checks, foreign
+// keys and indexes PostgreSQL tries again over the changed values, which can fail on them; none of
+// either, with the table's rows, or `warn` and the objects that then compute in a narrower integer
+// when the head holds any
 function notFittingWords(
   counts: { count: number; changed: number | null; tableRows: number },
   narrowing: Narrowing | null,
-  column: string | null
+  column: string | null,
+  checkedAgain: CheckedAgain | undefined
 ): { mark: MarkName; words: Words } {
   // 1. A count of a narrower type always has its pair, its column and the rows it changes
   const { count, changed, tableRows } = counts;
@@ -337,19 +381,23 @@ function notFittingWords(
   const what = cannotHold(narrowing, column);
   const held = rowsText(tableRows);
 
-  // 2. No row fails and none changes
+  // 2. No row fails and none changes: `ok`, or `warn` when a check or an index of the head
+  // computes with the column in a narrower integer than it had, which can overflow on a value that
+  // fits
+  const again = checkedAgain?.again ?? [];
+  const overflows = checkedAgain?.overflows ?? [];
   if (count === 0 && changed === 0) {
-    return { mark: 'ok', words: say`no row holds ${what} (${held})` };
+    const none = say`no row holds ${what} (${held})`;
+    if (overflows.length === 0) return { mark: 'ok', words: none };
+    return { mark: 'warn', words: say`${none}, ${overflowWords(overflows)}` };
   }
 
-  // 3. No row fails, some change: what the migration does to them
+  // 3. No row fails, some change: what the migration does to them, and what it checks again after
   if (count === 0) {
     const { holds, does } = changeOf(narrowing, changed);
     const them = changed === 1 && does === 'rounds' ? 'it' : 'them';
-    return {
-      mark: 'fail',
-      words: say`${numberText(changed)} of ${held} ${holds}: the migration ${does} ${them}`
-    };
+    const rounded = say`${numberText(changed)} of ${held} ${holds}: the migration ${does} ${them}`;
+    return { mark: 'fail', words: say`${rounded}${checkedAfter(again, '')}` };
   }
 
   // 4. Rows fail, and the migration fails unless they change first, or its USING converts them
@@ -359,13 +407,11 @@ function notFittingWords(
   const fix = narrowing.kind === 'text' ? `${first} or ${using}` : first;
   const fails = say`${numberText(count)} of ${held} ${holds} ${what}: the migration fails unless ${fix}`;
 
-  // 5. Those it changes without failing, after them
+  // 5. Those it changes without failing, after them, and what it checks again after
   if (changed === 0) return { mark: 'fail', words: fails };
   const more = changeOf(narrowing, changed);
-  return {
-    mark: 'fail',
-    words: say`${fails}; ${numberText(changed)} more ${more.holds}, which it ${more.does}`
-  };
+  const changes = say`${fails}; ${numberText(changed)} more ${more.holds}, which it ${more.does}`;
+  return { mark: 'fail', words: say`${changes}${checkedAfter(again, 'it ')}` };
 }
 
 // The mark and the words of a count of what dropping a table loses (as of 2026-12-12): every row of
@@ -418,6 +464,7 @@ function foundWords(
     tables: number | undefined;
     referenced: { table: string; added: boolean } | undefined;
     label: LabelCount | undefined;
+    checkedAgain: CheckedAgain | undefined;
     environment: string;
   }
 ): { mark: MarkName; words: Words } {
@@ -469,7 +516,8 @@ function foundWords(
   // 6.1 The rows whose value a narrower type does not fit, and those it changes (as of 2026-12-20)
   if (rows.counted === 'not_fitting') {
     const counts = { count, changed: rows.changed, tableRows };
-    return notFittingWords(counts, narrowingOfFacts(finding.facts), place.column);
+    const narrowing = narrowingOfFacts(finding.facts);
+    return notFittingWords(counts, narrowing, place.column, finding.checkedAgain);
   }
 
   // 7. The rows that hold NULL, of all the table holds
@@ -496,6 +544,7 @@ function lineWords(
     tables: number | undefined;
     referenced: { table: string; added: boolean } | undefined;
     label: LabelCount | undefined;
+    checkedAgain: CheckedAgain | undefined;
   }
 ): { mark: MarkName; text: readonly Span[] } {
   // 1. A reason: what the role would have to read is the target's name for what was counted,
@@ -581,12 +630,22 @@ function lineWords(
  * them`), then, when others change without failing, `; 31 more hold a fraction, which it rounds`
  * (`have more than 2 decimals`, `end in spaces past 50 characters, which it cuts`). With none
  * failing, `31 of 9,120 rows hold a fraction: the migration rounds them` (`✗` still), and with
- * neither `no row holds a value integer cannot hold (48,310 rows)` (`✓`).
+ * neither `no row holds a value integer cannot hold (48,310 rows)` (`✓`). A line that tells rows
+ * changed ends with the keys, checks, foreign keys and indexes PostgreSQL tries again over the
+ * changed values (`CountedRows.checkedAgain`, as of 2026-12-20), which can fail on them: `, and can
+ * fail on rates_value_key, which it checks again after` (`a_key, b_key and c_check`, and for more
+ * than three `a_key, b_key, c_check and 2 more`; after rows that fail too, `, and it can fail on
+ * ...`), a foreign key of another table with its table (`invoices.invoices_rate_fkey`). With none
+ * failing and none changed, a check or an index that computes with the column in a narrower integer
+ * than it had makes the mark `⚠`: `no row holds a value integer cannot hold (3,120 rows), but
+ * jobs_size_check then computes in integer, which can overflow` (`a_check and b_idx then compute
+ * in`), in the narrowest type of them. A line of rows that fail alone stays as it is, and no count
+ * of them is a count of failures.
  *
  * It never shows a row's contents, and a count never changes the verdict.
  *
  * @param record - The gate record: its environment, and its findings with their `rows`.
- * @param counted - What the count told besides the findings' `rows`, the six maps that travel
+ * @param counted - What the count told besides the findings' `rows`, the seven maps that travel
  * together (`CountedRows`), by the finding's place among the findings.
  * @param counted.problems - The sentence of each count that failed (`failed`), as the server said
  * it, or that names what a key, a check or a foreign key lacks (`new_column`, `renamed`,
@@ -610,6 +669,9 @@ function lineWords(
  * @param counted.labels - The columns each enum label counted was read in, each with its own count,
  * or that no column holds the type or none the change keeps (as of 2026-12-18), which the line
  * names; none for any other count.
+ * @param counted.checkedAgain - What PostgreSQL tries again over the converted values of each
+ * narrower type counted, and what of it can overflow (as of 2026-12-20), which the line names;
+ * none for any other count, and none for a count that was not made.
  * @returns The lines, none when no finding has `rows`.
  * @throws {Error} When a finding's `rows` hold neither a count nor a reason, or a count of
  * duplicates has no values, or a count of a foreign key has no table it points at, or a count of a
@@ -620,7 +682,7 @@ export function rowsLines(
   record: GateRecord,
   counted: Pick<
     CountedRows,
-    'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced' | 'labels'
+    'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced' | 'labels' | 'checkedAgain'
   >
 ): Line[] {
   // 1. Each finding counted, with its label (the mark, the name, the target's name for it when the
@@ -642,7 +704,8 @@ export function rowsLines(
         partitions: counted.partitions.get(place),
         tables: counted.tables.get(place),
         referenced: counted.referenced.get(place),
-        label: counted.labels.get(place)
+        label: counted.labels.get(place),
+        checkedAgain: counted.checkedAgain.get(place)
       }
     );
     const target =

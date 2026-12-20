@@ -256,7 +256,7 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * @param notes - What the run adds to the footer beyond the record (as of 2026-11-28): the image
  * the config gave, after the version, or the lines of a note to end with, which come after
  * `note`'s ({@link FooterNotes}); left out: none.
- * @param counted - What the count told besides the findings' `rows`, the six maps that travel
+ * @param counted - What the count told besides the findings' `rows`, the seven maps that travel
  * together (`CountedRows`), by the finding's place among the record's findings; left out: all
  * empty.
  * @param counted.problems - The sentence of each count that failed (as of 2026-12-10), as the server
@@ -275,6 +275,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * adds it (as of 2026-12-12): the rows block names it in the line.
  * @param counted.labels - The columns each enum label counted was read in, each with its own count,
  * or that no column holds the type (as of 2026-12-18): the rows block names them in the line.
+ * @param counted.checkedAgain - The keys, checks, foreign keys and indexes PostgreSQL tries again
+ * over the values of each narrower type counted (as of 2026-12-20): the rows block names them in
+ * the line.
  * @returns The lines to print.
  */
 export function renderGate(
@@ -286,14 +289,15 @@ export function renderGate(
   notes: FooterNotes = {},
   counted: Pick<
     CountedRows,
-    'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced' | 'labels'
+    'problems' | 'leafNames' | 'partitions' | 'tables' | 'referenced' | 'labels' | 'checkedAgain'
   > = {
     problems: new Map(),
     leafNames: new Map(),
     partitions: new Map(),
     tables: new Map(),
     referenced: new Map(),
-    labels: new Map()
+    labels: new Map(),
+    checkedAgain: new Map()
   }
 ): Text {
   // 1. The verdict

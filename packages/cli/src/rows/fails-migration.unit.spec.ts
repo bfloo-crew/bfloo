@@ -50,6 +50,14 @@ describe('failsMigration', () => {
     expect(failsMigration({ code: 'type-changed', rows: { ...rows, count: 1 } })).toBe(true);
   });
 
+  test('says nothing fails for a narrower type with no row failing or changed', () => {
+    // The `⚠` line of the gate (as of 2026-12-20) is no count: the record holds no field for it, so
+    // the rule reads only `count`; `command.integration.spec.ts` holds the line against the verdict
+    const rows = rowsOf('not_fitting', { count: 0, changed: 0 });
+
+    expect(failsMigration({ code: 'type-changed', rows })).toBe(false);
+  });
+
   test('says nothing fails for a count that was not made, whatever its number', () => {
     const rows = rowsOf('null', { notCounted: 'time_limit' });
 

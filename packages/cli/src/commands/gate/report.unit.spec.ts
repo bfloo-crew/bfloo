@@ -1052,7 +1052,8 @@ describe('renderGate: the rows counted of the target', () => {
           partitions: new Map(),
           tables: new Map(),
           referenced: new Map(),
-          labels: new Map()
+          labels: new Map(),
+          checkedAgain: new Map()
         }
       ),
       0
@@ -1203,6 +1204,70 @@ describe('renderGate: counts that say the migration fails', () => {
     expect(text).not.toContain('The gate does not block on rows');
     expect(render(renderGate(record), 16)).toContain('\x1b[41m blocked \x1b[49m');
   });
+
+  test.each([[31], [0]])(
+    'says no failure for a narrower type that only rounds %p rows or whose expression can overflow',
+    (changed) => {
+      const narrowed = found(
+        'type-changed',
+        'warning',
+        'value',
+        { before: 'numeric(10,4)', after: 'numeric(8,2)' },
+        at('rates')
+      );
+      const counts = (count: number, changed: number): FindingRows => ({
+        counted: 'not_fitting',
+        count,
+        changed,
+        tableRows: 9120,
+        values: null,
+        nameInTarget: null,
+        query: null,
+        notCounted: null
+      });
+      const checkedAgain = new Map([
+        [
+          0,
+          {
+            again: [{ name: 'rates_value_check', table: null }],
+            overflows: [
+              { name: { name: 'rates_value_check', table: null }, type: 'integer' as const }
+            ]
+          }
+        ]
+      ]);
+
+      const record = gateRecordWith({
+        findings: [narrowed],
+        rows: new Map([[0, counts(0, changed)]])
+      });
+      const text = render(
+        renderGate(
+          record,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {},
+          {
+            problems: new Map(),
+            leafNames: new Map(),
+            partitions: new Map(),
+            tables: new Map(),
+            referenced: new Map(),
+            labels: new Map(),
+            checkedAgain
+          }
+        ),
+        0
+      );
+
+      expect(text).toContain('rates_value_check');
+      expect(text).not.toContain('the migration fails on rows in');
+      expect(text).not.toContain('Next: change the rows');
+      expect(exitCodeOf(record)).toBe(0);
+    }
+  );
 
   test('leaves a pass whose only count is what a drop loses as it was', () => {
     const lost: FindingRows = { ...nullsFound(), counted: 'all', count: 5 };

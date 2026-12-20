@@ -4814,6 +4814,48 @@ describePostgres("the run's server", () => {
       expect(json.exitCode).toBe(text.exitCode);
     });
 
+    test('names the key a narrower type tries again on the rounded values, in the text only', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE rates (id integer, value numeric(10,2), CONSTRAINT rates_value_key UNIQUE (value));'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE rates ALTER COLUMN value TYPE integer;' }
+      );
+      await target.sql.query('INSERT INTO rates VALUES (1, 1.20), (2, 1.40)');
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(text.stdout).toMatch(
+        /✗ rates\.value +2 of 2 rows hold a fraction: the migration rounds them, and can fail on rates_value_key, which it checks again after/
+      );
+      expect(JSON.stringify(countedOf(json))).not.toContain('rates_value_key');
+      expect(countedOf(json)).toMatchObject([{ counted: 'not_fitting', count: 0, changed: 2 }]);
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test('warns of a check that computes in a narrower integer, though no row fails, never as a failure', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE jobs (id integer, size bigint, CONSTRAINT jobs_size_check CHECK (size * 2 > 0));'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE jobs ALTER COLUMN size TYPE integer;' }
+      );
+      await target.sql.query('INSERT INTO jobs VALUES (1, 5)');
+
+      const json = await gate(argsOf('--json'), repo, shell);
+      const text = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(text.stdout).toMatch(
+        /⚠ jobs\.size +no row holds a value integer cannot hold \(1 row\), but jobs_size_check then computes in integer, which can overflow/
+      );
+      expect(JSON.stringify(countedOf(json))).not.toContain('jobs_size_check');
+      expect(countedOf(json)).toMatchObject([{ counted: 'not_fitting', count: 0, changed: 0 }]);
+      expect(json.exitCode).toBe(text.exitCode);
+    });
+
     test('gives every question drift, counting nothing, when the target has drifted', async () => {
       const { repo, shell, target } = await deployingToFiveUsers(NOT_NULL);
       await target.sql.query('ALTER TABLE users ADD COLUMN extra text');

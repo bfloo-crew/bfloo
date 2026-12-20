@@ -549,7 +549,8 @@ describe('countRows, the session', () => {
       partitions: new Map(),
       tables: new Map(),
       referenced: new Map(),
-      labels: new Map()
+      labels: new Map(),
+      checkedAgain: new Map()
     });
     expect(seen.opens).toEqual([]);
   });
@@ -2651,6 +2652,36 @@ describe('countRows, a narrower type (as of 2026-12-20)', () => {
     );
 
     expect(result.rows.get(0)).toMatchObject({ count: 0, changed: 0, query: null });
+  });
+
+  test('carries what the question holds that PostgreSQL tries again, for a count made, never in the record', async () => {
+    const checkedAgain = {
+      again: [{ name: 'orders_amount_key', table: null }],
+      overflows: [{ name: { name: 'orders_amount_key', table: null }, type: 'integer' as const }]
+    };
+
+    const { counted: result } = await counted(
+      [notFitting(0, tableOf('orders'), 'amount', ROUNDED, null, checkedAgain)],
+      { scan: scanGiving('0', '3') }
+    );
+
+    expect(result.checkedAgain.get(0)).toEqual(checkedAgain);
+    expect(JSON.stringify(result.rows.get(0))).not.toContain('orders_amount_key');
+  });
+
+  test('carries it for no count that was not made, and none for a question of another kind', async () => {
+    const checkedAgain = { again: [{ name: 'orders_amount_key', table: null }], overflows: [] };
+
+    const { counted: result } = await counted(
+      [
+        notFitting(0, tableOf('orders'), 'amount', ROUNDED, null, checkedAgain),
+        nulls(1, tableOf('orders'), 'shipped')
+      ],
+      { rights: rightsWith({ 0: { can_read: false } }), scan: scanGiving('0', '3') }
+    );
+
+    expect(result.rows.get(0)).toMatchObject({ notCounted: 'no_read_right' });
+    expect(result.checkedAgain.size).toBe(0);
   });
 
   test('says 0 rows changed, and asks for none, for a pair that changes no value', async () => {

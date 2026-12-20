@@ -11,7 +11,8 @@
 // one does (as of 2026-12-12). A label the change removes from an enum type asks for the rows that
 // still hold it in the columns the migration converts, read through the head's snapshot (as of
 // 2026-12-18). A type the change makes narrower asks for the rows whose value the new type does
-// not fit, under the column's name in the target (as of 2026-12-20)
+// not fit, under the column's name in the target, with the keys, checks, foreign keys and indexes
+// PostgreSQL tries again over the converted values, read from the head (as of 2026-12-20)
 
 import { asName, say, type Words } from '@bfloo/words';
 
@@ -19,11 +20,8 @@ import type { Change, ColumnAdded, ColumnChanged, TableName } from '../diff/type
 import { narrowingOfFacts } from '../findings/type-changes.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
-import { nodeFieldsOf } from '../lib/node-tree/fields.ts';
 import type { NodeValue } from '../lib/node-tree/types.ts';
 import { tableText } from '../review/names.ts';
-import { IDENTITY_CATALOGS } from '../snapshot/constants.ts';
-import { idsOfTrees } from '../snapshot/identities.ts';
 import { treesByName } from '../snapshot/trees-by-name.ts';
 import type {
   ConstraintReference,
@@ -36,10 +34,11 @@ import type {
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
-  SnapshotTable,
-  StoredTree
+  SnapshotTable
 } from '../snapshot/types.ts';
+import { checkedAgainOf } from './checked-again.ts';
 import { tableKey } from './table-name.ts';
+import { type TreeReading, trustedTreeOf } from './trusted-tree.ts';
 import type {
   CheckQuestion,
   DropQuestion,
@@ -92,11 +91,13 @@ interface Detach {
 // What every question is asked with: the renames, the names of each table's columns in the
 // database the deployed commit's migrations make (by the table's key), the head's snapshot, which
 // holds the keys the change adds, and (as of 2026-12-12) the partitions of each table in that
-// database (by the table's key) with the ones the change detaches and the ones it drops as tables
+// database (by the table's key) with the ones the change detaches and the ones it drops as tables,
+// and (as of 2026-12-20) the changes themselves, which tell what the change adds or replaces
 interface Asking {
   renames: Renames;
   held: ReadonlyMap<string, Set<string>>;
   head: Snapshot;
+  changes: readonly Change[];
   partitions: ReadonlyMap<string, TableName[]>;
   detaches: readonly Detach[];
   removals: readonly Detach[];
@@ -259,12 +260,26 @@ function notFittingQuestionOf(
   const renamed = asking.renames.columns.get(columnKey(finding.table, finding.column));
   const column = renamed ?? finding.column;
   if (!target.columns.has(column)) return undefined;
+
+  // 5. What PostgreSQL tries again over the converted values, read from the head by the head's
+  // names, which the line of the count names and never counts (as of 2026-12-20). A finding with no
+  // type before (every `type-changed` finding has one) gives `''`, which `checkedAgainOf` reads as
+  // a type with no narrower integer: its keys and checks are named, and no overflow
+  const { before } = finding.facts;
+  const checkedAgain = checkedAgainOf({
+    head: asking.head,
+    changes: asking.changes,
+    table: finding.table,
+    column: finding.column,
+    before: typeof before === 'string' ? before : ''
+  });
   return {
     finding: place,
     table,
     column,
     counted: 'not_fitting',
     narrowing,
+    checkedAgain,
     nameInTarget:
       moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
   };
@@ -467,10 +482,6 @@ function unaskedOf(reason: Unasked['reason'], problem: Words): { unasked: Unaske
 // rewrites
 type Reading = 'key' | TreeReading;
 
-// What a key or a constraint keeps as a tree, and a column is read by: a key's expressions or its
-// condition, or a check's expression (as of 2026-12-12)
-type TreeReading = 'expression' | 'condition' | 'check';
-
 // A column of the head's table as the target has it, or why the question cannot be asked: the head's
 // name walked back through a rename (a key reads it by that name on the target). A column the
 // change adds is new, though the target has a column of its name when the change drops or renames
@@ -506,31 +517,6 @@ function targetColumnOf(
     return unaskedOf('not_same', say`${place}'s ${rewritten} changes in this change`);
   }
   return { name };
-}
-
-// The stored tree of a key's expressions or condition, or of a check, when it can be trusted: read
-// whole, with every id in it named by the head's identities; else the words of why not. A tree
-// that is a problem, or one that holds an id the identities could not name, cannot be (the printed
-// references leave such an id out, so this check keeps the count honest). `name` is the key's or
-// the constraint's, which the words say
-function trustedTreeOf(
-  tree: StoredTree,
-  reading: TreeReading,
-  name: string,
-  head: Snapshot
-): { tree: NodeValue } | { problem: Words } {
-  const unread = { problem: say`the ${reading} of ${asName(name)} could not be read` };
-  if ('problem' in tree) return unread;
-  const fields = nodeFieldsOf(head.server.major);
-  if (fields === undefined) return unread;
-  const ids = idsOfTrees([tree], fields, head.byteOrder, head.identities);
-  for (const catalog of IDENTITY_CATALOGS) {
-    for (const id of ids[catalog]) {
-      const named = head.identities.names[catalog].get(id);
-      if (named === undefined || !('identity' in named)) return unread;
-    }
-  }
-  return tree;
 }
 
 // What a key asks of the target, once its places are read: the places, the condition's print, what
@@ -1169,7 +1155,10 @@ function labelQuestionOf(
  * name the target has, walked back through a rename of the table or the column as a NOT NULL's
  * is. A virtual generated column is not asked, as its change fails on no row, nor a stored one
  * the change also gives another generation expression, as the values it stores are not those the
- * migration converts; a `type-changed-unknown` finding has no pair to test.
+ * migration converts; a `type-changed-unknown` finding has no pair to test. The question also
+ * carries what PostgreSQL tries again over the converted values (`checkedAgain`, `checkedAgainOf`):
+ * the head's keys, checks, foreign keys and indexes over the column, by the head's names, and those
+ * of them that compute in a narrower integer; it is never counted, and the line of the gate names it.
  *
  * **Never asked:** any other finding, an exclusion constraint among them; a `NOT NULL` column that
  * is generated, as the rows it computes NULL for are another count; a virtual column dropped; and
@@ -1204,6 +1193,7 @@ export function questionsOf(input: {
       ])
     ),
     head: input.head,
+    changes: input.changes,
     partitions: partitionsByParent(input.deployed),
     detaches: detachesOf(input.changes, renames),
     removals: removalsOf(input.changes)

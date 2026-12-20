@@ -18,7 +18,8 @@
 // a domain columns, and a range, a multirange and a composite apart, never a column dropped,
 // retyped or added, a table added, nor a type the head lacks; and the rows a narrower type would not
 // hold (as of 2026-12-20): each kind of pair, names walked back, never a pair that only widens, a
-// virtual column nor a stored one given another expression
+// virtual column nor a stored one given another expression, and what the head holds that PostgreSQL
+// tries again over the converted values, by the head's names and without what the change adds
 
 import { describe, expect, test } from 'bun:test';
 
@@ -34,7 +35,12 @@ import {
   indexOf
 } from '../review/review.fixtures.ts';
 import { columnOf, snapshotOf, tableOf } from '../review/sql.fixtures.ts';
-import { NO_TREES, PLAIN_BACKING, storedTreeOf } from '../snapshot/stored.fixtures.ts';
+import {
+  NO_TREES,
+  PLAIN_BACKING,
+  storedTreeOf,
+  treesOfConstraints
+} from '../snapshot/stored.fixtures.ts';
 import type {
   IdentityResult,
   IndexKeys,
@@ -2967,6 +2973,7 @@ describe('questionsOf: a narrower type (as of 2026-12-20)', () => {
           max: '32767',
           rounds: false
         },
+        checkedAgain: { again: [], overflows: [] },
         nameInTarget: null
       }
     ]);
@@ -3066,6 +3073,71 @@ describe('questionsOf: a narrower type (as of 2026-12-20)', () => {
     expect(
       ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation, fields })])
     ).toEqual([]);
+  });
+
+  describe('what PostgreSQL tries again over the converted values (as of 2026-12-20)', () => {
+    // The head's `orders`, whose `paid_at` is a unique key's column; `column` is its name there
+    const held = constraintOf('orders_paid_key', 'UNIQUE (paid_at)', {
+      kind: 'unique',
+      columns: [3]
+    });
+    function headWithKey(column = 'paid_at'): Snapshot {
+      return snapshotOf([
+        tableOf(1, 'orders', [columnOf('shipped'), columnOf('shipped_at'), columnOf(column)], {
+          constraints: [held],
+          trees: { ...NO_TREES, constraints: treesOfConstraints([held]) }
+        })
+      ]);
+    }
+
+    test('carries the keys of the head over the column, named alone', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'bigint', 'integer')];
+
+      expect(ask(changes, DEPLOYED, headWithKey())).toMatchObject([
+        { checkedAgain: { again: [{ name: 'orders_paid_key', table: null }], overflows: [] } }
+      ]);
+    });
+
+    test('finds them by the head’s names when the change renames the column', () => {
+      const changes: Change[] = [
+        {
+          type: 'column-renamed',
+          table: at('orders'),
+          attnum: 3,
+          before: 'paid_at',
+          after: 'settled_at'
+        },
+        retyped(at('orders'), 'settled_at', 'bigint', 'integer')
+      ];
+
+      expect(ask(changes, DEPLOYED, headWithKey('settled_at'))).toMatchObject([
+        {
+          column: 'paid_at',
+          checkedAgain: { again: [{ name: 'orders_paid_key', table: null }] }
+        }
+      ]);
+    });
+
+    test('leaves out a key the same change adds, which has a finding and a line of its own', () => {
+      const changes: Change[] = [
+        retyped(at('orders'), 'paid_at', 'bigint', 'integer'),
+        { type: 'constraint-added', table: at('orders'), constraint: held }
+      ];
+
+      const asked = ask(changes, DEPLOYED, headWithKey()).filter(
+        ({ counted }) => counted === 'not_fitting'
+      );
+
+      expect(asked).toMatchObject([{ checkedAgain: { again: [], overflows: [] } }]);
+    });
+
+    test('carries none for a table or column the head lacks, and never reads a row', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'bigint', 'integer')];
+
+      expect(ask(changes, DEPLOYED, snapshotOf([]))).toMatchObject([
+        { checkedAgain: { again: [], overflows: [] } }
+      ]);
+    });
   });
 
   test('asks beside a NOT NULL question of the same column, each with its own place', () => {

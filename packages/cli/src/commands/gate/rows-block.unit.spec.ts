@@ -8,7 +8,9 @@
 // and of a foreign key, with the table it points at; and, as of 2026-12-18, of an enum label (the
 // columns named with their own counts, three at most, partitions, no column, the two reasons it is
 // not counted, the target's name for the type); and, as of 2026-12-20, of a narrower type (the rows
-// that fail, those it rounds or cuts, each alone, none, the pair it names and the reasons)
+// that fail, those it rounds or cuts, each alone, none, the pair it names and the reasons), and the
+// keys, checks, foreign keys and indexes PostgreSQL tries again after them, named one, two, three
+// and more, and the `⚠` line of a check or index that computes in a narrower integer
 
 import { describe, expect, test } from 'bun:test';
 
@@ -26,7 +28,7 @@ import {
   gateRecordWith
 } from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
-import type { LabelCount } from '../../rows/types.ts';
+import type { CheckedAgain, LabelCount, ObjectName } from '../../rows/types.ts';
 import { rowsLines } from './rows-block.ts';
 
 // What a count tells of the findings besides their `rows` when it names no problem, no leaf, no
@@ -37,7 +39,8 @@ const NO_NOTES = {
   partitions: new Map<number, number>(),
   tables: new Map<number, number>(),
   referenced: new Map<number, { table: string; added: boolean }>(),
-  labels: new Map<number, LabelCount>()
+  labels: new Map<number, LabelCount>(),
+  checkedAgain: new Map<number, CheckedAgain>()
 };
 
 // Every reason a count of NULLs is not made, with the words that follow `not counted: ` for a
@@ -177,6 +180,7 @@ function blockOf(
     partitions?: ReadonlyMap<number, number>;
     tables?: ReadonlyMap<number, number>;
     referenced?: ReadonlyMap<number, { table: string; added: boolean }>;
+    checkedAgain?: ReadonlyMap<number, CheckedAgain>;
   } = {}
 ): string[] {
   const record = gateRecordWith({
@@ -191,7 +195,8 @@ function blockOf(
       problems: options.problems ?? new Map(),
       partitions: options.partitions ?? new Map(),
       tables: options.tables ?? new Map(),
-      referenced: options.referenced ?? new Map()
+      referenced: options.referenced ?? new Map(),
+      checkedAgain: options.checkedAgain ?? new Map()
     }),
     0
   )
@@ -1441,5 +1446,141 @@ describe('rowsLines, a narrower type (as of 2026-12-20)', () => {
     expect(() =>
       narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 2))
     ).toThrow('changes no value');
+  });
+});
+
+// An object a line names: its name, and its table when it belongs to another
+function objectOf(name: string, table: string | null = null): ObjectName {
+  return { name, table };
+}
+
+// The line of one finding of a narrower type with what PostgreSQL tries again, as a pipe gets it
+function checkedLine(
+  finding: Finding,
+  rows: FindingRows,
+  checkedAgain: Partial<CheckedAgain> = {}
+): string {
+  const counted = { again: [], overflows: [], ...checkedAgain };
+  return blockOf([{ finding, rows }], { checkedAgain: new Map([[0, counted]]) })[1] ?? '';
+}
+
+describe('rowsLines, a narrower type with what PostgreSQL tries again (as of 2026-12-20)', () => {
+  const rounded = narrowed('rates', 'value', 'numeric(10,4)', 'numeric(8,2)');
+
+  test.each([
+    [['rates_value_key'], 'rates_value_key'],
+    [['a_key', 'b_key'], 'a_key and b_key'],
+    [['a_key', 'b_key', 'c_check'], 'a_key, b_key and c_check'],
+    [['a_key', 'b_key', 'c_check', 'd_idx'], 'a_key, b_key, c_check and 1 more'],
+    [['a_key', 'b_key', 'c_check', 'd_idx', 'e_idx'], 'a_key, b_key, c_check and 2 more']
+  ])('names %p after the rows only rounded, which it checks again', (names, said) => {
+    const again = names.map((name) => objectOf(name));
+
+    expect(checkedLine(rounded, notFit(0, 31, { tableRows: 9120 }), { again })).toBe(
+      `  ✗ rates.value   31 of 9,120 rows have more than 2 decimals: the migration rounds them, and can fail on ${said}, which it checks again after`
+    );
+  });
+
+  test('names them after the rows that fail and those it rounds, as the migration’s own subject', () => {
+    const finding = narrowed('prices', 'amount', 'numeric(10,2)', 'smallint');
+    const again = [objectOf('prices_amount_key')];
+
+    expect(checkedLine(finding, notFit(2, 31), { again })).toBe(
+      '  ✗ prices.amount   2 of 9,120 rows hold a value smallint cannot hold: the migration fails unless they change first; 31 more hold a fraction, which it rounds, and it can fail on prices_amount_key, which it checks again after'
+    );
+  });
+
+  test('says nothing of them when rows fail and none changes, as the line was before', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+    const again = [objectOf('orders_qty_key')];
+
+    expect(checkedLine(finding, notFit(3, 0), { again })).toBe(
+      '  ✗ orders.qty   3 of 9,120 rows hold a value integer cannot hold: the migration fails unless they change first'
+    );
+  });
+
+  test('says nothing of them when rows change and there is nothing to name', () => {
+    expect(checkedLine(rounded, notFit(0, 31))).toBe(
+      '  ✗ rates.value   31 of 9,120 rows have more than 2 decimals: the migration rounds them'
+    );
+  });
+
+  test('says nothing of them when no row fails or changes, as they cannot fail then', () => {
+    const finding = narrowed('orders', 'qty', 'bigint', 'integer');
+    const again = [objectOf('orders_qty_key')];
+
+    expect(checkedLine(finding, notFit(0, 0), { again })).toBe(
+      '  ✓ orders.qty   no row holds a value integer cannot hold (9,120 rows)'
+    );
+  });
+
+  test('names a foreign key of another table with its table, and marks every name', () => {
+    const again = [objectOf('invoices_rate_fkey', 'invoices')];
+    const record = gateRecordWith({
+      findings: [rounded],
+      rows: new Map([[0, notFit(0, 3)]])
+    });
+
+    const lines = rowsLines(record, {
+      ...NO_NOTES,
+      checkedAgain: new Map([[0, { again, overflows: [] }]])
+    });
+
+    expect(render(lines, 0)).toContain('can fail on invoices.invoices_rate_fkey, which');
+    expect(render(lines, 16)).toContain('\x1b[1minvoices.invoices_rate_fkey\x1b[22m');
+  });
+
+  test('warns, with no failure, when nothing fails or changes but a check computes in a narrower integer', () => {
+    const finding = narrowed('jobs', 'size', 'bigint', 'integer');
+    const overflows = [{ name: objectOf('jobs_size_check'), type: 'integer' as const }];
+
+    expect(checkedLine(finding, notFit(0, 0, { tableRows: 3120 }), { overflows })).toBe(
+      '  ⚠ jobs.size   no row holds a value integer cannot hold (3,120 rows), but jobs_size_check then computes in integer, which can overflow'
+    );
+  });
+
+  test.each([
+    [['a_check', 'b_idx'], 'a_check and b_idx then compute'],
+    [['a_check', 'b_idx', 'c_idx'], 'a_check, b_idx and c_idx then compute'],
+    [
+      ['a_check', 'b_idx', 'c_idx', 'd_idx', 'e_idx'],
+      'a_check, b_idx, c_idx and 2 more then compute'
+    ]
+  ])('says %p compute in the type, in the plural', (names, said) => {
+    const finding = narrowed('jobs', 'size', 'bigint', 'integer');
+    const overflows = names.map((name) => ({ name: objectOf(name), type: 'integer' as const }));
+
+    expect(checkedLine(finding, notFit(0, 0), { overflows })).toContain(
+      `but ${said} in integer, which can overflow`
+    );
+  });
+
+  test('names the narrowest type among the objects that overflow', () => {
+    const finding = narrowed('jobs', 'size', 'bigint', 'smallint');
+    const overflows = [
+      { name: objectOf('a_check'), type: 'integer' as const },
+      { name: objectOf('b_check'), type: 'smallint' as const }
+    ];
+
+    expect(checkedLine(finding, notFit(0, 0), { overflows })).toContain(
+      'but a_check and b_check then compute in smallint, which can overflow'
+    );
+  });
+
+  test('keeps the fail mark and names the overflowing objects among those tried again when rows change', () => {
+    const again = [objectOf('rates_value_check')];
+    const overflows = [{ name: objectOf('rates_value_check'), type: 'integer' as const }];
+
+    expect(checkedLine(rounded, notFit(0, 31), { again, overflows })).toStartWith(
+      '  ✗ rates.value'
+    );
+  });
+
+  test('says nothing of them for a count that was not made', () => {
+    const rows = not('time_limit', { counted: 'not_fitting' });
+
+    const line = checkedLine(rounded, rows, { again: [objectOf('rates_value_key')] });
+
+    expect(line).toBe('  – rates.value   not counted: the time for counting ran out');
   });
 });
