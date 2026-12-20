@@ -13,8 +13,10 @@
 // reads it, ordered with the other scans and summed by `label-sum.ts` (as of 2026-12-18). The
 // values a narrower type would not fit are counted in the table's own scan, those that fail and
 // those it changes alone, and a text made an integer is not counted where the target has no safe
-// test of it (`no_safe_test`, as of 2026-12-20). Everything it cannot count is told by its reason,
-// never thrown, and a count never ends the run (as of 2026-12-10)
+// test of it (`no_safe_test`, as of 2026-12-20). The sequence of an identity column whose type
+// narrows is read after the rights and before the scans, as the migration fails when its last value
+// is outside the new type (`identity-sequence.ts`, as of 2026-12-20). Everything it cannot count is
+// told by its reason, never thrown, and a count never ends the run (as of 2026-12-10)
 
 import { MAX_STATEMENT_TIMEOUT } from '@bfloo/database/connection/constants';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -30,6 +32,7 @@ import type { FindingRows } from '../review/types.ts';
 import { type Answer, answerOf, duplicateAnswerOf, orphanAnswerOf, unanswered } from './answer.ts';
 import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { notCountedRows } from './finding-rows.ts';
+import { type AskedSequence, readSequences } from './identity-sequence.ts';
 import {
   addLabelTable,
   labelQuestions,
@@ -87,7 +90,8 @@ import type {
  * `problems` has one for each of those that `failed`, and for each of those not counted for a
  * reason that names something (`new_column`, `renamed`, `not_same`, `operator_class`,
  * `no_safe_test`, as of 2026-12-20, and
- * `no_read_right` for a function the role may not run, as of 2026-12-11, and
+ * `no_read_right` for a function the role may not run, as of 2026-12-11, or for an identity column's
+ * sequence it may not read, as of 2026-12-20, and
  * `partition_not_compared`, as of 2026-12-12, and `no_read_right` and `row_security` for the table a
  * foreign key points at, which the words name), by its finding: what went wrong, the server's
  * phrase or the gate's own (a table the target lacks, a column new in the change, a partition the
@@ -854,6 +858,25 @@ async function countIn(
     labelReadings.map((reading) => [reading.question.finding, labelSumOf(reading)])
   );
 
+  // 6.1 The sequence of each identity column whose type narrows (as of 2026-12-20), read after the
+  // rights and before the scans, for the questions that may still be counted and for those already
+  // counted as none of none (every partition is foreign): the migration fails on one outside the
+  // new type though every row fits. A question whose sequence cannot be read is given its reason
+  // here, so no scan is made for it
+  const sequenced: AskedSequence[] = [];
+  for (const question of tableQuestions) {
+    if (question.counted !== 'not_fitting' || question.sequence === null) continue;
+    const answer = answers.get(question.finding);
+    if (answer !== undefined && answer.rows.notCounted !== null) continue;
+    sequenced.push({ question, range: question.sequence });
+  }
+  const outside = await readSequences(session, sequenced, {
+    left: budget.left,
+    limits: () => limitsOf(budget.left()),
+    notCounted: (read) => readNotCounted(read, budget.left()),
+    give: (question, why) => give([question], why)
+  });
+
   // 7. One scan for each table, leaf, key, check and foreign key, the smallest first, each with the
   // time that is left. When the time is spent the rest are not read; when a read ends the session
   // (a connection lost), neither are they, and each says what the server said. The leaves of a
@@ -924,6 +947,15 @@ async function countIn(
       }
     }
   }
+
+  // 8. The value of each sequence outside its type, put on the answer of the count that was made,
+  // whichever way it was counted (one scan, or a sum over leaves); a count that was not made says
+  // nothing of it
+  for (const [finding, sequenceValue] of outside) {
+    const answer = answers.get(finding);
+    if (answer === undefined || answer.rows.notCounted !== null) continue;
+    answers.set(finding, { ...answer, rows: { ...answer.rows, sequenceValue } });
+  }
   return answers;
 }
 
@@ -955,6 +987,15 @@ async function countIn(
  * finds the columns of their types and what the role may read of each (`readLabelColumns`), just
  * before the scans, and each table they read is one scan of its own, for every label that reads it
  * (`labelScanSql`).
+ *
+ * **The sequence of an identity column** (as of 2026-12-20): a question about a narrower type that
+ * says to read the column's sequence (`NotFittingQuestion.sequence`) has it found and its last
+ * value read (`readSequences`) once the questions are ready and before the first scan, each read
+ * with the time that is left. The value outside the new type is put on the answer of the count, as
+ * `FindingRows.sequenceValue`, whatever way the rows were counted; a question whose sequence cannot
+ * be read is not scanned, and has its reason: `no_read_right` when the role may not use its schema
+ * or select it, with the sequence named in `problems`, the reason of a read that gave no rows, or
+ * `failed`.
  *
  * **The rows that hold a label** (as of 2026-12-18) are counted in every column the migration
  * converts: a column of the type, an array of it or a domain over either, of a plain table, each
@@ -1053,6 +1094,8 @@ async function countIn(
  * | A scan of a label's table gives no number (as of 2026-12-18) | the reason of the first such scan, with its table in `leafNames` |
  * | The role may not read it, or not use its schema     | `no_read_right`; for a leaf of the table, with its name in `leafNames`; for the table a foreign key points at, with its name in `problems` |
  * | The role may not run a function a key's expression or a check calls | `no_read_right`, with words in `problems`      |
+ * | The role may not read an identity column's sequence (as of 2026-12-20) | `no_read_right`, with the sequence's name in `problems` |
+ * | An identity column's sequence is not found, or its last value not understood | `failed`, with words in `problems`      |
  * | Row security shows the role only some rows          | `row_security`; for the table a foreign key points at, with its name in `problems` |
  * | The watcher cancelled the scan, as a session waited | `gave_way`                                                     |
  * | No lock within `ROWS_LOCK_TIMEOUT_MILLIS` (`55P03`) | `locked`                                                       |

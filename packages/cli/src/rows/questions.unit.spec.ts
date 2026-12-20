@@ -19,7 +19,10 @@
 // retyped or added, a table added, nor a type the head lacks; and the rows a narrower type would not
 // hold (as of 2026-12-20): each kind of pair, names walked back, never a pair that only widens, a
 // virtual column nor a stored one given another expression, and what the head holds that PostgreSQL
-// tries again over the converted values, by the head's names and without what the change adds
+// tries again over the converted values, by the head's names and without what the change adds, and
+// the range the sequence of an identity column has to stay in: read for an identity in both
+// snapshots, not for one the change adds or removes, a serial column or a pair that is no integer
+// type made narrower
 
 import { describe, expect, test } from 'bun:test';
 
@@ -2973,6 +2976,7 @@ describe('questionsOf: a narrower type (as of 2026-12-20)', () => {
           max: '32767',
           rounds: false
         },
+        sequence: null,
         checkedAgain: { again: [], overflows: [] },
         nameInTarget: null
       }
@@ -3073,6 +3077,113 @@ describe('questionsOf: a narrower type (as of 2026-12-20)', () => {
     expect(
       ask([retyped(at('orders'), 'paid_at', 'bigint', 'integer', { generation, fields })])
     ).toEqual([]);
+  });
+
+  describe('the sequence of an identity column (as of 2026-12-20)', () => {
+    // The head's `orders`, whose `paid_at` has the identity given (or none), the type it is made
+    const headWith = (identity: 'always' | 'by default' | null, type = 'smallint'): Snapshot =>
+      snapshotOf([
+        tableOf(1, 'orders', [
+          columnOf('shipped'),
+          columnOf('shipped_at'),
+          columnOf('paid_at', type, { identity })
+        ])
+      ]);
+
+    // The range of a type, as a question carries it
+    const SMALLINT = { min: '-32768', max: '32767' };
+
+    test('reads the sequence of an identity column in the deployed commit and in the head', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+      expect(ask(changes, DEPLOYED, headWith('always'))).toMatchObject([{ sequence: SMALLINT }]);
+    });
+
+    test('carries the range of the type the column is made, whatever the type it was', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'bigint', 'integer')];
+
+      expect(ask(changes, DEPLOYED, headWith('by default', 'integer'))).toMatchObject([
+        { sequence: { min: '-2147483648', max: '2147483647' } }
+      ]);
+    });
+
+    test('reads it when the change only moves the identity between ALWAYS and BY DEFAULT', () => {
+      const fields = {
+        type: { before: 'integer', after: 'smallint' },
+        identity: { before: 'always' as const, after: 'by default' as const }
+      };
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint', { fields })];
+
+      expect(ask(changes, DEPLOYED, headWith('by default'))).toMatchObject([
+        { sequence: SMALLINT }
+      ]);
+    });
+
+    test('does not read the sequence of an identity the same change removes', () => {
+      const fields = {
+        type: { before: 'integer', after: 'smallint' },
+        identity: { before: 'always' as const, after: null }
+      };
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint', { fields })];
+
+      expect(ask(changes, DEPLOYED, headWith(null))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read the sequence of an identity the same change adds', () => {
+      const fields = {
+        type: { before: 'integer', after: 'smallint' },
+        identity: { before: null, after: 'always' as const }
+      };
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint', { fields })];
+
+      expect(ask(changes, DEPLOYED, headWith('always'))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read the sequence of a serial column, which is no identity column', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+      expect(ask(changes, DEPLOYED, headWith(null))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read a sequence for a pair that is not an integer type made narrower', () => {
+      const head = headWith('always', 'integer');
+      const text = ask([retyped(at('orders'), 'paid_at', 'text', 'integer')], DEPLOYED, head);
+      const numeric = retyped(at('orders'), 'paid_at', 'numeric(4,0)', 'smallint');
+      const rounded = ask([numeric], DEPLOYED, headWith('always'));
+
+      expect(text).toMatchObject([{ sequence: null }]);
+      expect(rounded).toMatchObject([{ sequence: null }]);
+    });
+
+    test('does not read a sequence when the head holds no such table or column', () => {
+      const changes = [retyped(at('orders'), 'paid_at', 'integer', 'smallint')];
+
+      expect(ask(changes, DEPLOYED, snapshotOf([]))).toMatchObject([{ sequence: null }]);
+    });
+
+    test('finds the column by its later name when the change renames it', () => {
+      const changes: Change[] = [
+        {
+          type: 'column-renamed',
+          table: at('orders'),
+          attnum: 3,
+          before: 'paid_at',
+          after: 'settled_at'
+        },
+        retyped(at('orders'), 'settled_at', 'integer', 'smallint')
+      ];
+      const head = snapshotOf([
+        tableOf(1, 'orders', [
+          columnOf('shipped'),
+          columnOf('shipped_at'),
+          columnOf('settled_at', 'smallint', { identity: 'always' })
+        ])
+      ]);
+
+      expect(ask(changes, DEPLOYED, head)).toMatchObject([
+        { column: 'paid_at', sequence: SMALLINT }
+      ]);
+    });
   });
 
   describe('what PostgreSQL tries again over the converted values (as of 2026-12-20)', () => {

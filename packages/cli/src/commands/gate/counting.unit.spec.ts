@@ -54,6 +54,7 @@ const COUNTED: FindingRows = {
   counted: 'null',
   count: 3,
   changed: null,
+  sequenceValue: null,
   tableRows: 10,
   values: null,
   nameInTarget: null,

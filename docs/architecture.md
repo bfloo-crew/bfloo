@@ -350,7 +350,8 @@ this list: a change that adds, moves or removes a file updates it.
   partitioned table's partitions, the rows a check refuses, and the rows a foreign key refuses
   with the table it points at, as of 2026-12-12, and, as of 2026-12-20, the rows a narrower type
   does not fit, those it fails on and those it rounds or cuts, with the keys and checks PostgreSQL
-  tries again on the converted values, which the line names as what it can fail on, and the `⚠`
+  tries again on the converted values, which the line names as what it can fail on, the sequence
+  of an identity column outside the new type, which fails a line with no row failing, and the `⚠`
   line of an expression that can overflow when no row fails or changes), or why nothing was
   counted; the gate's own, as a review reads no row), `report.ts` (the text of a gate, built from
   the `output` and `report` pieces: the verdict, the two direction lines, the counts, the drift as
@@ -1551,13 +1552,14 @@ this list: a change that adds, moves or removes a file updates it.
   (pure: a read that gave no rows as the reason a count was not made, and a scan that failed on a
   row as the SQLSTATE alone, never the server's message, a check's too as of 2026-12-12),
   `finding-rows.ts` (pure: a question's `FindingRows`, counted or not, with `changed` beside the
-  count as of 2026-12-20), `fails-migration.ts`
+  count as of 2026-12-20, and its `sequenceValue`, null but for a counted identity column whose
+  sequence is outside the new type), `fails-migration.ts`
   (pure: whether a finding's count says the migration fails, which the gate's verdict reads, as
-  of 2026-12-18), `answer.ts` (what one question came to, and a scan's row read as numbers,
-  `orphanAnswerOf` for a foreign key's, with the table it points at as `referenced`, as of
-  2026-12-12, and, as of 2026-12-20, the rows changed without failing, `changed`, beside the
-  count), `leaf-sum.ts` (the
-  count of a question over its leaves, summed, `changed` too: which leaves it has and may be read, a partition
+  of 2026-12-18; a `sequenceValue` fails it whatever `count` is, as of 2026-12-20), `answer.ts`
+  (what one question came to, and a scan's row read as numbers, `orphanAnswerOf` for a foreign
+  key's, with the table it points at as `referenced`, as of 2026-12-12, and, as of 2026-12-20, the
+  rows changed without failing, `changed`, beside the count), `leaf-sum.ts` (the count of a
+  question over its leaves, summed, `changed` too: which leaves it has and may be read, a partition
   of a table the gate does not compare, `partition_not_compared`, the sum and the partitions
   counted, as of 2026-12-12), `label-columns.ts` (as of 2026-12-18: one query of the catalog,
   just before the scans, for the columns of the target that hold the enum type of a label the change
@@ -1568,9 +1570,18 @@ this list: a change that adds, moves or removes a file updates it.
   compare, a nested one, no column at all, or none the change keeps, a column that may not be
   read, then the tables to scan, each once for every label that reads it, and the sum of their
   counts, each row once, by column, by partitioned table's root, with the query to copy that lists
-  the tables that hold the label) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
+  the tables that hold the label), `identity-sequence.ts` (as of 2026-12-20: for a question of a
+  narrower integer on a column that is an identity in the deployed and in the head snapshot, one
+  query of the catalog, just before the scans, for the sequence the column owns and whether the
+  role may read it, then one read of the sequence's own last value as text, never through
+  `pg_sequence_last_value` or `pg_sequences`, which give NULL for a sequence nothing was taken from;
+  `readSequences` gives the values outside the new type's range, which `count.ts` puts on the
+  count as `sequenceValue`, and a sequence the role may not read is `no_read_right`; `sequenceSide`
+  and `sequenceSetting` say which way a value is outside and which way it is set, for
+  `rows-block.ts` and `report.ts`) and `count.ts` (`countRows`: one session of `@bfloo/database`'s
   `connection/watched.ts`, the rights first, then the leaves of a table with a foreign
-  descendant, then how each key compares, then the scans, the smallest table first, inside one
+  descendant, then how each key compares, then, as of 2026-12-20, the sequences of identity
+  columns whose type narrows, then the scans, the smallest table first, inside one
   time budget; every failure a value, the server's words for a failed count kept apart from the
   record, and the leaf a count is owed to kept apart too; as of 2026-12-20, a text made an
   integer on a target with no `pg_input_is_valid` is `no_safe_test`; as of 2026-12-12, the tables the gate

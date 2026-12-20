@@ -8,7 +8,8 @@
 // the rows that hold an enum label the change removes, with the columns of the target it reads
 // (as of 2026-12-18), and a question about the rows whose value a narrower type does not fit
 // (as of 2026-12-20), with the keys and checks PostgreSQL tries again over the converted values
-// and the arithmetic that can overflow (as of 2026-12-20)
+// and the arithmetic that can overflow (as of 2026-12-20), and, for an identity column, the range its
+// sequence has to stay in (as of 2026-12-20)
 
 import type { Words } from '@bfloo/words';
 
@@ -97,9 +98,23 @@ export interface CheckedAgain {
 }
 
 /**
+ * The range an identity column's sequence has to stay in for its type to be changed (as of
+ * 2026-12-20): the new integer type's lowest and highest value, each as text, as a `bigint` is
+ * more than a number holds exactly.
+ */
+export interface SequenceRange {
+  /** The lowest value the new type holds, as text. */
+  min: string;
+  /** The highest value the new type holds, as text. */
+  max: string;
+}
+
+/**
  * The question of a finding about a column whose type the change narrows (`type-changed`, as of
  * 2026-12-20): how many rows hold a value the new type cannot hold, which the migration fails on,
- * and how many hold one it would change without failing (rounded, or trailing spaces cut).
+ * and how many hold one it would change without failing (rounded, or trailing spaces cut), and,
+ * for an identity column, whether its sequence's last value fits the new type, which the migration
+ * fails on too.
  */
 export interface NotFittingQuestion extends QuestionAbout {
   /** What is counted: the rows whose value in `column` the new type does not fit. */
@@ -108,6 +123,15 @@ export interface NotFittingQuestion extends QuestionAbout {
   column: string;
   /** What the pair of types comes to: the tests of the rows that fail and of those that change. */
   narrowing: Narrowing;
+  /**
+   * The range the column's sequence has to stay in (as of 2026-12-20), set only when the column is
+   * an identity column in the deployed commit's snapshot and in the head's, and the pair is an
+   * integer type made a narrower one: the migration gives the sequence the new type too, and fails
+   * (22023) when its last value is outside it. The count then reads the sequence (`readSequences`).
+   * `null` for any other column, which has no sequence of its own to change: a `serial` column's
+   * stays as it is, and an identity the same change adds or removes is not read.
+   */
+  sequence: SequenceRange | null;
   /**
    * What the head holds that PostgreSQL tries again over the converted values (as of 2026-12-20),
    * read from the head's snapshot and never counted; the line of the gate names it, and only for a

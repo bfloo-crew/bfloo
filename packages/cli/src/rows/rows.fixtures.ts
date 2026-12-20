@@ -4,7 +4,7 @@
 // sql.unit.spec.ts, finding-rows.unit.spec.ts, questions.unit.spec.ts, count.unit.spec.ts,
 // count.integration.spec.ts, count-pooler.docker.spec.ts), among them, as of 2026-12-12, the
 // questions about a check and about a foreign key, and, as of 2026-12-18, one about an enum label,
-// and, as of 2026-12-20, one about a narrower type
+// and, as of 2026-12-20, one about a narrower type, with the sequence of an identity column
 
 import { expect } from 'bun:test';
 
@@ -35,6 +35,7 @@ import type {
   ReadyCheckQuestion,
   ReadyDropQuestion,
   ReadyForeignKeyQuestion,
+  SequenceRange,
   ValueQuestion
 } from './types.ts';
 
@@ -213,6 +214,8 @@ export function nulls(
  * when left out.
  * @param checkedAgain - What PostgreSQL tries again over the converted values (as of 2026-12-20);
  * none when left out.
+ * @param sequence - The range the column's sequence has to stay in, for an identity column (as of
+ * 2026-12-20); `null` when left out: no sequence is read.
  * @returns The question.
  */
 export function notFitting(
@@ -221,7 +224,8 @@ export function notFitting(
   column: string,
   narrowing: Narrowing,
   nameInTarget: string | null = null,
-  checkedAgain: CheckedAgain = { again: [], overflows: [] }
+  checkedAgain: CheckedAgain = { again: [], overflows: [] },
+  sequence: SequenceRange | null = null
 ): NotFittingQuestion {
   return {
     finding,
@@ -229,6 +233,7 @@ export function notFitting(
     column,
     counted: 'not_fitting',
     narrowing,
+    sequence,
     checkedAgain,
     nameInTarget
   };

@@ -12,12 +12,13 @@
 // still hold it in the columns the migration converts, read through the head's snapshot (as of
 // 2026-12-18). A type the change makes narrower asks for the rows whose value the new type does
 // not fit, under the column's name in the target, with the keys, checks, foreign keys and indexes
-// PostgreSQL tries again over the converted values, read from the head (as of 2026-12-20)
+// PostgreSQL tries again over the converted values, read from the head, and, for an identity
+// column, whether its sequence is to be read too (as of 2026-12-20)
 
 import { asName, say, type Words } from '@bfloo/words';
 
 import type { Change, ColumnAdded, ColumnChanged, TableName } from '../diff/types.ts';
-import { narrowingOfFacts } from '../findings/type-changes.ts';
+import { type Narrowing, narrowingOfFacts } from '../findings/type-changes.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
 import type { NodeValue } from '../lib/node-tree/types.ts';
@@ -52,6 +53,7 @@ import type {
   LabelQuestion,
   NestedLabelColumn,
   RowQuestion,
+  SequenceRange,
   Unasked
 } from './types.ts';
 
@@ -222,6 +224,37 @@ function nullQuestionOf(finding: Finding, place: number, asking: Asking): RowQue
   };
 }
 
+// The range the sequence of a column has to stay in for its type to change (as of 2026-12-20), or
+// null when the sequence is not to be read: the column is an identity column in the deployed
+// commit's snapshot and in the head's, and the pair is an integer type made a narrower one. The
+// identity is the head's column's, and the change's `identity` field says what it was before when
+// it moved. One the same change removes is not read (the gate cannot see whether it goes before the
+// type change or after), one it adds has a new sequence, and a change between `always` and `by
+// default` is read. A `serial` column is no identity column: PostgreSQL leaves its sequence alone
+function sequenceRangeOf(
+  finding: TableFinding,
+  change: ColumnChanged,
+  narrowing: Narrowing,
+  { head }: Asking
+): SequenceRange | null {
+  // 1. Only a pair of integer types: a numeric made an integer rounds, and no identity column is one
+  if (narrowing.kind !== 'range' || narrowing.rounds) return null;
+
+  // 2. The identity the head's column has, unless the change says what it became
+  const table = head.tables.find(
+    ({ namespace, name }) => namespace === finding.table.namespace && name === finding.table.name
+  );
+  const column = table?.columns.find(({ name }) => name === finding.column);
+  const { identity } = change.fields;
+  const after = identity === undefined ? column?.identity : identity.after;
+
+  // 3. The identity it had before, which is the same when the change leaves the field alone; one
+  // side with none is an identity added or removed
+  const before = identity === undefined ? after : identity.before;
+  if (before === null || before === undefined || after === null || after === undefined) return null;
+  return { min: narrowing.min, max: narrowing.max };
+}
+
 // The question of a `type-changed` finding whose pair narrows, or undefined when the finding is
 // none such a count settles, or what it names the target does not have
 function notFittingQuestionOf(
@@ -261,7 +294,11 @@ function notFittingQuestionOf(
   const column = renamed ?? finding.column;
   if (!target.columns.has(column)) return undefined;
 
-  // 5. What PostgreSQL tries again over the converted values, read from the head by the head's
+  // 5. The range the column's sequence has to stay in, when it is an identity column and the pair
+  // is an integer type made a narrower one (as of 2026-12-20)
+  const sequence = sequenceRangeOf(finding, change, narrowing, asking);
+
+  // 6. What PostgreSQL tries again over the converted values, read from the head by the head's
   // names, which the line of the count names and never counts (as of 2026-12-20). A finding with no
   // type before (every `type-changed` finding has one) gives `''`, which `checkedAgainOf` reads as
   // a type with no narrower integer: its keys and checks are named, and no overflow
@@ -279,6 +316,7 @@ function notFittingQuestionOf(
     column,
     counted: 'not_fitting',
     narrowing,
+    sequence,
     checkedAgain,
     nameInTarget:
       moved === null && renamed === undefined ? null : `${table.namespace}.${table.name}.${column}`
@@ -1159,6 +1197,13 @@ function labelQuestionOf(
  * carries what PostgreSQL tries again over the converted values (`checkedAgain`, `checkedAgainOf`):
  * the head's keys, checks, foreign keys and indexes over the column, by the head's names, and those
  * of them that compute in a narrower integer; it is never counted, and the line of the gate names it.
+ * For an integer type made a narrower one, the question also says whether the column's sequence is
+ * to be read (`sequence`, as of 2026-12-20): the column is an identity column in the deployed
+ * commit's snapshot and in the head's, as PostgreSQL gives an identity column's sequence the new
+ * type too and fails when its last value is outside it. An identity the same change removes is not
+ * read, as the gate cannot see whether it goes before the type change or after; one it adds has a
+ * new sequence; a change between `ALWAYS` and `BY DEFAULT` is still read; a `serial` column is no
+ * identity column, and PostgreSQL leaves its sequence alone.
  *
  * **Never asked:** any other finding, an exclusion constraint among them; a `NOT NULL` column that
  * is generated, as the rows it computes NULL for are another count; a virtual column dropped; and

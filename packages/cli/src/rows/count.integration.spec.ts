@@ -33,7 +33,8 @@
 // every pair held against the real `ALTER COLUMN ... TYPE` (what fails, what it changes, each
 // bound exactly and one past), a text made an integer where the server has no safe test of it, a
 // renamed column, partitions, a foreign partition, inheritance, one scan with NULLs, and a role
-// whose path puts a function of `public` first
+// whose path puts a function of `public` first; and the sequence of an identity column whose type
+// narrows, held against the same `ALTER`, from PostgreSQL 17 a partitioned table's too
 
 import { describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
@@ -321,6 +322,7 @@ describePostgres(
           counted: 'null',
           count: 3,
           changed: null,
+          sequenceValue: null,
           tableRows: 10,
           values: null,
           nameInTarget: null,
@@ -394,6 +396,7 @@ describePostgres(
           counted: 'all',
           count: 7,
           changed: null,
+          sequenceValue: null,
           tableRows: 7,
           values: null,
           nameInTarget: null,
@@ -565,6 +568,7 @@ describePostgres(
           counted: 'duplicate',
           count: null,
           changed: null,
+          sequenceValue: null,
           tableRows: null,
           values: null,
           nameInTarget: null,
@@ -815,6 +819,7 @@ describePostgres(
           counted: 'value',
           count: 3,
           changed: null,
+          sequenceValue: null,
           tableRows: 4,
           values: null,
           nameInTarget: null,
@@ -873,6 +878,7 @@ describePostgres(
           counted: 'all',
           count: 3,
           changed: null,
+          sequenceValue: null,
           tableRows: 3,
           values: null,
           nameInTarget: null,
@@ -921,6 +927,7 @@ describePostgres(
           counted: 'all',
           count: 5,
           changed: null,
+          sequenceValue: null,
           tableRows: 5,
           values: null,
           nameInTarget: null,
@@ -1247,6 +1254,7 @@ describePostgres(
           counted: 'null',
           count: null,
           changed: null,
+          sequenceValue: null,
           tableRows: null,
           values: null,
           nameInTarget: null,
@@ -1579,6 +1587,7 @@ describePostgres(
           counted: 'duplicate',
           count: 5,
           changed: null,
+          sequenceValue: null,
           tableRows: 8,
           values: 2,
           nameInTarget: null,
@@ -2277,6 +2286,7 @@ describePostgres(
           counted: 'failing_check',
           count: 3,
           changed: null,
+          sequenceValue: null,
           tableRows: 6,
           values: null,
           nameInTarget: null,
@@ -2767,6 +2777,7 @@ describePostgres(
           counted: 'orphan',
           count: 2,
           changed: null,
+          sequenceValue: null,
           tableRows: 7,
           values: null,
           nameInTarget: null,
@@ -3375,6 +3386,7 @@ describePostgres(
           counted: 'label',
           count: 2,
           changed: null,
+          sequenceValue: null,
           tableRows: 5,
           values: null,
           nameInTarget: null,
@@ -4274,9 +4286,362 @@ describePostgres(
         expect(rowsOf(counted, 0)).toMatchObject({ count: 1, changed: 2 });
         expect(rowsOf(counted, 1)).toMatchObject({ count: 1, changed: 1 });
       });
+
+      describe('the sequence of an identity column', () => {
+        // The range of integer, which the sequence of a column made an integer has to stay in
+        const INTEGER_RANGE = { min: '-2147483648', max: '2147483647' };
+
+        // The ALTER of the change under test, on the `id` of the given table
+        const alter = (table: string, type = 'integer') =>
+          `ALTER TABLE ${table} ALTER COLUMN id TYPE ${type}`;
+
+        // A table of the given name with an identity `id` of the given type and three rows, whose
+        // sequence is `<table>_id_seq`
+        async function identityTable(
+          sql: Client,
+          table: string,
+          options: { type?: string; kind?: string; sequence?: string } = {}
+        ): Promise<void> {
+          const { type = 'bigint', kind = 'ALWAYS', sequence = '' } = options;
+          await sql.query(
+            `CREATE TABLE ${table} (id ${type} GENERATED ${kind} AS IDENTITY ${sequence} PRIMARY KEY, note text)`
+          );
+          await sql.query(`INSERT INTO ${table} (note) SELECT 'n' FROM generate_series(1, 3)`);
+        }
+
+        // The question about the `id` of a table, with the sequence it reads when the column is
+        // an identity
+        function asked(
+          table: string,
+          narrowing: Narrowing = BIGINT_TO_INTEGER,
+          range: { min: string; max: string } | null = INTEGER_RANGE,
+          finding = 0
+        ): RowQuestion {
+          return notFitting(finding, tableOf(table), 'id', narrowing, null, undefined, range);
+        }
+
+        test('says a sequence past the type, which fails the ALTER though every row fits, and nothing once it is set lower', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({
+            counted: 'not_fitting',
+            count: 0,
+            changed: 0,
+            sequenceValue: '3000000000',
+            tableRows: 3,
+            notCounted: null
+          });
+          expect(await verdictOf(sql, [alter('users')])).toBe('22023');
+
+          await sql.query('ALTER TABLE users ALTER COLUMN id RESTART WITH 10');
+          const again = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(again, 0)).toMatchObject({ count: 0, sequenceValue: null });
+          expect(await verdictOf(sql, [alter('users')])).toBeNull();
+        });
+
+        test('reads the last value of a sequence nothing was taken from since it was set, as the ALTER does', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await sql.query("SELECT setval('users_id_seq', 3000000000, false)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ count: 0, sequenceValue: '3000000000' });
+          expect(await verdictOf(sql, [alter('users')])).toBe('22023');
+        });
+
+        test('says nothing for a sequence exactly at the greatest value of the type, which the ALTER lets through', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await sql.query("SELECT setval('users_id_seq', 2147483647)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ count: 0, sequenceValue: null });
+          expect(await verdictOf(sql, [alter('users')])).toBeNull();
+        });
+
+        test('says a sequence one past the greatest value of the type', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await sql.query("SELECT setval('users_id_seq', 2147483648)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ sequenceValue: '2147483648' });
+          expect(await verdictOf(sql, [alter('users')])).toBe('22023');
+        });
+
+        test('says a descending sequence below the least value of the type', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users', {
+            sequence: '(INCREMENT BY -1 MAXVALUE -1 START WITH -1)'
+          });
+          await sql.query("SELECT setval('users_id_seq', -3000000000)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ sequenceValue: '-3000000000' });
+          expect(await verdictOf(sql, [alter('users')])).toBe('22023');
+
+          await sql.query("SELECT setval('users_id_seq', -5)");
+
+          expect(rowsOf(await countAs(connection, [asked('users')]), 0)).toMatchObject({
+            sequenceValue: null
+          });
+          expect(await verdictOf(sql, [alter('users')])).toBeNull();
+        });
+
+        test('holds the sequence of a smallint to the range of smallint', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await sql.query("SELECT setval('users_id_seq', 40000)");
+          const smallint: Narrowing = {
+            kind: 'range',
+            type: 'smallint',
+            min: '-32768',
+            max: '32767',
+            rounds: false
+          };
+          const range = { min: '-32768', max: '32767' };
+
+          const counted = await countAs(connection, [asked('users', smallint, range)]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ count: 0, sequenceValue: '40000' });
+          expect(await verdictOf(sql, [alter('users', 'smallint')])).toBe('22023');
+          expect(await verdictOf(sql, [alter('users')])).toBeNull();
+        });
+
+        test('reads a sequence that was renamed, by the column it belongs to', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await sql.query('ALTER SEQUENCE users_id_seq RENAME TO unrelated_name');
+          await sql.query("SELECT setval('unrelated_name', 3000000000)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ count: 0, sequenceValue: '3000000000' });
+        });
+
+        test('reads the sequence by the names the target has when the change renames the table and the column', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(
+            'CREATE TABLE accounts (uid bigint GENERATED ALWAYS AS IDENTITY, note text)'
+          );
+          await sql.query("INSERT INTO accounts (note) VALUES ('n')");
+          await sql.query("SELECT setval('accounts_uid_seq', 3000000000)");
+          const question = notFitting(
+            0,
+            tableOf('accounts'),
+            'uid',
+            BIGINT_TO_INTEGER,
+            'public.accounts.uid',
+            undefined,
+            INTEGER_RANGE
+          );
+
+          const counted = await countAs(connection, [question]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({
+            count: 0,
+            sequenceValue: '3000000000',
+            notCounted: null
+          });
+          expect(await verdictOf(sql, ['ALTER TABLE accounts ALTER COLUMN uid TYPE integer'])).toBe(
+            '22023'
+          );
+        });
+
+        test('reads the sequence of a table in another schema, and one whose names need quoting', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE SCHEMA "Odd Schema"');
+          await sql.query(
+            'CREATE TABLE "Odd Schema"."User Table" (id bigint GENERATED ALWAYS AS IDENTITY, note text)'
+          );
+          await sql.query('INSERT INTO "Odd Schema"."User Table" (note) VALUES (\'n\')');
+          await sql.query(
+            'SELECT setval(pg_get_serial_sequence(\'"Odd Schema"."User Table"\', \'id\'), 3000000000)'
+          );
+          const question = notFitting(
+            0,
+            { namespace: 'Odd Schema', name: 'User Table' },
+            'id',
+            BIGINT_TO_INTEGER,
+            null,
+            undefined,
+            INTEGER_RANGE
+          );
+
+          const counted = await countAs(connection, [question]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ count: 0, sequenceValue: '3000000000' });
+        });
+
+        test('adds the sequence to the rows that fail, which count as they did', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users', { kind: 'BY DEFAULT' });
+          await sql.query("INSERT INTO users (id, note) VALUES (3000000000, 'big')");
+          await sql.query("SELECT setval('users_id_seq', 3000000001)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({
+            count: 1,
+            sequenceValue: '3000000001',
+            tableRows: 4
+          });
+        });
+
+        test('reads no sequence of a serial column, whose ALTER leaves the sequence alone', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE TABLE users (id bigserial PRIMARY KEY, note text)');
+          await sql.query("INSERT INTO users (note) VALUES ('a')");
+          await sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+          const counted = await countAs(connection, [asked('users', BIGINT_TO_INTEGER, null)]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ count: 0, sequenceValue: null });
+          expect(await verdictOf(sql, [alter('users')])).toBeNull();
+        });
+
+        test('counts a column that is BY DEFAULT as well as one that is ALWAYS', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users', { kind: 'BY DEFAULT' });
+          await sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+          const counted = await countAs(connection, [asked('users')]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ sequenceValue: '3000000000' });
+          expect(await verdictOf(sql, [alter('users')])).toBe('22023');
+        });
+
+        test('reads the sequence of each question of two tables, the one outside the type alone giving a value', async () => {
+          const { connection, sql } = await freshDatabase();
+          await identityTable(sql, 'users');
+          await identityTable(sql, 'orders');
+          await sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+          const counted = await countAs(connection, [
+            asked('users', BIGINT_TO_INTEGER, INTEGER_RANGE, 0),
+            asked('orders', BIGINT_TO_INTEGER, INTEGER_RANGE, 1)
+          ]);
+
+          expect(rowsOf(counted, 0)).toMatchObject({ sequenceValue: '3000000000' });
+          expect(rowsOf(counted, 1)).toMatchObject({ sequenceValue: null, count: 0 });
+        });
+
+        test('says no_read_right for a sequence the role may not read, counting the table’s other questions, and counts it once the role may', async () => {
+          const database = await freshDatabase();
+          const { connection, sql } = database;
+          await identityTable(sql, 'users');
+          await sql.query("SELECT setval('users_id_seq', 3000000000)");
+          const login = await roleWith(
+            database,
+            'sequence',
+            'GRANT USAGE ON SCHEMA public TO $role',
+            'GRANT SELECT ON users TO $role'
+          );
+          const questions = [asked('users'), nulls(1, tableOf('users'), 'note')];
+
+          const refused = await countAs(connection, questions, { login });
+
+          expect(reasonsOf(refused)).toEqual([
+            [0, 'no_read_right'],
+            [1, null]
+          ]);
+          expect(refused.said.get(0)).toBe(
+            "the gate's role may not read the sequence public.users_id_seq"
+          );
+          expect(rowsOf(refused, 0)).toMatchObject({ count: null, sequenceValue: null });
+          expect(rowsOf(refused, 1)).toMatchObject({ count: 0, tableRows: 3 });
+
+          await sql.query('GRANT SELECT ON SEQUENCE users_id_seq TO "' + login.user + '"');
+          const allowed = await countAs(connection, questions, { login });
+
+          expect(reasonsOf(allowed)).toEqual([
+            [0, null],
+            [1, null]
+          ]);
+          expect(rowsOf(allowed, 0)).toMatchObject({ count: 0, sequenceValue: '3000000000' });
+        });
+      });
     });
   },
   { versions: 'every' }
+);
+
+describePostgres(
+  "the run's server, from PostgreSQL 17",
+  () => {
+    // PostgreSQL 17 is the first that lets a partitioned table have an identity column
+    describe('countRows, the sequence of an identity column of a partitioned table (as of 2026-12-20)', () => {
+      // The ALTER of the change under test, which gives the table's sequence the new type too
+      const ALTER = 'ALTER TABLE users ALTER COLUMN id TYPE integer';
+
+      // The question about `users.id`, a bigint made an integer, whose sequence is to be read
+      const INTEGER_RANGE = { min: '-2147483648', max: '2147483647' };
+      const QUESTION = notFitting(
+        0,
+        tableOf('users'),
+        'id',
+        { kind: 'range', type: 'integer', ...INTEGER_RANGE, rounds: false },
+        null,
+        undefined,
+        INTEGER_RANGE
+      );
+
+      // A partitioned table `users` with an identity `id`, whose sequence is past integer
+      async function partitionedUsers(sql: Client): Promise<void> {
+        await sql.query(
+          'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, region integer) PARTITION BY RANGE (region)'
+        );
+        await sql.query("SELECT setval('users_id_seq', 3000000000)");
+      }
+
+      test('says a sequence past the type with the rows of the partitions', async () => {
+        const { connection, sql } = await freshDatabase();
+        await partitionedUsers(sql);
+        await sql.query('CREATE TABLE users_1 PARTITION OF users FOR VALUES FROM (0) TO (10)');
+        await sql.query(
+          'INSERT INTO users (id, region) OVERRIDING SYSTEM VALUE VALUES (1, 1), (2, 2)'
+        );
+
+        const counted = await countAs(connection, [QUESTION]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 0,
+          sequenceValue: '3000000000',
+          tableRows: 2
+        });
+        await expect(sql.query(ALTER)).rejects.toMatchObject({ code: '22023' });
+      });
+
+      test('says it for a table whose every partition is foreign, which has no row to count', async () => {
+        const { connection, sql } = await freshDatabase();
+        await unreachableServer(sql);
+        await partitionedUsers(sql);
+        await sql.query(
+          'CREATE FOREIGN TABLE users_far PARTITION OF users FOR VALUES FROM (0) TO (10) SERVER far'
+        );
+
+        const counted = await countAs(connection, [QUESTION]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({
+          count: 0,
+          sequenceValue: '3000000000',
+          tableRows: 0,
+          notCounted: null
+        });
+        await expect(sql.query(ALTER)).rejects.toMatchObject({ code: '22023' });
+      });
+    });
+  },
+  { versions: 'every', from: 17 }
 );
 
 describePostgres(

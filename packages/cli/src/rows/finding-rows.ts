@@ -35,7 +35,9 @@ import type { LabelQuestion, ReadyQuestion, RowQuestion } from './types.ts';
  * table over the local tables of a table with a foreign partition or child, or of a table with no
  * local table at all. Every caller says it (as of 2026-12-12): a count that forgot it would have a
  * query that lists rows the count never read.
- * @returns The finding's `rows`, with no reason (`notCounted: null`).
+ * @returns The finding's `rows`, with no reason (`notCounted: null`) and no `sequenceValue`: a
+ * sequence is read apart from the scans (`readSequences`), and `countIn` puts the value that does
+ * not fit on the answer of a count that was made (as of 2026-12-20).
  */
 export function countedRows(
   question: ReadyQuestion,
@@ -48,6 +50,7 @@ export function countedRows(
     counted: question.counted,
     count: counts.count,
     changed,
+    sequenceValue: null,
     tableRows: counts.tableRows,
     values: counts.values,
     nameInTarget: question.nameInTarget,
@@ -78,6 +81,7 @@ export function countedLabelRows(
     counted: question.counted,
     count: counts.count,
     changed: null,
+    sequenceValue: null,
     tableRows: counts.tableRows,
     values: null,
     nameInTarget: question.nameInTarget,
@@ -100,6 +104,7 @@ export function notCountedRows(question: RowQuestion, reason: NotCountedReason):
     counted: question.counted,
     count: null,
     changed: null,
+    sequenceValue: null,
     tableRows: null,
     values: null,
     nameInTarget: question.nameInTarget,

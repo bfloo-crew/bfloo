@@ -9,6 +9,7 @@ import type { Label } from '@bfloo/terminal';
 import { asCommand, asPath, say } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
+import { narrowingOfFacts } from '../../findings/type-changes.ts';
 import { commitWords, shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
 import { nextStep } from '../../output/next-step.ts';
@@ -33,6 +34,7 @@ import { changeEntries, driftEntries, findingEntries } from '../../report/tree-e
 import type { GateRecord } from '../../review/types.ts';
 import type { CountedRows } from '../../rows/count.ts';
 import { failsMigration } from '../../rows/fails-migration.ts';
+import { sequenceSetting } from '../../rows/identity-sequence.ts';
 import { SHOWN_DRIFT } from './constants.ts';
 import { rowsLines } from './rows-block.ts';
 
@@ -141,6 +143,37 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
   ];
 }
 
+// What the next step of a pass whose counts say the migration fails asks to be done (as of
+// 2026-12-20): to change the rows counted, and, for each identity column whose sequence is outside
+// its new type, to set the sequence lower or higher, which the migration can do first instead. The
+// sequences are named `the sequence` or `the sequences`, set `lower` when all are above their type,
+// `higher` when all are below it, and `to values that fit` when both
+function rowsStep(record: GateRecord): string {
+  // 1. The counts that say the migration fails: which way each sequence outside its type is to be
+  // set, and whether any row fails
+  const failing = record.findings.filter((finding) => failsMigration(finding));
+  const settings = failing.flatMap(({ rows, facts }) => {
+    const value = rows?.sequenceValue ?? null;
+    return value === null ? [] : [sequenceSetting(value, narrowingOfFacts(facts))];
+  });
+  const rowsFail = failing.some(({ rows }) => (rows?.count ?? 0) > 0);
+
+  // 2. No sequence: the rows alone, as before
+  const wait = 'The gate does not block on rows in this version.';
+  if (settings.length === 0) {
+    return `change the rows counted above, or make the migration change them first. ${wait}`;
+  }
+
+  // 3. A sequence, set as it needs, with the rows when some fail
+  const noun = settings.length === 1 ? 'the sequence' : 'the sequences';
+  let way = 'to values that fit';
+  if (settings.every((setting) => setting === 'lower')) way = 'lower';
+  if (settings.every((setting) => setting === 'higher')) way = 'higher';
+  const set = `set ${noun} ${way}`;
+  if (!rowsFail) return `${set}, or make the migration do it first. ${wait}`;
+  return `change the rows counted above and ${set}, or make the migration do both first. ${wait}`;
+}
+
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
 // there is drift, which nothing lets through, and which may be a wrong `--deployed`, so it says
 // what that is; else the danger's, with the entries to paste under it, with the way at deploy and
@@ -164,12 +197,7 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
   } else if (refused > 0) {
     next.push(...acceptingAdvice('gate', refused, accepting, record.bflooVersion));
   } else if (record.outcome === 'passed' && failingCounts(record) > 0) {
-    next.push(
-      nextStep([
-        'change the rows counted above, or make the migration change them first. ',
-        'The gate does not block on rows in this version.'
-      ])
-    );
+    next.push(nextStep([rowsStep(record)]));
   }
   return [...next, ...(record.findings.length > 0 ? [findingsLink(record.bflooVersion)] : [])];
 }
@@ -220,7 +248,11 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   of 2026-11-23);
  * - when it passes with counts that say the migration fails, the next step `change the rows counted
  *   above, or make the migration change them first. The gate does not block on rows in this
- *   version.` (as of 2026-12-18);
+ *   version.` (as of 2026-12-18); with an identity column's sequence outside its new type (as of
+ *   2026-12-20), `change the rows counted above and set the sequence lower, or make the migration
+ *   do both first.` when rows fail too, `set the sequence lower, or make the migration do it
+ *   first.` when none does (`the sequences` for several, `higher` when all are below their type,
+ *   `to values that fit` when some are above and some below), then the same last sentence;
  * - when it is blocked, the next step (for drift: put the target right, or deploy what it holds,
  *   and, if the target is not at the commit `--deployed` names, give the commit deployed there
  *   with `--deployed`, naming the environment, the ref and its short commit (as of 2026-11-23);

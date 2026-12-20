@@ -13,6 +13,7 @@ function rowsOf(counted: RowsCounted, parts: Partial<FindingRows> = {}): Finding
     counted,
     count: 3,
     changed: null,
+    sequenceValue: null,
     tableRows: 100,
     values: null,
     nameInTarget: null,
@@ -56,6 +57,23 @@ describe('failsMigration', () => {
     const rows = rowsOf('not_fitting', { count: 0, changed: 0 });
 
     expect(failsMigration({ code: 'type-changed', rows })).toBe(false);
+  });
+
+  test('says it fails for a sequence outside its type, whatever the rows (as of 2026-12-20)', () => {
+    const none = rowsOf('not_fitting', { count: 0, changed: 0, sequenceValue: '3000000000' });
+    const some = rowsOf('not_fitting', { count: 3, changed: 0, sequenceValue: '-3000000000' });
+
+    expect(failsMigration({ code: 'type-changed', rows: none })).toBe(true);
+    expect(failsMigration({ code: 'type-changed', rows: some })).toBe(true);
+  });
+
+  test('says nothing fails for a sequence on a count that was not made', () => {
+    const rows = rowsOf('not_fitting', { count: null, sequenceValue: '3000000000' });
+
+    expect(failsMigration({ code: 'type-changed', rows })).toBe(false);
+    expect(
+      failsMigration({ code: 'type-changed', rows: { ...rows, count: 0, notCounted: 'failed' } })
+    ).toBe(false);
   });
 
   test('says nothing fails for a count that was not made, whatever its number', () => {

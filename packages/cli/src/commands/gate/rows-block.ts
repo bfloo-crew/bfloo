@@ -20,6 +20,7 @@ import { findingParts } from '../../report/finding-parts.ts';
 import { wordFor } from '../../report/plural.ts';
 import type { FindingRows, GateFinding, GateRecord, NotCountedReason } from '../../review/types.ts';
 import type { CountedRows } from '../../rows/count.ts';
+import { sequenceSetting } from '../../rows/identity-sequence.ts';
 import type {
   CheckedAgain,
   LabelCount,
@@ -358,21 +359,39 @@ function overflowWords(overflows: readonly Overflow[]): Words {
   return say`but ${names} then ${compute} in ${type}, which can overflow`;
 }
 
+// What a line says of a sequence outside the new type (as of 2026-12-20): its last value with its
+// thousands set apart, and which way it is to be set (`sequenceSetting`); null for a count with no
+// sequence outside
+function sequenceWords(
+  value: string | null,
+  narrowing: Narrowing
+): { at: string; side: 'lower' | 'higher' } | null {
+  if (value === null) return null;
+  return { at: NUMBER_FORMAT.format(BigInt(value)), side: sequenceSetting(value, narrowing) };
+}
+
 // The mark and the words of a count of the rows whose value a narrower type does not fit (as of
 // 2026-12-20): those it fails on, which the migration fails on unless they change first (or, for a
 // text made an integer, unless its USING converts them), and those it changes without failing, which
 // it rounds or cuts, told after them or alone when none fails, each with the keys, checks, foreign
 // keys and indexes PostgreSQL tries again over the changed values, which can fail on them; none of
 // either, with the table's rows, or `warn` and the objects that then compute in a narrower integer
-// when the head holds any
+// when the head holds any. For an identity column whose sequence is outside the new type it says
+// that the migration fails unless the sequence is set lower (or higher): after the rows that fail,
+// or alone when none does, in place of the `warn`
 function notFittingWords(
-  counts: { count: number; changed: number | null; tableRows: number },
+  counts: {
+    count: number;
+    changed: number | null;
+    sequenceValue: string | null;
+    tableRows: number;
+  },
   narrowing: Narrowing | null,
   column: string | null,
   checkedAgain: CheckedAgain | undefined
 ): { mark: MarkName; words: Words } {
   // 1. A count of a narrower type always has its pair, its column and the rows it changes
-  const { count, changed, tableRows } = counts;
+  const { count, changed, sequenceValue, tableRows } = counts;
   if (narrowing === null || column === null || changed === null) {
     throw new Error(
       'A narrower type counted has no pair or no rows changed: no words for its line'
@@ -381,11 +400,23 @@ function notFittingWords(
   const what = cannotHold(narrowing, column);
   const held = rowsText(tableRows);
 
-  // 2. No row fails and none changes: `ok`, or `warn` when a check or an index of the head
-  // computes with the column in a narrower integer than it had, which can overflow on a value that
-  // fits
+  // 1.1 A sequence outside the new type is of an integer type made a narrower one, so no row
+  // changes, and which way it is to be set comes from the range the type holds
+  const sequence = sequenceWords(sequenceValue, narrowing);
+  if (sequence !== null && changed !== 0) {
+    throw new Error('A sequence outside the type has rows changed: no words for its line');
+  }
+
+  // 2. No row fails and none changes: `ok`, `fail` when the sequence of the column is outside the
+  // new type, or `warn` when a check or an index of the head computes with the column in a
+  // narrower integer than it had, which can overflow on a value that fits
   const again = checkedAgain?.again ?? [];
   const overflows = checkedAgain?.overflows ?? [];
+  if (count === 0 && changed === 0 && sequence !== null) {
+    const none = say`no row holds ${what} (${held}), but its sequence is at ${sequence.at}`;
+    const fix = `the sequence is set ${sequence.side} first`;
+    return { mark: 'fail', words: say`${none}: the migration fails unless ${fix}` };
+  }
   if (count === 0 && changed === 0) {
     const none = say`no row holds ${what} (${held})`;
     if (overflows.length === 0) return { mark: 'ok', words: none };
@@ -404,7 +435,10 @@ function notFittingWords(
   const holds = count === 1 ? 'holds' : 'hold';
   const first = count === 1 ? 'it changes first' : 'they change first';
   const using = count === 1 ? 'its USING converts it' : 'its USING converts them';
-  const fix = narrowing.kind === 'text' ? `${first} or ${using}` : first;
+  const converts = narrowing.kind === 'text' ? `${first} or ${using}` : first;
+  const lowered =
+    sequence === null ? '' : ` and its sequence, at ${sequence.at}, is set ${sequence.side}`;
+  const fix = `${converts}${lowered}`;
   const fails = say`${numberText(count)} of ${held} ${holds} ${what}: the migration fails unless ${fix}`;
 
   // 5. Those it changes without failing, after them, and what it checks again after
@@ -515,7 +549,7 @@ function foundWords(
 
   // 6.1 The rows whose value a narrower type does not fit, and those it changes (as of 2026-12-20)
   if (rows.counted === 'not_fitting') {
-    const counts = { count, changed: rows.changed, tableRows };
+    const counts = { count, changed: rows.changed, sequenceValue: rows.sequenceValue, tableRows };
     const narrowing = narrowingOfFacts(finding.facts);
     return notFittingWords(counts, narrowing, place.column, finding.checkedAgain);
   }
@@ -640,7 +674,14 @@ function lineWords(
  * than it had makes the mark `⚠`: `no row holds a value integer cannot hold (3,120 rows), but
  * jobs_size_check then computes in integer, which can overflow` (`a_check and b_idx then compute
  * in`), in the narrowest type of them. A line of rows that fail alone stays as it is, and no count
- * of them is a count of failures.
+ * of them is a count of failures. An identity column whose sequence is outside the new type
+ * (`FindingRows.sequenceValue`, as of 2026-12-20) fails the migration though every row fits: `✗`
+ * `no row holds a value integer cannot hold (48,310 rows), but its sequence is at 3,000,000,000:
+ * the migration fails unless the sequence is set lower first` (`higher` for a value below the
+ * lowest the type holds), which comes before the `⚠` words; with rows failing it ends the words of
+ * the rows, `2 of 48,310 rows hold a value integer cannot hold: the migration fails unless they
+ * change first and its sequence, at 3,000,000,000, is set lower` (`it changes first and ...` for
+ * one row).
  *
  * It never shows a row's contents, and a count never changes the verdict.
  *
@@ -650,7 +691,8 @@ function lineWords(
  * @param counted.problems - The sentence of each count that failed (`failed`), as the server said
  * it, or that names what a key, a check or a foreign key lacks (`new_column`, `renamed`,
  * `not_same`, `operator_class`), or the right a scan lacked, or the table a foreign key points at
- * that the role may not read or whose row security hides rows (`no_read_right`, `row_security`);
+ * that the role may not read or whose row security hides rows (`no_read_right`, `row_security`), or
+ * the sequence of an identity column that it may not read (`no_read_right`, as of 2026-12-20);
  * such a count with no sentence says it in general words.
  * @param counted.leafNames - The leaf table a count was not made because of (as of 2026-12-11), as
  * `schema.table`: a table with a foreign partition or child is counted over its local tables, and

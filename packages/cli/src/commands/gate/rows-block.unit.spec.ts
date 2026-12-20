@@ -10,7 +10,9 @@
 // not counted, the target's name for the type); and, as of 2026-12-20, of a narrower type (the rows
 // that fail, those it rounds or cuts, each alone, none, the pair it names and the reasons), and the
 // keys, checks, foreign keys and indexes PostgreSQL tries again after them, named one, two, three
-// and more, and the `⚠` line of a check or index that computes in a narrower integer
+// and more, and the `⚠` line of a check or index that computes in a narrower integer; and the
+// sequence of an identity column outside the new type, above and below it, alone and beside rows
+// that fail, one row and several, before the `⚠` line, and the sequence the role may not read
 
 import { describe, expect, test } from 'bun:test';
 
@@ -88,6 +90,7 @@ function nulls(parts: Partial<FindingRows> = {}): FindingRows {
     counted: 'null',
     count: 12,
     changed: null,
+    sequenceValue: null,
     tableRows: 48_310,
     values: null,
     nameInTarget: null,
@@ -1446,6 +1449,100 @@ describe('rowsLines, a narrower type (as of 2026-12-20)', () => {
     expect(() =>
       narrowedLine(narrowed('orders', 'qty', 'bigint', 'integer'), notFit(3, 2))
     ).toThrow('changes no value');
+  });
+});
+
+describe('rowsLines, the sequence of an identity column (as of 2026-12-20)', () => {
+  const finding = narrowed('users', 'id', 'bigint', 'integer');
+
+  test('fails a count of no rows when the sequence is above the type, with the rows it holds', () => {
+    const rows = notFit(0, 0, { tableRows: 48_310, sequenceValue: '3000000000' });
+
+    expect(narrowedLine(finding, rows)).toBe(
+      '  ✗ users.id   no row holds a value integer cannot hold (48,310 rows), but its sequence is at 3,000,000,000: the migration fails unless the sequence is set lower first'
+    );
+  });
+
+  test('says higher for a sequence below the type', () => {
+    const rows = notFit(0, 0, { tableRows: 48_310, sequenceValue: '-3000000000' });
+
+    expect(narrowedLine(finding, rows)).toBe(
+      '  ✗ users.id   no row holds a value integer cannot hold (48,310 rows), but its sequence is at -3,000,000,000: the migration fails unless the sequence is set higher first'
+    );
+  });
+
+  test('adds the sequence to the rows that fail, for one row and for several', () => {
+    const many = notFit(2, 0, { tableRows: 48_310, sequenceValue: '3000000000' });
+    const one = notFit(1, 0, { tableRows: 48_310, sequenceValue: '3000000000' });
+
+    expect(narrowedLine(finding, many)).toBe(
+      '  ✗ users.id   2 of 48,310 rows hold a value integer cannot hold: the migration fails unless they change first and its sequence, at 3,000,000,000, is set lower'
+    );
+    expect(narrowedLine(finding, one)).toContain(
+      'unless it changes first and its sequence, at 3,000,000,000, is set lower'
+    );
+  });
+
+  test('says higher beside the rows that fail for a sequence below the type', () => {
+    const rows = notFit(2, 0, { sequenceValue: '-2147483649' });
+
+    expect(narrowedLine(finding, rows)).toEndWith(
+      'they change first and its sequence, at -2,147,483,649, is set higher'
+    );
+  });
+
+  test('writes a value no number holds exactly whole', () => {
+    const rows = notFit(0, 0, { sequenceValue: '9223372036854775807' });
+
+    expect(narrowedLine(finding, rows)).toContain('its sequence is at 9,223,372,036,854,775,807:');
+  });
+
+  test('puts the failure before the warning of an index that computes in a narrower integer', () => {
+    const overflows = [{ name: objectOf('users_id_check'), type: 'integer' as const }];
+    const rows = notFit(0, 0, { sequenceValue: '3000000000' });
+
+    const line = checkedLine(finding, rows, { overflows });
+
+    expect(line).toStartWith('  ✗ users.id');
+    expect(line).not.toContain('overflow');
+  });
+
+  test('says nothing of it for a sequence that fits, which the record leaves out', () => {
+    const rows = notFit(0, 0, { sequenceValue: null });
+
+    expect(narrowedLine(finding, rows)).toBe(
+      '  ✓ users.id   no row holds a value integer cannot hold (9,120 rows)'
+    );
+  });
+
+  test('says the sequence the role may not read, with its name, and the reason', () => {
+    const sequence = asName('public.users_id_seq');
+    const problems = new Map([[0, say`the gate's role may not read the sequence ${sequence}`]]);
+    const rows = not('no_read_right', { counted: 'not_fitting' });
+
+    const lines = blockOf([{ finding, rows }], { problems });
+
+    expect(lines[1]).toBe(
+      "  – users.id   not counted: the gate's role may not read the sequence public.users_id_seq"
+    );
+  });
+
+  test('throws, as a bug, for a sequence that fits the type, or for a pair that is no integer range', () => {
+    const fits = notFit(0, 0, { sequenceValue: '5' });
+    const text = narrowed('users', 'code', 'text', 'integer');
+
+    expect(() => narrowedLine(finding, fits)).toThrow('no integer range');
+    expect(() => narrowedLine(text, notFit(0, 0, { sequenceValue: '5' }))).toThrow(
+      'no integer range'
+    );
+  });
+
+  test('throws, as a bug, for a sequence outside the type with rows changed', () => {
+    const rows = notFit(0, 2, { sequenceValue: '3000000000' });
+
+    expect(() => narrowedLine(narrowed('users', 'id', 'numeric(10,2)', 'smallint'), rows)).toThrow(
+      'rows changed'
+    );
   });
 });
 

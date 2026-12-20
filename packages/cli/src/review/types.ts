@@ -496,8 +496,10 @@ export type GateOutcome = 'passed' | 'blocked';
  * rows that still hold it in a column the migration converts, each row once, summed over the
  * tables read, which PostgreSQL's conversion of the column fails on. `not_fitting` is of a type the
  * change makes narrower (`type-changed`): the rows whose value the new type cannot hold, which the
- * migration fails on (`count`), and those it changes without failing (`FindingRows.changed`).
- * Later kinds of count add their own values.
+ * migration fails on (`count`), and those it changes without failing (`FindingRows.changed`); of an
+ * identity column it also reads the column's sequence, whose last value outside the new type fails
+ * the migration too (`FindingRows.sequenceValue`, as of 2026-12-20). Later kinds of count add
+ * their own values.
  */
 export type RowsCounted =
   'null' | 'all' | 'duplicate' | 'value' | 'failing_check' | 'orphan' | 'label' | 'not_fitting';
@@ -510,7 +512,7 @@ export type RowsCounted =
  * | Code                     | There is no number because                                                |
  * | ------------------------ | ------------------------------------------------------------------------- |
  * | `drift`                  | the target differs from what the deployed commit makes                    |
- * | `no_read_right`          | the gate's role may not read the table or the column                      |
+ * | `no_read_right`          | the gate's role may not read the table, the column or the sequence        |
  * | `row_security`           | row security shows the role only some of the rows                         |
  * | `time_limit`             | the time all the counts of the run may take was spent                     |
  * | `gave_way`               | another session needed the table, and the count stopped                   |
@@ -606,6 +608,15 @@ export interface FindingRows {
    * pair that changes no value. `null` for every other count, and when `notCounted` is set.
    */
   changed: number | null;
+  /**
+   * For a narrower type of an identity column (`not_fitting`, as of 2026-12-20): the last value of
+   * the column's sequence as text (`"3000000000"`, as a `bigint` can pass what a JSON number holds
+   * exactly), set only when the finding was counted and the value is outside the new type, which
+   * the migration fails on (22023) even when every row fits and even when the value was never
+   * handed out. `null` otherwise: a sequence that fits, a column with no sequence read, a count
+   * that was not made and every other kind of count. `count` stays the rows that fail.
+   */
+  sequenceValue: string | null;
   /**
    * The rows the table held when the count was made (a partitioned table's: the sum over the
    * partitions counted, as of 2026-12-12); `null` when `notCounted` is set.
