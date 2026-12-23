@@ -79,9 +79,11 @@ src/
 │   │                folder differs from a commit's, the submodules a commit's tree holds, the
 │   │                files that differ between two commits with the content of each side; a
 │   │                commit as a person reads it
-│   ├── process.ts   whether a process with an id still runs, which every sweep asks
-│   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the process,
-│   │                removed after a run that ends by itself; and the sweep of a killed run's
+│   ├── process.ts   whether a run is over, which every sweep asks: by the place it ran in, its
+│   │                process's id and the latest moment it can still be going
+│   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the run,
+│   │                removed after a run that ends by itself; and the sweep of those a run that is
+│   │                over left
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── node-tree/   PostgreSQL's stored expressions (`pg_node_tree`) read, each node's fields per
 │   │                major 15 to 18, and a tree walked into a value two databases can compare

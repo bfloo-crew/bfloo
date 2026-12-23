@@ -27,7 +27,9 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
 3. It checks out that commit and the head in two temporary git worktrees, so your working folder is
    not touched. The worktrees hold the repository's own files only: git submodules are not checked
    out, so a migration inside one is not run, and the report says so when a commit has any
-   (`submodules` in the record). The worktrees of an earlier run that was killed are removed first.
+   (`submodules` in the record). The worktrees that an earlier, interrupted run left are removed
+   first, but never those of a run that may still be going in another container or on another
+   machine ([what a run removes](review.md#what-it-reads-and-writes)).
 4. In the first checkout it runs your `--install` command, if you gave one, then your `--migrate`
    command. It reads a snapshot of the database.
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees
