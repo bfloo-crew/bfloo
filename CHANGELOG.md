@@ -132,6 +132,9 @@ differs, and counts the rows its findings are about.
   range type is still reported, and now names both sides,
   `type changes from public.d (over integer) to public.d (over bigint)`, where it said the same
   name twice; the JSON record's `column-changed` has `type_over` for it.
+- `bfloo gate` says `no drift in what was checked` where it said `no drift`: it compares tables,
+  columns, constraints, indexes and enum types, and not functions, triggers or views, so one made
+  by hand on production is not looked for.
 
 ## 0.1.1 - 2026-12-09
 

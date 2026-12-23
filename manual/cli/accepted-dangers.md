@@ -220,7 +220,7 @@ entry:
 ```text
 bfloo gate · passed · 1 danger accepted
 
-  production matches main 35e3b30  ✓ no drift
+  production matches main 35e3b30  ✓ no drift in what was checked
   main 35e3b30 ──▶ drop-nickname c32038f
 
   Schemas

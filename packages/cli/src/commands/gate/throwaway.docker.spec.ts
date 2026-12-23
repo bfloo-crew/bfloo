@@ -466,7 +466,7 @@ describePostgres(
         const outcome = await gate(['--migrate', MIGRATE], repo, shell);
 
         expect(outcome.exitCode).toBe(0);
-        expect(outcome.stdout).toContain('✓ no drift');
+        expect(outcome.stdout).toContain('✓ no drift in what was checked');
         expect(outcome.stdout).toMatch(replayedIn(encoding));
         expect(textOf(address)).toMatch(/\/bfloo_replay\?sslmode=disable$/);
         expect(await throwawayContainers()).toEqual([]);

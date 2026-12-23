@@ -573,7 +573,7 @@ bfloo gate --env local --deployed main --install "npm ci" --migrate "npx drizzle
 ```text
 bfloo gate · blocked · 1 danger is not accepted
 
-  local matches main 6791f70  ✓ no drift
+  local matches main 6791f70  ✓ no drift in what was checked
   main 6791f70 ──▶ drop-nickname 6987068
 
   Schemas
@@ -606,9 +606,11 @@ dangers:
   Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
-It exits with code `1`: the deploy is blocked. `✓ no drift` says the database holds exactly what
-`main` makes. The deploy is blocked only by the danger finding. The next step has the same lines as
-the review's, for a pull request, and the way at deploy.
+It exits with code `1`: the deploy is blocked. `✓ no drift in what was checked` says the
+tables, columns, constraints, indexes and enum types of the database are what `main` makes. The last
+lines of the report list what the gate does not check, such as functions and triggers. The deploy is
+blocked only by the danger finding. The next step has the same lines as the review's, for a pull
+request, and the way at deploy.
 
 If you have decided the column's data is not needed, a person lets the deploy through with
 `--accept-danger`:
@@ -621,7 +623,7 @@ bfloo gate --env local --deployed main --install "npm ci" --migrate "npx drizzle
 ```text
 bfloo gate · passed · 1 danger accepted
 
-  local matches main 6791f70  ✓ no drift
+  local matches main 6791f70  ✓ no drift in what was checked
   main 6791f70 ──▶ drop-nickname 6987068
 
   Schemas

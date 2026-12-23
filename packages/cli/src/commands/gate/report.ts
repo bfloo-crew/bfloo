@@ -80,7 +80,9 @@ function verdictLabel(record: GateRecord): Label {
 }
 
 // Which way the gate looked: the target against the deployed commit, with how many differences at
-// the right, and the deployed commit against the head
+// the right, or that there is none in what was checked (as of 2026-12-23: a function made by hand
+// is not looked for, so `no drift` alone would claim too much), and the deployed commit against
+// the head
 function direction(record: GateRecord, headName: string): Line[] {
   const deployed = placeOf(record.deployed.ref, record.deployed.commit);
   const drift = record.drift.length;
@@ -90,7 +92,9 @@ function direction(record: GateRecord, headName: string): Line[] {
       to: deployed,
       kind: drift > 0 ? 'drift' : 'match',
       right:
-        drift > 0 ? [mark('fail'), ` ${howMany(drift, 'difference')}`] : [mark('ok'), ' no drift']
+        drift > 0
+          ? [mark('fail'), ` ${howMany(drift, 'difference')}`]
+          : [mark('ok'), ' no drift in what was checked']
     }),
     ...directionLines({
       from: deployed,
@@ -216,7 +220,8 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *
  * - the direction, two lines: the target against the deployed commit (`production ≠ main
  *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
- *   `✓ no drift`), then the deployed commit against the head, an arrow between;
+ *   `✓ no drift in what was checked`, as of 2026-12-23), then the deployed commit against the head,
+ *   an arrow between;
  * - the Schemas block (`schemasLines`, as of 2026-11-28), as a review's, and under it a line for
  *   each listed schema that is in no database (`schemaTypoLines`), outside the counts;
  * - the counts: the changes and each severity, a zero dim, the dangers saying how many were

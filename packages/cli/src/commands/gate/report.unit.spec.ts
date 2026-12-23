@@ -66,7 +66,7 @@ const RULE = `  ${'─'.repeat(30)}`;
 
 // The direction lines of a gate with no drift, from the fixtures' record
 const MATCHING = [
-  '  production matches main aaaaaaa  ✓ no drift',
+  '  production matches main aaaaaaa  ✓ no drift in what was checked',
   '  main aaaaaaa ──▶ feat/x bbbbbbb'
 ];
 
@@ -348,6 +348,14 @@ describe('renderGate: the direction and the counts', () => {
     expect(lines[2]).toBe(`  production ≠ main aaaaaaa${' '.repeat(39)}✗ 1 difference`);
   });
 
+  test('puts the words of no drift at the right edge on a terminal 80 columns wide', () => {
+    const lines = render(renderGate(gateRecordWith()), 0, 80).split('\n');
+
+    expect(lines[2]).toBe(
+      `  production matches main aaaaaaa${' '.repeat(17)}✓ no drift in what was checked`
+    );
+  });
+
   test('names the environment and the commit deployed as typed, the commits short, and no merge base', () => {
     const record = gateRecordWith({
       environment: 'eu-production',
@@ -356,7 +364,9 @@ describe('renderGate: the direction and the counts', () => {
     });
     const text = shown(record);
 
-    expect(text).toContain('  eu-production matches v1.2.0 6d062a8  ✓ no drift\n');
+    expect(text).toContain(
+      '  eu-production matches v1.2.0 6d062a8  ✓ no drift in what was checked\n'
+    );
     expect(text).toContain('  v1.2.0 6d062a8 ──▶ HEAD 751f309\n');
     expect(text).not.toContain('branched off');
   });
@@ -372,7 +382,7 @@ describe('renderGate: the direction and the counts', () => {
     });
     const text = shown(record);
 
-    expect(text).toContain('  production matches 35e3b30  ✓ no drift\n');
+    expect(text).toContain('  production matches 35e3b30  ✓ no drift in what was checked\n');
     expect(text).toContain('  35e3b30 ──▶ 35e3b30\n');
   });
 
@@ -381,7 +391,9 @@ describe('renderGate: the direction and the counts', () => {
       deployed: revision('v1.4.0', '35e3b30aabbccddeeff001122334455667788990')
     });
 
-    expect(shown(record)).toContain('  production matches v1.4.0 35e3b30  ✓ no drift\n');
+    expect(shown(record)).toContain(
+      '  production matches v1.4.0 35e3b30  ✓ no drift in what was checked\n'
+    );
   });
 
   test('shows the name it is given for the head, not the ref as typed, and leaves the record alone', () => {
