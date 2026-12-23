@@ -36,7 +36,9 @@ export interface WatchedSession {
    * `statement_timeout` set for it alone, and is rolled back whatever the statement does: a read
    * that failed, or gave way, leaves the connection ready for the next. The reads of one session
    * run one at a time, in the order asked. The statement takes no parameters, and is one statement:
-   * of several, the rows of the last are given.
+   * it is sent as an extended query, so PostgreSQL itself refuses a text of several (`42601`), and
+   * a `COMMIT` in a text can never end the read-only transaction. The transaction starts under the
+   * search path `PINNED_SEARCH_PATH` ({@link readOnly}), so a statement needs no pin of its own.
    *
    * **Answers** (never thrown, a failure of the database included):
    *
@@ -155,13 +157,16 @@ interface Held {
 // which process runs it
 type Outcome = { rows: Record<string, unknown>[] } | { unanswered: true };
 
-// What a read's transaction says of itself, asked first inside it: the server process that runs it,
-// and the transaction's start (`now()` is the start of the transaction, the very value
-// `pg_stat_activity.xact_start` shows) as seconds since 1970 in text. Text and an epoch, never a
-// `timestamptz`: `pg` would parse that into a `Date`, which holds milliseconds where the server's
-// start holds microseconds, and a text in the session's own date style and time zone is read by
-// another session in its own
-const IDENTITY = `SELECT pg_backend_pid() AS pid, extract(epoch FROM now())::text AS started`;
+/**
+ * What a read's transaction says of itself, asked first inside it: the server process that runs it
+ * (`pid`), and the transaction's start (`started`; `now()` is the start of the transaction, the
+ * very value `pg_stat_activity.xact_start` shows) as seconds since 1970 in text. Text and an epoch,
+ * never a `timestamptz`: `pg` would parse that into a `Date`, which holds milliseconds where the
+ * server's start holds microseconds, and a text in the session's own date style and time zone is
+ * read by another session in its own. Exported for the spec of {@link CANCEL}.
+ */
+export const IDENTITY = `SELECT pg_catalog.pg_backend_pid() AS pid,
+  pg_catalog.extract('epoch'::pg_catalog.text, pg_catalog.now())::pg_catalog.text AS started`;
 
 // Whether any session waits on the process of the read ($1). The wait of a session shows in
 // `pg_stat_activity` only to its own role, to a superuser and to a member of `pg_read_all_stats`
@@ -171,45 +176,69 @@ const IDENTITY = `SELECT pg_backend_pid() AS pid, extract(epoch FROM now())::tex
 // lock table, once per check: the cost of one look at the lock table, as a monitoring query has.
 // Each side is asked only when it is the one that sees (`CASE` runs only the branch taken). In
 // both, `pg_blocking_pids`, which takes the lock manager's locks for a moment, is called only for
-// a row that waits on a lock (`CASE` again, so the guard holds whatever order the planner picks)
+// a row that waits on a lock (`CASE` again, so the guard holds whatever order the planner picks).
+// The watcher's session is outside the read's transaction and so outside its pinned path, and a
+// role's own path may hold a schema others write to: so every function, table and type is written
+// with `pg_catalog.`, every operator as `OPERATOR(pg_catalog.=)`, and every literal is cast to the
+// type of the argument it is given to (as of 2026-12-23)
 const WAITING = `SELECT CASE
-  WHEN pg_has_role(current_user, 'pg_read_all_stats', 'USAGE') THEN EXISTS (
-    SELECT 1 FROM pg_stat_activity
-    WHERE CASE WHEN wait_event_type = 'Lock' THEN $1 = ANY (pg_blocking_pids(pid)) END
+  WHEN pg_catalog.pg_has_role(CURRENT_USER, 'pg_read_all_stats'::pg_catalog.name, 'USAGE'::pg_catalog.text) THEN EXISTS (
+    SELECT 1 FROM pg_catalog.pg_stat_activity
+    WHERE CASE WHEN wait_event_type OPERATOR(pg_catalog.=) 'Lock'::pg_catalog.text
+      THEN $1::pg_catalog.int4 OPERATOR(pg_catalog.=) ANY (pg_catalog.pg_blocking_pids(pid)) END
   )
   ELSE EXISTS (
-    SELECT 1 FROM pg_locks
-    WHERE CASE WHEN NOT granted THEN $1 = ANY (pg_blocking_pids(pid)) END
+    SELECT 1 FROM pg_catalog.pg_locks
+    WHERE CASE WHEN NOT granted
+      THEN $1::pg_catalog.int4 OPERATOR(pg_catalog.=) ANY (pg_catalog.pg_blocking_pids(pid)) END
   )
 END AS waiting`;
 
-// The cancel, in one statement that names the transaction: the process ($1) and the transaction's
-// start ($2, the epoch text `IDENTITY` gave). Behind a transaction pooler the same server process
-// may serve another client by the time the cancel arrives, in another transaction, and then the
-// start differs and nothing is cancelled. `pg_cancel_backend` gives true when it signalled
-const CANCEL = `SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
-  WHERE pid = $1 AND extract(epoch FROM xact_start) = $2::numeric`;
+/**
+ * The cancel, in one statement that names the transaction: the process (`$1`) and the transaction's
+ * start (`$2`, the epoch text {@link IDENTITY} gave). Behind a transaction pooler the same server
+ * process may serve another client by the time the cancel arrives, in another transaction, and then
+ * the start differs, no row answers and nothing is cancelled. `pg_cancel_backend` gives true when it
+ * signalled. Every name in it is written with `pg_catalog`, as the watcher's session has no pinned
+ * path. Exported for its own spec.
+ */
+export const CANCEL = `SELECT pg_catalog.pg_cancel_backend(pid) AS cancelled FROM pg_catalog.pg_stat_activity
+  WHERE pid OPERATOR(pg_catalog.=) $1::pg_catalog.int4
+    AND pg_catalog.extract('epoch'::pg_catalog.text, xact_start) OPERATOR(pg_catalog.=) $2::pg_catalog.numeric`;
 
 // Runs one query on a connection with `pg`'s own time limit for it. `pg` reads the limit from a
 // `query_timeout` in the query's config, which `@types/pg`'s `QueryConfig` doesn't list, so the
-// config is carried by a variable, which passes where a literal with the extra key would not. With
-// no values the query is a simple one, which a statement of several parts needs
-function limited(client: Client, text: string, values: unknown[] | undefined, waitMillis: number) {
-  const config = { text, values, query_timeout: waitMillis };
+// config is carried by a variable, which passes where a literal with the extra key would not. The
+// query is sent as an extended one (`queryMode`, which `@types/pg` doesn't list either) when
+// `single` says so, even with no values: PostgreSQL itself then refuses a text of more than one
+// statement, which a simple query takes
+function limited(
+  client: Client,
+  text: string,
+  values: unknown[] | undefined,
+  waitMillis: number,
+  single = false
+) {
+  const config = {
+    text,
+    values,
+    query_timeout: waitMillis,
+    ...(single ? { queryMode: 'extended' } : {})
+  };
   return client.query<Record<string, unknown>>(config);
 }
 
-// The rows of an answer: those of its one result, or of the last of several, as `pg` gives for a
-// text of several statements; none for an answer that is none
+// The rows of an answer to one statement; none for an answer that is none
 function rowsOf(answer: unknown): Record<string, unknown>[] {
-  // 1. The last result of the several, or the one
-  const last: unknown = Array.isArray(answer) ? answer.at(-1) : answer;
-
-  // 2. Its rows, when it has a list
-  if (typeof last !== 'object' || last === null || !('rows' in last) || !Array.isArray(last.rows)) {
+  if (
+    typeof answer !== 'object' ||
+    answer === null ||
+    !('rows' in answer) ||
+    !Array.isArray(answer.rows)
+  ) {
     return [];
   }
-  return last.rows;
+  return answer.rows;
 }
 
 // The transaction an identity query answered with, or undefined for an answer that is none
@@ -388,7 +417,7 @@ async function readWatched(held: Held, sql: string, limits: ReadLimits): Promise
         // the transaction's rollback, next, fails at once instead of queuing behind the statement
         const watch = watching(held.watcher, identity, held.everyMillis);
         try {
-          const statement = limited(session, sql, undefined, waitMillis);
+          const statement = limited(session, sql, undefined, waitMillis, true);
           statement.catch(() => {});
           const first = await Promise.race([statement, watch.failed]);
           if ('error' in first) {

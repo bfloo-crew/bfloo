@@ -171,6 +171,8 @@ has none. The reports are shorter, and say more of what they leave out.
 - A throwaway database given in `BFLOO_REPLAY_DATABASE_URL` that cannot be reached or read gets the
   connection's own advice first (`start PostgreSQL there, or check the host and port`), then the
   choice to leave the variable unset.
+- The password of an address in a message is blanked whole, also where it or the user name holds an
+  `@` or a `/` that is not percent-encoded.
 
 ### The manual
 

@@ -8,7 +8,6 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { PIN_SEARCH_PATH } from './constants.ts';
 import {
   LABEL_COLUMNS_NOT_UNDERSTOOD,
   type LabelColumns,
@@ -49,10 +48,10 @@ function namesOf(answer: LabelColumns | undefined): string[] {
 const NO_COLUMN = { finding: 0, type_found: true, table_namespace: null };
 
 describe('labelColumnsSql', () => {
-  test('pins the search path first and asks for the question’s type by schema and name', () => {
+  test('asks for the question’s type by schema and name', () => {
     const sql = labelColumnsSql([labelled(0, 'order_status', 'cancelled', [])]);
 
-    expect(sql.startsWith(PIN_SEARCH_PATH)).toBe(true);
+    expect(sql.startsWith('WITH RECURSIVE')).toBe(true);
     expect(sql).toContain("E'public'");
     expect(sql).toContain("E'order_status'");
   });

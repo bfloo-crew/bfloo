@@ -181,7 +181,9 @@ describe('what a snapshot reads and does not read', () => {
   });
 
   test('reads only plain and partitioned tables, never a view or a sequence, which have other kinds', () => {
-    expect(TABLES).toContain("c.relkind IN ('r', 'p')");
+    expect(TABLES).toContain(
+      `c.relkind OPERATOR(pg_catalog.=) ANY (ARRAY['r', 'p']::pg_catalog."char"[])`
+    );
   });
 
   test('holds no name or word twice, and no kind in both lists', () => {

@@ -38,6 +38,7 @@ import type {
   SnapshotTable
 } from '../snapshot/types.ts';
 import { checkedAgainOf } from './checked-again.ts';
+import { mayBeSent } from './printed-text.ts';
 import { tableKey } from './table-name.ts';
 import { type TreeReading, trustedTreeOf } from './trusted-tree.ts';
 import type {
@@ -612,7 +613,11 @@ function keyOf(
   for (const [at, attnum] of key.attnums.entries()) {
     if (attnum === 0) {
       const expression = keys.printed.keys[at];
-      if (typeof expression !== 'string' || keys.expressions === null) {
+      if (
+        typeof expression !== 'string' ||
+        keys.expressions === null ||
+        !mayBeSent(expression, keys.printed.references)
+      ) {
         const unread = say`the expression of ${asName(key.name)} could not be read`;
         return unaskedOf('not_same', unread);
       }
@@ -651,7 +656,10 @@ function keyOf(
 
   // 5. The condition's print, which a condition that has a tree must have
   const predicate = keys.predicate === null ? null : keys.printed.predicate;
-  if (keys.predicate !== null && predicate === null) {
+  if (
+    keys.predicate !== null &&
+    (predicate === null || !mayBeSent(predicate, keys.printed.references))
+  ) {
     return unaskedOf('not_same', say`the condition of ${asName(key.name)} could not be read`);
   }
 
@@ -813,7 +821,13 @@ function checkQuestionOf(
     problem: say`the check of ${asName(name)} could not be read`
   };
   const expression = trees.printed.check;
-  if (trees.check === null || expression === null) return { ...asked, noInherit, unasked: unread };
+  if (
+    trees.check === null ||
+    expression === null ||
+    !mayBeSent(expression, trees.printed.references)
+  ) {
+    return { ...asked, noInherit, unasked: unread };
+  }
   const trusted = trustedTreeOf(trees.check, 'check', name, asking.head);
   if ('problem' in trusted) {
     return { ...asked, noInherit, unasked: { reason: 'not_same', problem: trusted.problem } };
@@ -1150,7 +1164,9 @@ function labelQuestionOf(
  * given another type or generation expression `not_same` with words that say which), under the
  * head's name of its table (`alias`) with the target's name for the table it reads, and whether it
  * is `NO INHERIT`. A table the change adds asks nothing; a check the head's snapshot lacks, or
- * whose tree or print could not be read, is asked with its reason. Never asked: a check added NOT
+ * whose tree or print could not be read, is asked with its reason. A print (a check's, a key's
+ * expression or condition) that `mayBeSent` refuses reads as one that could not be read (as of
+ * 2026-12-23). Never asked: a check added NOT
  * VALID or NOT ENFORCED, one made again as the same rule or retyped, or replaced by a rule that is
  * NOT VALID or NOT ENFORCED, an exclusion constraint.
  *

@@ -4,9 +4,11 @@
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
 // and partitioned tables in the schemas given. The list is the query's first parameter (`$1`, an
 // array of text), matched by exact name: no LIKE and no case folding, so a name with a quote, a dot
-// or a space matches itself and nothing else. A query that uses it takes that parameter
-const COVERED = `c.relkind IN ('r', 'p')
-  AND n.nspname = ANY($1::text[])`;
+// or a space matches itself and nothing else. A query that uses it takes that parameter. Every
+// operator and type is written with `pg_catalog`, so it means the same under the display path
+// (`DISPLAY_PATH`), which lists schemas a team writes to
+const COVERED = `c.relkind OPERATOR(pg_catalog.=) ANY (ARRAY['r', 'p']::pg_catalog."char"[])
+  AND n.nspname OPERATOR(pg_catalog.=) ANY($1::pg_catalog.text[])`;
 
 /** One schema as {@link SCHEMAS} answers. */
 export interface SchemaRow {
@@ -460,10 +462,10 @@ function indexedNames(index: string, key: boolean): string {
 
 // The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
 // `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
-// (`conparentid`)
+// (`conparentid`). Written with `pg_catalog` operators and types, as `COVERED` is
 const READ_CONSTRAINTS = `WHERE ${COVERED}
-  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-  AND k.conparentid = 0`;
+  AND k.contype OPERATOR(pg_catalog.=) ANY (ARRAY['p', 'u', 'f', 'c', 'x']::pg_catalog."char"[])
+  AND k.conparentid OPERATOR(pg_catalog.=) 0::pg_catalog.oid`;
 
 /**
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
@@ -612,17 +614,18 @@ const INDEX_ATTNUMS = `string_to_array(i.indkey::text, ' ')::int2[]`;
 // `ic`, its access method `am` and its table `c` in `n`: those of the covered tables that no
 // primary key, unique or exclusion constraint backs (`pg_constraint.conindid`; a foreign key's is
 // the referenced table's unique index, which stays) and that are no partition's copy of its
-// parent's (`relispartition`)
-const READ_INDEXES = `FROM pg_index i
-JOIN pg_class ic ON ic.oid = i.indexrelid
-JOIN pg_am am ON am.oid = ic.relam
-JOIN pg_class c ON c.oid = i.indrelid
-JOIN pg_namespace n ON n.oid = c.relnamespace
+// parent's (`relispartition`). Written with `pg_catalog` tables, operators and types, as `COVERED` is
+const READ_INDEXES = `FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class ic ON ic.oid OPERATOR(pg_catalog.=) i.indexrelid
+JOIN pg_catalog.pg_am am ON am.oid OPERATOR(pg_catalog.=) ic.relam
+JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) i.indrelid
+JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
 WHERE ${COVERED}
   AND NOT ic.relispartition
   AND NOT EXISTS (
-    SELECT 1 FROM pg_constraint k
-    WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
+    SELECT 1 FROM pg_catalog.pg_constraint k
+    WHERE k.conindid OPERATOR(pg_catalog.=) i.indexrelid
+      AND k.contype OPERATOR(pg_catalog.=) ANY (ARRAY['p', 'u', 'x']::pg_catalog."char"[])
   )`;
 
 /**
@@ -715,36 +718,41 @@ export interface DisplayRow {
  * {@link INDEXES} read (both are selected by one fragment each), a partitioned table's key
  * (`pg_get_partkeydef`) and a partition's bounds (`pg_get_expr` of `relpartbound`, the partition
  * counted only while its `DETACH PARTITION ... CONCURRENTLY` is not half done). One statement
- * whatever the number of tables.
+ * whatever the number of tables. It runs under a path that lists schemas a team writes to, so
+ * every table, function, operator and type in it is written with `pg_catalog`, and what runs is
+ * PostgreSQL's own and nothing else (as of 2026-12-23).
  */
 export const DISPLAY = `SELECT table_oid, kind, name, text FROM (
   SELECT a.attrelid AS table_oid,
-    CASE WHEN a.attgenerated = '' THEN 'default' ELSE 'generated' END AS kind,
-    a.attname::text AS name, pg_get_expr(d.adbin, d.adrelid) AS text
-  FROM pg_attribute a
-  JOIN pg_class c ON c.oid = a.attrelid
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-  WHERE ${COVERED} AND a.attnum > 0 AND NOT a.attisdropped
+    CASE WHEN a.attgenerated OPERATOR(pg_catalog.=) ''::pg_catalog."char"
+      THEN 'default' ELSE 'generated' END AS kind,
+    a.attname::pg_catalog.text AS name, pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS text
+  FROM pg_catalog.pg_attribute a
+  JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) a.attrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+  JOIN pg_catalog.pg_attrdef d ON d.adrelid OPERATOR(pg_catalog.=) a.attrelid
+    AND d.adnum OPERATOR(pg_catalog.=) a.attnum
+  WHERE ${COVERED} AND a.attnum OPERATOR(pg_catalog.>) 0::pg_catalog.int2 AND NOT a.attisdropped
   UNION ALL
-  SELECT k.conrelid, 'constraint', k.conname::text, pg_get_constraintdef(k.oid)
-  FROM pg_constraint k
-  JOIN pg_class c ON c.oid = k.conrelid
-  JOIN pg_namespace n ON n.oid = c.relnamespace
+  SELECT k.conrelid, 'constraint', k.conname::pg_catalog.text, pg_catalog.pg_get_constraintdef(k.oid)
+  FROM pg_catalog.pg_constraint k
+  JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) k.conrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
   ${READ_CONSTRAINTS}
   UNION ALL
-  SELECT i.indrelid, 'index', ic.relname::text, pg_get_indexdef(i.indexrelid)
+  SELECT i.indrelid, 'index', ic.relname::pg_catalog.text, pg_catalog.pg_get_indexdef(i.indexrelid)
   ${READ_INDEXES}
   UNION ALL
-  SELECT c.oid, 'key', '', pg_get_partkeydef(c.oid)
-  FROM pg_class c
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE ${COVERED} AND c.relkind = 'p'
+  SELECT c.oid, 'key', '', pg_catalog.pg_get_partkeydef(c.oid)
+  FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+  WHERE ${COVERED} AND c.relkind OPERATOR(pg_catalog.=) 'p'::pg_catalog."char"
   UNION ALL
-  SELECT c.oid, 'bound', '', pg_get_expr(c.relpartbound, c.oid)
-  FROM pg_class c
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  JOIN pg_inherits pi ON pi.inhrelid = c.oid AND NOT pi.inhdetachpending
+  SELECT c.oid, 'bound', '', pg_catalog.pg_get_expr(c.relpartbound, c.oid)
+  FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+  JOIN pg_catalog.pg_inherits pi ON pi.inhrelid OPERATOR(pg_catalog.=) c.oid
+    AND NOT pi.inhdetachpending
   WHERE ${COVERED} AND c.relispartition
 ) AS printed`;
 

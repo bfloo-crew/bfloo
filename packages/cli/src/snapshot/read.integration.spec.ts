@@ -6,6 +6,7 @@
 import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
 import { Client } from 'pg';
 
+import { PINNED_SEARCH_PATH } from '@bfloo/database/connection/constants';
 import { failureSentence } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { readOnly } from '@bfloo/database/connection/session';
@@ -25,7 +26,7 @@ import { changesAcross } from '../diff/across.fixtures.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { CONSTRAINTS, DISPLAY_PATH } from './catalog.ts';
-import { PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
+import { PRINT_SETTINGS } from './constants.ts';
 import { emptyIdentities } from './identities.ts';
 import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
 import { treesByName } from './trees-by-name.ts';
@@ -283,7 +284,9 @@ describePostgres(
 
         const statements = spy.mock.calls.map(([statement]) => statement);
 
-        expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+        expect(statements).toContainEqual(
+          expect.stringContaining('SET LOCAL statement_timeout = 3000')
+        );
       });
 
       // A relay ends the connection as the tables are asked for (it cuts on the first statement that
@@ -2736,6 +2739,63 @@ describePostgres(
           ['events', 'RANGE (at)', null],
           ['events_2026', null, "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')"]
         ]);
+      });
+
+      test('runs nothing but PostgreSQL’s own in the display print, whatever a schema on the display path holds', async () => {
+        // A schema `team` on the path (it is one of the covered ones) with an operator for each of
+        // these pairs of types, none of which PostgreSQL's own catalog has exactly, each of which
+        // raises when it runs, and a table with every kind of definition the print reads
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA team;
+          CREATE FUNCTION team.refuse() RETURNS boolean LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'a function of the team ran'; END $$;
+          CREATE FUNCTION team.refuse(oid, int) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(int, oid) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse("char", text) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(name, text) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(int2, int8) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(oid, int8) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE OPERATOR team.= (LEFTARG = oid, RIGHTARG = int, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = int, RIGHTARG = oid, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = "char", RIGHTARG = text, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = name, RIGHTARG = text, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = oid, RIGHTARG = int8, FUNCTION = team.refuse);
+          CREATE OPERATOR team.> (LEFTARG = int2, RIGHTARG = int8, FUNCTION = team.refuse);
+          CREATE TABLE events (
+            id int, n int DEFAULT 1 + 1, m int GENERATED ALWAYS AS (n * 2) STORED,
+            at date, PRIMARY KEY (id, at), CONSTRAINT events_n_check CHECK (n > 0)
+          ) PARTITION BY RANGE (at);
+          CREATE UNIQUE INDEX events_n_idx ON events (at, n);
+          CREATE TABLE events_2026 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')`);
+
+        const tables = await inSession(
+          connection,
+          async (session) =>
+            (await readSnapshotIn(session, ['public', 'team'], { display: true })).tables
+        );
+
+        expect(tables.map(({ name, display }) => [name, display?.bound])).toEqual([
+          ['events', null],
+          ['events_2026', "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')"]
+        ]);
+        expect(tables[0]?.display).toMatchObject({
+          partitionKey: 'RANGE (at)',
+          columns: [
+            { name: 'n', default: '(1 + 1)' },
+            { name: 'm', generated: '(n * 2)' }
+          ],
+          constraints: [
+            { name: 'events_n_check', definition: 'CHECK ((n > 0))' },
+            { name: 'events_pkey', definition: 'PRIMARY KEY (id, at)' }
+          ],
+          indexes: [
+            {
+              name: 'events_n_idx',
+              definition:
+                'CREATE UNIQUE INDEX events_n_idx ON ONLY public.events USING btree (at, n)'
+            }
+          ]
+        });
       });
 
       test('leaves the display print out of a read that is not asked for it, and keeps the pinned path for what follows', async () => {

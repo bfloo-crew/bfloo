@@ -4506,7 +4506,7 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4538,7 +4538,7 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4570,7 +4570,7 @@ describePostgres("the run's server", () => {
           values: null,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4612,7 +4612,7 @@ describePostgres("the run's server", () => {
           values: null,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4650,7 +4650,7 @@ describePostgres("the run's server", () => {
           values: null,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT f.* FROM ONLY public.users AS f WHERE f.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.teams AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.id::integer) LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT f.* FROM ONLY public.users AS f WHERE f.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.teams AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.id::integer) LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);

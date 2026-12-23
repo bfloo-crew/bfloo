@@ -14,7 +14,6 @@ import { eventually } from '@bfloo/test-harness';
 import type { TableName } from '../diff/types.ts';
 import type { Narrowing } from '../findings/type-changes.ts';
 import type { NamedIdentity } from '../snapshot/types.ts';
-import { PIN_SEARCH_PATH } from './constants.ts';
 import type {
   AllQuestion,
   CheckedAgain,
@@ -39,15 +38,10 @@ import type {
   ValueQuestion
 } from './types.ts';
 
-// How a scan of the rows starts, a table's (`tableScanSql`), a key's (`duplicateScanSql`, after
-// the statement that pins the search path) or a check's (`checkScanSql`, as of 2026-12-12, the same
-// way), as against the reads of the catalog, which start with the same statement and go on with
-// `WITH`
-const SCAN_STARTS = [
-  'SELECT count(*)',
-  `${PIN_SEARCH_PATH}\nSELECT coalesce(sum(n), 0)`,
-  `${PIN_SEARCH_PATH}\nSELECT count(*) AS table_rows`
-];
+// How a scan of the rows starts, a table's (`tableScanSql`), a key's (`duplicateScanSql`) or a
+// check's (`checkScanSql`, as of 2026-12-12), as against the reads of the catalog, which go on with
+// `WITH` or name their columns
+const SCAN_STARTS = ['SELECT count(*)', 'SELECT coalesce(sum(n), 0)'];
 
 /**
  * Runs a schema change while a count that lingers (`lingeringScans`) holds its lock, as one
@@ -79,11 +73,11 @@ export async function changeWhileCounting<Result>(
 
 /**
  * Opens a watched session whose scans last: each scan of a table, or of a key's duplicates, is
- * followed, in the same transaction, by a sleep, so the scan's lock on the table is held while the
- * sleep runs and a schema change that arrives meanwhile queues behind it, as one does behind a count
- * of a table too large to read in a moment. The sleep is what the watcher cancels. Every other read
- * (the rights query, the check of how the target compares a key) is as it is. A spec gives it as
- * `countRows`'s `open`.
+ * wrapped in one statement that sleeps after the scan (a read is one statement), so the scan's lock
+ * on the table is held while the sleep runs and a schema change that arrives meanwhile queues
+ * behind it, as one does behind a count of a table too large to read in a moment. The sleep is what
+ * the watcher cancels. Every other read (the rights query, the check of how the target compares a
+ * key) is as it is. A spec gives it as `countRows`'s `open`.
  *
  * @param seconds - How long each scan's transaction sleeps, if nothing cancels it.
  * @returns A replacement for `openWatchedSession`.
@@ -102,7 +96,7 @@ export function lingeringScans(seconds: number): typeof openWatchedSession {
         read: (sql, limits) =>
           session.read(
             SCAN_STARTS.some((start) => sql.startsWith(start))
-              ? `${sql}; SELECT pg_sleep(${seconds})`
+              ? `SELECT scan.*, pg_sleep(${seconds}) AS lingered FROM (${sql}) AS scan`
               : sql,
             limits
           )

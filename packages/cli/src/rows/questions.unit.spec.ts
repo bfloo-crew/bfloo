@@ -1177,7 +1177,8 @@ describe('questionsOf, a key over an expression or with a condition', () => {
     const keys = keysOf(1, { expressions: lowerOf(3), predicate: greaterThan5(3) });
     const head = headWith({ index }, keys, at('orders'), undefined, {
       keys: ['lower(region)'],
-      predicate: 'region > 5'
+      predicate: 'region > 5',
+      references: [LOWER, GREATER_THAN]
     });
 
     expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
@@ -1306,7 +1307,8 @@ describe('questionsOf, a key over an expression or with a condition', () => {
       at('orders'),
       undefined,
       {
-        keys: ['lower((orders.*)::text)']
+        keys: ['lower((orders.*)::text)'],
+        references: [LOWER]
       }
     );
 
@@ -1331,7 +1333,8 @@ describe('questionsOf, a key over an expression or with a condition', () => {
       at('orders'),
       undefined,
       {
-        keys: ['lower((orders.*)::text)']
+        keys: ['lower((orders.*)::text)'],
+        references: [LOWER]
       }
     );
 
@@ -1401,6 +1404,22 @@ describe('questionsOf, a key over an expression or with a condition', () => {
 
   test('says not_same for a condition the replay printed no text for', () => {
     const { head, change } = headWithCondition(1, {}, { predicate: null });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the condition of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same, as for an unreadable tree, for an expression whose print is no one expression', () => {
+    const { head, change } = headWithExpression({}, { keys: [null, 'lower(region); COMMIT'] });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same, as for an unreadable tree, for a condition that calls a function the tree does not refer to', () => {
+    const { head, change } = headWithCondition(1, {}, { predicate: 'pg_sleep(9) IS NULL' });
 
     expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
       ['not_same', 'the condition of orders_number_key could not be read']
@@ -2013,6 +2032,17 @@ describe('questionsOf, the rows a check would refuse (as of 2026-12-12)', () => 
 
   test('says not_same for a check whose print could not be read', () => {
     const { head, change } = checkAdded({}, { check: null, references: [] });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(checkUnaskedOf)).toEqual([
+      ['not_same', 'the check of orders_id_check could not be read']
+    ]);
+  });
+
+  test('says not_same, as for an unreadable print, for a check whose print holds a second statement', () => {
+    const { head, change } = checkAdded(
+      {},
+      { check: 'id > 5); COMMIT; SELECT (true', references: [GREATER_THAN] }
+    );
 
     expect(ask([change], DEPLOYED_ORDERS, head).map(checkUnaskedOf)).toEqual([
       ['not_same', 'the check of orders_id_check could not be read']

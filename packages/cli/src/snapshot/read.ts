@@ -4,6 +4,7 @@
 
 import type { Client } from 'pg';
 
+import { PINNED_SEARCH_PATH } from '@bfloo/database/connection/constants';
 import { explain, type Failure } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { majorOfVersionNumber, readOnly } from '@bfloo/database/connection/session';
@@ -28,7 +29,7 @@ import {
   type TableRow,
   TABLES
 } from './catalog.ts';
-import { OWN_SCHEMAS, PINNED_SEARCH_PATH, PRINT_SETTINGS, RUN_SETTING } from './constants.ts';
+import { OWN_SCHEMAS, PRINT_SETTINGS, RUN_SETTING } from './constants.ts';
 import { constraintOf, constraintTreesOf } from './constraints.ts';
 import { noPrints, readDisplayPrints } from './display.ts';
 import { enumsOf } from './enums.ts';

@@ -8,7 +8,6 @@ import type { ReadLimits, WatchedSession } from '@bfloo/database/connection/watc
 import type { Words } from '@bfloo/words';
 
 import { escapedLiteral } from '../lib/sql-names.ts';
-import { PIN_SEARCH_PATH } from './constants.ts';
 import type { Unanswered } from './not-counted.ts';
 import type { LabelQuestion, TargetLabelColumn } from './types.ts';
 
@@ -43,8 +42,8 @@ export type LabelColumns =
 /**
  * Writes the one query that tells which columns of the target hold each question's enum type, and
  * what the role may read of each (as of 2026-12-18). It asks the catalog and nothing else, so it
- * takes no lock on a table; the search path is pinned to `pg_catalog, pg_temp` for its transaction
- * (`PIN_SEARCH_PATH`) and every name in it is written with its schema, and each name it is given as
+ * takes no lock on a table; it runs under the search path every read of a server runs under
+ * (`readOnly`) and every name in it is written with its schema, and each name it is given as
  * an escape string literal, no other value being in it.
  *
  * It finds the type by its schema and name (`typtype` `e`) and walks the types that hold it: a
@@ -77,7 +76,7 @@ export type LabelColumns =
  * | `tuples`          | `pg_class.reltuples`, the estimate of rows; `-1` where there is none          |
  *
  * @param questions - What is asked, at least one.
- * @returns The statements, the last without a closing `;`.
+ * @returns The statement, without a closing `;`.
  * @throws {Error} When there is no question: a bug of the caller, which has nothing to ask.
  */
 export function labelColumnsSql(questions: readonly LabelQuestion[]): string {
@@ -96,8 +95,7 @@ export function labelColumnsSql(questions: readonly LabelQuestion[]): string {
   // its recursive term, as PostgreSQL allows), then each column of one in a plain table: whether it
   // is read as an array, the root of its partition tree, whether its detach is pending, and what the
   // role may read of it
-  return `${PIN_SEARCH_PATH}
-WITH RECURSIVE asked (finding, namespace, name) AS (
+  return `WITH RECURSIVE asked (finding, namespace, name) AS (
   VALUES ${asked.join(', ')}
 ), roots (finding, oid) AS (
   SELECT asked.finding, t.oid

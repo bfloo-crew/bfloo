@@ -21,7 +21,7 @@ import { plain, say } from '@bfloo/words';
 
 import type { FindingRows, NotCountedReason } from '../review/types.ts';
 import type { PrintedReference } from '../snapshot/types.ts';
-import { PIN_SEARCH_PATH, ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
+import { ROWS_LOCK_TIMEOUT_MILLIS, WATCH_INTERVAL_MILLIS } from './constants.ts';
 import { countRows, limitsOf, type Scan, scansOf } from './count.ts';
 import type { LabelReading } from './label-sum.ts';
 import {
@@ -184,6 +184,7 @@ function sameRow(
     place,
     object_found: null,
     same_candidates: null,
+    is_volatile: null,
     class_found: true,
     input_type: 'text',
     same_equality: true,
@@ -252,7 +253,7 @@ async function counted(
               ? /FROM (?:ONLY )?public\.(\w+) AS \w+$/.exec(sql)?.[1]
               : undefined;
           let catalog = 'rights';
-          if (sql.startsWith('SET LOCAL')) catalog = 'same';
+          if (sql.includes('class_schema')) catalog = 'same';
           if (sql.includes('AS leaf_name')) catalog = 'leaves';
           if (sql.includes('has_sequence_privilege')) catalog = 'sequences';
           if (sequence !== undefined) catalog = 'last_value';
@@ -1041,12 +1042,12 @@ describe('countRows, the duplicates of a key', () => {
 
     expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
       'WITH asked (finding, place, namespace, name, column_name) AS (',
-      'SET LOCAL search_path = pg_catalog, pg_temp;',
+      'WITH asked (finding, place, class_schema, class_extension, class_name, collation_schema, collation_extension, collation_name) AS (',
       'SELECT count(*) AS table_rows, count(*) FILTER (WHERE shipped_at IS NOT DISTINCT FROM NULL) AS q1 FROM public.orders',
-      'SET LOCAL search_path = pg_catalog, pg_temp;',
-      'SET LOCAL search_path = pg_catalog, pg_temp;'
+      expect.stringContaining('SELECT coalesce(sum(n), 0) AS table_rows'),
+      expect.stringContaining('SELECT coalesce(sum(n), 0) AS table_rows')
     ]);
-    // Each scan of a key pins the path first, then groups the key
+    // Each scan of a key groups the key
     expect(seen.reads.at(-2)?.sql).toContain('GROUP BY number::text COLLATE pg_catalog."default"');
     expect(seen.reads.at(-1)?.sql).toContain(
       'GROUP BY code::text COLLATE pg_catalog."default", region::text COLLATE pg_catalog."default"'
@@ -1075,7 +1076,7 @@ describe('countRows, the duplicates of a key', () => {
       values: 3,
       nameInTarget: null,
       query:
-        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY number::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.orders WHERE number IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY number::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
       notCounted: null
     });
   });
@@ -1998,14 +1999,14 @@ describe('scansOf, the checks (as of 2026-12-12)', () => {
 });
 
 describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
-  test('reads the rights, then one scan of the check, through the table, under the pinned path', async () => {
+  test('reads the rights, then one scan of the check, through the table', async () => {
     const { counted: result, seen } = await counted([
       checking(0, tableOf('products'), 'price > 0', { reads: ['price'] })
     ]);
 
     expect(seen.reads.map(({ sql }) => sql.split('\n')[0])).toEqual([
       'WITH asked (finding, place, namespace, name, column_name) AS (',
-      'SET LOCAL search_path = pg_catalog, pg_temp;'
+      expect.stringContaining('SELECT count(*) AS table_rows')
     ]);
     expect(seen.reads[1]?.sql).toContain(
       'FILTER (WHERE (price > 0) IS FALSE) AS count FROM public.products AS products'
@@ -2019,7 +2020,7 @@ describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
       values: null,
       nameInTarget: null,
       query:
-        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;',
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;',
       notCounted: null
     });
   });
@@ -2143,6 +2144,7 @@ describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
               place: 0,
               object_found: true,
               same_candidates: true,
+              is_volatile: false,
               class_found: null,
               input_type: null,
               same_equality: null,
@@ -2187,6 +2189,7 @@ describe('countRows, the rows a check would refuse (as of 2026-12-12)', () => {
               place: 0,
               object_found: false,
               same_candidates: false,
+              is_volatile: false,
               class_found: null,
               input_type: null,
               same_equality: null,
@@ -2486,6 +2489,7 @@ describe('countRows, the rows a foreign key would refuse (as of 2026-12-12)', ()
       place: 0,
       object_found: true,
       same_candidates: true,
+      is_volatile: false,
       class_found: null,
       input_type: null,
       same_equality: null,
@@ -2522,6 +2526,7 @@ describe('countRows, the rows a foreign key would refuse (as of 2026-12-12)', ()
       place: 0,
       object_found: false,
       same_candidates: false,
+      is_volatile: false,
       class_found: null,
       input_type: null,
       same_equality: null,
@@ -2658,7 +2663,7 @@ describe('countRows, a narrower type (as of 2026-12-20)', () => {
       notCounted: null
     });
     expect(scanned(seen)).toEqual(['orders']);
-    expect(seen.reads.at(-1)?.sql).toStartWith(PIN_SEARCH_PATH);
+    expect(seen.reads.at(-1)?.sql).toStartWith('SELECT count(*)');
   });
 
   test('gives the query of the rows that fail when some do, in a read-only transaction', async () => {
@@ -2668,7 +2673,7 @@ describe('countRows, a narrower type (as of 2026-12-20)', () => {
     );
 
     expect(result.rows.get(0)?.query).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.orders WHERE round(amount) NOT BETWEEN -32768 AND 32767 LIMIT 100;\nCOMMIT;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.orders WHERE round(amount) NOT BETWEEN -32768 AND 32767 LIMIT 100;\nCOMMIT;'
     );
   });
 

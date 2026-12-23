@@ -14,7 +14,6 @@ import type { WatchedRead, WatchedSession } from '@bfloo/database/connection/wat
 import { plain, type Words } from '@bfloo/words';
 
 import type { Narrowing } from '../findings/type-changes.ts';
-import { PIN_SEARCH_PATH } from './constants.ts';
 import {
   type AskedSequence,
   IDENTITY_SEQUENCE_NOT_UNDERSTOOD,
@@ -114,10 +113,10 @@ describe('sequenceSetting', () => {
 });
 
 describe('identitySequencesSql', () => {
-  test('pins the search path first and asks for the column by its schema, table and name', () => {
+  test('asks for the column by its schema, table and name', () => {
     const sql = identitySequencesSql([asking().question]);
 
-    expect(sql.startsWith(PIN_SEARCH_PATH)).toBe(true);
+    expect(sql.startsWith('SELECT')).toBe(true);
     expect(sql).toContain("(0, E'public', E'users', E'id')");
   });
 

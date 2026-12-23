@@ -80,7 +80,7 @@ describePostgres(
         const tried = await withConnection(connection, async (client) => ({
           refused: await readOnly(
             client,
-            (session) => session.query('INSERT INTO kept VALUES (1)'),
+            (session) => session.query('INSERT INTO public.kept VALUES (1)'),
             LIMIT
           ).then(
             () => undefined,
@@ -153,6 +153,32 @@ describePostgres(
         });
 
         expect(seen).toEqual({ before: '0', inside: '10s', after: '0' });
+      });
+
+      // Every read of a server starts with the catalog's own names and the string rules the
+      // snapshot's prints were made under, for its transaction only
+      test('pins the search path and the string rules inside the transaction only', async () => {
+        const { connection } = await freshDatabase();
+
+        const seen = await withConnection(connection, async (client) => {
+          const settings = `SELECT current_setting('search_path') AS path,
+            current_setting('standard_conforming_strings') AS strings`;
+          const before = await client.query<{ path: string; strings: string }>(settings);
+          const inside = await readOnly(
+            client,
+            async (session) =>
+              (await session.query<{ path: string; strings: string }>(settings)).rows[0],
+            LIMIT
+          );
+          const after = await client.query<{ path: string; strings: string }>(settings);
+          return { before: before.rows[0], inside, after: after.rows[0] };
+        });
+
+        expect(seen).toEqual({
+          before: { path: '"$user", public', strings: 'on' },
+          inside: { path: 'pg_catalog, pg_temp', strings: 'on' },
+          after: { path: '"$user", public', strings: 'on' }
+        });
       });
 
       // A statement that outlasts the limit given is stopped by the server (57014)
@@ -262,7 +288,9 @@ describePostgres(
 
         const statements = spy.mock.calls.map(([statement]) => statement);
 
-        expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+        expect(statements).toContain(
+          'SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL standard_conforming_strings = on; SET LOCAL statement_timeout = 3000'
+        );
       });
 
       // A relay ends the connection as the facts are asked for (it cuts on the statement that

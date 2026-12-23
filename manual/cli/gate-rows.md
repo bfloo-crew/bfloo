@@ -92,8 +92,11 @@ the table has: `1 value is held by 2 of 48,310 rows`. Two kinds of key are count
   `not counted: production has no public.normalize(text)`, or `production has another public.normalize`.
   A function the change replaces with a new body under the same signature is run as the target has
   it, with its old body. This holds for a key and for a check alike, as the gate compares a function
-  by its signature and its overloads, not by its body. A function the expression runs may fail on a
-  row, a division by zero for example. The line then says
+  by its signature and its overloads, not by its body. A check that calls a volatile function of
+  PostgreSQL's own or of an extension, such as `random()` or `clock_timestamp()`, is not counted
+  either, as such a function answers differently on every run or does more than answer. A function
+  of your own is run whether or not you declared how volatile it is. A function the expression runs
+  may fail on a row, a division by zero for example. The line then says
   `the key's expression fails on a row (22012, division by zero): the migration fails on it too`. It
   names the error by its SQLSTATE and never gives the server's message, as the message could quote
   a value of your data. An error of the server's own (it ran out of memory, a connection was lost)
@@ -101,6 +104,12 @@ the table has: `1 value is held by 2 of 48,310 rows`. Two kinds of key are count
 - **A partial key**, one with a condition (`CREATE UNIQUE INDEX ... WHERE active`). Only the rows
   the condition takes are counted, as the index holds only those. The key's expression is never
   evaluated on a row the condition leaves out, so a condition that guards a division is respected.
+
+The gate sends the expression to the target as PostgreSQL printed it in the replay, and first reads
+that text itself. It has to be one expression, and every function, operator, type and collation it
+names has to be one the key or the check really uses. A text that is anything else is not sent, and
+the line says so as for a definition that could not be read
+(`the expression of orders_number_key could not be read`).
 
 A key over a column the change adds has nothing to count (`new_column`). A key whose expression or
 condition names a column the change renames is not counted either (`renamed`). The replay's print
@@ -443,13 +452,14 @@ never runs it.
 
 The query that lists duplicates, the rows that break a check, the rows whose foreign key points at
 no row, or the values a narrower type does not fit, runs in a read-only transaction of its own:
-`BEGIN READ ONLY;`, `SET LOCAL search_path = pg_catalog, pg_temp;`, the `SELECT`, then `COMMIT;`.
+`BEGIN READ ONLY;`, `SET LOCAL search_path = pg_catalog, pg_temp;`,
+`SET LOCAL standard_conforming_strings = on;`, the `SELECT`, then `COMMIT;`.
 The key's expression, condition, types and collations, the check's expression, and the foreign
 key's operators and types are written as the replay printed them, with everything outside
 `pg_catalog` named by its schema. With your own search path, a `public.lower(text)` could stand in
 for `lower(email)`, or a `public.text` for `text`, and the query would list other rows than the
-count did. The path ends with the transaction, so your session keeps its own, and the query writes
-nothing.
+count did, and with the setting off a backslash in a text would read as an escape. Both end with the
+transaction, so your session keeps its own, and the query writes nothing.
 
 ## What the gate's role needs
 
@@ -515,11 +525,13 @@ what a team wants to know. So counting reads the whole of each table it counts. 
   `--rows-time-limit`, gives way as the other scans do, and is read-only.
 - **Each scan runs in a read-only transaction of its own,** and the server refuses a write in it.
   The transaction sets its time limits for itself alone (`SET LOCAL`), asks which server process it
-  is, so that the watcher can name it, and then runs one `SELECT`. A scan of a key, a check, a
-  foreign key or a narrower type sets its search path first too (`SET LOCAL search_path`), as
-  [Numbers only](#numbers-only) says. Besides the scans, the gate asks a few short questions of the catalogs
-  before it counts: what the role may read, which local tables a table has, and whether the target
-  has the functions an expression names. A scan takes the shared lock any query takes, and no other.
+  is, so that the watcher can name it, and then runs one `SELECT`. PostgreSQL itself refuses a
+  second statement in it. The transaction also sets its search path to `pg_catalog, pg_temp`, as
+  every read the gate makes of the target does, so a name without a schema is always PostgreSQL's
+  own, whatever path the role has. Besides the scans, the gate asks a few short questions of the
+  catalogs before it counts: what the role may read, which local tables a table has, and whether the
+  target has the functions an expression names. A scan takes the shared lock any query takes, and no
+  other.
   While it runs, PostgreSQL keeps the old versions of rows it would otherwise clean up, in every
   table, as it does for any query that long. The transaction ends with its scan, so this lasts no
   longer than the scan, and never past the time limit.
@@ -584,6 +596,8 @@ gate goes on, and the verdict and the exit code are as without the count.
 | `slug is new in this change`                                                                                                                | A column a key, a check or a foreign key reads (a foreign key's on either table) is added by the change (`new_column`)                                                                                                         |
 | `region is renamed in this change, and the key's expression reads it by its new name`                                                       | A column the key's expression or condition reads is renamed by the change (`renamed`)                                                                                                                                          |
 | `production has no public.normalize(text)`, `production has another public.normalize`                                                       | The target lacks a function, operator, type or collation the key's print names, or has other overloads of it (`not_same`)                                                                                                      |
+| `pg_catalog.clock_timestamp() is volatile, which a count would run on every row`                                                            | The print calls a volatile function of PostgreSQL's own or of an extension (`not_same`)                                                                                                                                        |
+| `the expression of orders_number_key could not be read`                                                                                     | The key's expression or condition, or the check, could not be read, or its print is no one expression of the kind PostgreSQL prints (`not_same`)                                                                               |
 | `the key's expression fails on a row (22012, division by zero)`                                                                             | The key's expression or condition raised an error on a row, named by its SQLSTATE only (`failed`)                                                                                                                              |
 | `region is renamed in this change, and the check reads it by its new name`                                                                  | A column a check reads is renamed by the change (`renamed`)                                                                                                                                                                    |
 | `orders.number's type changes in this change`, `products.total's generation expression changes in this change`                              | A column a key, a check or a foreign key reads (a foreign key's on either table) is given another type or another generation expression, so its rows hold other values after the change than the target's rows do (`not_same`) |

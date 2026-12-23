@@ -1,7 +1,7 @@
 // The two tests of a value a narrower type does not fit (as of 2026-12-20): the one that fails the
 // migration, and the one that changes the value without failing. Pure. Each was held against the
 // real `ALTER TABLE … ALTER COLUMN … TYPE` on PostgreSQL 15 to 18 (`count.integration.spec.ts`),
-// and is written for a read that runs under the pinned search path (`PIN_SEARCH_PATH`), so every
+// and is written for a read that runs under the pinned search path (`readOnly`'s), so every
 // function resolves in `pg_catalog`
 
 import type { Narrowing } from '../findings/type-changes.ts';

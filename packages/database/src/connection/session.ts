@@ -6,7 +6,7 @@ import type { Client } from 'pg';
 
 import { errorCode } from '@bfloo/error-code';
 
-import { MAX_STATEMENT_TIMEOUT } from './constants.ts';
+import { MAX_STATEMENT_TIMEOUT, PINNED_SEARCH_PATH } from './constants.ts';
 import { explain, type Failure } from './explain.ts';
 import { openConnection } from './open.ts';
 import { placeOf, type Settings } from './settings.ts';
@@ -173,12 +173,15 @@ export async function readOnly<Result>(
     );
   }
 
-  // 2. The transaction, one snapshot for all its queries, and the server's own time limit on each
-  // statement in it
+  // 2. The transaction, one snapshot for all its queries; and, as its first message, the settings
+  // every read of it starts with: the catalog's own search path, the string rules the snapshot's
+  // prints were made under, and the server's own time limit on each statement in it
   await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   let result: Result;
   try {
-    await client.query(`SET LOCAL statement_timeout = ${limit}`);
+    await client.query(
+      `SET LOCAL search_path = ${PINNED_SEARCH_PATH}; SET LOCAL standard_conforming_strings = on; SET LOCAL statement_timeout = ${limit}`
+    );
 
     // 3. The work; a failure rolled back before it is thrown, unless pg stopped waiting
     result = await work(client);

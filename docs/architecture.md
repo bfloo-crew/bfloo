@@ -1580,7 +1580,12 @@ this list: a change that adds, moves or removes a file updates it.
   the column had, which can overflow; it is carried on the question and in `CountedRows`, never in
   the record or the verdict) and `trusted-tree.ts` (`trustedTreeOf`, a stored tree taken only when
   every id in it is named by the head's identities, which `questions.ts` and `checked-again.ts`
-  share),
+  share), `printed-text.ts` (`mayBeSent`, pure, as of 2026-12-24: whether a text PostgreSQL printed,
+  a check's expression or a key's expression or condition, is one expression that may be sent to
+  the target: read as PostgreSQL's scanner reads it, with balanced brackets, no `;`, comment,
+  query word, parameter or character PostgreSQL never prints outside quotes, and every function,
+  operator, type and collation it names one the stored tree refers to; a text it refuses is a
+  question not asked, as an unreadable tree is, in `questions.ts`),
   `rights.ts` (one query of the
   catalog before any count: the tables and columns the target has, each column a question reads,
   a key's own, those its expressions and condition read and, as of 2026-12-12, those a check
@@ -1603,7 +1608,9 @@ this list: a change that adds, moves or removes a file updates it.
   refers to something or of a foreign key (its equality operators), as of 2026-12-12: each key
   place's operator class and collation found on the target by its identity, the class's input type, and whether its equality is the default
   btree class's, and every function, operator, type and collation a print, a key's or a check's,
-  refers to found by its signature, with its candidates compared as a set), `not-counted.ts`
+  refers to found by its signature, with its candidates compared as a set and, as of 2026-12-23,
+  whether a function (or an operator's function) is volatile and PostgreSQL's own or an
+  extension's, which a count does not run), `not-counted.ts`
   (pure: a read that gave no rows as the reason a count was not made, and a scan that failed on a
   row as the SQLSTATE alone, never the server's message, a check's too as of 2026-12-12),
   `finding-rows.ts` (pure: a question's `FindingRows`, counted or not, with `changed` beside the
