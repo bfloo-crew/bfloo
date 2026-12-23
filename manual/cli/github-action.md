@@ -141,10 +141,24 @@ workflow: the Bfloo CLI reads the key itself. The input wins over the config. Se
 
 ## Making it a required check
 
-The check is meant to hold a pull request back. In the repository's settings, under Branches (or
-Rules), protect `main` and require the status check named after your job (`review` above, or
-`<workflow name> / review`). The pull request can't merge while it fails. Run the workflow once
-before adding the rule: GitHub lists only checks it has seen.
+The check is meant to hold a pull request back. GitHub does that only once the check is required:
+
+1. Let the workflow run once on a pull request. GitHub offers only checks that passed in the
+   repository in the last seven days.
+2. In the repository's **Settings**, open **Rulesets**, then **New ruleset**, **New branch
+   ruleset**. Give it a name.
+3. Set its enforcement status to **Active**. A new ruleset starts as Disabled, and then holds
+   nothing back.
+4. Under **Target branches**, add the default branch.
+5. Select **Require status checks before merging**, type the name of your job (`review` above), and
+   click the plus.
+6. Click **Create**.
+
+A pull request can't merge now while the check fails. If you already have a branch protection rule
+for `main`, add the check there instead.
+
+Rulesets and protected branches need a paid GitHub plan in a private repository. In a public one
+they are free.
 
 Do not limit a required workflow to some paths (`paths:` under `on: pull_request`). When the
 filter skips a pull request, GitHub leaves the required check pending ("Waiting for status to be

@@ -125,8 +125,13 @@ migration ([when it comments](github-action.md#when-it-comments)). The check fai
 danger ([what it does](github-action.md#what-it-does)). When the comment is red,
 [Findings](findings.md) has the safe way to write each step, and
 [Accepted dangers](accepted-dangers.md) says how to let one through on purpose. A check that fails
-with no finding could not make the review, and the comment says why
-([making it a required check](github-action.md#making-it-a-required-check)).
+with no finding could not make the review, and the comment says why.
+
+**Make the check required.** Until you do, GitHub lets a pull request merge while the check is red.
+The pull request that adds the workflow runs the check for the first time. After that, require the
+check `review` for `main` in the repository's settings
+([the steps](github-action.md#making-it-a-required-check)). In a private repository, GitHub offers
+this on its paid plans only. On the free plan, read the check before you merge.
 
 ## Gate the deploy
 
