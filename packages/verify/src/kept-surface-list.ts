@@ -101,6 +101,8 @@ const SHARED_FIELDS = [
   'run.image.name',
   'run.major_from',
   'run.migration_files_changed',
+  'run.migrations_edited',
+  'run.migrations_removed',
   'run.submodules_moved',
   'schemas',
   'schemas.compared',

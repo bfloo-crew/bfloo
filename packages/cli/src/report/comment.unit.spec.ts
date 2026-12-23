@@ -76,7 +76,7 @@ const OWN_LINES = [
   /^### <picture>/,
   /^#### Changes to `/,
   /^> \[!WARNING\]$/,
-  /^> (Schema `|This pull request moves|- `)/,
+  /^> (Schema `|This pull request (moves|removes|edits)|- `)/,
   /^<details>$/,
   /^<\/details>$/,
   /^<summary>Entries to copy into <code>[^<>&]*<\/code><\/summary>$/,
@@ -315,7 +315,11 @@ describe('commentOf', () => {
       base: BASE,
       head: HEAD,
       schemas: { compared: ['ref', 'market', 'trading'], notCompared: [], notFound: ['pubic'] },
-      run: { ...STARTED_RUN, submodulesMoved: ['vendor/billing-db'] },
+      run: {
+        ...STARTED_RUN,
+        submodulesMoved: ['vendor/billing-db'],
+        migrationsRemoved: ['db/migrations/002_drop_phone.sql']
+      },
       findings,
       accepted,
       changes: [
@@ -359,6 +363,9 @@ describe('commentOf', () => {
           '[`step-2`](https://github.com/bfloo-crew/bfloo/tree/step-2)',
           '[`main`](https://github.com/bfloo-crew/bfloo/tree/main)'
         ),
+        '',
+        '> [!WARNING]',
+        '> This pull request removes a migration that `main` has: `db/migrations/002_drop_phone.sql`. A database that ran it keeps what it did. To undo it, add a new migration.',
         '',
         '> [!WARNING]',
         '> Schema `pubic` is in the `schemas` list of `bfloo/config.yaml`, but the migrations make no schema of that name, so nothing was compared for it. Correct the name in the list, or remove it.',
@@ -1498,7 +1505,12 @@ describe('commentOf', () => {
             notCompared: [`${hostile}y`],
             notFound: [`${hostile}z`]
           },
-          run: { ...STARTED_RUN, submodulesMoved: [hostile] },
+          run: {
+            ...STARTED_RUN,
+            submodulesMoved: [hostile],
+            migrationsRemoved: [hostile],
+            migrationsEdited: [hostile, `${hostile}y`]
+          },
           findings,
           changes,
           references,

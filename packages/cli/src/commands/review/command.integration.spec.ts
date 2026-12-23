@@ -414,7 +414,9 @@ describePostgres("the run's server", () => {
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -543,7 +545,9 @@ describePostgres("the run's server", () => {
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -841,6 +845,94 @@ describePostgres("the run's server", () => {
         ),
         stderr: ''
       });
+    });
+  });
+
+  describe('bfloo review, a merged migration removed or edited (as of 2026-12-23)', () => {
+    // A repository whose `main~1` made users with a nick and dropped it again
+    function withADrop(): string {
+      const repo = newRepo();
+      commitFiles(repo, {
+        'migrations/001.sql': 'CREATE TABLE users (id integer PRIMARY KEY, nick text);',
+        'migrations/002.sql': 'ALTER TABLE users DROP COLUMN nick;'
+      });
+      return repo;
+    }
+
+    test('warns of the one removed to undo it, in the text, the comment and the record, and passes', async () => {
+      const { connection } = await freshDatabase();
+      const repo = withADrop();
+      git(repo, 'rm', '-q', 'migrations/002.sql');
+      commitFiles(repo, {});
+      const files = tempFolder();
+      const comment = join(files, 'comment.md');
+      const record = join(files, 'record.json');
+
+      const outcome = await review(
+        argsOf('--comment', comment, '--record', record, '--base-branch', 'main'),
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        linesOf(
+          'bfloo review · passed · no changes found in what was checked; 1 merged migration removed',
+          '',
+          ...directionOf(repo),
+          '',
+          '  ⚠ 1 migration that main~1 has is removed here',
+          '      migrations/002.sql',
+          '    A database that ran it keeps what it did. To undo it, add a new migration.',
+          '',
+          '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+        )
+      );
+      expect(readFileSync(comment, 'utf8')).toContain(
+        [
+          '> [!WARNING]',
+          '> This pull request removes a migration that `main` has: `migrations/002.sql`. A database that ran it keeps what it did. To undo it, add a new migration.'
+        ].join('\n')
+      );
+      expect(JSON.parse(readFileSync(record, 'utf8')).run).toMatchObject({
+        migration_files_changed: true,
+        migrations_removed: ['migrations/002.sql'],
+        migrations_edited: []
+      });
+    });
+
+    test('warns of the one edited, whose new text no database that ran it will see', async () => {
+      const { connection } = await freshDatabase();
+      const repo = withADrop();
+      commitFiles(repo, { 'migrations/002.sql': 'ALTER TABLE users ADD COLUMN age integer;' });
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const record = JSON.parse(outcome.stdout);
+
+      expect(record.changes).toEqual([]);
+      expect(record.run).toMatchObject({
+        migrations_removed: [],
+        migrations_edited: ['migrations/002.sql']
+      });
+    });
+
+    test('says nothing of a migration the pull request added itself and then edited', async () => {
+      const { connection } = await freshDatabase();
+      const repo = withADrop();
+      git(repo, 'switch', '-q', '-c', 'topic');
+      commitFiles(repo, { 'migrations/003.sql': 'ALTER TABLE users ADD COLUMN age text;' });
+      commitFiles(repo, { 'migrations/003.sql': 'ALTER TABLE users ADD COLUMN age integer;' });
+
+      const outcome = await review(
+        ['--base', 'main', '--head', 'topic', '--migrate', MIGRATE],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain('+ age   column added (integer)');
+      expect(outcome.stdout).not.toContain('merged migration');
+      expect(outcome.stdout).not.toContain('edited here');
     });
   });
 
@@ -1584,7 +1676,9 @@ describePostgres(
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         });
       });
 
@@ -1634,7 +1728,9 @@ describePostgres(
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         });
       });
 

@@ -1,10 +1,13 @@
 // The warning boxes of the pull request comment (as of 2026-11-30): GitHub's own alert, drawn under
 // the compared line at the top level only (an alert does not draw inside a list or a fold) when
-// the config lists a schema no migration makes, and when the pull request moves a git submodule
+// the pull request removes or edits a migration its base has (as of 2026-12-23), when the config
+// lists a schema no migration makes, and when the pull request moves a git submodule
 
+import { shortCommit } from '../lib/git.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { ReviewRecord } from '../review/types.ts';
+import { mergedAdvice, type MergedWay, shownMigrations } from './merged-migrations.ts';
 
 // The line that opens a box, which GitHub draws as a warning
 const WARNING_ALERT = '> [!WARNING]';
@@ -44,18 +47,52 @@ function submodulesBox(moved: readonly string[]): string[] {
   ]);
 }
 
+// The box of the merged migrations the pull request removes, or of those it edits: one in a
+// sentence, several as a list, the first ones and how many more there are
+function mergedBox(way: MergedWay, paths: readonly string[], base: string): string[] {
+  // 1. One migration, named in the sentence
+  const does = way === 'removed' ? 'removes' : 'edits';
+  const advice = mergedAdvice(way, paths.length);
+  const [only] = paths;
+  if (paths.length === 1 && only !== undefined) {
+    return boxOf([
+      `This pull request ${does} a migration that ${inlineCode(base)} has: ${inlineCode(only)}. ${advice}`
+    ]);
+  }
+
+  // 2. Several, listed under it
+  const { shown, more } = shownMigrations(paths);
+  return boxOf([
+    `This pull request ${does} ${paths.length} migrations that ${inlineCode(base)} has. ${advice}`,
+    ...shown.map((path) => `- ${inlineCode(path)}`),
+    ...(more === undefined ? [] : [`- ${more}`])
+  ]);
+}
+
 /**
  * Writes the comment's warning boxes, one for each thing there is to warn of, a blank line between
- * two: a schema in the config's `schemas` list that none of the databases the run read has (the
- * record's `schemas.notFound`), and the git submodules whose commit the pull request moves (the
- * record's `run.submodulesMoved`), which the replay does not check out. Each names every path or
- * schema in a code span; several are a list in one box.
+ * two: the migrations the base has that the pull request removes, and those it edits (the record's
+ * `run.migrationsRemoved` and `run.migrationsEdited`, as of 2026-12-23), a schema in the config's
+ * `schemas` list that none of the databases the run read has (the record's `schemas.notFound`),
+ * and the git submodules whose commit the pull request moves (the record's `run.submodulesMoved`),
+ * which the replay does not check out. Each names every path or schema in a code span; several are
+ * a list in one box.
  *
  * @param record - The review record.
+ * @param baseBranch - The pull request's base branch; left out: the base's commit is named, as the
+ * compared line names it.
  * @returns The lines, none when there is nothing to warn of.
  */
-export function warningBoxes(record: Pick<ReviewRecord, 'schemas' | 'run'>): string[] {
+export function warningBoxes(
+  record: Pick<ReviewRecord, 'schemas' | 'run' | 'base'>,
+  baseBranch: string = shortCommit(record.base.commit)
+): string[] {
+  const { migrationsRemoved, migrationsEdited } = record.run;
   const boxes = [
+    ...(migrationsRemoved.length === 0
+      ? []
+      : [mergedBox('removed', migrationsRemoved, baseBranch)]),
+    ...(migrationsEdited.length === 0 ? [] : [mergedBox('edited', migrationsEdited, baseBranch)]),
     ...(record.schemas.notFound.length === 0 ? [] : [schemasBox(record.schemas.notFound)]),
     ...(record.run.submodulesMoved.length === 0 ? [] : [submodulesBox(record.run.submodulesMoved)])
   ];

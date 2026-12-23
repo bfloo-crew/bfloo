@@ -1,9 +1,10 @@
 // `runOf` in a real repository: the submodules whose commit moved between the replay's two commits
 // are in the run's facts, beside the rest of them (as of 2026-11-30), and so is whether a migration
-// file changed between them (as of 2026-12-04)
+// file changed between them (as of 2026-12-04), and which of the base's the head removed or edited
+// (as of 2026-12-23)
 
 import { describe, expect, test } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment } from '@bfloo/test-harness';
@@ -61,5 +62,29 @@ describe('runOf, in a repository', () => {
 
     expect(runTo(readmeOnly).migrationFilesChanged).toBe(false);
     expect(runTo(withView).migrationFilesChanged).toBe(true);
+  });
+
+  test('lists the migrations of the base that the head removed and those it edited', () => {
+    const repo = createRepo();
+    writeFileSync(join(repo, '001_init.sql'), 'one');
+    writeFileSync(join(repo, '002_drop.sql'), 'two');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const base = git(repo, 'rev-parse', 'HEAD').trim();
+    writeFileSync(join(repo, '001_init.sql'), 'one, edited');
+    rmSync(join(repo, '002_drop.sql'));
+    git(repo, 'commit', '-q', '-a', '-m', 'two');
+
+    const run = runOf({
+      expected: { major: 16, because: { found: 'default' } },
+      replayed: { image: null },
+      root: repo,
+      base,
+      head: git(repo, 'rev-parse', 'HEAD').trim(),
+      shell: gitEnvironment()
+    });
+
+    expect(run.migrationsRemoved).toEqual(['002_drop.sql']);
+    expect(run.migrationsEdited).toEqual(['001_init.sql']);
   });
 });

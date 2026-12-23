@@ -489,7 +489,9 @@ describe('reviewRecordOf', () => {
         image: { name: 'postgres:17', digest: null, from: 'option' },
         database: 'started',
         submodulesMoved: ['b/lib', 'vendor/lib'],
-        migrationFilesChanged: true
+        migrationFilesChanged: true,
+        migrationsRemoved: ['db/migrations/002_drop.sql'],
+        migrationsEdited: ['db/migrations/001_init.sql']
       }
     },
     {
@@ -499,7 +501,9 @@ describe('reviewRecordOf', () => {
         image: null,
         database: 'given',
         submodulesMoved: [],
-        migrationFilesChanged: false
+        migrationFilesChanged: false,
+        migrationsRemoved: [],
+        migrationsEdited: []
       }
     }
   ])('holds how the run was made as the run gave it: $way', ({ run }) => {

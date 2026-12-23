@@ -66,6 +66,42 @@ its database's encoding and the gate compares what is stored. A review compares 
 database, so it asks nothing of the encoding
 ([the gate's page](gate.md#what-it-reads-and-writes) has the rest).
 
+### A merged migration removed or edited
+
+A migration tool remembers which migrations a database has run, and skips them. So when a pull
+request removes or edits a migration that is already merged, nothing happens to a database that ran
+it, and the replay, which runs the base's migrations first, sees no change either. The Bfloo CLI
+finds these files by comparing the two commits, and warns:
+
+```text
+  ⚠ 1 migration that main has is removed here
+      db/migrations/20260105120000_drop_phone.sql
+    A database that ran it keeps what it did. To undo it, add a new migration.
+```
+
+It is a warning only: the outcome and the exit code stay the same, because there are good reasons to
+do it, such as rolling a deploy back, squashing old migrations into one, or removing a migration
+that was never deployed.
+
+A file counts when the base has it, the head has removed or edited it, and it is a migration with a
+number:
+
+- It is a `.sql` file, or a file in a folder whose name holds `migrat`, `drizzle`, `alembic` or
+  `changelog`.
+- Its name starts with a number, with or without a `v` before it: `0001_init.sql`, `V2__add.sql`,
+  `20260105_add.rb`. For a file named `migration.sql`, as Prisma's are, the name of its folder does.
+- It does not end in `.json` or `.down.sql`.
+
+What to know about the rule:
+
+- A migration moved or renamed with its content unchanged is not warned of, as long as the new place
+  still makes it a migration file.
+- An edit is any difference in the file, a comment or a space included.
+- A numbered `.sql` file that is no migration, such as a numbered seed file, counts too.
+- In a repository with several databases, each run lists the files of all of them: a file's name
+  does not say which database it is for.
+- Files with no number are not covered: most of Alembic's, and those of Liquibase and Sqitch.
+
 ## What a snapshot reads
 
 A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory. The Bfloo

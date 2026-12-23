@@ -75,7 +75,9 @@ describe('runOf', () => {
       image: STARTED,
       database: 'started',
       submodulesMoved: [],
-      migrationFilesChanged: true
+      migrationFilesChanged: true,
+      migrationsRemoved: [],
+      migrationsEdited: []
     });
   });
 
@@ -109,7 +111,9 @@ describe('runOf', () => {
       image: null,
       database: 'given',
       submodulesMoved: [],
-      migrationFilesChanged: true
+      migrationFilesChanged: true,
+      migrationsRemoved: [],
+      migrationsEdited: []
     });
   });
 

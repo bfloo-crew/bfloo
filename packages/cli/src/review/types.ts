@@ -403,6 +403,14 @@ export interface RecordRun {
    * sure.
    */
   migrationFilesChanged: boolean;
+  /**
+   * The paths of the migrations the base holds and the head removed, from the repository's root, in
+   * byte order (as of 2026-12-23): only those a database runs once, known by the number their name
+   * starts with (`runsOnce`), and none that only moved. Empty when none, and when git can't say.
+   */
+  migrationsRemoved: string[];
+  /** The paths of the migrations the base holds and the head edited, as those removed are listed. */
+  migrationsEdited: string[];
 }
 
 /**

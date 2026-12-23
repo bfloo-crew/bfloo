@@ -141,6 +141,12 @@ differs, and counts the rows its findings are about.
   be going, after about a day
   ([what a run removes](manual/cli/review.md#what-it-reads-and-writes)). What an interrupted run of
   `0.1.x` left is not removed any more: remove its container once by hand, as the manual shows.
+- `bfloo review`, `bfloo gate` and the pull request comment warn of a merged migration that is
+  removed or edited, which they passed over without a word: a database that ran it skips it from
+  then on, so the change its author means never happens. It is a warning, and changes no outcome
+  and no exit code. The JSON record's `run` lists the files in two new fields, `migrations_removed`
+  and `migrations_edited`
+  ([which files count](manual/cli/how-it-works.md#a-merged-migration-removed-or-edited)).
 
 ## 0.1.1 - 2026-12-09
 

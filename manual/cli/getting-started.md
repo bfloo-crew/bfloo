@@ -434,7 +434,9 @@ the schemas, the tables left out, what was and was not checked, and how the revi
     },
     "database": "started",
     "submodules_moved": [],
-    "migration_files_changed": true
+    "migration_files_changed": true,
+    "migrations_removed": [],
+    "migrations_edited": []
   },
   "schemas": {
     "compared": ["public"],

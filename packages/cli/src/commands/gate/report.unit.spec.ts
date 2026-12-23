@@ -26,7 +26,8 @@ import {
   foundIndex,
   gateRecordWith,
   indexOf,
-  revision
+  revision,
+  STARTED_RUN
 } from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
@@ -319,6 +320,61 @@ describe('renderGate: the verdict', () => {
     expect(blocked).toContain('\x1b[41m blocked \x1b[49m');
     expect(passed).toContain('\x1b[42m passed \x1b[49m');
     expect(accepted).toContain('\x1b[43m passed \x1b[49m');
+  });
+});
+
+describe('renderGate: the deployed migrations removed or edited (as of 2026-12-23)', () => {
+  // The run of a head that edits one migration of the commit deployed
+  const EDITING = { ...STARTED_RUN, migrationsEdited: ['db/migrations/001_init.sql'] };
+
+  test('passes in yellow, says how many in the verdict, and warns above the counts of the next gate', () => {
+    const record = gateRecordWith({ run: EDITING });
+
+    expect(linesOf(record).slice(0, 13)).toEqual([
+      'bfloo gate · passed · nothing blocks this deploy; 1 merged migration edited',
+      '',
+      ...MATCHING,
+      ...SCHEMAS,
+      '',
+      '  ⚠ 1 migration that main has is edited here',
+      '      db/migrations/001_init.sql',
+      '    A database that ran it does not run it again. To change what it did, add a new migration. The next gate can then report drift.',
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+    expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('ends the sentence of accepted dangers with it, and that of rows the migration fails on', () => {
+    const accepted = gateRecordWith({
+      run: EDITING,
+      findings: [FINDINGS['column-dropped']],
+      acceptDanger: true
+    });
+    const failing = gateRecordWith({
+      run: EDITING,
+      findings: [NOT_NULL_ADDED],
+      rows: new Map([[0, nullsFound()]]),
+      acceptDanger: true
+    });
+
+    expect(linesOf(accepted)[0]).toBe(
+      'bfloo gate · passed · 1 danger accepted; 1 merged migration edited'
+    );
+    expect(linesOf(failing)[0]).toBe(
+      'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count); 1 merged migration edited'
+    );
+  });
+
+  test('says what blocks alone in the verdict of a blocked gate, and warns under it', () => {
+    const record = gateRecordWith({ run: EDITING, drift: [CHANGES['table-removed']] });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted from what main deploys'
+    );
+    expect(linesOf(record)).toContain('  ⚠ 1 migration that main has is edited here');
+    expect(exitCodeOf(record)).toBe(1);
   });
 });
 

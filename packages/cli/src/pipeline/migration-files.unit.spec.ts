@@ -1,9 +1,10 @@
 // `isMigrationFile`: which paths of a commit's tree are migration files, for the tools the manual
-// names and for the paths that only look like one (as of 2026-12-04)
+// names and for the paths that only look like one (as of 2026-12-04); and `runsOnce`: which of them
+// a database runs once and remembers, by the number in the name (as of 2026-12-23)
 
 import { describe, expect, test } from 'bun:test';
 
-import { isMigrationFile } from './migration-files.ts';
+import { isMigrationFile, runsOnce } from './migration-files.ts';
 
 // Paths that are migration files, by the tool that writes them
 const COUNT: readonly (readonly [string, string])[] = [
@@ -44,5 +45,52 @@ describe('isMigrationFile', () => {
 
   test.each(DO_NOT_COUNT)('does not count %s: %s', (_, path) => {
     expect(isMigrationFile(path)).toBe(false);
+  });
+});
+
+// Migrations that run once, by the tool that names them so
+const RUN_ONCE: readonly (readonly [string, string])[] = [
+  ['dbmate', 'db/migrations/20260105120000_drop_phone.sql'],
+  ['Drizzle', 'drizzle/0001_dark_phoenix.sql'],
+  ['Prisma', 'prisma/migrations/20260105120000_drop_phone/migration.sql'],
+  ['Rails', 'db/migrate/20260105120000_drop_phone.rb'],
+  ['Django', 'shop/migrations/0002_drop_phone.py'],
+  ['golang-migrate', 'migrations/000002_drop_phone.up.sql'],
+  ['goose', 'db/migrations/00002_drop_phone.sql'],
+  ['Knex', 'migrations/20260105120000_drop_phone.js'],
+  ['Flyway', 'src/main/resources/db/migration/V2__drop_phone.sql'],
+  ['Flyway, a small v', 'db/migration/v2.1__drop_phone.sql'],
+  ['Ecto', 'priv/repo/migrations/20260105120000_drop_phone.exs'],
+  ['Supabase', 'supabase/migrations/20260105120000_drop_phone.sql'],
+  ['a path in another case', 'DB/Migrations/20260105_X/MIGRATION.SQL'],
+  ['a numbered .sql file at the root', '001_init.sql']
+];
+
+// Paths that are not: written again on every change, run again as they change, or never run
+const NOT_ONCE: readonly (readonly [string, string])[] = [
+  ['dbmate’s schema', 'db/schema.sql'],
+  ['Rails’ schema', 'db/structure.sql'],
+  ['Drizzle’s journal', 'drizzle/meta/_journal.json'],
+  ['Drizzle’s snapshot', 'drizzle/meta/0001_snapshot.json'],
+  ['Prisma’s lock file', 'prisma/migrations/migration_lock.toml'],
+  ['Prisma’s way back', 'prisma/migrations/20260105120000_drop_phone/down.sql'],
+  ['golang-migrate’s way back', 'migrations/000002_drop_phone.down.sql'],
+  ['Flyway’s repeatable', 'db/migration/R__views.sql'],
+  ['Flyway’s undo', 'db/migration/U2__drop_phone.sql'],
+  ['a seed file', 'supabase/seed.sql'],
+  ['a migration.sql in a folder with no number', 'db/migrations/init/migration.sql'],
+  ['a file with no number in a numbered folder', 'migrations/001/notes.txt'],
+  ['a numbered file in an ordinary folder', 'docs/2026-plan.md'],
+  ['Alembic, whose names are hashes', 'alembic/versions/ae1027a6acf_init.py'],
+  ['Liquibase’s changelog', 'db/changelog/db.changelog-master.xml']
+];
+
+describe('runsOnce', () => {
+  test.each(RUN_ONCE)('counts %s: %s', (_, path) => {
+    expect(runsOnce(path)).toBe(true);
+  });
+
+  test.each(NOT_ONCE)('does not count %s: %s', (_, path) => {
+    expect(runsOnce(path)).toBe(false);
   });
 });

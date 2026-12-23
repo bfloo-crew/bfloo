@@ -292,6 +292,22 @@ Otherwise it is `passed`. Warnings and notes are shown and never block, and neit
 the target's rows: a pass whose counts say the migration fails says so in its first line, in yellow
 ([the rows it counts](#rows-it-counts-in-the-target)).
 
+A migration that the deployed commit has and the head removed or edited does not block either. The
+target ran it and skips it from then on, so this gate finds nothing wrong, but once the head is
+deployed, the next gate compares the target with a commit that no longer makes what the target
+holds. So the report warns, and a pass says so in its first line, in yellow
+([which files count](how-it-works.md#a-merged-migration-removed-or-edited)):
+
+```text
+  ⚠ 1 migration that cf11e70 has is removed here
+      db/migrations/20260105120000_drop_phone.sql
+    A database that ran it keeps what it did. To undo it, add a new migration. The next gate can then report drift.
+```
+
+A rollback, where `--head` is an older commit than `--deployed`, gets the same warning, as the older
+commit lacks the newer migrations. The warning does not stop it, and the target keeps what those
+migrations did.
+
 A `passed` gate speaks only for what was checked: the tables, columns, constraints, indexes and
 enum types of the structures it read. Every gate report says so in two lines in its footer, after
 a line that says which PostgreSQL the migrations were replayed on (`Replayed on PostgreSQL
@@ -1623,7 +1639,9 @@ here for reading:
     },
     "database": "started",
     "submodules_moved": [],
-    "migration_files_changed": true
+    "migration_files_changed": true,
+    "migrations_removed": [],
+    "migrations_edited": []
   },
   "schemas": {
     "compared": ["public"],

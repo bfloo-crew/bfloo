@@ -2,7 +2,8 @@
 // tree holds no migration file and the head's holds one, whatever the working folder holds, and
 // from any folder of the repository; never when a commit can't be listed (as of 2026-12-04); and
 // `migrationFilesChanged`: a migration file added, changed, removed or moved between two commits,
-// none for a change elsewhere, and always when git can't say
+// none for a change elsewhere, and always when git can't say; and `mergedMigrations`: the base's
+// migrations the head removed or edited, never one that only moved (as of 2026-12-23)
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { dirname, join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { areFirstMigrations, migrationFilesChanged } from './migration-files.ts';
+import { areFirstMigrations, mergedMigrations, migrationFilesChanged } from './migration-files.ts';
 
 // A repository with a commit that writes these files, which `main~1` is, then one that writes
 // these: `main`. A file of the first that the second holds as `null` is removed
@@ -169,5 +170,93 @@ describe('migrationFilesChanged', () => {
     expect(migrationFilesChanged(repo, nowhere, head, gitEnvironment())).toBe(true);
     expect(migrationFilesChanged(repo, '--all', head, gitEnvironment())).toBe(true);
     expect(migrationFilesChanged(tempFolder(), head, head, gitEnvironment())).toBe(true);
+  });
+});
+
+// What `mergedMigrations` finds between `main~1` and `main`
+function merged(repo: string) {
+  const base = git(repo, 'rev-parse', 'main~1').trim();
+  const head = git(repo, 'rev-parse', 'main').trim();
+  return mergedMigrations(repo, base, head, gitEnvironment());
+}
+
+describe('mergedMigrations', () => {
+  test('lists those removed and those edited apart, in byte order', () => {
+    const repo = twoCommits(
+      { 'db/m/003.sql': 'c', 'db/m/001.sql': 'a', 'db/m/002.sql': 'b', 'db/m/004.sql': 'd' },
+      { 'db/m/003.sql': null, 'db/m/001.sql': null, 'db/m/004.sql': 'D', 'db/m/002.sql': 'B' }
+    );
+
+    expect(merged(repo)).toEqual({
+      removed: ['db/m/001.sql', 'db/m/003.sql'],
+      edited: ['db/m/002.sql', 'db/m/004.sql']
+    });
+  });
+
+  test('lists none for a pull request that adds a migration, with what its tool writes again', () => {
+    const repo = twoCommits(
+      { 'drizzle/0000_a.sql': 'a', 'drizzle/meta/_journal.json': '1', 'db/schema.sql': '1' },
+      { 'drizzle/0001_b.sql': 'b', 'drizzle/meta/_journal.json': '2', 'db/schema.sql': '2' }
+    );
+
+    expect(merged(repo)).toEqual({ removed: [], edited: [] });
+  });
+
+  test('lists none that moved or was renamed, its content the same', () => {
+    const repo = twoCommits(
+      { 'db/migrations/001_a.sql': 'a', 'db/migrations/002_b.sql': 'b' },
+      {
+        'db/migrations/001_a.sql': null,
+        'db/migrations/002_b.sql': null,
+        'packages/db/migrations/001_a.sql': 'a',
+        'db/migrations/002_better_name.sql': 'b'
+      }
+    );
+
+    expect(merged(repo)).toEqual({ removed: [], edited: [] });
+  });
+
+  test('lists one moved to where it is no migration any more', () => {
+    const repo = twoCommits(
+      { 'db/migrations/001_a.sql': 'a' },
+      { 'db/migrations/001_a.sql': null, 'archive/001_a.txt': 'a' }
+    );
+
+    expect(merged(repo).removed).toEqual(['db/migrations/001_a.sql']);
+  });
+
+  test('lists one removed whose twin, with the same content, was there all along', () => {
+    const repo = twoCommits(
+      { 'db/migrations/001_a.sql': 'same', 'db/migrations/002_b.sql': 'same' },
+      { 'db/migrations/002_b.sql': null }
+    );
+
+    expect(merged(repo).removed).toEqual(['db/migrations/002_b.sql']);
+  });
+
+  test('lists every migration that was squashed into a new one', () => {
+    const repo = twoCommits(
+      { 'migrations/001.sql': 'a', 'migrations/002.sql': 'b' },
+      { 'migrations/001.sql': null, 'migrations/002.sql': null, 'migrations/003.sql': 'ab' }
+    );
+
+    expect(merged(repo).removed).toEqual(['migrations/001.sql', 'migrations/002.sql']);
+  });
+
+  test('lists none whose mode alone changed', () => {
+    const repo = twoCommits({ 'migrations/001.sql': 'a' }, {});
+    git(repo, 'update-index', '--chmod=+x', 'migrations/001.sql');
+    git(repo, 'commit', '-q', '-m', 'mode');
+
+    expect(merged(repo)).toEqual({ removed: [], edited: [] });
+  });
+
+  test('lists none when git can’t say: a commit it lacks, or one read as an option', () => {
+    const repo = twoCommits({ 'migrations/001.sql': 'a' }, { 'migrations/001.sql': null });
+    const head = git(repo, 'rev-parse', 'main').trim();
+    const none = { removed: [], edited: [] };
+
+    expect(mergedMigrations(repo, 'a'.repeat(40), head, gitEnvironment())).toEqual(none);
+    expect(mergedMigrations(repo, '--all', head, gitEnvironment())).toEqual(none);
   });
 });

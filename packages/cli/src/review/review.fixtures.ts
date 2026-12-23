@@ -562,14 +562,17 @@ export const IMAGE_DIGEST = `sha256:${'c'.repeat(64)}`;
 
 /**
  * How the fixture records' runs were made: the default major, the pinned image started with its
- * digest, no submodule moved and no migration file changed (as of 2026-12-04).
+ * digest, no submodule moved, no migration file changed (as of 2026-12-04) and no merged migration
+ * removed or edited (as of 2026-12-23).
  */
 export const STARTED_RUN: RecordRun = {
   majorFrom: 'default',
   image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
   database: 'started',
   submodulesMoved: [],
-  migrationFilesChanged: false
+  migrationFilesChanged: false,
+  migrationsRemoved: [],
+  migrationsEdited: []
 };
 
 /** Makes a snapshot of no table, enum type or schema (as of 2026-11-30). */

@@ -2,10 +2,11 @@
 // which rule ignores it, if any; and of commits: the one a ref names, and where two branched
 // apart, a file's text at a commit (`showFile`, as of 2026-11-23), the submodules a commit's tree
 // holds (`submodulesAt`, as of 2026-11-30), the paths of every file it holds (`filesAt`, as of
-// 2026-12-04), the paths that differ between two commits (`changedPaths`, as of 2026-12-04), and
-// how a commit is shown to a person (`shortCommit`). git is run as a program, as the person has it
-// installed, through `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a
-// home of `node:child_process`
+// 2026-12-04), the paths that differ between two commits (`changedPaths`, as of 2026-12-04), the
+// files that do with what each side holds (`changedFiles`, as of 2026-12-23), and how a commit is
+// shown to a person (`shortCommit`). git is run as a program, as the person has it installed,
+// through `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
+// `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -422,7 +423,67 @@ export function changedPaths(
   return nulList(folder, ['diff-tree', '-r', '-z', ...asked, base, head, '--'], env);
 }
 
-// The names git prints for a command, each ended by a NUL, as a list; `undefined` when git can't
+/** A file whose content is not the same in two commits (as of 2026-12-23). */
+export interface ChangedFile {
+  /** The file's path from the repository's root, written with `/`. */
+  path: string;
+  /** The hash of its content in the first commit; `null` when that commit holds no such file. */
+  before: string | null;
+  /** The hash of its content in the second commit; `null` when that commit holds no such file. */
+  after: string | null;
+}
+
+// What `git diff-tree -r -z --raw` prints before a path: a colon, the two modes, the two hashes and
+// the status's letter
+const RAW_ENTRY = /^:(\d{6}) (\d{6}) ([0-9a-f]+) ([0-9a-f]+) [A-Z]/;
+
+// The mode of an entry that is no file: `000000` on the side that lacks the path, `160000` for a
+// submodule
+const NOT_A_FILE = new Set(['000000', '160000']);
+
+/**
+ * Lists the files whose content differs between two commits' trees, each with the hash of what
+ * either side holds (as of 2026-12-23): a file added has no `before`, one removed no `after`, and,
+ * as renames are not looked for, a file that moved is both, under its two paths and with one hash.
+ * A file whose mode alone differs is left out, and so is a submodule, which is no file. The trees
+ * are compared as `changedPaths` compares them.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param base - The first commit's full hash, or a ref git reads as a commit. One that starts with
+ * `-` is read as no commit, as git would read it as an option.
+ * @param head - The second commit, as `base` is.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The files, in the byte order of their paths; empty when no file differs; `undefined`
+ * when git can't say, as `changedPaths` has it.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function changedFiles(
+  folder: string,
+  base: string,
+  head: string,
+  env: Readonly<Record<string, string | undefined>>
+): ChangedFile[] | undefined {
+  // 1. A commit read as an option names nothing
+  if (base.startsWith('-') || head.startsWith('-')) return undefined;
+
+  // 2. The two trees compared, each entry's modes and hashes, then its path, ended by a NUL each
+  const asked = ['--no-renames', '--no-relative', '--ignore-submodules=none', '--raw'];
+  const listed = nulList(folder, ['diff-tree', '-r', '-z', ...asked, base, head, '--'], env);
+  if (listed === undefined) return undefined;
+
+  // 3. The entries whose content differs, a side that holds no file at the path as `null`
+  const files: ChangedFile[] = [];
+  for (let at = 0; at + 1 < listed.length; at += 2) {
+    const [, modeBefore = '', modeAfter = '', hashBefore = '', hashAfter = ''] =
+      RAW_ENTRY.exec(listed[at] ?? '') ?? [];
+    const before = NOT_A_FILE.has(modeBefore) ? null : hashBefore;
+    const after = NOT_A_FILE.has(modeAfter) ? null : hashAfter;
+    if (before !== after) files.push({ path: listed[at + 1] ?? '', before, after });
+  }
+  return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+}
+
+// The texts git prints for a command, each ended by a NUL, as a list; `undefined` when git can't
 // say (no git, a failure) or the listing is longer than the runtime can hold as one string
 // (as of 2026-12-04), which is an answer too
 function nulList(
@@ -440,8 +501,8 @@ function nulList(
   }
   if (listed === undefined || listed.status !== 0) return undefined;
 
-  // 2. The names, without the empty text after the last NUL
-  return listed.stdout.split('\0').filter((path) => path !== '');
+  // 2. The texts, without the empty one after the last NUL
+  return listed.stdout.split('\0').filter((text) => text !== '');
 }
 
 /**

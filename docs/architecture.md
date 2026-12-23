@@ -76,8 +76,9 @@ src/
 │   ├── git.ts       what git says: a folder's repository, a ref's commit, the branch HEAD is on,
 │   │                where two commits branched apart, whether a clone is shallow, a file tracked
 │   │                or ignored, a file's text at a commit, whether a file of the working
-│   │                folder differs from a commit's, the submodules a commit's tree holds;
-│   │                a commit as a person reads it
+│   │                folder differs from a commit's, the submodules a commit's tree holds, the
+│   │                files that differ between two commits with the content of each side; a
+│   │                commit as a person reads it
 │   ├── process.ts   whether a process with an id still runs, which every sweep asks
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the process,
 │   │                removed after a run that ends by itself; and the sweep of a killed run's
@@ -457,11 +458,15 @@ this list: a change that adds, moves or removes a file updates it.
   commit may have none to run yet and links the manual's section on it, as of 2026-12-04; and
   `migrationFilesChanged`: whether a migration file was added, changed, removed or moved between the
   two commits, read from the paths that differ through `lib/git.ts`'s `changedPaths`, and `true`
-  when git can't say, so that the Action stays silent only when it is sure, as of 2026-12-04),
+  when git can't say, so that the Action stays silent only when it is sure, as of 2026-12-04; and,
+  as of 2026-12-23, `runsOnce`, pure: whether a path is a migration that a database runs once, by
+  the number its name starts with, `NUMBERED_NAME` in `constants.ts`, and `mergedMigrations`: those
+  of the start commit that the head removed or edited, read through `lib/git.ts`'s `changedFiles`,
+  one that moved with its content unchanged left out),
   `run-facts.ts` (`runOf`, how a run was made, the record's `run`: `majorFromOf` says where the
   major came from, with the image the replay started, whether the database was started or given,
-  the submodules moved and whether a migration file changed; both commands use it, as of
-  2026-12-04), `throwaway-version.ts` (pure:
+  the submodules moved, whether a migration file changed and which merged migrations were removed
+  or edited; both commands use it, as of 2026-12-04), `throwaway-version.ts` (pure:
   the throwaway on another
   major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
   environment's name, the option, the config's key with the databases that say it, or the default,
@@ -645,7 +650,11 @@ this list: a change that adds, moves or removes a file updates it.
   option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the
   line of each listed schema that no database has and the link under them, and
   `imageNotUsedLine`, the note that a database given left the config's `image` unused, which the
-  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `schemas-block.ts` (the Schemas block
+  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `merged-migrations.ts` (as of
+  2026-12-23: the merged migrations the head removed or edited, as the block both commands' text
+  shows before the counts, `mergedMigrationsLines`, what a pass says of them in its first line,
+  `mergedMigrationsClause`, and the advice and the cut list the comment's boxes use too),
+  `schemas-block.ts` (the Schemas block
   of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
@@ -719,7 +728,8 @@ this list: a change that adds, moves or removes a file updates it.
   the branches the run was given and the repository's address, `ComparedNames`, ending with what
   the comment is about; the shape of an
   address it links from,
-  `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for a listed schema no migration makes
+  `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for the merged migrations a pull request
+  removes or edits, as of 2026-12-23, a listed schema no migration makes
   and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
   finding or a change as one item's sentence, in `finding-parts.ts`'s and `change-parts.ts`'s
   words, the object's name in bold code and without its schema, what a dropped table or column

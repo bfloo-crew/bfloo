@@ -404,7 +404,9 @@ describePostgres("the run's server", () => {
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -536,6 +538,36 @@ describePostgres("the run's server", () => {
         `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked\n`
       );
       expect(outcome.stdout).toContain('\n  Not checked: views, functions, triggers, ');
+    });
+
+    test('passes a rollback to a commit that lacks a deployed migration, warning of what the database keeps (as of 2026-12-23)', async () => {
+      const { repo, shell } = await deploy(
+        {
+          'migrations/001.sql': USERS,
+          'migrations/002.sql': 'ALTER TABLE users ADD COLUMN nick text;'
+        },
+        {}
+      );
+      git(repo, 'rm', '-q', 'migrations/002.sql');
+      git(repo, 'commit', '-q', '--amend', '-m', 'back');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        linesOf(
+          'bfloo gate · passed · nothing blocks this deploy; 1 merged migration removed',
+          '',
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
+          '',
+          '  ⚠ 1 migration that main~1 has is removed here',
+          '      migrations/002.sql',
+          '    A database that ran it keeps what it did. To undo it, add a new migration. The next gate can then report drift.',
+          ''
+        )
+      );
     });
 
     test('takes HEAD as the head when --head is left out', async () => {
@@ -791,7 +823,9 @@ describePostgres("the run's server", () => {
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],

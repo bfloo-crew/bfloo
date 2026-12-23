@@ -97,6 +97,26 @@ export const MIGRATION_FILE_ENDING = '.sql';
 export const PYTHON_PACKAGE_MARKER = '__init__.py';
 
 /**
+ * How the name of a migration that runs once starts, in lower case (as of 2026-12-23): a number,
+ * after a `v` in Flyway's. A file with no number (`schema.sql`, `seeds.rb`, Flyway's `R__view.sql`)
+ * is one that a tool writes again, or runs again, as it changes.
+ */
+export const NUMBERED_NAME = /^v?\d/;
+
+/**
+ * The name of the file whose folder holds the number, in lower case (as of 2026-12-23), as Prisma
+ * writes it: `20260105120000_init/migration.sql`.
+ */
+export const MIGRATION_IN_FOLDER = 'migration.sql';
+
+/**
+ * What the name of a numbered file ends with when no database remembers it, in lower case (as of
+ * 2026-12-23): Drizzle's snapshots (`0000_snapshot.json`), and the way back of a migration
+ * (`000001_init.down.sql`), which a deploy never runs.
+ */
+export const NOT_RUN_ENDINGS: readonly string[] = ['.json', '.down.sql'];
+
+/**
  * The label every container bfloo starts carries, its value the place the run is in and its
  * process's id, `<place>/<id>` (`throwawayLabelOf`): a later run in that place removes the
  * containers whose process is gone. Until 0.2.0 the value was the id alone, which no run judges any

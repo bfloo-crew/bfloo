@@ -310,15 +310,17 @@ The comment is the one [`bfloo review --comment`](review.md#the-pull-request-com
 job summary is the same text, whole unless it is over the 1 MiB GitHub takes from a step, which
 `--summary` writes): a
 banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
-warning box when the config lists a schema no migration makes or the pull request moves a git
-submodule, the findings and the changes in groups (Dangers, Warnings, Notes, then Removed,
-Changed and Added), each numbered and under the schema it is in, what to do next with the entries
-to copy folded away, and below a rule three closed dropdowns: the Equivalent SQL of every change,
-in an order that runs; when the pull request adds references into schemas not compared, those,
-grouped by what they refer to ([References not checked](review.md#references-not-checked)); and
-"What was checked", which says what was and was not compared, how many references and which tables
-were left out, what a pass speaks for and how the review was run (the PostgreSQL, the image, the
-two commits and the Bfloo CLI's version). The Action gives the Bfloo CLI the pull request's head
+warning box when the pull request removes or edits a migration that is already merged
+([which files count](how-it-works.md#a-merged-migration-removed-or-edited)), when the config lists a
+schema no migration makes or when the pull request moves a git submodule, the findings and the
+changes in groups (Dangers, Warnings, Notes, then Removed, Changed and Added), each numbered and
+under the schema it is in, what to do next with the entries to copy folded away, and below a rule
+three closed dropdowns: the Equivalent SQL of every change, in an order that runs; when the pull
+request adds references into schemas not compared, those, grouped by what they refer to
+([References not checked](review.md#references-not-checked)); and "What was checked", which says
+what was and was not compared, how many references and which tables were left out, what a pass
+speaks for and how the review was run (the PostgreSQL, the image, the two commits and the Bfloo
+CLI's version). The Action gives the Bfloo CLI the pull request's head
 and base branch names and the repository's address (`--head-branch`, `--base-branch` and
 `--repository-url`), which the compared line names and links; the address only when it is a plain
 `http` or `https` address, and the head branch only when it is in your repository, so the line
