@@ -142,7 +142,7 @@ drops a column, from a real run (written over several lines here):
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.1.0",
+  "bfloo_version": "0.2.0",
   "base": {
     "ref": "HEAD~1",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
@@ -230,7 +230,7 @@ drops a column, from a real run (written over several lines here):
       },
       "partitions": [],
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped",
+      "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md#column-dropped",
       "accepted": null
     }
   ],

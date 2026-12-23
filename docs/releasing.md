@@ -56,9 +56,13 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    output of the Action, a field of the JSON record) that the release removes or renames needs a
    line here naming it in a code span and saying it was removed or renamed:
    `kept-surface.integration.spec.ts` fails without it. The line goes in the new version's section,
-   never in a published one.
-2. Merge it, so that the commit to release is on `main` and its checks passed.
-3. Tag that commit and push the tag. The tag is `vX.Y.Z` for a final release and `vX.Y.Z-rc.N` for
+   never in a published one. Its links to the manual are whole addresses at the release's tag
+   (`.../blob/v0.2.0/manual/cli/gate.md`), as a release's page does not resolve a relative one.
+2. In the same pull request, move the manual to the release's version: every `uses:` line, install
+   command, link and sample output in `manual/` that names an earlier release. The new addresses
+   open only once the final release is out.
+3. Merge it, so that the commit to release is on `main` and its checks passed.
+4. Tag that commit and push the tag. The tag is `vX.Y.Z` for a final release and `vX.Y.Z-rc.N` for
    a candidate, with no leading zero in a number and `N` from 1. The `plan` job refuses any other
    tag.
 
@@ -75,9 +79,9 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    9 December 2026). Run `bun run verify && git push origin <tag>` for such a tag: a commit
    `verify` passed skips the checks and goes at once.
 
-4. Watch the run in the Actions tab. When `publish` is behind a required reviewer, approve it once
+5. Watch the run in the Actions tab. When `publish` is behind a required reviewer, approve it once
    every job before it has passed.
-5. Read the release page and the `verify-install` jobs: they install the release from its real
+6. Read the release page and the `verify-install` jobs: they install the release from its real
    address, as a user does. Then the `Homebrew tap` jobs: a final release's formula is on the
    tap's `main` (a commit `bfloo <version>`), a candidate's on its `rehearsal` branch alone.
 

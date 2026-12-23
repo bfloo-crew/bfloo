@@ -104,7 +104,7 @@ jobs:
           chmod +x "$HOME/.local/bin/dbmate"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH" # so the next steps find dbmate
 
-      - uses: bfloo-crew/bfloo@v0.1.0
+      - uses: bfloo-crew/bfloo@v0.2.0
         id: bfloo
         with:
           migrate: dbmate up
@@ -198,7 +198,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
 
          - name: Install the Bfloo CLI
            run: |
-             curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+             curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
              echo "$HOME/.local/bin" >> "$GITHUB_PATH" # so the next steps find bfloo
 
          - name: Install dbmate

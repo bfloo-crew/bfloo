@@ -237,8 +237,8 @@ dangers:
     reason: <why it is safe>
   ──────────────────────────────
 
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -291,19 +291,19 @@ If this is your project's first pull request with migrations, the base has none 
 
 ````text
 <!-- bfloo:review -->
-<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
+<picture><source media="(max-width: 1219px)" srcset="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.2.0/assets/comment/banner-failed-narrow.svg" width="280" height="48"><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.2.0/assets/comment/banner-failed.svg" width="720" height="48" alt="bfloo review failed"></picture>
 
 **Failed:** 1 danger blocks this pull request.
 
-<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared `6987068` with `6791f70`
+<picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.2.0/assets/comment/compared.svg" width="14" height="16" align="absmiddle" alt=""></picture> Compared `6987068` with `6791f70`
 
-### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.1.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
+### <picture><img src="https://raw.githubusercontent.com/bfloo-crew/bfloo/v0.2.0/assets/comment/danger-title.svg" width="19" height="22" align="absmiddle" alt=""></picture> 1 Danger
 
 #### Changes to `public` schema
 
-1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#column-dropped)
+1. Column **`users.nickname`** dropped: its data is lost. [`column-dropped`](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md#column-dropped)
 
-**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md)).
+**Next:** fix the danger, or accept it by creating `bfloo/accepted-dangers.yaml` with this entry ([how to accept a danger](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md)).
 
 <details>
 <summary>Entries to copy into <code>bfloo/accepted-dangers.yaml</code></summary>
@@ -394,7 +394,7 @@ ALTER TABLE public.users DROP COLUMN nickname;
 - Image `postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, the image the Bfloo CLI pins
 - Schemas compared, from `schemas` in `bfloo/config.yaml`
 - Commits `6987068` and `6791f70`
-- Bfloo CLI 0.1.0
+- Bfloo CLI 0.2.0
 
 </details>
 ````
@@ -413,7 +413,7 @@ the schemas, the tables left out, what was and was not checked, and how the revi
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.1.0",
+  "bfloo_version": "0.2.0",
   "base": {
     "ref": "main",
     "commit": "6791f7005f40a5f4644d17e03ba6dde58715f1c1"
@@ -599,8 +599,8 @@ dangers:
   ──────────────────────────────
 
   Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -637,7 +637,7 @@ bfloo gate · passed · 1 danger accepted
   users
   └─ ✗ nickname   dropped: its data is lost (accepted, --accept-danger)  column-dropped
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
