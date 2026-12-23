@@ -80,17 +80,19 @@ describe('parseUrl', () => {
     expect(parseUrl(text, 'DATABASE_URL')).toEqual({ url });
   });
 
+  // A value no `URL` can read says what an address looks like too, as a next step beside the
+  // problem; no other problem has one, as each says what to change
   test.each([
-    {
-      address: "one that isn't an address",
-      text: 'not an address',
-      problem: say`${URL_VARIABLE} isn't an address bfloo can read.`
-    },
-    {
-      address: 'a port past 65535',
-      text: 'postgres://app@db:99999/app',
-      problem: say`${URL_VARIABLE} isn't an address bfloo can read.`
-    },
+    { address: "one that isn't an address", text: 'not an address' },
+    { address: 'a port past 65535', text: 'postgres://app@db:99999/app' }
+  ])('gives $address a next step: what an address looks like', ({ text }) => {
+    expect(parseUrl(text, 'DATABASE_URL')).toEqual({
+      problem: say`${URL_VARIABLE} isn't an address bfloo can read.`,
+      next: say`check ${URL_VARIABLE}: an address looks like postgres://user:password@localhost:5432/database`
+    });
+  });
+
+  test.each([
     {
       address: 'port 0, which pg would read as 5432',
       text: 'postgres://app@db:0/app',

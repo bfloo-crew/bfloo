@@ -626,6 +626,20 @@ describe('pingJson, the message of a failed connection', () => {
       'it asks for x, with:'
     );
   });
+
+  // A problem of the settings that has a next step (a value that is no address at all) says it as
+  // a sentence after its own, in the field that holds the message
+  test('adds the next step of a settings problem as a sentence after it', () => {
+    expect(
+      messageOf({
+        kind: 'settings',
+        message: say`${asVariable('DATABASE_URL')} isn't an address bfloo can read.`,
+        next: say`check ${asVariable('DATABASE_URL')}: an address looks like postgres://user:password@localhost:5432/database`
+      })
+    ).toBe(
+      "DATABASE_URL isn't an address bfloo can read. Check DATABASE_URL: an address looks like postgres://user:password@localhost:5432/database."
+    );
+  });
 });
 
 describe('pingJson', () => {

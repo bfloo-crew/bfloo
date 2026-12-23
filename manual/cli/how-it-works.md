@@ -32,8 +32,9 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    machine ([what a run removes](review.md#what-it-reads-and-writes)).
 4. In the first checkout it runs your `--install` command, if you gave one, then your `--migrate`
    command. It reads a snapshot of the database. When that commit holds no migration file yet and
-   the head holds some, and a command ends there with an exit code before it makes a table or an
-   enum type, the commit is taken as an empty database, and the report says so
+   the head holds some, and a command fails there with an exit code having made no table in the
+   schemas compared, no enum type and none of the schemas the config lists, the commit is taken as
+   an empty database, and the report says so
    ([when the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)).
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees
    what the base left, so it applies only the migrations the pull request added. It reads a second

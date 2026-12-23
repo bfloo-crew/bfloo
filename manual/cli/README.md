@@ -37,7 +37,8 @@ In the order of a project's life.
 
 - **Stop a deploy when the database has drifted or a danger is in the way:** copy the job in
   [a gate in a GitHub workflow](gate.md#a-gate-in-a-github-workflow). The rows the gate counts
-  never stop a deploy.
+  never stop a deploy by themselves; a `jq` step on the record does
+  ([to stop one on rows](gate.md#rows-it-counts-in-the-target)).
 - **Deploy for the first time, to a production that is empty:** make the tag once, as
   [First deploy](gate.md#first-deploy) says.
 - **Put the gate in a deploy script that is not a GitHub workflow:** see

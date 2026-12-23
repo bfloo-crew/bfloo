@@ -462,6 +462,26 @@ describePostgres("the run's server", () => {
 
     // The target's database sets a time zone and a date style the throwaway's does not; its
     // timestamptz default is printed otherwise unless the read pins them, and would read as drift
+    test('says the record holds a cut list when it writes the record, and names --record when not (as of 2026-12-23)', async () => {
+      // A migration making 22 tables, two more than the list shows
+      const tables = Array.from(
+        { length: 22 },
+        (_, number) => `CREATE TABLE t${String(number).padStart(2, '0')} (id integer PRIMARY KEY);`
+      ).join('\n');
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': tables }
+      );
+      const record = join(tempFolder(), 'record.json');
+
+      const written = await gate(argsOf('--record', record), repo, shell);
+      const unwritten = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(written.stdout).toContain('  and 2 more changes: the record holds them all\n');
+      expect(written.stdout).not.toContain('writes them all');
+      expect(unwritten.stdout).toContain('  and 2 more changes: --record <file> writes them all\n');
+    });
+
     test('passes a target equal to the base though its database prints dates otherwise', async () => {
       const { repo, shell, target } = await deploy(
         {
@@ -711,6 +731,7 @@ describePostgres("the run's server", () => {
           '  Rows in production',
           '    ✓ users.email   no row holds a value (0 rows): dropping the column loses nothing',
           '',
+          '  • A danger blocks even when its count is 0: rows can change before the migration runs',
           '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.',
           '',
           RULE,
@@ -3711,7 +3732,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toContain(
-        `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main ${shortOf(repo, 'main')})\n\n  Next: fix the danger`
+        `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main ${shortOf(repo, 'main')})\n\n  • A danger blocks even when its count is 0: rows can change before the migration runs\n  Next: fix the danger`
       );
     });
 
@@ -4984,6 +5005,56 @@ describePostgres("the run's server", () => {
         'Next: if your migration sets the sequence lower first, there is nothing to do. If not, set the sequence lower, or make the migration do it. The gate counts before the migration runs, and does not block on rows in this version.'
       );
       expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test('names rows and a sequence when a row and the sequence both fail the migration (as of 2026-12-23)', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' }
+      );
+      await target.sql.query(
+        "INSERT INTO users (id, note) OVERRIDING SYSTEM VALUE VALUES (3000000000, 'a')"
+      );
+      await target.sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+      const accepted = await gate(argsOf('--accept-danger'), repo, shell);
+
+      expect(accepted.stdout).toStartWith(
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows and a sequence in production first (1 count)'
+      );
+    });
+
+    test('notes that a blocked danger counted at 0 still blocks, and does not when the sequence fails (as of 2026-12-23)', async () => {
+      const files = { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' };
+      const clean = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        files
+      );
+      const sequenced = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        files
+      );
+      await clean.target.sql.query("INSERT INTO users (note) VALUES ('a')");
+      await sequenced.target.sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+      const zero = await gate(argsOf(), clean.repo, clean.shell);
+      const fails = await gate(argsOf(), sequenced.repo, sequenced.shell);
+
+      expect(zero.exitCode).toBe(1);
+      expect(zero.stdout).toContain(
+        '\n  • A danger blocks even when its count is 0: rows can change before the migration runs\n  Next: fix the danger'
+      );
+      expect(fails.stdout).not.toContain('A danger blocks even when its count is 0');
+      expect(fails.stdout).toContain('Accepting lets the gate pass');
     });
 
     test.each([

@@ -223,13 +223,13 @@ function timedOut(place: string): Said {
 }
 
 // A read that ran past its time limit once the connection was open: the server did answer at the
-// connection, so the host and the network are not blamed. Another session's lock on a table the
-// read needs is the likely cause, and a slow network ends the same way, so it is said as a cause
-// that may be (as of 2026-12-23)
+// connection, so the host is not blamed. Another session's lock, a busy server and a slow network
+// all end the same way, and the read may be of a table of the user's or not (`bfloo ping` reads
+// none), so the next step names the three without saying which it is (as of 2026-12-23)
 function readTimedOut(place: string): Said {
   return {
     what: [`${place} answered, but a read did not finish in time`],
-    next: say`another session may hold a lock on a table the run reads, so wait for it to finish, or look in ${asName('pg_stat_activity')} and ${asName('pg_locks')}, and run it again`,
+    next: say`look in ${asName('pg_stat_activity')} and ${asName('pg_locks')} for another session's lock or a busy server, or check the network, then run it again`,
     timedOut: true
   };
 }
@@ -254,7 +254,7 @@ function hide(message: string, { password }: Settings): string {
  * | Failure                                                     | `what`, then `next`           |
  * | ----------------------------------------------------------- | ----------------------------- |
  * | Refused, unknown host, unreachable, closed, timed out       | Which, and where; check it    |
- * | A read past its limit, once connected (`57014`, or pg's)    | Not finished; check for locks |
+ * | A read past its limit, once connected (`57014`, or pg's)    | Not finished; where to look   |
  * | A session the server ended (`57P01`), or closed partway     | Which; try again              |
  * | A session a server limit ended (`25P04`, `25P03`, `57P05`)  | Which setting; raise it       |
  * | Wrong password or role (`28P01`)                            | Naming the role; no next      |
@@ -280,9 +280,11 @@ function hide(message: string, { password }: Settings): string {
  * Where the server is, it is `host:port`, an IPv6 address in brackets (`placeOf`). Once connected
  * (`reading`), a connection closed under it is said to have closed partway, and anything else
  * is what the server answered, not a connection that couldn't be made. A read past its time limit
- * is then said as a read that did not finish, never as a host or a network that didn't answer:
- * another session's lock on a table the read needs may be why, and `next` says to wait for it or
- * to look in `pg_stat_activity` and `pg_locks` (as of 2026-12-23). A pooler's wait error and the
+ * is then said as a read that did not finish, never as a host that didn't answer. Another
+ * session's lock, a busy server or a stalled network may be why, and the read may be of no table
+ * of the user's (`bfloo ping` reads none), so `next` names no table: it says to look in
+ * `pg_stat_activity` and `pg_locks` for a lock or a busy server, or to check the network (as of
+ * 2026-12-23). A pooler's wait error and the
  * system's own `ETIMEDOUT` keep the words of a server that didn't answer. `timedOut` is `true`
  * either way.
  *

@@ -593,6 +593,29 @@ describe('renderReview: the findings', () => {
     expect(lines).toContain('  and 2 more findings: --record <file> writes them all');
   });
 
+  test('says the record holds the rest when the run writes it, findings and changes', () => {
+    const findings = recordOf({
+      findings: Array.from({ length: SHOWN_FINDINGS + 2 }, () => FINDINGS['default-removed'])
+    });
+    const changes = recordOf({
+      changes: Array.from({ length: SHOWN_FINDINGS + 2 }, (_, at_) => ({
+        type: 'table-added' as const,
+        table: at(`t${String(at_).padStart(2, '0')}`),
+        tableKind: 'table' as const
+      }))
+    });
+
+    expect(linesOf(findings, { record: 'r.json' })).toContain(
+      '  and 2 more findings: the record holds them all'
+    );
+    expect(linesOf(changes, { record: 'r.json' })).toContain(
+      '  and 2 more changes: the record holds them all'
+    );
+    expect(linesOf(findings, { comment: 'c.md' })).toContain(
+      '  and 2 more findings: --record <file> writes them all'
+    );
+  });
+
   test('says one finding more than it lists in the singular', () => {
     const record = recordOf({
       findings: Array.from({ length: SHOWN_FINDINGS + 1 }, () => FINDINGS['default-removed'])

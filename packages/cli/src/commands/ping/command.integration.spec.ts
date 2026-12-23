@@ -146,6 +146,39 @@ describe('bfloo ping, without a server', () => {
     });
   });
 
+  // A value that is no address at all says what an address looks like, as a Next line in the
+  // row and in the sentence of the JSON; the other problems of an address say what to change
+  test('gives a value that is no address a Next line, in the row and in JSON', async () => {
+    const shell = { DATABASE_URL: 'not an address' };
+    const next =
+      'check DATABASE_URL: an address looks like postgres://user:password@localhost:5432/database';
+
+    const text = await ping(['--db', 'main', '--env', 'local'], project(), shell);
+    const asJson = await ping(['--db', 'main', '--env', 'local', '--json'], project(), shell);
+
+    expect({
+      lines: text.stdout.split('\n').slice(3, 5),
+      message: JSON.parse(asJson.stdout).environments[0].connections[0].problem.message
+    }).toEqual({
+      lines: [
+        "  └─ ✗ main   DATABASE_URL isn't an address bfloo can read.",
+        `              Next: ${next}`
+      ],
+      message: `DATABASE_URL isn't an address bfloo can read. ${next.replace('check', 'Check')}.`
+    });
+  });
+
+  test.each([
+    ['not a PostgreSQL address', 'mysql://app@db/app'],
+    ['a Unix socket', 'postgres:///app']
+  ])('gives %s no Next line: its sentence says what to change', async (_, address) => {
+    const text = await ping(['--db', 'main', '--env', 'local'], project(), {
+      DATABASE_URL: address
+    });
+
+    expect(text.stdout).not.toContain('Next:');
+  });
+
   test("says an address's sslrootcert that doesn't exist, without connecting", async () => {
     const root = realpathSync(project());
 

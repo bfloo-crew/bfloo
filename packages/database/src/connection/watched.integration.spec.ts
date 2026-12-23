@@ -40,9 +40,9 @@ interface Login {
 // The limits of a read no test here reaches: generous
 const LIMITS: ReadLimits = { statementMillis: 10_000, lockMillis: 5000 };
 
-// What a read that ran past its limit says to do, once connected: another session's lock may be
-// why, as `explain` says it (as of 2026-12-23)
-const WAIT_OR_LOOK = say`another session may hold a lock on a table the run reads, so wait for it to finish, or look in ${asName('pg_stat_activity')} and ${asName('pg_locks')}, and run it again`;
+// What a read that ran past its limit says to do, once connected: another session's lock, a busy
+// server or the network may be why, as `explain` says it (as of 2026-12-23)
+const WAIT_OR_LOOK = say`look in ${asName('pg_stat_activity')} and ${asName('pg_locks')} for another session's lock or a busy server, or check the network, then run it again`;
 
 // How often the watcher asks in these specs, in milliseconds: short, so no test waits on it
 const WATCH_EVERY = 50;

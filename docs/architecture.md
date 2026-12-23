@@ -361,8 +361,9 @@ this list: a change that adds, moves or removes a file updates it.
   counted; the gate's own, as a review reads no row), `report.ts` (the text of a gate, built from
   the `output` and `report` pieces: the verdict, the two direction lines, the counts, the drift as
   a tree, the findings, the block of rows counted (`rows-block.ts`), the next step (with a warning
-  above it when the dangers are blocked and the counts say the migration fails anyway, as of
-  2026-12-23) and the footer;
+  above it when the dangers are blocked and the counts say the migration fails anyway, or a note
+  when a refused danger was counted at 0 and no count says it fails, as of 2026-12-23) and the
+  footer;
   the drift's words are `report`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
@@ -462,7 +463,8 @@ this list: a change that adds, moves or removes a file updates it.
   some, read from the two trees through `lib/git.ts`'s `filesAt`; `replaying.ts` asks it only for
   a command that failed at the start commit with an exit code, once, and a run whose failed
   command made nothing takes the start commit as an empty database (`Replayed.baseTakenAsEmpty`,
-  as of 2026-12-23), while one whose command made a table first stops with the error, which then
+  as of 2026-12-23), while one whose command made a table, an enum type or a listed schema first
+  stops with the error, which then
   says the start commit may have none to run yet and links the manual's section on it, as of
   2026-12-04; and
   `migrationFilesChanged`: whether a migration file was added, changed, removed or moved between the
@@ -521,8 +523,11 @@ this list: a change that adds, moves or removes a file updates it.
   `<hash> (<name>)`, how it ended, what a gate's command had (`environment`, the names and never
   a value; none for a review), the end of its output, and, as of 2026-12-04, for a command that
   failed at the start commit with an exit code when the migrations are first ones and the failed
-  command made a table or an enum type
+  command made a table, an enum type or a listed schema
   (`ReplayContext.firstMigrations`, beside the pooler), a sentence saying so and the link, and,
+  as of 2026-12-23, for a head command that failed after the start commit was taken as an empty
+  database, one more sentence after the usual next step naming the start commit's failed step and
+  exit code and saying that what it made is still in the throwaway database, and,
   as of 2026-12-23, for a throwaway given in `BFLOO_REPLAY_DATABASE_URL` that could not be read,
   the connection's own next step first;
   `noTablesProblem`, a migrate command
@@ -623,7 +628,8 @@ this list: a change that adds, moves or removes a file updates it.
   commit deployed's name), or the changes with their signs, or the drift marked as failures; as
   of 2026-11-23), `grouped-tree.ts` (those rows as the tree's nodes, a table or enum type a
   root), `listing.ts` (the first rows as that tree, and a line counting the rest, dim, with
-  `--record` as a command, saying it writes them all, as of 2026-12-23),
+  `--record` as a command, saying it writes them all, or, when the run writes the record, that the
+  record holds them all, as of 2026-12-23),
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted, from the
   record's `counts.accepted`),
   `accepting.ts` (as of 2026-11-23: how a text shows what a run tells of the file beyond the
@@ -1144,10 +1150,12 @@ this list: a change that adds, moves or removes a file updates it.
   `lib/worktree.ts`'s `sweepCheckouts`, as of 2026-11-23). A start commit's command that ended
   with an exit code is asked about once through `ReplayInput.firstMigrations` (as of 2026-12-23):
   when the caller answers that the start commit has no migrations yet and the throwaway, read after
-  the failure, holds no table of the schemas compared and no enum type beyond what it held first,
-  the snapshot read then is the start commit's, `onBaseEmpty` tells the caller, the head is
-  replayed on the same database and `Replayed.baseTakenAsEmpty` is `true`; any other case ends
-  as `command`. It sits
+  the failure, shows that the failed command made no table in the schemas compared, no enum type
+  and none of the schemas the config lists (`madeNothingToCompare` holds a whole run to the same
+  rule), the snapshot read then is the start commit's, `onBaseEmpty` tells the caller, the head is
+  replayed on the same database and `Replayed.baseTakenAsEmpty` is `true`; a head command that
+  then fails with an exit code, a signal or a time limit carries the start commit's failed step
+  and exit code (`CommandProblem.baseTakenAsEmpty`); any other case ends as `command`. It sits
   after `snapshot` and before `diff` in the flow: the gate replays the pull request's migrations on
   one throwaway database, at the base and then the head, so only the head's new migrations run on
   the second pass, and compares the two snapshots with `sameDatabase` true; `bfloo review` and

@@ -18,10 +18,10 @@ The commands were run with Prisma 7.10.1 and 6.19.3 on macOS, and the two workfl
 the same command and was not run.
 
 **This page is for Prisma 7 and 6.** Prisma 8 became npm's `latest` on 22 December 2026, so
-`npm install prisma` now installs it. Prisma 8 has no `prisma migrate deploy`: `prisma db migrate`
-replaces it. The Bfloo CLI has not been run with Prisma 8. To follow this page, keep `prisma@7` and
-`@prisma/client@7` in your project. A project that already has Prisma 7 in its lock file changes
-nothing.
+`npm install prisma` has installed it since then. Prisma 8 has no `prisma migrate deploy`:
+`prisma db migrate` replaces it. The Bfloo CLI has not been run with Prisma 8. To follow this page,
+keep `prisma@7` and `@prisma/client@7` in your project. A project that already has Prisma 7 in its
+lock file changes nothing.
 
 If you have no project yet, [Getting started](getting-started.md) makes one from an empty folder.
 
@@ -231,7 +231,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
              DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
          - name: Move the tag
-           run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+           run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
    ```
 
    `./deploy.sh` stands for your own deploy, which runs `npm ci` and then

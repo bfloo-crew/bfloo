@@ -715,6 +715,26 @@ describePostgres("the run's server", () => {
       expect(readFileSync(summary, 'utf8')).toContain('<summary>Equivalent SQL</summary>');
     });
 
+    test('says the record holds the cut list when it writes the record, and names --record when not (as of 2026-12-23)', async () => {
+      const { connection } = await freshDatabase();
+      const other = await freshDatabase();
+      const record = join(tempFolder(), 'record.json');
+      // A migration making 22 tables, two more than the list shows
+      const tables = Array.from(
+        { length: 22 },
+        (_, number) => `CREATE TABLE t${String(number).padStart(2, '0')} (id integer PRIMARY KEY);`
+      ).join('\n');
+      const repo = changingWith(tables);
+
+      const written = await review(argsOf('--record', record), repo, shellOf(connection));
+      const unwritten = await review(argsOf(), repo, shellOf(other.connection));
+
+      expect(written.stdout).toContain('  and 2 more changes: the record holds them all\n');
+      expect(written.stdout).not.toContain('writes them all');
+      expect(unwritten.stdout).toContain('  and 2 more changes: --record <file> writes them all\n');
+      expect(JSON.parse(readFileSync(record, 'utf8')).changes).toHaveLength(22);
+    });
+
     test('cuts the comment to the limit but not the summary, and links the cut lists to --run-url', async () => {
       const { connection } = await freshDatabase();
       const out = tempFolder();

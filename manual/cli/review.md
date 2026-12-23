@@ -499,9 +499,12 @@ Under it:
 - The findings as a tree by table, the tables holding a danger first, and within a table the
   gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
   the table itself), what happens to it, and its code in dim text. The first 20 findings are
-  listed and the rest are counted (`and 5 more findings: --record <file> writes them all`); the
-  record holds all of them. With no findings, the changes are listed instead, each with a sign: `+` added, `-` removed,
-  `~` changed.
+  listed and the rest are counted (`and 5 more findings: --record <file> writes them all`, or
+  `and 5 more findings: the record holds them all` when the run writes the record); the record holds
+  all of them. With no findings, the changes are listed instead, each with a sign: `+` added, `-`
+  removed, `~` changed. The count of changes takes in the plain ones that no finding is about, such
+  as a column added with a default. With findings, those are counted and not listed; the pull
+  request comment, `--json` and `--record` have them.
 - After a failed review, `Next:` and the step to take. When there are findings, a line points to
   [Findings](findings.md), which tells what each code means and the safe way to write the step.
 - The footer, in groups a blank line apart, with no title over any, in this order:
@@ -1521,11 +1524,12 @@ bfloo review --base main --migrate 'bun run scripts/nope.ts'
 ```
 
 A pull request that adds the project's first migrations is another case. The base has none to run,
-and a command that fails there for that reason, before it makes a table or an enum type, does not
-stop the review. The review compares the head with an empty database
+and a command that fails there for that reason, having made no table in the schemas compared, no
+enum type and none of the schemas the config lists, does not stop the review. The review compares
+the head with an empty database
 ([When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)). A
-command that fails there after it made a table still ends as above, and so does one that fails at
-the head.
+command that fails there after it made one of those still ends as above, and so does one that fails
+at the head, whose next step then says the base's command failed too.
 
 On a terminal, the checklist of the steps that ran comes first, and a blank line sets the error
 apart from it. The exit code is `4`. The error names the command, the commit (its short hash and the name you gave
@@ -1703,10 +1707,9 @@ says the same. A read that fails for another reason (a refused connection, a wro
 keeps its own words, and its `Next:` is the connection's own advice first, as for the lock above,
 or else the one that says to check the address in `BFLOO_REPLAY_DATABASE_URL` or leave it unset.
 A read that was connected and then ran past its time limit is not a host that did not answer. It
-is said as `127.0.0.1:55440 answered, but a read did not finish in time`, with the advice that
-another session may hold a lock on a table the run reads: wait for it to finish, or look in
-`pg_stat_activity` and `pg_locks`, and run it again. A database the Bfloo CLI started itself takes
-no lock. A lock
+is said as `127.0.0.1:55440 answered, but a read did not finish in time`, with the advice to look in
+`pg_stat_activity` and `pg_locks` for another session's lock or a busy server, or to check the
+network, then run it again. A database the Bfloo CLI started itself takes no lock. A lock
 that was lost while the read waited is said as [lost](#the-throwaway-databases-lock-was-lost)
 instead. The
 exit code is `4`, and with `--json` the problem has the kind `replay_failed`.

@@ -781,7 +781,8 @@ describePostgres(
 
       // Another session holds a table the read needs (ACCESS EXCLUSIVE, as a migration running in
       // production would): the read waits past its short limit, and the words say the server
-      // answered and a lock may be the cause, not the host or the network (as of 2026-12-23)
+      // answered, and the next step names a lock, a busy server and the network, not one cause
+      // (as of 2026-12-23)
       test('says a read held up by another session’s lock did not finish in time, and a lock may be why', async () => {
         const { connection, sql } = await freshDatabase();
         // A table with a check, whose expression the read prints and so needs the table for
@@ -791,7 +792,7 @@ describePostgres(
 
         expect({ read, said: problemOf(read) }).toMatchObject({
           read: { problem: { timedOut: true } },
-          said: `${connection.host}:${connection.port} answered, but a read did not finish in time: another session may hold a lock on a table the run reads, so wait for it to finish, or look in pg_stat_activity and pg_locks, and run it again.`
+          said: `${connection.host}:${connection.port} answered, but a read did not finish in time: look in pg_stat_activity and pg_locks for another session's lock or a busy server, or check the network, then run it again.`
         });
       });
 

@@ -450,13 +450,14 @@ describe('explain', () => {
     });
 
     // A read that ran past its limit, once the connection is open: the server answered at the
-    // connection, so the host and the network are not blamed; a lock another session holds may be
-    // the cause, and it is said as that (as of 2026-12-23). `timedOut` stays, as callers read it
+    // connection, so the host is not blamed; another session's lock, a busy server or the network
+    // may be the cause, and it is said as that, of a table of the user's or not (as of 2026-12-23).
+    // `timedOut` stays, as callers read it
     describe('a read that did not finish in time', () => {
       // What a person reads for each: the phrase, and what to check, with the views named
       const READ_TIMED_OUT = {
         what: ['db.example.com:5432 answered, but a read did not finish in time'],
-        next: say`another session may hold a lock on a table the run reads, so wait for it to finish, or look in ${asName('pg_stat_activity')} and ${asName('pg_locks')}, and run it again`,
+        next: say`look in ${asName('pg_stat_activity')} and ${asName('pg_locks')} for another session's lock or a busy server, or check the network, then run it again`,
         timedOut: true as const
       };
 
@@ -478,13 +479,15 @@ describe('explain', () => {
         }
       );
 
-      // A slow network ends the same way, so the words say a lock may be the cause, never that it is
-      test('says a lock may be the cause, never that it is', () => {
+      // A slow network ends the same way, and `bfloo ping` reads no table of the user's, so the
+      // words name no table and no one cause
+      test('names no table and no one cause', () => {
         const said = explain(new Error('Query read timeout'), PARTS, 'reading');
 
         expect(plain(failureSentence(said))).toBe(
-          'db.example.com:5432 answered, but a read did not finish in time: another session may hold a lock on a table the run reads, so wait for it to finish, or look in pg_stat_activity and pg_locks, and run it again.'
+          "db.example.com:5432 answered, but a read did not finish in time: look in pg_stat_activity and pg_locks for another session's lock or a busy server, or check the network, then run it again."
         );
+        expect(plain(said.next ?? [])).not.toContain('table');
       });
 
       // The pooler's own wait error is not a lock on a table: it keeps its words

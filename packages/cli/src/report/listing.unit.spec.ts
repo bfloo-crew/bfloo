@@ -47,6 +47,21 @@ describe('listed', () => {
     );
   });
 
+  test('says the record holds them all when the run writes the record (as of 2026-12-23)', () => {
+    const lines = listed(rows(6), 2, 'finding', true);
+
+    expect(render(lines, 0)).toEndWith('and 4 more findings: the record holds them all\n');
+    expect(render(lines, 16)).toEndWith(
+      '\x1b[2mand 4 more findings: the record holds them all\x1b[22m\n'
+    );
+  });
+
+  test('says the record holds the one more in the singular', () => {
+    expect(render(listed(rows(3), 2, 'change', true), 0)).toEndWith(
+      'and 1 more change: the record holds them all\n'
+    );
+  });
+
   test('says the same for findings', () => {
     expect(render(listed(rows(6), 2, 'finding'), 0)).toEndWith(
       'and 4 more findings: --record <file> writes them all\n'

@@ -58,7 +58,8 @@ const UNSUPPORTED = new Set([
  *
  * **Problems**, each naming the variable, never the address:
  *
- * - not an address, or not a PostgreSQL one;
+ * - not an address, or not a PostgreSQL one; a value that is no address at all has a `next` too,
+ *   what an address looks like, which no other problem has (as of 2026-12-23);
  * - a Unix socket (`postgres:///name`, `?host=/run/postgresql`): bfloo connects over TCP;
  * - several hosts (`h1,h2`), no user, port 0, a malformed percent-encoding, a NUL character;
  * - `sslmode`, `sslrootcert` or `channel_binding` written twice, or a `channel_binding` libpq has
@@ -68,16 +69,24 @@ const UNSUPPORTED = new Set([
  *
  * @param text - The address, from the variable that holds it.
  * @param variable - The variable's name, which every problem names instead of the address.
- * @returns The address's parts, or what is wrong with it.
+ * @returns The address's parts, or what is wrong with it (and, for a value that is no address at
+ * all, `next`: what to check, as a lowercase phrase with no full stop).
  */
-export function parseUrl(text: string, variable: string): { url: UrlParts } | { problem: Words } {
-  // 1. An address at all, and a PostgreSQL one
+export function parseUrl(
+  text: string,
+  variable: string
+): { url: UrlParts } | { problem: Words; next?: Words } {
+  // 1. An address at all, and a PostgreSQL one. A value that is no address says what one looks
+  // like, as its problem says nothing of what to change (as of 2026-12-23)
   const named = asVariable(variable);
   let url: URL;
   try {
     url = new URL(text);
   } catch {
-    return { problem: say`${named} isn't an address bfloo can read.` };
+    return {
+      problem: say`${named} isn't an address bfloo can read.`,
+      next: say`check ${named}: an address looks like postgres://user:password@localhost:5432/database`
+    };
   }
   if (!URL_SCHEMES.has(url.protocol)) {
     return {

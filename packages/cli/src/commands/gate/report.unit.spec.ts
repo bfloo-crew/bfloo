@@ -764,6 +764,31 @@ describe('renderGate: the drift', () => {
     expect(many(SHOWN_DRIFT).join('\n')).not.toContain('more difference');
   });
 
+  test('says the record holds the rest when the run writes it: drift, findings, changes', () => {
+    const drift = gateRecordWith({
+      drift: Array.from({ length: SHOWN_DRIFT + 2 }, (_, index) => ({
+        type: 'table-removed' as const,
+        table: at(`t${String(index).padStart(2, '0')}`),
+        tableKind: 'table' as const
+      }))
+    });
+    const findings = gateRecordWith({
+      findings: Array.from({ length: SHOWN_FINDINGS + 2 }, () => FINDINGS['default-removed'])
+    });
+    const changes = gateRecordWith({
+      changes: Array.from({ length: SHOWN_FINDINGS + 2 }, (_, index) => ({
+        type: 'table-added' as const,
+        table: at(`t${String(index).padStart(2, '0')}`),
+        tableKind: 'table' as const
+      }))
+    });
+
+    expect(shown(drift, 'r.json')).toContain('  and 2 more differences: the record holds them all');
+    expect(shown(findings, 'r.json')).toContain('  and 2 more findings: the record holds them all');
+    expect(shown(changes, 'r.json')).toContain('  and 2 more changes: the record holds them all');
+    expect(shown(findings)).toContain('  and 2 more findings: --record <file> writes them all');
+  });
+
   test('never says no schema changes under a drift that blocks, and says nothing of changes beyond the counts', () => {
     const text = shown(gateRecordWith({ drift: [CHANGES['table-removed']] }));
 
@@ -1531,7 +1556,30 @@ describe('renderGate: counts that say the migration fails', () => {
         `  Next: if your migration changes these rows and sets the sequence lower first, there is nothing to do. If not, change the rows and set the sequence lower, or make the migration do both. ${COUNTS_BEFORE}\n`
       );
       expect(linesOf(record)[0]).toContain(
-        'the migration fails unless it changes rows in production first (2 counts)'
+        'the migration fails unless it changes rows and a sequence in production first (2 counts)'
+      );
+    });
+
+    test('says rows and sequences, in the plural, for rows beside several sequences', () => {
+      const record = passing(
+        sequenced('users', 'bigint', 2, null),
+        sequenced('orders', 'bigint', 0, '3000000000'),
+        sequenced('items', 'bigint', 0, '-3000000000')
+      );
+
+      expect(linesOf(record)[0]).toContain(
+        'the migration fails unless it changes rows and sequences in production first (3 counts)'
+      );
+    });
+
+    test('keeps rows alone, and a sequence alone, as they were said', () => {
+      expect(
+        linesOf(
+          passing(sequenced('users', 'bigint', 2, null), sequenced('o', 'bigint', 3, null))
+        )[0]
+      ).toContain('the migration fails unless it changes rows in production first (2 counts)');
+      expect(linesOf(passing(sequenced('users', 'bigint', 0, '3000000000')))[0]).toContain(
+        'the migration fails unless it changes a sequence in production first (1 count)'
       );
     });
 
@@ -1595,6 +1643,118 @@ describe('renderGate: counts that say the migration fails', () => {
 
       expect(shown(record)).not.toContain('Accepting lets the gate pass');
       expect(aboveNext(record)[0]).not.toStartWith('  ⚠');
+    });
+
+    // The note of a count of 0, as the report indents it
+    const ZERO_NOTE =
+      '  • A danger blocks even when its count is 0: rows can change before the migration runs';
+
+    test('notes above the next step that a blocked danger counted at 0 still blocks', () => {
+      const record = blocked(sequenced('users', 'bigint', 0, null));
+
+      expect(aboveNext(record)).toEqual([ZERO_NOTE, expect.stringMatching(/^ {2}Next: fix/)]);
+      expect(linesOf(record)[0]).toBe('bfloo gate · blocked · 1 danger is not accepted');
+      expect(exitCodeOf(record)).toBe(1);
+    });
+
+    test('wraps the note under its own text, the mark kept on its first line', () => {
+      const lines = render(renderGate(blocked(sequenced('users', 'bigint', 0, null))), 0, 50).split(
+        '\n'
+      );
+      const at = lines.findIndex((line) => line.startsWith('  • A danger blocks'));
+
+      expect(lines[at + 1]).toStartWith('    ');
+      expect(lines[at + 1]).not.toStartWith('     ');
+    });
+
+    test('notes it once, for one danger counted at 0 among others counted above it', () => {
+      const record = blocked(
+        sequenced('users', 'bigint', 0, null),
+        [NOT_NULL_ADDED, nullsFound({ count: 0 })],
+        [NOT_NULL_ADDED, nullsFound({ count: 0, counted: 'value' })]
+      );
+
+      expect(linesOf(record).filter((line) => line === ZERO_NOTE)).toHaveLength(1);
+    });
+
+    test('keeps the note for a danger counted at 0 beside another counted above 0 that fails nothing', () => {
+      const record = blocked(
+        [NOT_NULL_ADDED, nullsFound({ count: 0 })],
+        [FINDINGS['table-dropped'], nullsFound({ counted: 'all', count: 5 })]
+      );
+
+      expect(linesOf(record)).toContain(ZERO_NOTE);
+    });
+
+    test('leaves it out when a count says the migration fails: the warning is shown instead', () => {
+      const record = blocked(
+        sequenced('users', 'bigint', 0, null),
+        sequenced('orders', 'bigint', 2, null)
+      );
+
+      expect(linesOf(record)).not.toContain(ZERO_NOTE);
+      expect(shown(record)).toContain('Accepting lets the gate pass');
+    });
+
+    test('leaves it out when no refused danger was counted at 0', () => {
+      const uncounted = gateRecordWith({ findings: [NOT_NULL_ADDED] });
+      const lost = blocked([FINDINGS['table-dropped'], nullsFound({ counted: 'all', count: 5 })]);
+
+      expect(linesOf(uncounted)).not.toContain(ZERO_NOTE);
+      expect(linesOf(lost)).not.toContain(ZERO_NOTE);
+    });
+
+    test('leaves it out for a count that was not made, and for rows that change', () => {
+      const [finding] = sequenced('users', 'bigint', 0, null);
+      const unmade = gateRecordWith({
+        findings: [finding],
+        rows: new Map([[0, notCounted('time_limit')]])
+      });
+      const rounded = found(
+        'type-changed',
+        'danger',
+        'amount',
+        { before: 'numeric(10,2)', after: 'smallint' },
+        at('orders')
+      );
+      const changed = gateRecordWith({
+        findings: [rounded],
+        rows: new Map([[0, { ...sequenced('users', 'bigint', 0, null)[1], changed: 3 }]])
+      });
+
+      expect(linesOf(unmade)).not.toContain(ZERO_NOTE);
+      expect(linesOf(changed)).not.toContain(ZERO_NOTE);
+    });
+
+    test('leaves it out for a danger that was accepted, whatever it counted', () => {
+      const [zero, rows] = sequenced('users', 'bigint', 0, null);
+      const base = gateRecordWith({
+        findings: [zero, FINDINGS['table-dropped']],
+        rows: new Map([
+          [0, rows],
+          [1, nullsFound({ counted: 'all', count: 5 })]
+        ])
+      });
+      const [first, second] = base.findings;
+      const record = {
+        ...base,
+        findings: [{ ...first, accepted: { by: 'flag' as const } }, second],
+        counts: { ...base.counts, accepted: 1 }
+      };
+
+      expect(linesOf(record)).not.toContain(ZERO_NOTE);
+    });
+
+    test('leaves it out beside drift, and for a pass', () => {
+      const [finding, rows] = sequenced('users', 'bigint', 0, null);
+      const drifted = gateRecordWith({
+        findings: [finding],
+        rows: new Map([[0, rows]]),
+        drift: [CHANGES['table-removed']]
+      });
+
+      expect(linesOf(drifted)).not.toContain(ZERO_NOTE);
+      expect(linesOf(passing(sequenced('users', 'bigint', 0, null)))).not.toContain(ZERO_NOTE);
     });
 
     test('says no such thing for a pass, whose next step is the rows’, nor for drift', () => {

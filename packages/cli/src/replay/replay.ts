@@ -16,6 +16,8 @@ import { failedAtStartWithExit } from './failed-at-start.ts';
 import { latestEndOf } from './latest-end.ts';
 import { runStep, type StepContext } from './step.ts';
 import type {
+  CommandProblem,
+  EndedByExit,
   Existing,
   Replayed,
   ReplayedCommit,
@@ -128,9 +130,9 @@ async function replayAt(
 // What the base's run comes to when its install or migrate command failed (as of 2026-12-23): an
 // empty database when the failure ended with an exit code, the caller says the migrations are a
 // project's first ones (`ReplayInput.firstMigrations`, asked after the failure and never for any
-// other) and the database holds nothing the comparison would see that was not there before
-// anything ran; else the failure itself, which stands also when the database can't be read. A
-// replay the caller has stopped ends as stopped, asking nothing and reading nothing
+// other) and the failed command made no table in the schemas compared, no enum type, and none of
+// the schemas the config lists; else the failure itself, which stands also when the database can't
+// be read. A replay the caller has stopped ends as stopped, asking nothing and reading nothing
 async function baseAfterFailure(
   problem: ReplayProblem,
   input: ReplayInput,
@@ -160,16 +162,35 @@ async function baseAfterFailure(
   }
 
   // 4. Nothing it made that the comparison would see: no table (those a snapshot leaves out are
-  // not in its list) and no enum type the database did not hold before anything ran
+  // not in its list), no enum type and no schema of the config's list that the database did not
+  // hold before anything ran. A schema outside the list (a tool's own, such as drizzle's) never
+  // counts. `madeNothingToCompare` (`pipeline/judge.ts`) holds a whole run to the same rule, so
+  // the two stay in step (as of 2026-12-23)
   const { snapshot } = read;
   const madeEnum = snapshot.enums.some(
     (made) =>
       !existed.enums.some((had) => had.namespace === made.namespace && had.name === made.name)
   );
-  if (snapshot.tables.length > 0 || madeEnum) {
+  const madeSchema = snapshot.schemas.some(
+    (made) => input.schemas.includes(made) && !existed.schemas.includes(made)
+  );
+  if (snapshot.tables.length > 0 || madeEnum || madeSchema) {
     return { problem };
   }
   return { snapshot, exit: problem.ended.code, output: problem.output };
+}
+
+// A head command's failure, with the base's failed step and exit code added when the base was taken
+// as an empty database (`CommandProblem.baseTakenAsEmpty`, as of 2026-12-23): a head command that
+// ended with an exit code, a signal or a time limit; any other problem, and an interrupt, as it is
+function afterEmptyBase(
+  problem: ReplayProblem,
+  base: CommandProblem & { ended: EndedByExit }
+): ReplayProblem {
+  if (problem.found !== 'command' || problem.ended.found === 'interrupted') {
+    return problem;
+  }
+  return { ...problem, baseTakenAsEmpty: { step: base.step, code: base.ended.code } };
 }
 
 /**
@@ -193,12 +214,14 @@ async function baseAfterFailure(
  * A project's first migrations have a base that holds none, so the install or the migrate command
  * may fail there for want of a folder or a lock file. When that command ended with an exit code
  * (never a signal, a time limit or an interrupt), the caller says the migrations are first ones
- * (`input.firstMigrations`, asked only after such a failure, as of 2026-12-23) and the database,
- * read after it, holds nothing the comparison would see that was not there before anything ran (no
- * table outside those a snapshot leaves out, no enum type beyond the ones it held first), the base
- * is taken as an empty database: that read is the base's snapshot, the caller is told
- * (`input.onBaseEmpty`), the head is replayed on the same database as always, and `baseTakenAsEmpty`
- * is `true`. A head command that fails then stops the replay with its own problem.
+ * (`input.firstMigrations`, asked only after such a failure, as of 2026-12-23) and the failed
+ * command made no table in the schemas compared, no enum type, and none of the schemas the config
+ * lists (a table a snapshot leaves out is not one; an enum type or a schema the database held
+ * before anything ran is not made; a schema outside the list, a tool's own, never counts), the
+ * base is taken as an empty database: that read is the base's snapshot, the caller is told
+ * (`input.onBaseEmpty`), the head is replayed on the same database as always, and
+ * `baseTakenAsEmpty` is `true`. A head command that fails then stops the replay with its own
+ * problem, which carries the base's failed step and exit code (`CommandProblem.baseTakenAsEmpty`).
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins, and `stop` is asked at each step's edge (as of 2026-11-28).
@@ -279,7 +302,14 @@ export async function replayMigrations(
         input.onBaseEmpty?.();
       }
       const after = await replayAt('head', input.head, headFolder, input, context);
-      return 'problem' in after ? after : { existed, before, after, baseTakenAsEmpty };
+      if ('problem' in after) {
+        // The head's own failure, told which command of the base failed first and how: what it
+        // made is still in the database (an interrupt says nothing of the commands, so none)
+        return baseTakenAsEmpty && 'problem' in ran && failedAtStartWithExit(ran.problem)
+          ? { problem: afterEmptyBase(after.problem, ran.problem) }
+          : after;
+      }
+      return { existed, before, after, baseTakenAsEmpty };
     }
   );
 

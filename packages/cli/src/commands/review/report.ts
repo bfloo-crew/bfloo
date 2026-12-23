@@ -40,8 +40,9 @@ export interface WrittenFiles {
 // What the review lists under its counts: the findings by table, the first ones and how many more
 // there are; with no findings, the changes the same way; with neither, nothing. A danger the file
 // accepts says so and where (an earlier entry's with a note), and one it nearly names has a note
-// under its row
-function listing(record: ReviewRecord, accepting: Accepting): Line[] {
+// under its row. When the run writes the record, the line for the rest says it holds them
+// (as of 2026-12-23)
+function listing(record: ReviewRecord, accepting: Accepting, recorded: boolean): Line[] {
   const findings = record.findings.length > 0;
   return findings
     ? listed(
@@ -52,9 +53,10 @@ function listing(record: ReviewRecord, accepting: Accepting): Line[] {
           skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
-        'finding'
+        'finding',
+        recorded
       )
-    : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change');
+    : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change', recorded);
 }
 
 // What to do and where each finding is told: on a failed review the next step, the entries to
@@ -132,7 +134,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  * - the counts: the changes and each severity, a zero dim;
  * - the findings as a tree by table, the tables holding a danger first, then a warning, then only
  *   notes, and within a table the gravest first (the first {@link SHOWN_FINDINGS}, the rest
- *   counted); with no findings, the changes as a tree by table, each with a sign;
+ *   counted: `and 2 more findings: --record <file> writes them all`, or, when the run writes the
+ *   record, `and 2 more findings: the record holds them all`, as of 2026-12-23); with no findings,
+ *   the changes as a tree by table, each with a sign, cut and counted the same way;
  * - a danger the project's file accepts ends its row with `(accepted, <file>:<line>)`, or
  *   `(accepted earlier, <file>:<line>)` with a note under its row when the base's file already
  *   held the entry (as of 2026-11-23), and one it nearly names has a note under its row saying
@@ -201,7 +205,7 @@ export function renderReview(
     schemaTypoLines(record.schemas.notFound, record.bflooVersion),
     mergedMigrationsLines(record.run, base.name, 'review'),
     [recordCounts(record)],
-    listing(record, accepting),
+    listing(record, accepting, written.record !== undefined),
     uncommittedNote(accepting, 'review', headName, record.head.commit),
     advice(record, accepting),
     footer(record, written, notes)

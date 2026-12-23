@@ -358,8 +358,10 @@ empty.
 had no migrations yet. That is so when all of these hold:
 
 - The base commit holds no migration file, and the head holds at least one.
-- The install or migrate command ended with an exit code at the base commit.
-- It made no table in the schemas compared and no enum type before it failed.
+- The install or migrate command failed at the base commit with an exit code. A time limit or a
+  signal stops the run instead.
+- The failed command made no table in the schemas compared, no enum type, and none of the schemas
+  the config lists.
 
 The run then goes on, with an empty database in the base's place. The text says so under the two
 lines that name the commits (`main has no migrations yet: compared with an empty database`), and the
@@ -944,11 +946,11 @@ database ([First deploy](gate.md#first-deploy)):
 }
 ```
 
-To stop a deploy on the rows a gate counted, read each finding's `rows`
-([below](#a-findings-rows)). A gate whose counts say the migration fails still has `outcome`
-`passed` and exit code `0`: the gate counts before the migration runs, and cannot see whether the
-migration changes those rows first. Choose the findings by `code`. A count also stands on a drop,
-which loses rows and does not fail.
+A gate whose counts say the migration fails still has `outcome` `passed` and exit code `0`: the
+gate counts before the migration runs, and cannot see whether the migration changes those rows
+first. To stop a deploy on the rows a gate counted, run the `jq` command of
+[Rows it counts in the target](gate.md#rows-it-counts-in-the-target) on the record. It reads each
+finding's `rows` ([below](#a-findings-rows)).
 
 ### A finding's rows
 

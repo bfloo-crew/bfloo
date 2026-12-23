@@ -64,8 +64,10 @@ has none. The reports are shorter, and say more of what they leave out.
   column, and the values a narrower type rounds or cuts.
 - A count never changes a verdict or an exit code. It is made before the migration runs. When it
   finds rows the migration fails on, a pass says in its first line
-  `the migration fails unless it changes rows in production first (2 counts)`, and a next step says
-  to change those rows.
+  `the migration fails unless it changes rows in production first (2 counts)` (`rows and a sequence`
+  when a sequence fails too), and a next step says to change those rows. A `jq` command on the
+  record stops a deploy on them
+  ([how](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#rows-it-counts-in-the-target)).
 - The counts are exact and read-only, and give way to any other session that waits on them. A count
   that cannot be made says why. `--rows-time-limit <seconds>` bounds the time all of them may take
   (60 when left out, 1 to 3600).
@@ -104,12 +106,14 @@ has none. The reports are shorter, and say more of what they leave out.
 ### Review and gate
 
 - A project's first pull request with migrations no longer ends with exit code `4`. When the base
-  holds no migration yet and the install or migrate command fails there with an exit code before it
-  makes a table or an enum type, the base is taken as an empty database. The text says so
+  holds no migration yet and the install or migrate command fails there with an exit code, having
+  made no table in the schemas compared, no enum type and none of the schemas the config lists, the
+  base is taken as an empty database. The text says so
   (`main has no migrations yet: compared with an empty database`), the comment has a note box, and
   the JSON record's `run` has a new field, `base_taken_as_empty`, `false` when the base was run. A
   gate does the same for its deployed commit, and reports a target that is not empty as drift. The
-  old error stays for a command that made a table or an enum type before it failed
+  old error stays for a command that made one of those before it failed, and a head command that
+  fails too says the base's failed as well
   ([when the base has no migrations yet](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet)).
 - `bfloo review`, `bfloo gate` and the pull request comment warn of a merged migration that is
   removed or edited, which they passed over without a word: a database that ran it skips it from
@@ -144,18 +148,23 @@ has none. The reports are shorter, and say more of what they leave out.
   `not_checked` in the JSON record and the list in the pull request comment are as they were.
 - `Not compared:` says `a migration tool's own table` for a table that several tools use. The JSON
   record still names the tools.
-- A list cut at 20 rows says how to see the rest: `and 4 more findings: --record <file> writes them all`.
+- A list cut at 20 rows says how to see the rest:
+  `and 4 more findings: --record <file> writes them all`, or `the record holds them all` when the
+  run writes the record.
 - The gate counts a unique key's duplicates against the table: `8 values are held by 16 of 48 rows`.
   When its counts say the migration fails, a pass says there is nothing to do if the migration
   changes those rows first, and a blocked gate adds a line before its next step: accepting lets the
-  gate pass, but the migration still fails unless it changes those rows first.
+  gate pass, but the migration still fails unless it changes those rows first. A blocked gate whose
+  refused dangers were counted at 0 rows says that a danger blocks even then.
 - A constraint made again under one name says why the finding is a condition: the two schemas
   cannot show whether the migration dropped and added it. A primary key's finding says its two
   waits one by one.
 - `bfloo ping` with no variable set says `no database could be tried: its variables are not set`,
-  and ends with a next step, `bfloo env`.
-- A read that another session's lock held up says that the server answered but a read did not finish
-  in time, and to look at the locks, where it blamed the host and the network.
+  and ends with a next step, `bfloo env`. A variable that holds no address at all gets a next step
+  that shows what an address looks like; `--json` adds it to the problem's `message`.
+- A read that did not finish in time, once connected, says that the server answered, and to look in
+  `pg_stat_activity` and `pg_locks` for another session's lock or a busy server, or to check the
+  network, where it blamed the host and the network.
 - A `--time-limit` or `--rows-time-limit` that is a negative number is a bad value, with exit code
   `2`, as it is for any other number, where it was said to need a value. The error of `--time-limit`
   says the value it got, as the one of `--rows-time-limit` did.
@@ -173,6 +182,8 @@ has none. The reports are shorter, and say more of what they leave out.
   deploy. A page of its own holds how each count of rows is made, what the gate's role needs and
   when a count is not made
   ([the rows the gate counts](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate-rows.md)).
+- The tag step of a deploy job makes the tag with `--no-sign`, so a git that signs every tag does
+  not fail after a deploy that worked. A page tells how to run the gate in another CI system.
 - It shows how to
   [install a release into a folder of your project](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/install.md#into-a-folder-of-your-project),
   and how to

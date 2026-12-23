@@ -20,7 +20,7 @@ import { commitWords, shortCommit } from '../lib/git.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
 import { failedAtStartWithExit } from '../replay/failed-at-start.ts';
-import type { Ended, NotEmptyProblem, ReplayProblem } from '../replay/types.ts';
+import type { BaseFailure, Ended, NotEmptyProblem, ReplayProblem } from '../replay/types.ts';
 import { commaWords } from './compared-schemas.ts';
 import {
   COMMAND_OUTPUT_HEADING,
@@ -213,9 +213,17 @@ function listNext(made: { unlisted: readonly string[]; listed: readonly string[]
 // What a failed command is told when the migrations are a project's first ones (as of 2026-12-04):
 // the commit it failed at holds none yet, which is a likely cause of a tool that finds nothing. It
 // is said only for a failure that was not taken as an empty database (as of 2026-12-23): one where
-// the command made a table or an enum type before it failed, so the replay can't go on from it
+// the command made a table, an enum type or a schema the config lists before it failed, so the
+// replay can't go on from it
 function firstMigrationsHint(name: string): Words {
   return say` If these are your first migrations, ${asName(name)} has none to run yet.`;
+}
+
+// What a failed head command is told when the base was taken as an empty database (as of
+// 2026-12-23): the base's own command failed too, and what it made is still in the throwaway
+// database, which the head's command found as it was. The step is always named
+function baseFailedToo(name: string, failure: BaseFailure): Words {
+  return say` The ${failure.step} command failed at ${asName(name)} too (exit code ${String(failure.code)}), which has no migrations yet: anything it made there is still in the throwaway database.`;
 }
 
 /** What else is known of a run that stopped, which `replayProblemOf` words. */
@@ -230,7 +238,8 @@ export interface ReplayContext {
    * and the head holds some (`areFirstMigrations`, as of 2026-12-04); left out: no. A failed
    * command of the start commit that made nothing is not a problem of the run then, since the
    * replay takes the start commit as an empty database (`ReplayInput.firstMigrations`, as of
-   * 2026-12-23), so this is said only of one that made a table or an enum type before it failed.
+   * 2026-12-23), so this is said only of one that made a table, an enum type or a schema the
+   * config lists before it failed.
    */
   firstMigrations?: boolean;
 }
@@ -255,13 +264,18 @@ export interface ReplayContext {
  * at the start commit when the migrations are first ones (`ReplayContext.firstMigrations`, as of
  * 2026-12-04), its next step also says that the start commit may have none to run yet, before the
  * pooler's hint, and its `see` is the manual's section on it; in any other case it has no `see`.
- * The replay stops with that problem only when the failed command made a table or an enum type: one
- * that made nothing is taken as an empty database (as of 2026-12-23). For a database that can't
- * be read, the next step is the connection's own when it has one, then the choice of leaving the
- * variable unset (`givenDatabaseNext`, as of 2026-12-23). For a database that gave no answer in
- * time right after the run's lock was taken through the same address (`poolMayBeFull`, as of
- * 2026-11-28), its `why` adds that a pooler may have no server connection free beside the one the
- * lock holds, and its next step is a pool of two or more server connections or the direct address.
+ * For a head command that failed after the start commit was taken as an empty database
+ * (`CommandProblem.baseTakenAsEmpty`, as of 2026-12-23), its next step ends with one more
+ * sentence naming the start commit's failed step and exit code, and saying that what it made is
+ * still in the throwaway database.
+ * The replay stops with that problem only when the failed command made a table, an enum type or a
+ * schema the config lists: one that made none is taken as an empty database (as of 2026-12-23).
+ * For a database that can't be read, the next step is the connection's own when it has one, then
+ * the choice of leaving the variable unset (`givenDatabaseNext`, as of 2026-12-23). For a
+ * database that gave no answer in time right after the run's lock was taken through the same
+ * address (`poolMayBeFull`, as of 2026-11-28), its `why` adds that a pooler may have no server
+ * connection free beside the one the lock holds, and its next step is a pool of two or more server
+ * connections or the direct address.
  */
 export function replayProblemOf(
   problem: ReplayProblem,
@@ -297,7 +311,10 @@ export function replayProblemOf(
         next: sentence([
           commandNext(problem.ended, name),
           firstHere ? firstMigrationsHint(name) : [],
-          problem.step === 'migrate' ? poolerHint(problem.ended, context.pooler) : []
+          problem.step === 'migrate' ? poolerHint(problem.ended, context.pooler) : [],
+          problem.baseTakenAsEmpty === undefined
+            ? []
+            : baseFailedToo(names.base, problem.baseTakenAsEmpty)
         ]),
         ...(firstHere ? { see: { see: FIRST_MIGRATIONS_SEE, url: FIRST_MIGRATIONS_DOCS } } : {})
       };

@@ -223,7 +223,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
              DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
          - name: Move the tag
-           run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+           run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
    ```
 
    `./deploy.sh` stands for your own deploy, which runs `npm ci` and then

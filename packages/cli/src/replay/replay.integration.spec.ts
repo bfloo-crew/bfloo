@@ -554,6 +554,57 @@ describePostgres("the run's server", () => {
         expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'base' });
       });
 
+      test('does not take it as empty when the failed command made a schema the config lists, though no table', async () => {
+        const { connection } = await freshDatabase();
+        // The base's command makes the listed schema and then fails; the head makes a table in
+        // `public`, which is not listed, so a run that took the base as empty would pass
+        const repo = repoWith(
+          { 'migrations/001.sql': 'CREATE SCHEMA app;' },
+          { 'migrations/002.sql': USERS }
+        );
+        const where = join(tempFolder(), 'where');
+        const command = `${MIGRATE}; test -f migrations/002.sql || exit 3`;
+        const told: string[] = [];
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            command,
+            schemas: ['app'],
+            firstMigrations: () => true,
+            onStart: (at) => told.push(at),
+            onBaseEmpty: () => told.push('empty')
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({
+          found: 'command',
+          at: 'base',
+          ended: { found: 'exit', code: 3 }
+        });
+        expect(told).toEqual(['base']);
+        expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('takes it as empty when the failed command made a schema the config does not list', async () => {
+        const { connection } = await freshDatabase();
+        // A tool's own schema (as drizzle makes one) is not one the comparison would see
+        const repo = repoWith(
+          { 'migrations/001.sql': 'CREATE SCHEMA tool;' },
+          { 'migrations/002.sql': USERS }
+        );
+        const where = join(tempFolder(), 'where');
+        const command = `${MIGRATE}; test -f migrations/002.sql || exit 3`;
+
+        const replayed = runsOf(
+          await replayMigrations(
+            inputFor(connection, repo, where, { command, firstMigrations: () => true })
+          )
+        );
+
+        expect(replayed.baseTakenAsEmpty).toBe(true);
+        expect(replayed.before.exit).toBe(3);
+      });
+
       test('does not take it as empty when the caller says the base holds a migration file', async () => {
         const { connection } = await freshDatabase();
         const repo = repoWith({ 'migrations/001.sql': 'CREATE TABLE oops (' }, {});
@@ -682,15 +733,54 @@ describePostgres("the run's server", () => {
           inputFor(connection, repo, where, { firstMigrations: () => true })
         );
 
+        // It carries the base's failed step and exit code (the migrator found no folder: exit 1)
         expect(dataOf(replayed)).toMatchObject({
           found: 'command',
           step: 'migrate',
           at: 'head',
           ref: 'main',
-          ended: { found: 'exit', code: 1 }
+          ended: { found: 'exit', code: 1 },
+          baseTakenAsEmpty: { step: 'migrate', code: 1 }
         });
         expect(problemOf(replayed)).toContain('failed 001.sql: 42601');
         expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('says the base’s install command failed, when it was the install that failed and the head’s migrate command fails', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'README.md': 'a new project' },
+          { 'migrations/001.sql': 'CREATE TABLE oops (' }
+        );
+        const where = join(tempFolder(), 'where');
+        const install = `${RECORD}; test -d migrations || exit 3`;
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { install, firstMigrations: () => true })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({
+          found: 'command',
+          step: 'migrate',
+          at: 'head',
+          baseTakenAsEmpty: { step: 'install', code: 3 }
+        });
+      });
+
+      test('leaves the base out of a head problem when the base ran well', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS },
+          { 'migrations/002.sql': 'CREATE TABLE oops (' }
+        );
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { firstMigrations: () => true })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'head' });
+        expect('baseTakenAsEmpty' in dataOf(replayed)).toBe(false);
       });
     });
 

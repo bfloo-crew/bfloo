@@ -414,7 +414,8 @@ export interface RecordRun {
   /**
    * Whether the base was taken as an empty database (as of 2026-12-23): its install or migrate
    * command ended with an exit code, the base holds no migration file and the head holds some (a
-   * project's first migrations), and the command had made nothing the comparison would see. The
+   * project's first migrations), and the command had made no table in the schemas compared, no
+   * enum type, and none of the schemas the config lists. The
    * base's snapshot is then the empty database's, not the result of any migration. `false` when
    * the base's command passed.
    */

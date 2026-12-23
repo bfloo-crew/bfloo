@@ -82,9 +82,10 @@ export interface ReplayInput {
    * (never a signal, a time limit or an interrupt), so a run that passes asks nothing (as of
    * 2026-12-23): whether the migrations are a project's first ones, the base holding no migration
    * file and the head at least one. When it answers `true` and the throwaway holds nothing the
-   * comparison would see that was not there before anything ran (no table outside those a snapshot
-   * leaves out, no enum type beyond the ones it held first), the failure is not a problem: the base
-   * is taken as an empty database and the head is replayed on it (`Replayed.baseTakenAsEmpty`).
+   * comparison would see that was not there before anything ran (the failed command made no table
+   * in the schemas compared, no enum type, and none of the schemas the config lists; a schema
+   * outside the list never counts), the failure is not a problem: the base is taken as an empty
+   * database and the head is replayed on it (`Replayed.baseTakenAsEmpty`).
    * Left out: a failure at the base always stops the replay.
    */
   firstMigrations?: () => boolean;
@@ -158,7 +159,8 @@ export interface Replayed {
   /**
    * Whether the base was taken as an empty database (as of 2026-12-23): its install or migrate
    * command ended with an exit code, the caller said the migrations are a project's first ones
-   * (`ReplayInput.firstMigrations`) and the command had made nothing the comparison would see.
+   * (`ReplayInput.firstMigrations`) and the command had made no table in the schemas compared, no
+   * enum type, and none of the schemas the config lists.
    * Always present; `false` when the base's command passed.
    */
   baseTakenAsEmpty: boolean;
@@ -253,6 +255,22 @@ export interface CommandProblem {
   ended: Ended;
   /** The end of its output, the address and password blanked out; empty when it printed nothing. */
   output: string;
+  /**
+   * Set on a head command's problem when the base was taken as an empty database
+   * (`Replayed.baseTakenAsEmpty`, as of 2026-12-23) and the head command ended with an exit code,
+   * a signal or a time limit: the base's failed command, by step and exit code, so the problem can
+   * say that what it made is still in the throwaway database. Left out when the base ran well,
+   * for a command of the base and for a head command that was interrupted.
+   */
+  baseTakenAsEmpty?: BaseFailure;
+}
+
+/** The command of the base that failed before the base was taken as an empty database. */
+export interface BaseFailure {
+  /** Which command it was. */
+  step: StepName;
+  /** The exit code it ended with, never `0`. */
+  code: number;
 }
 
 /** A database that holds tables in the schemas compared. */

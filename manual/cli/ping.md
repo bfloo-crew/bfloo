@@ -35,7 +35,9 @@ order. For each database:
    `env_files`, then the project's: the order [`env`](env.md) shows). If one does not, the
    database is "not set up here", and the Bfloo CLI does not try to connect.
 2. The connection's settings are checked before anything is sent: an address that cannot be read,
-   a port that is not a port, a weak TLS mode (see [TLS](#tls)).
+   a port that is not a port, a weak TLS mode (see [TLS](#tls)). A variable that holds no address
+   at all fails on its row, and `Next:` names the variable and shows what an address looks like:
+   `check DATABASE_URL: an address looks like postgres://user:password@localhost:5432/database`.
 3. It connects, and runs one read-only transaction.
 4. It checks the server runs PostgreSQL 15 to 18 (see
    [Supported PostgreSQL versions](#supported-postgresql-versions)).
@@ -77,9 +79,12 @@ that runs one of the four passes.
 ### Time limits
 
 Connecting gets ten seconds, and so does each query (the transaction's start, the time limit, the
-`SELECT` and the rollback each have their own ten). A database that does not answer in time fails
-with `<host>:<port> didn't answer in time`, and `Next:` says to check the host, the port and the
-network. No option changes the limits.
+`SELECT` and the rollback each have their own ten). A database that gives no connection within the
+limit fails with `<host>:<port> didn't answer in time`, and `Next:` says to check the host, the port
+and the network. A database that connects, but whose read runs past the limit, fails with
+`<host>:<port> answered, but a read did not finish in time`, and `Next:` says to look in
+`pg_stat_activity` and `pg_locks` for another session's lock or a busy server, or to check the
+network, then run it again. No option changes the limits.
 
 ### TLS
 

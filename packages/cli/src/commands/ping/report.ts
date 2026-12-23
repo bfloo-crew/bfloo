@@ -7,7 +7,16 @@ import type { ServerFacts } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
 import type { TlsSettings } from '@bfloo/database/connection/tls';
 import { displayWidth, type Label, padTo } from '@bfloo/terminal';
-import { asCommand, asVariable, joinedWords, plain, say, type Words } from '@bfloo/words';
+import {
+  asCommand,
+  asVariable,
+  joinedWords,
+  plain,
+  say,
+  sentence,
+  startingSentence,
+  type Words
+} from '@bfloo/words';
 
 import { COLUMN_GAP } from '../../output/constants.ts';
 import { fixLines } from '../../output/fix.ts';
@@ -87,7 +96,8 @@ export type Checked =
       message: Words;
       /**
        * What to do, a lowercase phrase with no full stop, shown as the row's `Next:` (for a
-       * connection that failed: the failure's own, or one this report's command made of it);
+       * connection that failed: the failure's own, or one this report's command made of it; for
+       * a value that is no address at all: what an address looks like, as of 2026-12-23);
        * left out: the report says where to look next, by the kind.
        */
       next?: Words;
@@ -435,7 +445,8 @@ export interface JsonPingProblem {
   kind: FailureKind;
   /**
    * Why, as a sentence: for a connection that failed, its phrase and what to do after a colon,
-   * with a capital and a full stop (`failureSentence`).
+   * with a capital and a full stop (`failureSentence`); for a value that is no address at all, its
+   * sentence and then what to check, as a sentence of its own (as of 2026-12-23).
    */
   message: string;
   /** The text that puts it right, a line each; left out when there is none. */
@@ -540,10 +551,15 @@ function connectionJson(checked: Checked): JsonConnection {
   // 2. Failed: what refused it, why as a sentence, and its fix when it has one
   if (checked.status === 'failed') {
     const { database, kind, message, next, fix } = checked;
+    // A connection's phrase and next make one sentence; a sentence already (a problem of the
+    // settings) gets its next as a sentence after it (as of 2026-12-23), the field that holds the
+    // next step being this one, as `--json` has no other
     const said =
       kind === 'connection'
         ? failureSentence({ what: message, ...(next === undefined ? {} : { next }) })
-        : message;
+        : next === undefined
+          ? message
+          : sentence([message, ' ', startingSentence(next), '.']);
     return {
       database,
       status: 'failed',

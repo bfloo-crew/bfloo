@@ -203,9 +203,9 @@ shows.
 
 ## Check a release with GitHub
 
-Every release from `0.1.0` on, release candidates too, is immutable on GitHub: once it is published,
-nobody can add, remove or replace a file in it. GitHub also signs a list of the release's files,
-with the commit the release's tag names. You can check a release, or one file you downloaded,
+Every release from `0.1.0` on, and every release candidate after it, is immutable on GitHub: once it
+is published, nobody can add, remove or replace a file in it. GitHub also signs a list of the
+release's files, with the release's tag. You can check a release, or one file you downloaded,
 against that signature. You need GitHub's command line, `gh`, signed in to GitHub.
 
 To check the whole release:
@@ -214,8 +214,15 @@ To check the whole release:
 gh release verify v0.2.0 -R bfloo-crew/bfloo
 ```
 
-It prints the commit the tag names, says that the release is verified, and lists each file of the
-release with its sha256. To check one file, such as the archive you downloaded, in the folder that holds it:
+It prints the id of the release's tag, says that the release is verified, and lists each file of the
+release with its sha256. That id is not the commit's: the tag is an annotated tag, which has an id
+of its own. To see the commit it names:
+
+```bash
+git ls-remote https://github.com/bfloo-crew/bfloo 'refs/tags/v0.2.0^{}'
+```
+
+To check one file, such as the archive you downloaded, in the folder that holds it:
 
 ```bash
 gh release verify-asset v0.2.0 bfloo-darwin-arm64.tar.gz -R bfloo-crew/bfloo
@@ -224,10 +231,10 @@ gh release verify-asset v0.2.0 bfloo-darwin-arm64.tar.gz -R bfloo-crew/bfloo
 When the file is not the one the release holds, for example because it was changed after you
 downloaded it, the command fails with exit code `1`.
 
-What a pass proves: the file is the one published in that release of this repository, at the commit
-its tag names, and nobody has replaced it since. What it does not prove: that the binary was built
-from the source of that commit. It is a check of who published the file and that it did not change,
-not of how it was made.
+What a pass proves: the signature covers the tag and the files, so the file is the one published in
+that release of this repository, at the commit its tag names, and nobody has replaced it since.
+What it does not prove: that the binary was built from the source of that commit. It is a check of
+who published the file and that it did not change, not of how it was made.
 
 ## Upgrade
 

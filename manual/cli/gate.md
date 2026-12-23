@@ -8,9 +8,8 @@ the rows that some findings are about, and shows the numbers beside the findings
 ([Rows it counts in the target](#rows-it-counts-in-the-target)). A count never blocks a deploy: a
 gate whose counts say the migration fails still passes, with exit code `0`, because it counts
 before the migration runs and cannot see whether the migration changes those rows first. To stop a
-deploy on them, read a finding's `rows` in the record ([a finding's rows](json.md#a-findings-rows)).
-Choose the findings by their `code`: a count also stands on a drop, which loses rows and does not
-fail.
+deploy on them, run the command in [Rows it counts in the target](#rows-it-counts-in-the-target)
+on the record.
 
 **In short**
 
@@ -20,7 +19,8 @@ fail.
 - The `Rows in production` block and its marks: [Rows it counts in the target](#rows-it-counts-in-the-target).
 - Let a danger through: [by the project's file](#a-danger-the-projects-file-accepts), or
   [with a person's approval](#letting-a-danger-through-with-a-persons-approval).
-- The gate ended with exit code `4`: [The gate could not be made](#the-gate-could-not-be-made).
+- Exit code `4` means the gate could not be made, so there is no verdict: its
+  [reasons](#exit-codes) and [errors](#the-gate-could-not-be-made).
 
 ## Usage
 
@@ -35,6 +35,13 @@ names the target, the workflow runs the gate, and a tag says which commit is dep
 first: the gate cannot find the commit while it is missing ([First deploy](#first-deploy)). To let a
 danger through with a person's approval, see
 [Letting a danger through, with a person's approval](#letting-a-danger-through-with-a-persons-approval).
+
+Another CI system or a deploy script runs the same command, as a step before the deploy, in a
+checkout with the full history and the tag, on a machine that has Docker and reaches the target,
+with the address in the variable the config names. The step must stop the deploy on every exit code
+but `0`: `1` is a deploy that is blocked, and `4` a gate that could not be made. After a deploy that
+worked, move the tag. To let a danger through there, use a manual job or an approval step that only
+the people allowed to accept a danger can start.
 
 #### A gate in a GitHub workflow
 
@@ -110,7 +117,7 @@ jobs:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
       - name: Move the tag
-        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+        run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
 ```
 
 #### Knowing which commit is deployed
@@ -127,7 +134,9 @@ the deploy job, which `fetch-depth: 0` does there. Nothing here is something the
 you: it only reads the commit you give.
 
 Run the tag step only when the deploy succeeded. It force-moves a tag that only your pipeline
-writes: give the deploy job nothing else to force-push, and never use a branch name.
+writes: give the deploy job nothing else to force-push, and never use a branch name. The step makes
+the tag with `--no-sign`: where git signs every tag (`tag.gpgSign`), a plain `git tag -f` fails
+after a deploy that worked, and the tag stays behind.
 
 A wrong commit reads as drift on the database. If you give a commit the target is not at, the gate
 compares the target with the wrong migrations: a column the target has that the wrong commit does
@@ -150,9 +159,13 @@ that commit. The gate runs your commands at that commit too. A tool often fails 
 finds no migrations to run. You need no guard for that: the gate takes the deployed commit as an
 empty database when all of these are true.
 
-- Your install or migrate command ends with an exit code at that commit.
-- That commit holds no migration file, and the head holds at least one.
-- The command made no table in the schemas compared and no enum type before it failed.
+- Your install or migrate command fails at that commit with an exit code. A time limit or a signal
+  stops the run instead.
+- That commit holds no
+  [migration file](migrate-command.md#when-the-base-has-no-migrations-yet), and the head holds at
+  least one.
+- The failed command made no table in the schemas compared, no enum type, and none of the schemas
+  the config lists.
 
 The gate then compares the empty target with an empty database. It finds no drift, and reads every
 table as added. The report says so, right under the two lines that name the commits:
@@ -172,8 +185,8 @@ record, [`run.base_taken_as_empty`](json.md#how-the-run-was-made) is `true`. The
 counts and the exit code are those of any gate. A target that is not empty is not what the commit
 makes, so its tables show as drift and block the deploy.
 
-A command that made a table or an enum type before it failed ends the run with exit code `4`, as
-for any command that fails
+A command that made a table, an enum type or a schema the config lists before it failed ends the
+run with exit code `4`, as for any command that fails
 ([When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)). A
 command that does not fail there, as one with [a guard](migrate-command.md#the-guard) does not, is
 run as it is, and the note is not printed.
@@ -530,6 +543,20 @@ before the migration runs, so it cannot tell whether the migration changes those
 migration that fills the NULLs before it adds the `NOT NULL` does not fail on them, and the gate
 still counts them.
 
+**To stop a deploy on counted rows**, write the record with `--record`, and read it with `jq` in the
+next step. `jq -e` ends with exit code `1` when a count says the migration fails:
+
+```bash
+bfloo gate --env production --deployed deployed-production \
+  --install 'npm ci' --migrate 'npx prisma migrate deploy' --record gate.json
+jq -e '[.findings[] | select(.code != "table-dropped") | .rows | select(. != null and .counted != "value") | select(.count > 0 or .sequence_value != null)] | length == 0' gate.json
+```
+
+It also stops a migration that changes those rows itself first, as the gate cannot see that, so a
+person must then be able to let the deploy go on. A count that was not made does not stop it, and
+with `--no-rows` none is made. What a drop loses does not stop it either, as a drop needs an
+accepted danger already. The fields are those of [a finding's rows](json.md#a-findings-rows).
+
 **A pass says what a count found.** A count that says the migration fails does not block, but the
 verdict does not say `nothing blocks this deploy` over it. These counts say it: rows that hold
 NULL, share a value, break a check, point at no row, hold a label the change removes or hold a value
@@ -547,9 +574,15 @@ bfloo gate · passed · 2 dangers accepted · the migration fails unless it chan
 
 When no row fails and only an identity column's sequence is past its new type, the first line says
 `a sequence`, or `sequences`, in place of `rows`. The next step then says to set the sequence lower,
-or higher. The rows a drop loses (a column's values, a table's rows), those a type change only
-rounds or cuts, and a line marked `⚠` are not such counts: a pass with only those reads as before.
-The outcome, the exit code and the JSON record are the same with and without these words.
+or higher. When rows and a sequence fail, it says both, with `sequences` for several:
+
+```text
+bfloo gate · passed · the migration fails unless it changes rows and a sequence in production first (2 counts)
+```
+
+The rows a drop loses (a column's values, a table's rows), those a type change only rounds or cuts,
+and a line marked `⚠` are not such counts: a pass with only those reads as before. The outcome, the
+exit code and the JSON record are the same with and without these words.
 
 **A blocked gate warns when accepting is not enough.** A gate that a danger nothing accepts blocks
 says what blocks it. When its counts say the migration fails too, one warning stands above the next
@@ -563,6 +596,15 @@ step:
 For a sequence it says `unless it sets the sequence first` (`the sequences` for several), and
 `unless it changes the rows counted above and sets the sequence first` when both fail. The verdict,
 the counts and the exit code are as without it.
+
+**A blocked gate says when a count of 0 clears nothing.** When dangers nothing accepts block the
+gate, with no drift and no count that says the migration fails, and at least one of those dangers was
+counted at 0 rows (a count that was made), one note stands above the next step:
+
+```text
+  • A danger blocks even when its count is 0: rows can change before the migration runs
+  Next: fix the dangers, or accept them: create bfloo/accepted-dangers.yaml with these lines in a pull request.
+```
 
 **When the target has drifted, nothing is counted.** A count rests on the target being what the
 deployed commit makes, and the findings name its tables and columns. Each finding that would be
@@ -796,6 +838,99 @@ Create the environment `production-danger` in the repository's settings, under E
 the people who may accept a danger as its required reviewers, and select "Prevent self-review" so
 the person who pushed cannot approve their own danger.
 
+The three jobs, as one workflow for a repository with required reviewers:
+
+```yaml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to move the tag
+
+env:
+  PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      verdict: ${{ steps.gate.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tags and the history the gate needs
+
+      - name: Install the Bfloo CLI
+        run: |
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Gate
+        id: gate
+        run: |
+          set +e
+          bfloo gate --env production --deployed deployed-production \
+            --install 'npm ci' --migrate 'npx prisma migrate deploy' --record gate.json
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            verdict=passed
+          elif [ "$code" -eq 1 ] && [ "$(jq '.drift | length' gate.json)" -eq 0 ]; then
+            verdict=danger
+          else
+            verdict=stop
+          fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          test "$verdict" != stop
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'passed'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+
+  deploy-accepting-danger:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'danger'
+    environment: production-danger # a required reviewer approves this job before it runs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install the Bfloo CLI
+        run: |
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Gate, with the danger accepted
+        run: >-
+          bfloo gate --env production --deployed deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+The deploy steps are written twice here to keep the example whole; in your workflow, keep them in
+one script both jobs call.
+
 #### Without required reviewers
 
 GitHub offers required reviewers in public repositories on every plan, but in a private repository
@@ -862,104 +997,12 @@ jobs:
         run: ./deploy.sh
 
       - name: Move the tag
-        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+        run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
 ```
 
 Anyone with write access to the repository can change that list. On Pro or Team, protect the
 default branch with required pull request reviews, so a change to the workflow needs an approved
 review too. On Free, the line is drawn at write access.
-
-```yaml
-name: Deploy
-
-on:
-  push:
-    branches: [main]
-
-permissions:
-  contents: write # to move the tag
-
-env:
-  PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-
-jobs:
-  gate:
-    runs-on: ubuntu-24.04
-    outputs:
-      verdict: ${{ steps.gate.outputs.verdict }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # the tags and the history the gate needs
-
-      - name: Install the Bfloo CLI
-        run: |
-          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Gate
-        id: gate
-        run: |
-          set +e
-          bfloo gate --env production --deployed deployed-production \
-            --install 'npm ci' --migrate 'npx prisma migrate deploy' --record gate.json
-          code=$?
-          set -e
-          if [ "$code" -eq 0 ]; then
-            verdict=passed
-          elif [ "$code" -eq 1 ] && [ "$(jq '.drift | length' gate.json)" -eq 0 ]; then
-            verdict=danger
-          else
-            verdict=stop
-          fi
-          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
-          test "$verdict" != stop
-
-  deploy:
-    needs: gate
-    if: needs.gate.outputs.verdict == 'passed'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Deploy
-        run: ./deploy.sh
-
-      - name: Move the tag
-        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
-
-  deploy-accepting-danger:
-    needs: gate
-    if: needs.gate.outputs.verdict == 'danger'
-    environment: production-danger # a required reviewer approves this job before it runs
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Install the Bfloo CLI
-        run: |
-          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Gate, with the danger accepted
-        run: >-
-          bfloo gate --env production --deployed deployed-production
-          --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
-
-      - name: Deploy
-        run: ./deploy.sh
-
-      - name: Move the tag
-        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
-```
-
-The deploy steps are written twice here to keep the example whole; in your workflow, keep them in
-one script both jobs call. Other CI systems have the same shape: a manual job, or an approval
-step, that only the people allowed to accept a danger can start.
 
 ### What your commands are given
 
@@ -1135,8 +1178,9 @@ The gate could not be made (`4`) when:
   throwaway the Bfloo CLI started would not make its database in the target's encoding (a role
   that may not create a database), in the server's own words;
 - your install or migrate command fails, runs past `--time-limit` or is ended by a signal. The one
-  exception is a command that fails at a deployed commit with no migrations yet and made no table
-  and no enum type: the gate takes that commit as an empty database ([First deploy](#first-deploy));
+  exception is a command that fails at a deployed commit with no migrations yet and made no table,
+  no enum type and none of the schemas the config lists: the gate takes that commit as an empty
+  database ([First deploy](#first-deploy));
 - your migrate command ends with exit code 0 at both commits and made no tables in the schemas
   compared, not even an enum type, a migration tool's own table kept in one of them, or one of
   those schemas itself: there is nothing to compare, and the gate would pass for ever. It is said
@@ -1394,6 +1438,13 @@ and how to see them:
   and 4 more differences: --record <file> writes them all
 ```
 
+When the run writes the record with `--record`, the line says where the rest is, for findings as
+for differences:
+
+```text
+  and 4 more differences: the record holds them all
+```
+
 The next step has two sentences, and the second is there only when there is drift. The first is for
 a database someone changed. The second is for a wrong `--deployed`: the same report is what a gate
 shows when production was never touched but runs another commit than the one you gave, so before
@@ -1505,8 +1556,8 @@ any connection, with the text to write in the config, shown to copy:
 ```
 
 The target answers, but a read does not finish in time. Another session may hold a lock on a table
-the run reads, as a migration that is running does. The words do not blame the host or the network,
-as the server did answer:
+the run reads, as a migration that is running does, or the server may be busy, or the network may
+have stalled. The words do not blame the host, as the server did answer, and say where to look:
 
 ```text
 ✗ bfloo gate could not be made: production could not be read
@@ -1515,7 +1566,7 @@ as the server did answer:
   address    127.0.0.1:54703
   why        127.0.0.1:54703 answered, but a read did not finish in time
 
-  Next: another session may hold a lock on a table the run reads, so wait for it to finish, or look in pg_stat_activity and pg_locks, and run it again.
+  Next: look in pg_stat_activity and pg_locks for another session's lock or a busy server, or check the network, then run it again.
 ```
 
 The same words are said for any read of the target or of the throwaway database once the connection

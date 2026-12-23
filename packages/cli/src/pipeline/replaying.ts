@@ -136,13 +136,15 @@ function noMigrationsAt(name: string): string {
  * direct address. A command that fails at the start commit with an exit code (never a signal, a
  * time limit or an interrupt), when that commit holds no migration file and the head holds some
  * (`areFirstMigrations`, asked of the two trees only then and once, as of 2026-12-04), is no
- * problem when the throwaway, read after it, holds nothing the comparison would see that was not
- * there before anything ran (as of 2026-12-23): the start commit is taken as an empty database,
- * its step on the checklist ends as `main has no migrations yet: an empty database` (never as
- * having run migrations), the head is replayed on the same database, and `baseTakenAsEmpty` is
- * `true`. When the command made a table or an enum type, the run stops with the command's own
- * error, which says in its next step that the start commit may have none to run yet and links the
- * manual's section on it. The read of the server's version that gets no answer in time right after
+ * problem when the failed command made no table in the schemas compared, no enum type, and none of
+ * the schemas the config lists (as of 2026-12-23): the start commit is taken as an empty
+ * database, its step on the checklist ends as `main has no migrations yet: an empty database`
+ * (never as having run migrations), the head is replayed on the same database, and
+ * `baseTakenAsEmpty` is `true`; a head command that then fails has an error that says too that
+ * the start commit's command failed (`CommandProblem.baseTakenAsEmpty`). When the command made a
+ * table, an enum type or a listed schema, the run stops with the command's own error, which says
+ * in its next step that the start commit may have none to run yet and links the manual's section
+ * on it. The read of the server's version that gets no answer in time right after
  * the lock was taken says a pooler may have no server connection free beside the lock's, and to
  * give it a pool of two or more or the direct address (`poolMayBeFull`, as of 2026-11-28):
  * PgBouncer with a pool of one ends that read with its own `query_wait_timeout` error.
@@ -384,7 +386,7 @@ export async function replayShown(
   // commit with an exit code is told the migrations may be the project's first (as of 2026-12-04),
   // asked of the two trees only then, so a run that passes lists none; one that made nothing was
   // taken as an empty database and is no problem (as of 2026-12-23), so this is the one that made
-  // a table or an enum type
+  // a table, an enum type or a schema the config lists
   if ('problem' in replayed) {
     const { problem } = replayed;
     const pooler = started === undefined ? recognise(database.settings) : undefined;

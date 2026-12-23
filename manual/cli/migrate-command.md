@@ -276,10 +276,16 @@ It does this when all of these are true:
   `.sql` file anywhere, or a file in a folder whose name has `migrat`, `drizzle`, `alembic` or
   `changelog` in it. A file whose name starts with a dot, such as `.gitkeep`, and `__init__.py` are
   not counted.
-- The failed command made no table in the schemas compared, and no enum type. A migration tool's
-  own table, such as `schema_migrations`, is not counted.
+- The failed command made no table in the schemas compared, no enum type, and none of the schemas
+  the config lists. A migration tool's own table, such as `schema_migrations`, is not counted.
 
-If the head's command fails too, the run stops with the head's own error.
+If the head's command fails too, the run stops with the head's own error. Its next step has one more
+sentence, which names the step that failed at the base (`The install command` when that was the
+install command) and the exit code it ended with. Here the head is the branch `add-users`:
+
+```text
+  Next: run the command in a clean checkout of add-users to see why. The migrate command failed at main too (exit code 3), which has no migrations yet: anything it made there is still in the throwaway database.
+```
 
 ### When the Bfloo CLI cannot tell
 
@@ -291,7 +297,8 @@ does. Two cases are common:
   migrations. The error is the one above, whose next step is only
   `Next: run the command in a clean checkout of main to see why.`
 - **The failed command made something first.** A script that creates a table and then ends with an
-  error is one. Its error says that the base may have no migrations:
+  error is one, and so is a script that makes an enum type, or a schema the config lists, first.
+  Its error says that the base may have no migrations:
 
 ```text
 ✗ bfloo review could not be made: the migrate command failed at the base commit
@@ -437,9 +444,9 @@ bfloo review --base main --install 'npm ci' --migrate 'npx prisma migrate deploy
 generate the client or use a shadow database. It was run this way with Prisma 7.10.1 and 6.19.3.
 Prisma 5 has the same command and was not run. It is for Prisma 7 and 6: Prisma 8 has no
 `prisma migrate deploy`, `prisma db migrate` replaces it, and the Bfloo CLI has not been run with
-Prisma 8. `npm install prisma` installs Prisma 8 now, so keep `prisma@7` in a project that follows
-this page ([Quick start with Prisma](quick-start-prisma.md) goes from here to a gate in the deploy
-job).
+Prisma 8. `npm install prisma` has installed Prisma 8 since 22 December 2026, so keep `prisma@7` in
+a project that follows this page ([Quick start with Prisma](quick-start-prisma.md) goes from here to
+a gate in the deploy job).
 
 The tool must read the variable. In Prisma 5 and 6, the `datasource` block of `schema.prisma`
 reads `url = env("DATABASE_URL")`. In Prisma 7 the address is set in `prisma.config.ts`, which

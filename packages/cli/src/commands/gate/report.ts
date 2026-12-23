@@ -62,11 +62,16 @@ function anyRowFails(record: GateRecord): boolean {
 // What the counts say of a pass whose migration fails on the target as it is now: `the migration
 // fails unless it changes rows in production first (2 counts)`. The gate counts before the
 // migration runs and cannot see that it changes those rows itself, so the sentence keeps to that
-// condition (as of 2026-12-23)
+// condition. It names what fails: rows, a sequence or sequences, and, when both do, rows and a
+// sequence (`rows and sequences` for several; as of 2026-12-23)
 function failureSentence(record: GateRecord): string {
+  // 1. The sequences outside their types, which are named by how many there are
   const failing = failingCounts(record);
-  const sequences = failing === 1 ? 'a sequence' : 'sequences';
-  const what = anyRowFails(record) ? 'rows' : sequences;
+  const outside = sequenceSettings(record).length;
+  const sequences = outside === 1 ? 'a sequence' : 'sequences';
+
+  // 2. What fails: rows, sequences, or both
+  const what = !anyRowFails(record) ? sequences : outside === 0 ? 'rows' : `rows and ${sequences}`;
   return `the migration fails unless it changes ${what} in ${record.environment} first (${howMany(failing, 'count')})`;
 }
 
@@ -142,19 +147,20 @@ function heading(text: string): Line {
 }
 
 // The drift under its heading, as a tree by table, the first ones and how many more there are;
-// nothing when the target is what the deployed commit makes
-function driftPart(record: GateRecord): Line[] {
+// nothing when the target is what the deployed commit makes. `recorded` is whether the run writes
+// the record, which the line for the rest then says holds them (as of 2026-12-23)
+function driftPart(record: GateRecord, recorded: boolean): Line[] {
   if (record.drift.length === 0) return [];
   return [
     heading(`Drift on ${record.environment}`),
-    ...listed(driftEntries(record.drift, record.environment), SHOWN_DRIFT, 'difference')
+    ...listed(driftEntries(record.drift, record.environment), SHOWN_DRIFT, 'difference', recorded)
   ];
 }
 
 // The findings as a tree by table, or with none the changes the same way, under a heading only
 // when the drift is shown above them: alone they need none, as in a review. With drift and no
-// changes, nothing: the counts line has said it
-function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
+// changes, nothing: the counts line has said it. `recorded` is as in `driftPart`
+function findingsPart(record: GateRecord, accepting: Accepting, recorded: boolean): Line[] {
   const drifted = record.drift.length > 0;
   if (record.findings.length > 0) {
     return [
@@ -168,14 +174,15 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
           skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
-        'finding'
+        'finding',
+        recorded
       )
     ];
   }
   if (record.changes.length === 0) return [];
   return [
     ...(drifted ? [heading('Changes')] : []),
-    ...listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change')
+    ...listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change', recorded)
   ];
 }
 
@@ -248,6 +255,33 @@ function stillFailsLine(record: GateRecord): Line {
   );
 }
 
+// Whether the gate counted a danger that nothing accepts at 0 rows and found nothing else in the
+// count (as of 2026-12-23): the count was made, no row fails, no row is changed (rounded or with
+// trailing spaces cut) and no sequence is outside its type, so the 0 is a clean one
+function anyRefusedDangerAtZero(record: GateRecord): boolean {
+  return record.findings.some(
+    ({ severity, accepted, rows }) =>
+      severity === 'danger' &&
+      accepted === null &&
+      rows !== null &&
+      rows.notCounted === null &&
+      rows.count === 0 &&
+      (rows.changed ?? 0) === 0 &&
+      rows.sequenceValue === null
+  );
+}
+
+// The note above the next step of a gate that is blocked by dangers nothing accepts, with no count
+// that says the migration fails and a refused danger counted at 0 (as of 2026-12-23): a count of 0
+// is not a promise, as rows can change before the migration runs. The mark is a note's and the
+// words carry on under their own start when wrapped, as in `emptyBaseLines`
+function zeroCountNote(): Line {
+  return hung(
+    [mark('note'), ' '],
+    ['A danger blocks even when its count is 0: rows can change before the migration runs']
+  );
+}
+
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
 // there is drift, which nothing lets through, and which may be a wrong `--deployed`, so it says
 // what that is; else the danger's, with the entries to paste under it, with the way at deploy and
@@ -271,6 +305,7 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
   } else if (refused > 0) {
     // Accepting lets the gate pass but not the migration, when the counts say it fails
     if (failingCounts(record) > 0) next.push(stillFailsLine(record));
+    else if (anyRefusedDangerAtZero(record)) next.push(zeroCountNote());
     next.push(...acceptingAdvice('gate', refused, accepting, record.bflooVersion));
   } else if (record.outcome === 'passed' && failingCounts(record) > 0) {
     next.push(nextStep([rowsStep(record)]));
@@ -286,7 +321,8 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * the file nor `--accept-danger` is named: the rows say it); a pass with counts that say the
  * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails unless it changes
  * rows in production first (2 counts)` (as of 2026-12-23, `a sequence` or `sequences` in place of
- * `rows` when no row fails) in place of `nothing blocks this deploy`, or after the dangers accepted,
+ * `rows` when no row fails, `rows and a sequence` when a row and a sequence do, `rows and
+ * sequences` for several) in place of `nothing blocks this deploy`, or after the dangers accepted,
  * `1 danger accepted · the migration fails unless it changes rows in production first (1 count)`,
  * and its label is yellow, as the gate still passes; a pass that removes or edits a merged migration
  * is yellow too, and its sentence ends with how many, `; 1 merged migration removed`, as of
@@ -308,7 +344,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   accepted when any were;
  * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
  *   marked as a failure, in words saying which side has what (the first {@link SHOWN_DRIFT}, the
- *   rest counted);
+ *   rest counted: `and 2 more differences: --record <file> writes them all`, or, when the run
+ *   writes the record, `and 2 more differences: the record holds them all`, as of 2026-12-23, as
+ *   for the findings and the changes);
  * - the findings as a tree by table as a review's, an accepted danger's words ending in
  *   `(accepted, <file>:<line>)`, `(accepted earlier, <file>:<line>)` with a note under its row for
  *   an entry the commit deployed already held (as of 2026-11-23), or `(accepted,
@@ -347,6 +385,11 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   Accepting lets the gate pass, but the migration still fails unless it changes the rows
  *   counted above first` (`sets the sequence first` for a sequence outside its type, both joined
  *   by `and` when both fail); the verdict, the counts and the exit code are as they were;
+ * - when it is blocked by dangers nothing accepts, with no drift and no count that says the
+ *   migration fails, and a danger no entry accepts was counted at 0 rows (a count that was made,
+ *   with no row changed and no sequence outside its type; as of 2026-12-23), a note line in that
+ *   place, hung under its own text: `• A danger blocks even when its count is 0: rows can change
+ *   before the migration runs`;
  * - when it is blocked, the next step (for drift: put the target right, or deploy what it holds,
  *   and, if the target is not at the commit `--deployed` names, give the commit deployed there
  *   with `--deployed`, naming the environment, the ref and its short commit (as of 2026-11-23);
@@ -441,8 +484,8 @@ export function renderGate(
       'gate'
     ),
     [recordCounts(record)],
-    driftPart(record),
-    findingsPart(record, accepting),
+    driftPart(record, written !== undefined),
+    findingsPart(record, accepting, written !== undefined),
     rowsLines(record, counted),
     uncommittedNote(accepting, 'gate', headName, record.head.commit),
     advice(record, accepting),

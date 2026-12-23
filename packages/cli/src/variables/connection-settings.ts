@@ -70,13 +70,16 @@ export function passwordVariable(
  * @param values - The value of each variable it reads, by name, none empty (`resolveEnvironment`).
  * @param root - The project's folder, which a relative certificate authority's file is found from.
  * @returns The settings, or what is wrong with them, with the text that puts it right when there is
- * some, and `unverified: true` when it is unverified TLS not allowed.
+ * some, `unverified: true` when it is unverified TLS not allowed, and `next` when `parseUrl` has
+ * one (a value that is no address at all, as of 2026-12-23): what to check, a lowercase phrase.
  */
 export function connectionSettings(
   connection: z.infer<typeof Config_ConnectionSchema>,
   values: ReadonlyMap<string, string>,
   root: string
-): { settings: Settings } | { problem: Words; fix?: readonly string[]; unverified?: true } {
+):
+  | { settings: Settings }
+  | { problem: Words; next?: Words; fix?: readonly string[]; unverified?: true } {
   // 1. Every variable it reads, set. They are resolved before it is made; one still missing is
   // said all the same, as this function can be given any values
   const [missing] = unsetVariables(connection, values);
@@ -137,9 +140,11 @@ export function connectionSettings(
 // (`unverified`) and the connection doesn't allow it, said in the words of the way it is written,
 // with the key that allows it as the fix
 function refusingUnverified(
-  made: { settings: Settings } | { problem: Words },
+  made: { settings: Settings } | { problem: Words; next?: Words },
   allowed: boolean
-): { settings: Settings } | { problem: Words; fix?: readonly string[]; unverified?: true } {
+):
+  | { settings: Settings }
+  | { problem: Words; next?: Words; fix?: readonly string[]; unverified?: true } {
   // 1. A problem already, a connection that allows it, or TLS that checks the server: as made
   if ('problem' in made || allowed || !unverified(made.settings.tls, made.settings.host)) {
     return made;
@@ -172,7 +177,7 @@ function fromUrl(
   text: string,
   variable: string,
   file: (path: string) => string
-): { settings: Settings } | { problem: Words } {
+): { settings: Settings } | { problem: Words; next?: Words } {
   // 1. The address, taken apart
   const parsed = parseUrl(text, variable);
   if ('problem' in parsed) {

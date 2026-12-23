@@ -709,6 +709,59 @@ describe('replayProblemOf: the base has no migrations yet', () => {
   });
 });
 
+describe('replayProblemOf: the head failed after the base was taken as empty', () => {
+  // The sentence for a base whose `step` command failed with exit code 3
+  const TOO = (step: string) =>
+    ` The ${step} command failed at main too (exit code 3), which has no migrations yet: anything it made there is still in the throwaway database.`;
+
+  test.each(['install', 'migrate'] as const)(
+    'says the base’s %s command failed too, after the usual next step',
+    (step) => {
+      const problem = replayProblemOf(
+        failed({ at: 'head', baseTakenAsEmpty: { step, code: 3 } }),
+        NAMES
+      );
+
+      expect(plain(problem.next)).toBe(
+        `run the command in a clean checkout of drop-nickname to see why.${TOO(step)}`
+      );
+    }
+  );
+
+  test('names the start commit as a name, and the deployed commit for a gate', () => {
+    const problem = replayProblemOf(
+      failed({ at: 'head', baseTakenAsEmpty: { step: 'migrate', code: 3 } }),
+      { base: 'v1.2', startWord: 'deployed', head: 'drop-nickname' }
+    );
+
+    expect(plain(problem.next)).toContain('The migrate command failed at v1.2 too (exit code 3)');
+    expect(problem.next).toContainEqual({ text: 'v1.2', style: 'name' });
+  });
+
+  test('comes after the usual sentence for a head that ran past its time limit', () => {
+    const problem = replayProblemOf(
+      failed({
+        at: 'head',
+        ended: { found: 'timed_out', limit: 600_000 },
+        baseTakenAsEmpty: { step: 'migrate', code: 3 }
+      }),
+      NAMES
+    );
+
+    expect(plain(problem.next)).toBe(
+      `make it finish sooner, or raise --time-limit.${TOO('migrate')}`
+    );
+  });
+
+  test('says nothing of it when the base ran well', () => {
+    const problem = replayProblemOf(failed({ at: 'head' }), NAMES);
+
+    expect(plain(problem.next)).toBe(
+      'run the command in a clean checkout of drop-nickname to see why.'
+    );
+  });
+});
+
 describe('replayProblemOf: a replay the caller stopped', () => {
   test('says it was stopped and to run it again, for a caller that has no better words', () => {
     const problem = replayProblemOf({ found: 'stopped' }, NAMES);

@@ -57,6 +57,7 @@ async function checkOne(
       status: 'failed',
       kind: made.unverified === true ? 'weak_tls' : 'settings',
       message: made.problem,
+      ...(made.next === undefined ? {} : { next: made.next }),
       ...(made.fix === undefined ? {} : { fix: made.fix })
     };
   }
