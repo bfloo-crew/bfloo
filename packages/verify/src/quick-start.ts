@@ -206,9 +206,17 @@ const EXAMPLE_REFERENCES = {
 
 // The commands that make the tag the gate reads as `--deployed`, and what to write for each
 const TAG_COMMANDS = [
-  { pattern: /^\s*git\s+tag\s+(\S+)\s+\S+/, verb: 'makes', write: 'git tag NAME <commit>' },
+  {
+    pattern: /^\s*git\s+tag\s+(?:--no-sign\s+)?(\S+)\s+\S+/,
+    verb: 'makes',
+    write: 'git tag --no-sign NAME <commit>'
+  },
   { pattern: /^\s*git\s+push\s+origin\s+(\S+)\s*$/, verb: 'pushes', write: 'git push origin NAME' }
 ] as const;
+
+// A tag made without `--no-sign` (as of 2026-12-23): where git is set to sign every tag
+// (`tag.gpgSign`), it asks for a message and stops with `fatal: no tag message?`
+const TAG_MAYBE_SIGNED = /^\s*git\s+tag\s+(?!--no-sign\s)(\S+)/;
 
 // Whether a value is an object with keys, so its fields can be read
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -843,7 +851,8 @@ function nameProblems(
 ) {
   const problems: string[] = [];
 
-  // 1. The tag, against the gate's `--deployed`; a gate with none is the CLI's to say
+  // 1. The tag, against the gate's `--deployed`; a gate with none is the CLI's to say. A tag of
+  // any name is made with `--no-sign`
   const gate = gates.find(({ source }) => source === 'workflow');
   const deployed = optionOf(gate?.args ?? [], 'deployed');
   if (gate !== undefined && deployed !== undefined) {
@@ -861,6 +870,11 @@ function nameProblems(
         );
       }
     }
+  }
+  for (const { name, where } of typedIn(path, blocks, TAG_MAYBE_SIGNED)) {
+    problems.push(
+      `${where} makes the tag "${name}" without --no-sign, which stops where git signs every tag: write git tag --no-sign ${name} <commit>`
+    );
   }
   if (deploy === undefined) return problems;
 
@@ -993,8 +1007,9 @@ function pageProblems(
  * - A command stands on a line of its own, lines ending with a backslash joined, after at most the
  *   variables set for it. What follows it to the line's end is its words, so a `#`, `|`, `;`, `&&`
  *   or `>` after it is read as words, which the CLI refuses.
- * - The tag and the secret are written as `git tag NAME <commit>`, `git push origin NAME` and
- *   `gh secret set NAME`, with no option before the name.
+ * - The tag and the secret are written as `git tag --no-sign NAME <commit>`, `git push origin NAME`
+ *   and `gh secret set NAME`, with no other option before the name. A tag made without `--no-sign`
+ *   is told (as of 2026-12-23).
  * - A code block opens and closes with three backticks, and a heading has no closing `#`.
  * - The two examples are compared with the reference examples line for line, comments and blank
  *   lines included, but for the commands and the steps the tool adds.

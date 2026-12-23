@@ -134,7 +134,7 @@ environments:
   --install 'npm ci' --migrate 'npx prisma migrate deploy'`,
   secret: 'gh secret set PRODUCTION_DATABASE_URL',
   tag: `git fetch origin
-git tag deployed-production <commit>
+git tag --no-sign deployed-production <commit>
 git push origin deployed-production`,
   review: REVIEW_REFERENCE,
   deploy: DEPLOY_REFERENCE,
@@ -693,16 +693,28 @@ describe('quickStartProblems on the names a person types', () => {
   test.each<Row>([
     {
       name: 'a tag made under another name than the gate reads',
-      parts: { tag: PARTS.tag.replace('git tag deployed-production', 'git tag deployed-prod') },
+      parts: {
+        tag: PARTS.tag.replace(
+          'git tag --no-sign deployed-production',
+          'git tag --no-sign deployed-prod'
+        )
+      },
       problems: [
-        `${PRISMA}:64 makes the tag "deployed-prod", but the gate's --deployed reads "deployed-production" at ${PRISMA}:85: write git tag deployed-production <commit>`
+        `${PRISMA}:64 makes the tag "deployed-prod", but the gate's --deployed reads "deployed-production" at ${PRISMA}:85: write git tag --no-sign deployed-production <commit>`
       ]
     },
     {
       name: 'a second tag made, under another name than the gate reads',
-      parts: { tag: `${PARTS.tag}\ngit tag v2 <commit>` },
+      parts: { tag: `${PARTS.tag}\ngit tag --no-sign v2 <commit>` },
       problems: [
-        `${PRISMA}:66 makes the tag "v2", but the gate's --deployed reads "deployed-production" at ${PRISMA}:86: write git tag deployed-production <commit>`
+        `${PRISMA}:66 makes the tag "v2", but the gate's --deployed reads "deployed-production" at ${PRISMA}:86: write git tag --no-sign deployed-production <commit>`
+      ]
+    },
+    {
+      name: 'the tag made without --no-sign, which a git that signs every tag refuses',
+      parts: { tag: PARTS.tag.replace('--no-sign ', '') },
+      problems: [
+        `${PRISMA}:64 makes the tag "deployed-production" without --no-sign, which stops where git signs every tag: write git tag --no-sign deployed-production <commit>`
       ]
     },
     {
@@ -717,7 +729,7 @@ describe('quickStartProblems on the names a person types', () => {
       name: 'a tag never made',
       parts: { tag: 'git push origin deployed-production' },
       problems: [
-        `${PRISMA} never makes the tag "deployed-production" that the gate's --deployed reads at ${PRISMA}:83: write git tag deployed-production <commit> in a bash block`
+        `${PRISMA} never makes the tag "deployed-production" that the gate's --deployed reads at ${PRISMA}:83: write git tag --no-sign deployed-production <commit> in a bash block`
       ]
     },
     {
@@ -729,7 +741,7 @@ describe('quickStartProblems on the names a person types', () => {
     },
     {
       name: 'a tag never pushed',
-      parts: { tag: 'git tag deployed-production <commit>' },
+      parts: { tag: 'git tag --no-sign deployed-production <commit>' },
       problems: [
         `${PRISMA} never pushes the tag "deployed-production" that the gate's --deployed reads at ${PRISMA}:83: write git push origin deployed-production in a bash block`
       ]

@@ -163,7 +163,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
 
    ```bash
    git fetch origin
-   git tag deployed-production <commit>
+   git tag --no-sign deployed-production <commit>
    git push origin deployed-production
    ```
 

@@ -145,7 +145,7 @@ by hand, at the commit the target holds.
 
    ```bash
    git fetch origin
-   git tag deployed-production <commit>
+   git tag --no-sign deployed-production <commit>
    git push origin deployed-production
    ```
 
