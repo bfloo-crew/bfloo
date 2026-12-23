@@ -236,6 +236,11 @@ approval, see
   when two branches each add a migration and the one with the older time merges second. Before you
   merge, bring `main` into your branch and generate your migration again, so that its time is the
   newest.
+- **An index built CONCURRENTLY.** Drizzle Kit runs every waiting migration in one transaction, and
+  PostgreSQL refuses `CREATE INDEX CONCURRENTLY` inside one. `drizzle-kit migrate` then ends with
+  exit code `1` and prints no reason. Build the index in the deploy job instead, after the gate and
+  before your migrations
+  ([how to write both](findings.md#building-the-index-in-the-deploy-job)).
 - **A base with no migrations yet.** The pull request that adds your first migrations has a base
   with none to run, and Drizzle Kit ends with an error when its folder is not there.
   [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet) has

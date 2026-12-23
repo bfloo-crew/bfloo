@@ -171,20 +171,53 @@ transaction. The `ADD CONSTRAINT ... USING INDEX` that follows may run inside on
 
 How to run a migration outside a transaction, by tool:
 
-- Plain SQL: it depends on the runner. Many open a transaction around each file; look for a
-  setting or a comment that turns it off, or run the statement by hand before the deploy.
-- Rails: `disable_ddl_transaction!` in the migration, and `algorithm: :concurrently` on
+- **dbmate:** write `-- migrate:up transaction:false` as the first line of the migration, and keep
+  the statement alone in it.
+- **Prisma:** put the statement alone in a migration of its own. Add the index to your schema as
+  its only change, run `prisma migrate dev --create-only`, and write CONCURRENTLY after
+  `CREATE INDEX` in the new `migration.sql`. Beside another statement it fails in Prisma 6.
+- **Drizzle:** Drizzle Kit runs every waiting migration in one transaction, with no way to turn
+  that off. So `drizzle-kit migrate` ends with exit code `1` and prints no reason. Build the index
+  [in the deploy job](#building-the-index-in-the-deploy-job).
+- **Rails:** `disable_ddl_transaction!` in the migration, and `algorithm: :concurrently` on
   `add_index`.
-- Django: `atomic = False` on the migration class, and `AddIndexConcurrently` from
+- **Django:** `atomic = False` on the migration class, and `AddIndexConcurrently` from
   `django.contrib.postgres.operations`.
-- Prisma: Prisma Migrate does not add `CONCURRENTLY` for you. Edit the generated `migration.sql` to
-  add it. The Prisma documentation this page relied on does not say how to run it outside a
-  transaction, so run that statement by hand before the deploy.
+- **Plain SQL:** it depends on the runner. Many open a transaction around each file. Look for a
+  setting or a comment that turns it off, or build the index
+  [in the deploy job](#building-the-index-in-the-deploy-job).
 
 The NOT VALID step and the VALIDATE step may go in separate migrations, or separate deploys: the
 NOT VALID step skips the scan of the table, and the VALIDATE step takes a lock that lets reads and
 writes go on. For check constraints, Django's documentation asks for two separate migrations
 (`AddConstraintNotValid`, then `ValidateConstraint`).
+
+### Building the index in the deploy job
+
+This is the way for a tool that always opens a transaction:
+
+1. In the migration, write the index with `IF NOT EXISTS`, and without CONCURRENTLY:
+
+   ```sql
+   CREATE INDEX IF NOT EXISTS users_email_idx ON users (email);
+   ```
+
+2. In the deploy job, build the same index **after the gate and before your migrations**:
+
+   ```bash
+   psql "$PRODUCTION_DATABASE_URL" -c 'CREATE INDEX CONCURRENTLY IF NOT EXISTS users_email_idx ON users (email)'
+   ```
+
+The migration then finds the index there and does nothing. Remove the step once it is deployed.
+
+- **Do not build it before the gate runs.** The gate would find an index that the deployed commit
+  does not make, and block the deploy as drift.
+- **If the build fails,** it leaves an INVALID index, which `IF NOT EXISTS` takes for a finished
+  one. Drop it, then run the job again ([`index-invalid`](#index-invalid)).
+- **The table and its columns must be on production already.** For a column that the same deploy
+  adds, add the index in the next deploy.
+- **An index is dropped the same way:** `DROP INDEX IF EXISTS` in the migration, and
+  `DROP INDEX CONCURRENTLY IF EXISTS` in the deploy job, after the gate.
 
 ## Locks and limits, as measured on PostgreSQL 16
 
@@ -885,6 +918,10 @@ counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt. On a partitioned tab
 refused on the parent: create it ON ONLY the parent, build each partition's index CONCURRENTLY, and
 attach them.
 
+CONCURRENTLY cannot run in a transaction, which most migration tools open:
+[Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction) says how
+to write it in yours.
+
 ### `index-invalid`
 
 - Severity: warning
@@ -908,17 +945,19 @@ sentence names both as conditions.
 
 The database no longer refuses rows that share a value. Code that relied on the index (an
 `ON CONFLICT (col)` target) fails. `DROP INDEX` takes ACCESS EXCLUSIVE; `DROP INDEX CONCURRENTLY`
-does not block reads or writes but cannot run in a transaction, and cannot drop an index of a
-partitioned table. `DROP INDEX CONCURRENTLY` cannot drop an index that backs a unique or primary
-key constraint; that goes through `DROP CONSTRAINT`, which takes ACCESS EXCLUSIVE.
+does not block reads or writes but cannot run in a transaction
+([how to write it in your tool](#steps-that-cannot-run-inside-a-transaction)), and cannot drop an
+index of a partitioned table. `DROP INDEX CONCURRENTLY` cannot drop an index that backs a unique or
+primary key constraint; that goes through `DROP CONSTRAINT`, which takes ACCESS EXCLUSIVE.
 
 ### `index-removed`
 
 - Severity: note
 
 Queries that used the index may get slower. `DROP INDEX` takes ACCESS EXCLUSIVE; with CONCURRENTLY
-it does not block reads or writes, but it cannot run in a transaction, and cannot drop an index of
-a partitioned table. `DROP INDEX CONCURRENTLY` cannot drop an index that backs a unique or primary
+it does not block reads or writes, but it cannot run in a transaction
+([how to write it in your tool](#steps-that-cannot-run-inside-a-transaction)), and cannot drop an
+index of a partitioned table. `DROP INDEX CONCURRENTLY` cannot drop an index that backs a unique or primary
 key constraint; that goes through `DROP CONSTRAINT`, which takes ACCESS EXCLUSIVE.
 
 ### `index-replaced`
@@ -930,6 +969,7 @@ columns or `NULLS NOT DISTINCT` differ. It is a warning when the old or the new 
 the migration fails if two rows share a value under the new one, and a unique index that stops
 being unique no longer refuses them. Otherwise it is a note. Building the new index takes SHARE,
 so writes wait while it is built, unless it is built CONCURRENTLY, which cannot run in a
-transaction. On a partitioned table, CONCURRENTLY is refused on the parent: use the ON ONLY and
+transaction ([how to write it in your tool](#steps-that-cannot-run-inside-a-transaction)). On a
+partitioned table, CONCURRENTLY is refused on the parent: use the ON ONLY and
 attach recipe of `index-added`. When the new index is also INVALID, or a valid index goes INVALID,
 the review reports `index-invalid` too.
