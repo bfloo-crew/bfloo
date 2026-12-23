@@ -116,6 +116,8 @@ const KEYS = [
   'match',
   'method',
   'migration_files_changed',
+  'migrations_edited',
+  'migrations_removed',
   'name',
   'namespace',
   'new',
@@ -453,7 +455,9 @@ describe('recordJson', () => {
         image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
         database: 'started',
         submodules_moved: [],
-        migration_files_changed: false
+        migration_files_changed: false,
+        migrations_removed: [],
+        migrations_edited: []
       },
       schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],
@@ -503,7 +507,9 @@ describe('recordJson', () => {
       image: null,
       database: 'given',
       submodulesMoved: ['vendor/lib'],
-      migrationFilesChanged: true
+      migrationFilesChanged: true,
+      migrationsRemoved: ['db/migrations/002_drop.sql'],
+      migrationsEdited: ['db/migrations/001_init.sql']
     };
 
     expect(recordJson(recordOf({ run }))).toMatchObject({
@@ -512,7 +518,9 @@ describe('recordJson', () => {
         image: null,
         database: 'given',
         submodules_moved: ['vendor/lib'],
-        migration_files_changed: true
+        migration_files_changed: true,
+        migrations_removed: ['db/migrations/002_drop.sql'],
+        migrations_edited: ['db/migrations/001_init.sql']
       }
     });
     expect(recordJson(gateRecordWith({ run }))).toMatchObject({ run: { image: null } });
@@ -524,7 +532,9 @@ describe('recordJson', () => {
       image: { name: 'postgres:17', digest: null, from: 'config' },
       database: 'started',
       submodulesMoved: [],
-      migrationFilesChanged: false
+      migrationFilesChanged: false,
+      migrationsRemoved: [],
+      migrationsEdited: []
     };
 
     expect(recordJson(recordOf({ run }))).toMatchObject({
@@ -650,7 +660,9 @@ describe('recordJson', () => {
         image: { name: 'postgres:16', digest: IMAGE_DIGEST, from: 'pinned' },
         database: 'started',
         submodules_moved: [],
-        migration_files_changed: false
+        migration_files_changed: false,
+        migrations_removed: [],
+        migrations_edited: []
       },
       schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],

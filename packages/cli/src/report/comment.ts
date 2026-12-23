@@ -72,8 +72,9 @@ function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
  *   names the branches the run was given and links to GitHub when it was given the repository's
  *   address, else the two commits as seven characters, and after them the database the run named
  *   and the project's folder, `` for the database `billing` in `apps/api` `` (`comparedMarkdown`);
- * - the warning boxes (`warningBoxes`), GitHub's `> [!WARNING]` alerts: a schema the config lists
- *   that no migration makes, and the git submodules the pull request moves;
+ * - the warning boxes (`warningBoxes`), GitHub's `> [!WARNING]` alerts: the migrations the base has
+ *   that the pull request removes or edits, a schema the config lists that no migration makes, and
+ *   the git submodules the pull request moves;
  * - the groups, in this order: Dangers, Warnings, Notes, a `---`, then Removed, Changed, Added (the
  *   rule only when a judged group comes before one); each a level-3 title with its icon and its
  *   count (`3 Dangers`, `2 Dangers, 1 accepted`), a level-4 heading `Changes to `ref` schema` for
@@ -133,7 +134,7 @@ export function commentOf(
     folder: projectFolder(accepting.file)
   };
   const version = record.bflooVersion;
-  const boxes = warningBoxes(record);
+  const boxes = warningBoxes(record, compared.baseBranch);
   const head = [
     COMMENT_MARKER,
     bannerMarkdown(commentVerdict(record), version),

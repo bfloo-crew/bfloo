@@ -1,12 +1,15 @@
 // Whether a file of a commit's tree is a migration file, whether the migrations a pull request
-// brings are a project's first ones, and whether it touches a migration file at all (as of
-// 2026-12-04): asked of the commits' trees alone, so nothing on disk and nothing in a database is
-// read
+// brings are a project's first ones, whether it touches a migration file at all (as of
+// 2026-12-04), and which of the migrations that run once it removes or edits (as of 2026-12-23):
+// asked of the commits' trees alone, so nothing on disk and nothing in a database is read
 
-import { changedPaths, filesAt } from '../lib/git.ts';
+import { changedFiles, changedPaths, filesAt } from '../lib/git.ts';
 import {
   MIGRATION_FILE_ENDING,
   MIGRATION_FOLDER_WORDS,
+  MIGRATION_IN_FOLDER,
+  NOT_RUN_ENDINGS,
+  NUMBERED_NAME,
   PYTHON_PACKAGE_MARKER
 } from './constants.ts';
 
@@ -34,6 +37,29 @@ export function isMigrationFile(path: string): boolean {
     name.endsWith(MIGRATION_FILE_ENDING) ||
     parts.some((folder) => MIGRATION_FOLDER_WORDS.some((word) => folder.includes(word)))
   );
+}
+
+/**
+ * Says whether a path is a migration that a database runs once and remembers, by its name alone, in
+ * any case (as of 2026-12-23): a migration file (`isMigrationFile`) whose name starts with a number
+ * (`0001_init.sql`, `V2__add.sql`), or a `migration.sql` in a folder whose name does
+ * (`20260105120000_init/migration.sql`). Files that a tool writes again on every change have no
+ * number (`schema.sql`, `_journal.json`), or end as `NOT_RUN_ENDINGS` says (`0000_snapshot.json`).
+ * Most of Alembic's names, Liquibase's and Sqitch's have no number, so theirs are not known.
+ *
+ * @param path - The file's path from the repository's root, written with `/`.
+ * @returns `true` for such a migration.
+ */
+export function runsOnce(path: string): boolean {
+  // 1. A migration file, and not one that no database remembers
+  const lower = path.toLowerCase();
+  if (!isMigrationFile(path) || NOT_RUN_ENDINGS.some((ending) => lower.endsWith(ending))) {
+    return false;
+  }
+
+  // 2. The number, at the start of the file's own name or of its folder's
+  const [name = '', folder = ''] = lower.split('/').reverse();
+  return NUMBERED_NAME.test(name === MIGRATION_IN_FOLDER ? folder : name);
 }
 
 /**
@@ -92,4 +118,52 @@ export function migrationFilesChanged(
 
   // 2. Any of them a migration file
   return changed.some(isMigrationFile);
+}
+
+/** The migrations the base holds that the head no longer holds as they were (as of 2026-12-23). */
+export interface MergedMigrations {
+  /** The paths of those the head lacks, in byte order. */
+  removed: string[];
+  /** The paths of those whose content the head changed, in byte order. */
+  edited: string[];
+}
+
+/**
+ * Finds the migrations that run once (`runsOnce`) which the base holds and the head removed or
+ * edited (as of 2026-12-23), read from the two trees (`changedFiles`). A database that ran one
+ * skips it from then on, so the replay, which runs the base's migrations and then the head's on
+ * one database, sees no change. A migration the head moved or renamed, its content the same, is in
+ * neither list: the head still holds it. One the base lacks is never listed.
+ *
+ * @param root - The repository's root.
+ * @param base - The commit the replay starts from: a review's merge base, a gate's deployed commit.
+ * @param head - The head's commit.
+ * @param shell - The process's environment, which git runs with.
+ * @returns The two lists; both empty when git can't say, as `submodulesMoved` has it: the replay
+ * itself reports a repository it can't read.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function mergedMigrations(
+  root: string,
+  base: string,
+  head: string,
+  shell: Readonly<Record<string, string | undefined>>
+): MergedMigrations {
+  // 1. The files that differ, and the content of each migration file the head added, which is where
+  // one that moved is found again
+  const changed = changedFiles(root, base, head, shell) ?? [];
+  const added = new Set(
+    changed
+      .filter((file) => file.before === null && isMigrationFile(file.path))
+      .map((file) => file.after)
+  );
+
+  // 2. The base's own, those the head lacks apart from those it changed
+  const merged = changed.filter((file) => file.before !== null && runsOnce(file.path));
+  return {
+    removed: merged
+      .filter((file) => file.after === null && !added.has(file.before))
+      .map((file) => file.path),
+    edited: merged.filter((file) => file.after !== null).map((file) => file.path)
+  };
 }

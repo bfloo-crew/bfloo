@@ -373,7 +373,7 @@ describePostgres("the run's server", () => {
         stdout: linesOf(
           'bfloo gate · passed · nothing blocks this deploy',
           '',
-          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           ...SCHEMAS_LINES,
           '',
@@ -404,7 +404,9 @@ describePostgres("the run's server", () => {
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -480,7 +482,7 @@ describePostgres("the run's server", () => {
         stdout: linesOf(
           'bfloo gate · passed · nothing blocks this deploy',
           '',
-          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           ...SCHEMAS_LINES,
           '',
@@ -517,7 +519,55 @@ describePostgres("the run's server", () => {
       const outcome = await gate(argsOf(), repo, shell);
 
       expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
-      expect(outcome.stdout).toContain('✓ no drift');
+      expect(outcome.stdout).toContain('✓ no drift in what was checked');
+    });
+
+    // What the gate does not compare is no drift, so the line speaks of what was checked alone and
+    // the footer names the kinds that were not
+    test('passes a target with a function and a trigger made by hand, claiming only what was checked', async () => {
+      const { repo, shell, target } = await addingATable();
+      await target.sql.query(`CREATE FUNCTION by_hand() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RETURN NEW; END $$`);
+      await target.sql.query(`CREATE TRIGGER by_hand BEFORE INSERT ON users
+        FOR EACH ROW EXECUTE FUNCTION by_hand()`);
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(outcome.stdout).toContain(
+        `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked\n`
+      );
+      expect(outcome.stdout).toContain('\n  Not checked: views, functions, triggers, ');
+    });
+
+    test('passes a rollback to a commit that lacks a deployed migration, warning of what the database keeps (as of 2026-12-23)', async () => {
+      const { repo, shell } = await deploy(
+        {
+          'migrations/001.sql': USERS,
+          'migrations/002.sql': 'ALTER TABLE users ADD COLUMN nick text;'
+        },
+        {}
+      );
+      git(repo, 'rm', '-q', 'migrations/002.sql');
+      git(repo, 'commit', '-q', '--amend', '-m', 'back');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        linesOf(
+          'bfloo gate · passed · nothing blocks this deploy; 1 merged migration removed',
+          '',
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
+          '',
+          '  ⚠ 1 migration that main~1 has is removed here',
+          '      migrations/002.sql',
+          '    A database that ran it keeps what it did. To undo it, add a new migration. The next gate can then report drift.',
+          ''
+        )
+      );
     });
 
     test('takes HEAD as the head when --head is left out', async () => {
@@ -646,7 +696,7 @@ describePostgres("the run's server", () => {
         linesOf(
           'bfloo gate · blocked · 1 danger is not accepted',
           '',
-          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           ...SCHEMAS_LINES,
           '',
@@ -773,7 +823,9 @@ describePostgres("the run's server", () => {
           image: null,
           database: 'given',
           submodules_moved: [],
-          migration_files_changed: true
+          migration_files_changed: true,
+          migrations_removed: [],
+          migrations_edited: []
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -2208,7 +2260,7 @@ describePostgres(
 
         expect(where.rows).toEqual([{ nspname: 'extensions' }]);
         expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
-        expect(outcome.stdout).toContain('✓ no drift');
+        expect(outcome.stdout).toContain('✓ no drift in what was checked');
       });
 
       test('still blocks a column whose type the target changed', async () => {
@@ -2380,7 +2432,7 @@ describePostgres(
         const outcome = await gate(argsOf(), repo, shell);
 
         expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
-        expect(outcome.stdout).toContain('✓ no drift');
+        expect(outcome.stdout).toContain('✓ no drift in what was checked');
       });
 
       test('blocks the same target when its row holds another argument', async () => {
@@ -2543,7 +2595,7 @@ describePostgres(
           const outcome = await gate(argsOf(), repo, shell);
 
           expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
-          expect(outcome.stdout).toContain('✓ no drift');
+          expect(outcome.stdout).toContain('✓ no drift in what was checked');
           expect(outcome.stdout).toContain(
             `  Replayed on PostgreSQL ${MASKED_VERSION}, in the encoding ${encoding}.\n`
           );
@@ -3991,7 +4043,7 @@ describePostgres("the run's server", () => {
         stdout: linesOf(
           'bfloo gate · passed · nothing blocks this deploy',
           '',
-          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           '',
           '  Schemas',
@@ -4025,7 +4077,7 @@ describePostgres("the run's server", () => {
         stdout: linesOf(
           'bfloo gate · passed · nothing blocks this deploy',
           '',
-          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           '',
           '  Schemas',
@@ -4135,7 +4187,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toContain(
         linesOf(
-          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           '',
           '  Schemas',

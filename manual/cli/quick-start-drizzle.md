@@ -122,8 +122,12 @@ jobs:
 
 Commit it with `bfloo/config.yaml`. The job sets no address and needs no secret: the Action starts
 the throwaway PostgreSQL itself. It uses the Node the runner has; if your project needs another, add
-your own setup step before the Action's. Keep the versions in the two `uses:` lines as they are
-written ([pinning the Action](github-action.md#pinning-the-action)).
+your own setup step before the Action's.
+
+Copy both `uses:` lines whole, the long hash of the first and the release's tag of the second. They
+name exact versions, so what runs in your repository changes only when you change it
+([pinning the Action](github-action.md#pinning-the-action)). The deploy job below has the first of
+them too.
 
 The pull request that adds these two files changes no migration, so its check is green and it gets
 no comment. The comment comes on a pull request, from a branch of this repository, that changes a
@@ -131,8 +135,13 @@ migration ([when it comments](github-action.md#when-it-comments)). The check fai
 danger ([what it does](github-action.md#what-it-does)). When the comment is red,
 [Findings](findings.md) has the safe way to write each step, and
 [Accepted dangers](accepted-dangers.md) says how to let one through on purpose. A check that fails
-with no finding could not make the review, and the comment says why
-([making it a required check](github-action.md#making-it-a-required-check)).
+with no finding could not make the review, and the comment says why.
+
+**Make the check required.** Until you do, GitHub lets a pull request merge while the check is red.
+The pull request that adds the workflow runs the check for the first time. After that, require the
+check `review` for `main` in the repository's settings
+([the steps](github-action.md#making-it-a-required-check)). In a private repository, GitHub offers
+this on its paid plans only. On the free plan, read the check before you merge.
 
 ## Gate the deploy
 
@@ -163,7 +172,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
 
    ```bash
    git fetch origin
-   git tag deployed-production <commit>
+   git tag --no-sign deployed-production <commit>
    git push origin deployed-production
    ```
 
@@ -236,6 +245,11 @@ approval, see
   when two branches each add a migration and the one with the older time merges second. Before you
   merge, bring `main` into your branch and generate your migration again, so that its time is the
   newest.
+- **An index built CONCURRENTLY.** Drizzle Kit runs every waiting migration in one transaction, and
+  PostgreSQL refuses `CREATE INDEX CONCURRENTLY` inside one. `drizzle-kit migrate` then ends with
+  exit code `1` and prints no reason. Build the index in the deploy job instead, after the gate and
+  before your migrations
+  ([how to write both](findings.md#building-the-index-in-the-deploy-job)).
 - **A base with no migrations yet.** The pull request that adds your first migrations has a base
   with none to run, and Drizzle Kit ends with an error when its folder is not there.
   [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet) has

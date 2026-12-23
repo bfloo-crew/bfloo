@@ -163,7 +163,9 @@ drops a column, from a real run (written over several lines here):
     },
     "database": "started",
     "submodules_moved": [],
-    "migration_files_changed": true
+    "migration_files_changed": true,
+    "migrations_removed": [],
+    "migrations_edited": []
   },
   "schemas": {
     "compared": ["public"],
@@ -319,6 +321,8 @@ server it was replayed on. Every field is always there, in a review's record and
 | `database`                | string          | `started` when the Bfloo CLI started the throwaway database with Docker, `given` when `BFLOO_REPLAY_DATABASE_URL` gave it                                                                                     |
 | `submodules_moved`        | list of strings | The paths of the git submodules whose commit differs between the base and the head, in byte order; empty when none                                                                                            |
 | `migration_files_changed` | boolean         | `true` when a migration file was added, changed, removed or moved between the base and the head, and `true` when git cannot say; `false` only when git says that none was                                     |
+| `migrations_removed`      | list of strings | The paths of the migrations the base has and the head removed, in byte order; empty when none                                                                                                                 |
+| `migrations_edited`       | list of strings | The paths of the migrations the base has and the head edited, in byte order; empty when none                                                                                                                  |
 
 A database that was given has no `image`: nothing was started. Its `major_from` is `database` unless
 the option or the config named a major, which the database must then run. A gate's major always
@@ -338,6 +342,13 @@ its old and its new path, so moving a migration file out of such a folder, or in
 It says that a migration file differs, never that the schema does: a migration that adds only a view
 makes it `true` while `changes` stays empty. When git cannot say, it is `true`. The GitHub Action
 reads it to decide [when it comments](github-action.md#when-it-comments).
+
+`migrations_removed` and `migrations_edited` are read from the same two commits, and list every such
+file, where a report shows the first 10. Only a migration whose name starts with a number is listed,
+and one that moved with its content unchanged is not
+([which files count](how-it-works.md#a-merged-migration-removed-or-edited)). A database that ran one
+skips it from then on, so `changes` and `outcome` say nothing of it. When git cannot say, both are
+empty.
 
 #### The image of a run
 

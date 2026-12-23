@@ -116,8 +116,12 @@ x86-64 runner the example names. If your workflows already install dbmate, keep 
 leave this one out, here and in the deploy job.
 
 Commit it with `bfloo/config.yaml`. The job sets no address and needs no secret: the Action starts
-the throwaway PostgreSQL itself. Keep the versions in the two `uses:` lines as they are written
-([pinning the Action](github-action.md#pinning-the-action)).
+the throwaway PostgreSQL itself.
+
+Copy both `uses:` lines whole, the long hash of the first and the release's tag of the second. They
+name exact versions, so what runs in your repository changes only when you change it
+([pinning the Action](github-action.md#pinning-the-action)). The deploy job below has the first of
+them too.
 
 The pull request that adds these two files changes no migration, so its check is green and it gets
 no comment. The comment comes on a pull request, from a branch of this repository, that changes a
@@ -125,8 +129,13 @@ migration ([when it comments](github-action.md#when-it-comments)). The check fai
 danger ([what it does](github-action.md#what-it-does)). When the comment is red,
 [Findings](findings.md) has the safe way to write each step, and
 [Accepted dangers](accepted-dangers.md) says how to let one through on purpose. A check that fails
-with no finding could not make the review, and the comment says why
-([making it a required check](github-action.md#making-it-a-required-check)).
+with no finding could not make the review, and the comment says why.
+
+**Make the check required.** Until you do, GitHub lets a pull request merge while the check is red.
+The pull request that adds the workflow runs the check for the first time. After that, require the
+check `review` for `main` in the repository's settings
+([the steps](github-action.md#making-it-a-required-check)). In a private repository, GitHub offers
+this on its paid plans only. On the free plan, read the check before you merge.
 
 ## Gate the deploy
 
@@ -157,7 +166,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
 
    ```bash
    git fetch origin
-   git tag deployed-production <commit>
+   git tag --no-sign deployed-production <commit>
    git push origin deployed-production
    ```
 

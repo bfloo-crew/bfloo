@@ -172,15 +172,23 @@ pull request added. The comparison of the two structures is what the pull reques
   a while.
 
 **It removes what it made.** The container and the two checkouts (in a temporary folder named for
-the process, `worktrees-<process id>-…`) are removed when the run ends with a verdict or an error.
+the run, `worktrees-of-…`) are removed when the run ends with a verdict or an error.
 
 **An interrupted run leaves them for the next one.** Ctrl+C, a cancelled job or a closed terminal
 stops the install or migrate command at once, with everything it started, and ends the run before
 it can remove the container and the checkouts. A run that is killed leaves them too, and cannot
-stop its command. The next run in the same repository removes the checkouts of a run that is gone,
-and never another worktree of yours. The next run that starts a container removes the containers
-such runs left, whichever repository they were for. To remove the containers yourself, while no
-review or gate is running on the machine:
+stop its command. The next run that starts a container removes the containers such runs left,
+whichever repository they were for. The next run in the same repository removes the checkouts they
+left, and never another worktree of yours.
+
+**A run elsewhere keeps its own.** Runs in two containers, or on two machines, can share one Docker
+or one repository, as on some self-hosted CI runners. The Bfloo CLI cannot see whether a run in
+another container or on another machine has ended. So it removes what that run left only when the
+run can no longer be going: one day after it started, plus four times its `--time-limit`. A run
+that was interrupted before the computer restarted counts as a run elsewhere too.
+
+To remove the containers yourself, use the command below. It also ends every review and gate that
+is running with this Docker, other people's included.
 
 ```sh
 docker rm -f -v $(docker ps -aq --filter label=bfloo.throwaway)
@@ -195,6 +203,12 @@ the footer of the text and under the checks in the comment, and the record has `
 When the pull request moves one (its commit differs between the base and the head), the comment
 also draws a warning box under its compared line that names it, and the record lists its path in
 `run.submodules_moved`. Nothing else changes: the exit code is the same.
+
+**A merged migration that is removed or edited gets a warning.** A database that ran it skips it from
+then on, so the replay sees no change. The review names each such file under its first line and in a
+warning box of the comment, and lists them in the record as `run.migrations_removed` and
+`run.migrations_edited`. The outcome and the exit code stay the same
+([which files count](how-it-works.md#a-merged-migration-removed-or-edited)).
 
 ### Which PostgreSQL major it replays on
 
@@ -446,7 +460,8 @@ could not run still writes the comment, `--comment` and `--summary`, and no reco
   repository has git submodules the replay did not check out, as `submodules` (`true` or `false`).
   Its `run` says how the review was made: where the PostgreSQL major came from, the image the
   throwaway was started from with the digest Docker reported for it, whether the database was
-  started or given, and which submodules moved ([JSON output](json.md#how-the-run-was-made)).
+  started or given, which submodules moved, and which merged migrations were removed or edited
+  ([JSON output](json.md#how-the-run-was-made)).
 
 ### What the text shows
 
@@ -467,6 +482,12 @@ Under it:
   ([an example](#which-schemas-it-compares)); the pull request comment lists it as not found, in a
   part of its own. It is outside the counts and leaves the verdict as it is. A schema the pull
   request creates is in the head's database, so it is not marked.
+- The merged migrations the head removed or edited, when there are any: a warning with the first 10
+  files, how many more there are, and what to do in their place. A pass then says so in its first
+  line, in yellow
+  (`bfloo review · passed · no changes found in what was checked; 1 merged migration removed`). They
+  are outside the counts and leave the verdict as it is
+  ([which files count](how-it-works.md#a-merged-migration-removed-or-edited)).
 - The counts, each with its mark: `✗` danger, `⚠` warning, `•` note.
 - The findings as a tree by table, the tables holding a danger first, and within a table the
   gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
@@ -750,11 +771,17 @@ Its parts, in order:
   `--repository-url`, a name is a link: to the branch, or to the whole commit. The line ends with
   what the comment is about: the database `--db` named, the project's folder when it is not the
   repository's root, or both, as in `` for the database `billing` in `apps/api` ``.
-- The warning boxes, when they apply, GitHub's own alert (`> [!WARNING]`), one for each: a schema
-  in the config's `schemas` list that no migration makes, and a pull request that moves a git
-  submodule. One schema or submodule is told in a sentence, several as a list in the one box:
+- The warning boxes, when they apply, GitHub's own alert (`> [!WARNING]`), one for each: the merged
+  migrations the pull request removes, those it edits
+  ([which files count](how-it-works.md#a-merged-migration-removed-or-edited)), a schema in the
+  config's `schemas` list that no migration makes, and a pull request that moves a git submodule.
+  One migration, schema or submodule is told in a sentence, several as a list in the one box, which
+  names the first 10 migrations and counts the rest:
 
   ```text
+  > [!WARNING]
+  > This pull request removes a migration that `main` has: `db/migrations/20260105120000_drop_phone.sql`. A database that ran it keeps what it did. To undo it, add a new migration.
+
   > [!WARNING]
   > Schema `pubic` is in the `schemas` list of `bfloo/config.yaml`, but the migrations make no schema of that name, so nothing was compared for it. Correct the name in the list, or remove it.
 
@@ -1088,7 +1115,9 @@ that drops one column, formatted here for reading:
     },
     "database": "started",
     "submodules_moved": [],
-    "migration_files_changed": true
+    "migration_files_changed": true,
+    "migrations_removed": [],
+    "migrations_edited": []
   },
   "schemas": {
     "compared": ["public"],
@@ -1197,7 +1226,7 @@ that drops one column, formatted here for reading:
 | `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`), `submodules_moved`, the git submodules whose commit moved, and `migration_files_changed`, whether a migration file changed ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                                                                                                                                                          |
+| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`), `submodules_moved`, the git submodules whose commit moved, `migration_files_changed`, whether a migration file changed, and `migrations_removed` and `migrations_edited`, the merged migrations the head removed or edited ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                                                          |
 | `schemas`        | The schemas the run compared and did not: `compared`, the config's listed schemas that the base's or the head's database has; `not_compared`, every other schema they have; `not_found`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `references`     | The references into schemas not compared: the head's, each with its `target`, `from`, `kind` and, in a review, `added` ([JSON output](json.md#the-references-into-schemas-not-compared)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `changes`        | Every change between the two structures, each with a `type`, what it is about and the `sql` that makes it ([JSON output](json.md#the-sql-of-a-change)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

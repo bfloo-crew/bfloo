@@ -76,11 +76,14 @@ src/
 │   ├── git.ts       what git says: a folder's repository, a ref's commit, the branch HEAD is on,
 │   │                where two commits branched apart, whether a clone is shallow, a file tracked
 │   │                or ignored, a file's text at a commit, whether a file of the working
-│   │                folder differs from a commit's, the submodules a commit's tree holds;
-│   │                a commit as a person reads it
-│   ├── process.ts   whether a process with an id still runs, which every sweep asks
-│   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the process,
-│   │                removed after a run that ends by itself; and the sweep of a killed run's
+│   │                folder differs from a commit's, the submodules a commit's tree holds, the
+│   │                files that differ between two commits with the content of each side; a
+│   │                commit as a person reads it
+│   ├── process.ts   whether a run is over, which every sweep asks: by the place it ran in, its
+│   │                process's id and the latest moment it can still be going
+│   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the run,
+│   │                removed after a run that ends by itself; and the sweep of those a run that is
+│   │                over left
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── node-tree/   PostgreSQL's stored expressions (`pg_node_tree`) read, each node's fields per
 │   │                major 15 to 18, and a tree walked into a value two databases can compare
@@ -408,8 +411,9 @@ this list: a change that adds, moves or removes a file updates it.
   (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
   port Docker picked, the arguments of `docker run`), `throwaway.ts` (starts the throwaway
   PostgreSQL with Docker when no address is given: sweeps the containers labelled
-  `bfloo.throwaway` whose bfloo process is gone (asked through `lib/process.ts`'s `isRunning`, the
-  one check the worktrees' sweep asks too), starts one with a random password given through
+  `bfloo.throwaway` whose run is certainly over (`lib/process.ts`'s `isOver`, the one rule the
+  worktrees' sweep asks too, as of 2026-12-23: the label holds the run's place and its process's
+  id, and `bfloo.until` its latest end), starts one with a random password given through
   docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
   hands back its address (`startedAddress`, which ends with `?sslmode=disable`, the container
   doing no TLS; a given address is never changed), a way to remove it and the repository digest
@@ -456,11 +460,15 @@ this list: a change that adds, moves or removes a file updates it.
   commit may have none to run yet and links the manual's section on it, as of 2026-12-04; and
   `migrationFilesChanged`: whether a migration file was added, changed, removed or moved between the
   two commits, read from the paths that differ through `lib/git.ts`'s `changedPaths`, and `true`
-  when git can't say, so that the Action stays silent only when it is sure, as of 2026-12-04),
+  when git can't say, so that the Action stays silent only when it is sure, as of 2026-12-04; and,
+  as of 2026-12-23, `runsOnce`, pure: whether a path is a migration that a database runs once, by
+  the number its name starts with, `NUMBERED_NAME` in `constants.ts`, and `mergedMigrations`: those
+  of the start commit that the head removed or edited, read through `lib/git.ts`'s `changedFiles`,
+  one that moved with its content unchanged left out),
   `run-facts.ts` (`runOf`, how a run was made, the record's `run`: `majorFromOf` says where the
   major came from, with the image the replay started, whether the database was started or given,
-  the submodules moved and whether a migration file changed; both commands use it, as of
-  2026-12-04), `throwaway-version.ts` (pure:
+  the submodules moved, whether a migration file changed and which merged migrations were removed
+  or edited; both commands use it, as of 2026-12-04), `throwaway-version.ts` (pure:
   the throwaway on another
   major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
   environment's name, the option, the config's key with the databases that say it, or the default,
@@ -644,7 +652,11 @@ this list: a change that adds, moves or removes a file updates it.
   option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the
   line of each listed schema that no database has and the link under them, and
   `imageNotUsedLine`, the note that a database given left the config's `image` unused, which the
-  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `schemas-block.ts` (the Schemas block
+  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `merged-migrations.ts` (as of
+  2026-12-23: the merged migrations the head removed or edited, as the block both commands' text
+  shows before the counts, `mergedMigrationsLines`, what a pass says of them in its first line,
+  `mergedMigrationsClause`, and the advice and the cut list the comment's boxes use too),
+  `schemas-block.ts` (the Schemas block
   of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
@@ -718,7 +730,8 @@ this list: a change that adds, moves or removes a file updates it.
   the branches the run was given and the repository's address, `ComparedNames`, ending with what
   the comment is about; the shape of an
   address it links from,
-  `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for a listed schema no migration makes
+  `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for the merged migrations a pull request
+  removes or edits, as of 2026-12-23, a listed schema no migration makes
   and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
   finding or a change as one item's sentence, in `finding-parts.ts`'s and `change-parts.ts`'s
   words, the object's name in bold code and without its schema, what a dropped table or column
@@ -1090,14 +1103,16 @@ this list: a change that adds, moves or removes a file updates it.
   the address and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
   2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of
-  2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables in the
-  schemas compared, every one named in the problem, a migration tool's and an extension's included,
-  as of 2026-11-28, and the schemas and enum types it held kept as `Replayed.existed`, so what the
-  migrations made is told from what a database given had, as of 2026-12-03; the base and head
-  checked out, the team's install and migrate commands run at each, a snapshot read after each, of
-  the schemas compared and bfloo's own namespace (the one after the base with the display print
-  where the caller asks, `ReplayInput.display`, which only the gate does, as of 2026-12-11); a
-  table in another schema, a type, view or function the database holds besides is not looked for; an
+  2026-11-21), `latest-end.ts` (`latestEndOf`: until when a run that starts now can be going at the
+  very most, which its container and its checkouts carry, as of 2026-12-23), `replay.ts`
+  (`replayMigrations`: the database checked to hold no tables in the schemas compared, every one
+  named in the problem, a migration tool's and an extension's included, as of 2026-11-28, and
+  the schemas and enum types it held kept as `Replayed.existed`, so what the migrations made is
+  told from what a database given had, as of 2026-12-03; the base and head checked out, the
+  team's install and migrate commands run at each, a snapshot read after each, of the schemas
+  compared and bfloo's own namespace (the one after the base with the display print where the
+  caller asks, `ReplayInput.display`, which only the gate does, as of 2026-12-11); a table in
+  another schema, a type, view or function the database holds besides is not looked for; an
   `onStart` the caller gives is told as each commit's run begins, which is how `pipeline` shows a
   step of the checklist for each; the checkouts of a killed run swept first, by
   `lib/worktree.ts`'s `sweepCheckouts`, as of 2026-11-23). It sits
@@ -1597,18 +1612,25 @@ this list: a change that adds, moves or removes a file updates it.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
-  stopped. **`lib/process.ts`**: whether a process with an id still runs on this machine
-  (`isRunning`), the one check every sweep of what a killed run left asks (as of 2026-11-23).
+  stopped. **`lib/process.ts`**: whether a run of bfloo is over (`isOver`), the one rule every sweep
+  of what a killed run left asks (as of 2026-12-23). A process's id means something only in its own
+  place (`processPlace`: this start of the machine and, on Linux, the PID namespace, hashed), so
+  what a run leaves carries its mark (`ownMark`: the place, the id and the latest end), and it is
+  over when its process is gone from the sweep's own place (`isRunning`) or its latest end has
+  passed. A sweep never takes a run in another container or on another machine for one that is
+  gone.
   **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
-  (`worktrees-<process id>-…`) for the length of one piece of work, and removed after it whether it
-  worked or threw (a signal ends the process first); and `sweepCheckouts`, which removes from the
-  repository and the disk the checkouts this repository lists in such a folder of the temporary one
-  for a process that is gone, at the start of a replay, touching no other worktree (as of
-  2026-11-23); git is run through `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with
-  an argument list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
-  a time limit, and told apart when there is no `docker` on the PATH or its daemon isn't running;
-  a secret goes in the environment (`--env NAME`), never in an argument, which the list of
-  processes shows (as of 2026-11-12).
+  (`worktrees-of-<place>-<process id>-<end>-…`) for the length of one piece of work, and removed
+  after it whether it worked or threw (a signal ends the process first); and `sweepCheckouts`,
+  which removes from the repository and the disk the checkouts this repository lists in such a
+  folder of the temporary one for a run that is over, at the start of a replay, touching no other
+  worktree (as of 2026-11-23); it never runs `git worktree prune`, which forgets every worktree
+  whose folder can't be seen from here (as of 2026-12-23); git is run through `lib/git.ts`.
+  **`lib/docker.ts`**: `docker` run as a program with an argument list (no shell, so no argument is
+  read as anything else), its output kept to the end, stopped at a time limit, and told apart
+  when there is no `docker` on the PATH or its daemon isn't running; a secret goes in the
+  environment (`--env NAME`), never in an argument, which the list of processes shows
+  (as of 2026-11-12).
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
   holds, made from the catalog and from a snapshot), `snapshot.fixtures.ts` (the snapshot of every

@@ -1,9 +1,9 @@
 // `withCheckouts`: commits of a real repository checked out in a temporary folder named for the
-// process, and everything removed afterwards: when the work ends, when it throws, when a ref names
+// run, and everything removed afterwards: when the work ends, when it throws, when a ref names
 // no commit, when git is missing or the folder is no repository, and when a checkout fails
-// halfway; and `sweepCheckouts`: the checkouts of a run that is gone removed from a real
-// repository, those of a run still going, another worktree and another repository's kept (as of
-// 2026-11-23)
+// halfway; and `sweepCheckouts`: the checkouts of a run that is over removed from a real
+// repository, those of a run still going, of one in another place until its latest end, another
+// worktree and another repository's kept (as of 2026-12-23)
 
 import { describe, expect, test } from 'bun:test';
 import {
@@ -19,7 +19,14 @@ import { basename, dirname, join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
+import { ownSweeper, processPlace } from './process.ts';
 import { sweepCheckouts, withCheckouts } from './worktree.ts';
+
+// The place this process runs in, as the names of its folders say it
+const HERE = processPlace() ?? 'no-place';
+
+// A latest end that has not passed while the tests run: an hour from now
+const LATER = Date.now() + 60 * 60 * 1000;
 
 // A repository with two commits, `one` holding "1" in file.txt and `main` holding "2"
 function twoCommits(): string {
@@ -45,10 +52,16 @@ describe('withCheckouts', () => {
     const repo = twoCommits();
     const seen: string[] = [];
 
-    const done = await withCheckouts(repo, ['one', 'main'], gitEnvironment(), async (folders) => {
-      seen.push(...folders);
-      return folders.map((folder) => readFileSync(join(folder, 'file.txt'), 'utf8'));
-    });
+    const done = await withCheckouts(
+      repo,
+      ['one', 'main'],
+      gitEnvironment(),
+      LATER,
+      async (folders) => {
+        seen.push(...folders);
+        return folders.map((folder) => readFileSync(join(folder, 'file.txt'), 'utf8'));
+      }
+    );
 
     expect(done).toEqual({ result: ['1', '2'] });
     expect(seen).toHaveLength(2);
@@ -61,7 +74,7 @@ describe('withCheckouts', () => {
     const repo = twoCommits();
     const seen: string[] = [];
 
-    const run = withCheckouts(repo, ['one'], gitEnvironment(), async (folders) => {
+    const run = withCheckouts(repo, ['one'], gitEnvironment(), LATER, async (folders) => {
       seen.push(...folders);
       throw new Error('boom');
     });
@@ -75,7 +88,7 @@ describe('withCheckouts', () => {
     const repo = twoCommits();
     let ran = false;
 
-    const done = await withCheckouts(repo, ['one', 'nope'], gitEnvironment(), async () => {
+    const done = await withCheckouts(repo, ['one', 'nope'], gitEnvironment(), LATER, async () => {
       ran = true;
     });
 
@@ -87,7 +100,7 @@ describe('withCheckouts', () => {
   test('says a ref that looks like an option is missing', async () => {
     const repo = twoCommits();
 
-    const done = await withCheckouts(repo, ['--all'], gitEnvironment(), async () => {});
+    const done = await withCheckouts(repo, ['--all'], gitEnvironment(), LATER, async () => {});
 
     expect(done).toEqual({ problem: { kind: 'missing', ref: '--all' } });
   });
@@ -95,7 +108,7 @@ describe('withCheckouts', () => {
   test('says a folder that is no repository failed, in git’s words', async () => {
     const folder = tempFolder();
 
-    const done = await withCheckouts(folder, ['main'], gitEnvironment(), async () => {});
+    const done = await withCheckouts(folder, ['main'], gitEnvironment(), LATER, async () => {});
 
     expect(done).toEqual({
       problem: { kind: 'failed', message: expect.stringMatching(/not a git repository/) }
@@ -109,6 +122,7 @@ describe('withCheckouts', () => {
       repo,
       ['main'],
       { ...gitEnvironment(), PATH: tempFolder() },
+      LATER,
       async () => {}
     );
 
@@ -120,7 +134,7 @@ describe('withCheckouts', () => {
     git(repo, 'tag', '-a', 'v1', '-m', 'the first', 'one');
     const hash = git(repo, 'rev-parse', 'main~1').trim();
 
-    const done = await withCheckouts(repo, [hash, 'v1'], gitEnvironment(), async (folders) =>
+    const done = await withCheckouts(repo, [hash, 'v1'], gitEnvironment(), LATER, async (folders) =>
       folders.map((folder) => readFileSync(join(folder, 'file.txt'), 'utf8'))
     );
 
@@ -130,7 +144,13 @@ describe('withCheckouts', () => {
   test('says a ref that names a tree, not a commit, is missing', async () => {
     const repo = twoCommits();
 
-    const done = await withCheckouts(repo, ['main^{tree}'], gitEnvironment(), async () => {});
+    const done = await withCheckouts(
+      repo,
+      ['main^{tree}'],
+      gitEnvironment(),
+      LATER,
+      async () => {}
+    );
 
     expect(done).toEqual({ problem: { kind: 'missing', ref: 'main^{tree}' } });
   });
@@ -150,6 +170,7 @@ describe('withCheckouts', () => {
       repo,
       ['one', 'main'],
       gitEnvironment(),
+      LATER,
       async () => {
         ran = true;
       },
@@ -165,15 +186,49 @@ describe('withCheckouts', () => {
     expect(readdirSync(temporary)).toEqual([]);
   });
 
-  test('names the temporary folder after the process, so a later run can tell whose it is', async () => {
+  test('removes a checkout from the list that git would not remove with its folder there', async () => {
+    // The work makes the first checkout one git refuses: its `.git` file names no repository
+    const repo = twoCommits();
+    const temporary = tempFolder();
+
+    const done = await withCheckouts(
+      repo,
+      ['one', 'main'],
+      gitEnvironment(),
+      LATER,
+      async ([first = '']) => {
+        writeFileSync(join(first, '.git'), 'nothing');
+      },
+      temporary
+    );
+
+    expect(done).toEqual({ result: undefined });
+    expect(listed(repo)).toEqual([`worktree ${repo}`]);
+    expect(readdirSync(temporary)).toEqual([]);
+  });
+
+  test("leaves the list's other worktrees, also one whose folder can't be seen from here", async () => {
+    const repo = twoCommits();
+    const elsewhere = join(tempFolder(), 'elsewhere');
+    git(repo, 'worktree', 'add', '--detach', '--quiet', elsewhere, 'main');
+    rmSync(elsewhere, { recursive: true });
+
+    await withCheckouts(repo, ['one'], gitEnvironment(), LATER, async () => {});
+
+    expect(listed(repo)).toEqual([`worktree ${repo}`, `worktree ${elsewhere}`]);
+  });
+
+  test("names the temporary folder after the run's place, process and latest end, so a later run can tell whose it is", async () => {
     const repo = twoCommits();
     const seen: string[] = [];
 
-    await withCheckouts(repo, ['one', 'main'], gitEnvironment(), async (folders) => {
+    await withCheckouts(repo, ['one', 'main'], gitEnvironment(), LATER, async (folders) => {
       seen.push(...folders);
     });
 
-    expect(basename(dirname(seen[0] ?? ''))).toStartWith(`worktrees-${process.pid}-`);
+    expect(basename(dirname(seen[0] ?? ''))).toStartWith(
+      `worktrees-of-${HERE}-${process.pid}-${Math.ceil(LATER / 1000)}-`
+    );
     expect(basename(seen[0] ?? '')).toBe('checkout-0');
     expect(basename(seen[1] ?? '')).toBe('checkout-1');
     expect(dirname(seen[1] ?? '')).toBe(dirname(seen[0] ?? ''));
@@ -185,21 +240,71 @@ function deadProcess(): number {
   return Bun.spawnSync([process.execPath, '-e', '']).pid;
 }
 
+// The name of the temporary folder of a run in this place that may still be going: its process's
+// id, and what follows the mark
+function folderOf(processId: number, name = 'abc123'): string {
+  return `worktrees-of-${HERE}-${processId}-${Math.ceil(LATER / 1000)}-${name}`;
+}
+
 // A checkout of `main` as a run that was killed leaves it: registered with the repository, in a
-// `worktrees-<id>-…` folder of `root`, with its folder on disk. `name` is what follows the id
-function leftBehind(
-  repo: string,
-  root: string,
-  processId: number | string,
-  name = 'abc123'
-): string {
-  const folder = join(root, `worktrees-${processId}-${name}`, 'checkout-0');
+// folder of `root` of the name given, with its folder on disk
+function leftIn(repo: string, root: string, name: string): string {
+  const folder = join(root, name, 'checkout-0');
   mkdirSync(dirname(folder), { recursive: true });
   git(repo, 'worktree', 'add', '--detach', '--quiet', folder, 'main');
   return folder;
 }
 
+// The same, of a run in this place with the process id given
+function leftBehind(repo: string, root: string, processId: number, name?: string): string {
+  return leftIn(repo, root, folderOf(processId, name));
+}
+
 describe('sweepCheckouts', () => {
+  test('keeps the checkout of a run in another place until its latest end, then removes it', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const end = Math.ceil(LATER / 1000);
+    const foreign = leftIn(repo, root, `worktrees-of-bb22-${deadProcess()}-${end}-abc123`);
+    const at = (now: number) => ({ place: HERE, now, isRunning: () => false });
+
+    const inTime = sweepCheckouts(repo, gitEnvironment(), root, at(end * 1000));
+    const listedInTime = listed(repo);
+    const there = existsSync(foreign);
+    const outOfTime = sweepCheckouts(repo, gitEnvironment(), root, at(end * 1000 + 1));
+
+    expect(inTime).toEqual([]);
+    expect(listedInTime).toEqual([`worktree ${repo}`, `worktree ${foreign}`]);
+    expect(there).toBe(true);
+    expect(outOfTime).toEqual([foreign]);
+    expect(existsSync(foreign)).toBe(false);
+    expect(listed(repo)).toEqual([`worktree ${repo}`]);
+  });
+
+  test("keeps a run elsewhere whose folder can't be seen from here on the list, when it removes another", () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const elsewhere = tempFolder();
+    const name = `worktrees-of-bb22-${deadProcess()}-${Math.ceil(LATER / 1000)}-abc123`;
+    const foreign = leftIn(repo, elsewhere, name);
+    rmSync(elsewhere, { recursive: true });
+    const mine = leftBehind(repo, root, deadProcess());
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([mine]);
+    expect(listed(repo)).toEqual([`worktree ${repo}`, `worktree ${foreign}`]);
+  });
+
+  test('keeps a folder a 0.1 release named, by the process id alone', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const old = leftIn(repo, root, `worktrees-${deadProcess()}-abc123`);
+
+    expect(sweepCheckouts(repo, gitEnvironment(), root)).toEqual([]);
+    expect(existsSync(old)).toBe(true);
+  });
+
   test('removes the checkout of a process that is gone from the repository and the disk', () => {
     const repo = twoCommits();
     const root = tempFolder();
@@ -236,11 +341,17 @@ describe('sweepCheckouts', () => {
     const folder = leftBehind(repo, root, 4242);
     const asked: number[] = [];
 
-    const kept = sweepCheckouts(repo, gitEnvironment(), root, (id) => {
-      asked.push(id);
-      return true;
+    const kept = sweepCheckouts(repo, gitEnvironment(), root, {
+      ...ownSweeper(),
+      isRunning: (id) => {
+        asked.push(id);
+        return true;
+      }
     });
-    const gone = sweepCheckouts(repo, gitEnvironment(), root, () => false);
+    const gone = sweepCheckouts(repo, gitEnvironment(), root, {
+      ...ownSweeper(),
+      isRunning: () => false
+    });
 
     expect(kept).toEqual([]);
     expect(asked).toEqual([4242]);
@@ -251,7 +362,7 @@ describe('sweepCheckouts', () => {
   test('keeps a worktree of a dead run whose name is not bfloo checkout-<n>', () => {
     const repo = twoCommits();
     const root = tempFolder();
-    const other = join(root, `worktrees-${deadProcess()}-x`, 'other');
+    const other = join(root, folderOf(deadProcess()), 'other');
     mkdirSync(dirname(other), { recursive: true });
     git(repo, 'worktree', 'add', '--detach', '--quiet', other, 'main');
 
@@ -267,7 +378,7 @@ describe('sweepCheckouts', () => {
     const root = tempFolder();
     const outside = join(tempFolder(), 'checkout-0');
     git(repo, 'worktree', 'add', '--detach', '--quiet', outside, 'main');
-    const named = join(root, 'elsewhere', `worktrees-${deadProcess()}-abc123`, 'checkout-0');
+    const named = join(root, 'elsewhere', folderOf(deadProcess()), 'checkout-0');
     mkdirSync(dirname(named), { recursive: true });
     git(repo, 'worktree', 'add', '--detach', '--quiet', named, 'main');
     const plain = join(root, 'worktrees-feature');
@@ -338,7 +449,7 @@ describe('sweepCheckouts', () => {
     expect(existsSync(folder)).toBe(true);
   });
 
-  test('prunes a registration whose folder was already deleted, when a dead run left others', () => {
+  test('takes a dead run off the list whose folder was already deleted, as another beside it', () => {
     const repo = twoCommits();
     const root = tempFolder();
     const gone = leftBehind(repo, root, deadProcess(), 'gone');

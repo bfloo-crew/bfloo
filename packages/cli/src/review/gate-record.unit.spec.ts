@@ -77,7 +77,9 @@ describe('gateRecordOf', () => {
       image: { name: 'postgres:17', digest: null, from: 'config' },
       database: 'started',
       submodulesMoved: ['vendor/lib'],
-      migrationFilesChanged: true
+      migrationFilesChanged: true,
+      migrationsRemoved: ['db/migrations/002_drop.sql'],
+      migrationsEdited: ['db/migrations/001_init.sql']
     };
 
     expect(gateRecordWith({ run }).run).toEqual(run);

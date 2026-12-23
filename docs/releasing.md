@@ -63,7 +63,7 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    tag.
 
    ```bash
-   git tag v0.2.0-rc.1 <commit>
+   git tag -a -m v0.2.0-rc.1 v0.2.0-rc.1 <commit>
    git push origin v0.2.0-rc.1
    ```
 

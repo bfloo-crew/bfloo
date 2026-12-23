@@ -141,10 +141,24 @@ workflow: the Bfloo CLI reads the key itself. The input wins over the config. Se
 
 ## Making it a required check
 
-The check is meant to hold a pull request back. In the repository's settings, under Branches (or
-Rules), protect `main` and require the status check named after your job (`review` above, or
-`<workflow name> / review`). The pull request can't merge while it fails. Run the workflow once
-before adding the rule: GitHub lists only checks it has seen.
+The check is meant to hold a pull request back. GitHub does that only once the check is required:
+
+1. Let the workflow run once on a pull request. GitHub offers only checks that passed in the
+   repository in the last seven days.
+2. In the repository's **Settings**, open **Rulesets**, then **New ruleset**, **New branch
+   ruleset**. Give it a name.
+3. Set its enforcement status to **Active**. A new ruleset starts as Disabled, and then holds
+   nothing back.
+4. Under **Target branches**, add the default branch.
+5. Select **Require status checks before merging**, type the name of your job (`review` above), and
+   click the plus.
+6. Click **Create**.
+
+A pull request can't merge now while the check fails. If you already have a branch protection rule
+for `main`, add the check there instead.
+
+Rulesets and protected branches need a paid GitHub plan in a private repository. In a public one
+they are free.
 
 Do not limit a required workflow to some paths (`paths:` under `on: pull_request`). When the
 filter skips a pull request, GitHub leaves the required check pending ("Waiting for status to be
@@ -296,15 +310,17 @@ The comment is the one [`bfloo review --comment`](review.md#the-pull-request-com
 job summary is the same text, whole unless it is over the 1 MiB GitHub takes from a step, which
 `--summary` writes): a
 banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
-warning box when the config lists a schema no migration makes or the pull request moves a git
-submodule, the findings and the changes in groups (Dangers, Warnings, Notes, then Removed,
-Changed and Added), each numbered and under the schema it is in, what to do next with the entries
-to copy folded away, and below a rule three closed dropdowns: the Equivalent SQL of every change,
-in an order that runs; when the pull request adds references into schemas not compared, those,
-grouped by what they refer to ([References not checked](review.md#references-not-checked)); and
-"What was checked", which says what was and was not compared, how many references and which tables
-were left out, what a pass speaks for and how the review was run (the PostgreSQL, the image, the
-two commits and the Bfloo CLI's version). The Action gives the Bfloo CLI the pull request's head
+warning box when the pull request removes or edits a migration that is already merged
+([which files count](how-it-works.md#a-merged-migration-removed-or-edited)), when the config lists a
+schema no migration makes or when the pull request moves a git submodule, the findings and the
+changes in groups (Dangers, Warnings, Notes, then Removed, Changed and Added), each numbered and
+under the schema it is in, what to do next with the entries to copy folded away, and below a rule
+three closed dropdowns: the Equivalent SQL of every change, in an order that runs; when the pull
+request adds references into schemas not compared, those, grouped by what they refer to
+([References not checked](review.md#references-not-checked)); and "What was checked", which says
+what was and was not compared, how many references and which tables were left out, what a pass
+speaks for and how the review was run (the PostgreSQL, the image, the two commits and the Bfloo
+CLI's version). The Action gives the Bfloo CLI the pull request's head
 and base branch names and the repository's address (`--head-branch`, `--base-branch` and
 `--repository-url`), which the compared line names and links; the address only when it is a plain
 `http` or `https` address, and the head branch only when it is in your repository, so the line

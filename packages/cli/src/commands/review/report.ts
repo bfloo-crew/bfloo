@@ -18,6 +18,7 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
+import { mergedMigrationsClause, mergedMigrationsLines } from '../../report/merged-migrations.ts';
 import { placeOf } from '../../report/place.ts';
 import { reviewReferencesLines } from '../../report/references-lines.ts';
 import { branchNote, verdictSentence } from '../../report/review-words.ts';
@@ -68,11 +69,23 @@ function advice(record: ReviewRecord, accepting: Accepting): (Line | FlushLine)[
   ];
 }
 
-// The verdict's label: failed in red, passed in green, and passed in yellow when dangers were
-// accepted, as it is a pass someone should know the cost of
-function verdictLabel(record: ReviewRecord): Label {
-  if (record.outcome === 'failed') return { label: 'failed', tone: 'red' };
-  return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
+// The verdict: failed in red, with what blocks; passed in green; and passed in yellow when dangers
+// were accepted, or a merged migration was removed or edited, which the sentence then ends with
+// (as of 2026-12-23), as it is a pass someone should know the cost of
+function verdict(record: ReviewRecord): Line {
+  // 1. A failure says what blocks, and nothing else
+  const sentence = verdictSentence(record);
+  if (record.outcome === 'failed') {
+    return verdictLine('review', { label: 'failed', tone: 'red' }, sentence);
+  }
+
+  // 2. A pass, and what there is to know of it
+  const merged = mergedMigrationsClause(record.run);
+  const label: Label = {
+    label: 'passed',
+    tone: record.counts.accepted > 0 || merged !== '' ? 'yellow' : 'green'
+  };
+  return verdictLine('review', label, merged === '' ? sentence : [...sentence, merged]);
 }
 
 // The footer's facts, in its order: the warning of git submodules when there are any, the
@@ -110,6 +123,8 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   order, and the ones not compared, dim, in byte order, each list whole; a listed schema that is
  *   in no database is marked on its row and has a line of its own under the block
  *   (`schemaTypoLines`), outside the counts;
+ * - the merged migrations the head removed or edited, a warning for each of the two with their
+ *   files and what to do (`mergedMigrationsLines`, as of 2026-12-23), outside the counts;
  * - the counts: the changes and each severity, a zero dim;
  * - the findings as a tree by table, the tables holding a danger first, then a warning, then only
  *   notes, and within a table the gravest first (the first {@link SHOWN_FINDINGS}, the rest
@@ -141,7 +156,8 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   lists, as of 2026-12-04); and where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
- * the cost of; one that failed is red, whatever else was accepted.
+ * the cost of, and so is one of a merged migration removed or edited, whose sentence ends with how
+ * many (`mergedMigrationsClause`); one that failed is red, whatever else was accepted.
  *
  * No Markdown shows: a name is bold. The words of the verdict's sentence, the next step and the
  * note under the direction are in `report/review-words.ts`; a finding's words for the tree are
@@ -166,19 +182,18 @@ export function renderReview(
   accepting: Accepting = NO_ACCEPTING,
   notes: FooterNotes = {}
 ): Text {
-  // 1. The verdict: red when it failed, yellow when it passed by accepting dangers, else green
-  const verdict = verdictLine('review', verdictLabel(record), verdictSentence(record));
-
-  // 2. Each part that has anything to say, under it
-  return assembled(verdict, [
+  // The verdict, then each part that has anything to say, under it
+  const base = placeOf(record.base.ref, record.base.commit);
+  return assembled(verdict(record), [
     directionLines({
-      from: placeOf(record.base.ref, record.base.commit),
+      from: base,
       to: placeOf(headName, record.head.commit),
       kind: 'change',
       note: branchNote(headName, record.base.ref)
     }),
     schemasLines(record.schemas),
     schemaTypoLines(record.schemas.notFound, record.bflooVersion),
+    mergedMigrationsLines(record.run, base.name, 'review'),
     [recordCounts(record)],
     listing(record, accepting),
     uncommittedNote(accepting, 'review', headName, record.head.commit),

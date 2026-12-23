@@ -145,7 +145,7 @@ by hand, at the commit the target holds.
 
    ```bash
    git fetch origin
-   git tag deployed-production <commit>
+   git tag --no-sign deployed-production <commit>
    git push origin deployed-production
    ```
 
@@ -291,6 +291,22 @@ The gate is `blocked` when:
 Otherwise it is `passed`. Warnings and notes are shown and never block, and neither does a count of
 the target's rows: a pass whose counts say the migration fails says so in its first line, in yellow
 ([the rows it counts](#rows-it-counts-in-the-target)).
+
+A migration that the deployed commit has and the head removed or edited does not block either. The
+target ran it and skips it from then on, so this gate finds nothing wrong, but once the head is
+deployed, the next gate compares the target with a commit that no longer makes what the target
+holds. So the report warns, and a pass says so in its first line, in yellow
+([which files count](how-it-works.md#a-merged-migration-removed-or-edited)):
+
+```text
+  ⚠ 1 migration that cf11e70 has is removed here
+      db/migrations/20260105120000_drop_phone.sql
+    A database that ran it keeps what it did. To undo it, add a new migration. The next gate can then report drift.
+```
+
+A rollback, where `--head` is an older commit than `--deployed`, gets the same warning, as the older
+commit lacks the newer migrations. The warning does not stop it, and the target keeps what those
+migrations did.
 
 A `passed` gate speaks only for what was checked: the tables, columns, constraints, indexes and
 enum types of the structures it read. Every gate report says so in two lines in its footer, after
@@ -1053,7 +1069,7 @@ bfloo gate --env production --deployed deployed-production --migrate 'bun run sc
 ```text
 bfloo gate · blocked · 1 danger is not accepted
 
-  production matches deployed-production a41468e  ✓ no drift
+  production matches deployed-production a41468e  ✓ no drift in what was checked
   deployed-production a41468e ──▶ main 9c7e002
 
   Schemas
@@ -1105,7 +1121,7 @@ With the entry for `nick` beside the other, the same gate passes:
 ```text
 bfloo gate · passed · 1 danger accepted
 
-  production matches deployed-production a41468e  ✓ no drift
+  production matches deployed-production a41468e  ✓ no drift in what was checked
   deployed-production a41468e ──▶ main 4f065d7
 
   Schemas
@@ -1151,7 +1167,7 @@ its `from` says. The row says so, and what the entry says it went from:
 ```text
 bfloo gate · passed · 1 danger accepted
 
-  production matches deployed-production 2a94ef7  ✓ no drift
+  production matches deployed-production 2a94ef7  ✓ no drift in what was checked
   deployed-production 2a94ef7 ──▶ main 231d841
 
   Schemas
@@ -1623,7 +1639,9 @@ here for reading:
     },
     "database": "started",
     "submodules_moved": [],
-    "migration_files_changed": true
+    "migration_files_changed": true,
+    "migrations_removed": [],
+    "migrations_edited": []
   },
   "schemas": {
     "compared": ["public"],
@@ -1769,7 +1787,7 @@ bfloo gate --env production --deployed main --migrate 'bun run scripts/migrate.t
 ```text
 bfloo gate · blocked · 1 danger is not accepted
 
-  production matches main 8dacecd  ✓ no drift
+  production matches main 8dacecd  ✓ no drift in what was checked
   main 8dacecd ──▶ drop-nickname 564d7ef
 
   Schemas
@@ -1807,8 +1825,10 @@ dangers:
 ```
 
 The exit code is `1`. The first line is the command, the outcome and why. The next two lines say
-what was checked: the target against the commit deployed (`✓ no drift`, or `✗` and the number of
-differences), and the two commits compared. Under them the `Schemas` block says which schemas the
+what was checked: the target against the commit deployed (`✓ no drift in what was checked`, or `✗`
+and the number of differences), and the two commits compared. A function or a trigger made by hand
+on the target is not looked for, so it is no drift: the end of the report lists every kind of
+object that was checked and that was not. Under them the `Schemas` block says which schemas the
 gate compared and which it did not; the not compared row lists the schemas of the three databases
 the gate read: the deployed commit's, the head's and the target's. A listed schema that none of
 them has is marked on its row and has a line under the block, as in
@@ -1842,7 +1862,7 @@ The same gate, in a folder where `bfloo/accepted-dangers.yaml` is new and not co
 ```text
 bfloo gate · blocked · 1 danger is not accepted
 
-  production matches main e16a405  ✓ no drift
+  production matches main e16a405  ✓ no drift in what was checked
   main e16a405 ──▶ drop-nickname 35d7349
 
   Schemas
@@ -1890,7 +1910,7 @@ bfloo gate --env production --deployed main --migrate 'bun run scripts/migrate.t
 ```text
 bfloo gate · passed · 1 danger accepted
 
-  production matches main 7ecf845  ✓ no drift
+  production matches main 7ecf845  ✓ no drift in what was checked
   main 7ecf845 ──▶ drop-nickname 6775104
 
   Schemas
@@ -1923,7 +1943,7 @@ no `--accept-danger` is given:
 ```text
 bfloo gate · passed · 1 danger accepted
 
-  production matches main 5c7c1ac  ✓ no drift
+  production matches main 5c7c1ac  ✓ no drift in what was checked
   main 5c7c1ac ──▶ drop-nickname e333b48
 
   Schemas
@@ -1955,7 +1975,7 @@ and the row say the entry is earlier, with a note to check its reason:
 ```text
 bfloo gate · passed · 1 danger accepted earlier
 
-  production matches main aa424af  ✓ no drift
+  production matches main aa424af  ✓ no drift in what was checked
   main aa424af ──▶ drop-nickname a03b12a
 
   Schemas

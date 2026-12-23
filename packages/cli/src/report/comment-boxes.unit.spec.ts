@@ -1,5 +1,6 @@
-// `warningBoxes`: GitHub's warning alert for the schemas the config lists that no migration makes
-// and for the submodules a pull request moves, one box each, several names as a list in the box
+// `warningBoxes`: GitHub's warning alert for the merged migrations a pull request removes or edits
+// (as of 2026-12-23), for the schemas the config lists that no migration makes and for the
+// submodules a pull request moves, one box each, several names as a list in the box
 
 import { describe, expect, test } from 'bun:test';
 
@@ -51,6 +52,36 @@ describe('warningBoxes', () => {
       '> - `vendor/a`',
       '> - `vendor/b`'
     ]);
+  });
+
+  test('writes one merged migration the pull request removes, and one it edits, as sentences of two boxes', () => {
+    const record = recordOf({
+      run: {
+        ...STARTED_RUN,
+        migrationsRemoved: ['db/migrations/002_drop.sql'],
+        migrationsEdited: ['db/migrations/001_init.sql']
+      }
+    });
+
+    expect(warningBoxes(record, 'main')).toEqual([
+      '> [!WARNING]',
+      '> This pull request removes a migration that `main` has: `db/migrations/002_drop.sql`. A database that ran it keeps what it did. To undo it, add a new migration.',
+      '',
+      '> [!WARNING]',
+      '> This pull request edits a migration that `main` has: `db/migrations/001_init.sql`. A database that ran it does not run it again. To change what it did, add a new migration.'
+    ]);
+  });
+
+  test('lists the first ten of many merged migrations and counts the rest, the base as its commit when no branch is given', () => {
+    const paths = Array.from({ length: 24 }, (_, index) => `m/${index + 10}.sql`);
+    const lines = warningBoxes(recordOf({ run: { ...STARTED_RUN, migrationsRemoved: paths } }));
+
+    expect(lines).toHaveLength(13);
+    expect(lines[1]).toBe(
+      '> This pull request removes 24 migrations that `aaaaaaa` has. A database that ran them keeps what they did. To undo one, add a new migration.'
+    );
+    expect(lines.slice(2, 4)).toEqual(['> - `m/10.sql`', '> - `m/11.sql`']);
+    expect(lines.slice(-2)).toEqual(['> - `m/19.sql`', '> - and 14 more']);
   });
 
   test('writes the schemas’ box first and a blank line between the two boxes', () => {

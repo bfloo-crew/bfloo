@@ -28,7 +28,8 @@ import {
   foundIndex,
   PUBLIC_ONLY,
   recordOf,
-  revision
+  revision,
+  STARTED_RUN
 } from '../../review/review.fixtures.ts';
 import type { RecordReference } from '../../review/types.ts';
 import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
@@ -189,6 +190,58 @@ describe('renderReview: the verdict', () => {
 
     expect(failed).toContain('\x1b[41m failed \x1b[49m');
     expect(passed).toContain('\x1b[42m passed \x1b[49m');
+  });
+});
+
+describe('renderReview: the merged migrations removed or edited (as of 2026-12-23)', () => {
+  // The run of a pull request that removes one migration of its base
+  const REMOVING = { ...STARTED_RUN, migrationsRemoved: ['db/migrations/002_drop_phone.sql'] };
+
+  test('passes, says how many in the verdict, and warns above the counts with the file and what to do', () => {
+    const record = recordOf({ run: REMOVING });
+
+    expect(linesOf(record).slice(0, 13)).toEqual([
+      'bfloo review · passed · no changes found in what was checked; 1 merged migration removed',
+      '',
+      ...DIRECTION,
+      '',
+      '  ⚠ 1 migration that main has is removed here',
+      '      db/migrations/002_drop_phone.sql',
+      '    A database that ran it keeps what it did. To undo it, add a new migration.',
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('ends the sentence of a pass that accepted dangers with it too', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted } = acceptingFor(findings, [entryFor('column-dropped')]);
+
+    expect(linesOf(recordOf({ findings, accepted, run: REMOVING }))[0]).toBe(
+      'bfloo review · passed · 1 danger accepted; 1 merged migration removed'
+    );
+  });
+
+  test('says what blocks alone in the verdict of a failed review, and warns under it', () => {
+    const record = recordOf({ run: REMOVING, findings: [FINDINGS['column-dropped']] });
+
+    expect(linesOf(record)[0]).toBe('bfloo review · failed · 1 danger blocks this pull request');
+    expect(shown(record)).toContain('⚠ 1 migration that main has is removed here');
+    expect(exitCodeOf(record)).toBe(1);
+  });
+
+  test('names a base given as a commit by its short hash', () => {
+    const commit = '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c';
+    const record = recordOf({ run: REMOVING, base: revision(commit, commit) });
+
+    expect(shown(record)).toContain('⚠ 1 migration that 6d062a8 has is removed here');
+  });
+
+  test('shows the pass as a yellow badge in colour', () => {
+    expect(render(renderReview(recordOf({ run: REMOVING }), {}), 16)).toContain(
+      '\x1b[43m passed \x1b[49m'
+    );
   });
 });
 

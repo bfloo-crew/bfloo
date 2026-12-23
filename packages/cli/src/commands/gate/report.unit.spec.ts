@@ -26,7 +26,8 @@ import {
   foundIndex,
   gateRecordWith,
   indexOf,
-  revision
+  revision,
+  STARTED_RUN
 } from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
 import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
@@ -66,7 +67,7 @@ const RULE = `  ${'─'.repeat(30)}`;
 
 // The direction lines of a gate with no drift, from the fixtures' record
 const MATCHING = [
-  '  production matches main aaaaaaa  ✓ no drift',
+  '  production matches main aaaaaaa  ✓ no drift in what was checked',
   '  main aaaaaaa ──▶ feat/x bbbbbbb'
 ];
 
@@ -322,6 +323,61 @@ describe('renderGate: the verdict', () => {
   });
 });
 
+describe('renderGate: the deployed migrations removed or edited (as of 2026-12-23)', () => {
+  // The run of a head that edits one migration of the commit deployed
+  const EDITING = { ...STARTED_RUN, migrationsEdited: ['db/migrations/001_init.sql'] };
+
+  test('passes in yellow, says how many in the verdict, and warns above the counts of the next gate', () => {
+    const record = gateRecordWith({ run: EDITING });
+
+    expect(linesOf(record).slice(0, 13)).toEqual([
+      'bfloo gate · passed · nothing blocks this deploy; 1 merged migration edited',
+      '',
+      ...MATCHING,
+      ...SCHEMAS,
+      '',
+      '  ⚠ 1 migration that main has is edited here',
+      '      db/migrations/001_init.sql',
+      '    A database that ran it does not run it again. To change what it did, add a new migration. The next gate can then report drift.',
+      '',
+      '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+    ]);
+    expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('ends the sentence of accepted dangers with it, and that of rows the migration fails on', () => {
+    const accepted = gateRecordWith({
+      run: EDITING,
+      findings: [FINDINGS['column-dropped']],
+      acceptDanger: true
+    });
+    const failing = gateRecordWith({
+      run: EDITING,
+      findings: [NOT_NULL_ADDED],
+      rows: new Map([[0, nullsFound()]]),
+      acceptDanger: true
+    });
+
+    expect(linesOf(accepted)[0]).toBe(
+      'bfloo gate · passed · 1 danger accepted; 1 merged migration edited'
+    );
+    expect(linesOf(failing)[0]).toBe(
+      'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count); 1 merged migration edited'
+    );
+  });
+
+  test('says what blocks alone in the verdict of a blocked gate, and warns under it', () => {
+    const record = gateRecordWith({ run: EDITING, drift: [CHANGES['table-removed']] });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted from what main deploys'
+    );
+    expect(linesOf(record)).toContain('  ⚠ 1 migration that main has is edited here');
+    expect(exitCodeOf(record)).toBe(1);
+  });
+});
+
 describe('renderGate: the direction and the counts', () => {
   test('draws the target matching the base, and the base going to the head, when there is no drift', () => {
     expect(linesOf(gateRecordWith()).slice(2, 4)).toEqual(MATCHING);
@@ -348,6 +404,14 @@ describe('renderGate: the direction and the counts', () => {
     expect(lines[2]).toBe(`  production ≠ main aaaaaaa${' '.repeat(39)}✗ 1 difference`);
   });
 
+  test('puts the words of no drift at the right edge on a terminal 80 columns wide', () => {
+    const lines = render(renderGate(gateRecordWith()), 0, 80).split('\n');
+
+    expect(lines[2]).toBe(
+      `  production matches main aaaaaaa${' '.repeat(17)}✓ no drift in what was checked`
+    );
+  });
+
   test('names the environment and the commit deployed as typed, the commits short, and no merge base', () => {
     const record = gateRecordWith({
       environment: 'eu-production',
@@ -356,7 +420,9 @@ describe('renderGate: the direction and the counts', () => {
     });
     const text = shown(record);
 
-    expect(text).toContain('  eu-production matches v1.2.0 6d062a8  ✓ no drift\n');
+    expect(text).toContain(
+      '  eu-production matches v1.2.0 6d062a8  ✓ no drift in what was checked\n'
+    );
     expect(text).toContain('  v1.2.0 6d062a8 ──▶ HEAD 751f309\n');
     expect(text).not.toContain('branched off');
   });
@@ -372,7 +438,7 @@ describe('renderGate: the direction and the counts', () => {
     });
     const text = shown(record);
 
-    expect(text).toContain('  production matches 35e3b30  ✓ no drift\n');
+    expect(text).toContain('  production matches 35e3b30  ✓ no drift in what was checked\n');
     expect(text).toContain('  35e3b30 ──▶ 35e3b30\n');
   });
 
@@ -381,7 +447,9 @@ describe('renderGate: the direction and the counts', () => {
       deployed: revision('v1.4.0', '35e3b30aabbccddeeff001122334455667788990')
     });
 
-    expect(shown(record)).toContain('  production matches v1.4.0 35e3b30  ✓ no drift\n');
+    expect(shown(record)).toContain(
+      '  production matches v1.4.0 35e3b30  ✓ no drift in what was checked\n'
+    );
   });
 
   test('shows the name it is given for the head, not the ref as typed, and leaves the record alone', () => {

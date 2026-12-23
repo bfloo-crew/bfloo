@@ -6,7 +6,8 @@
 // `differsFromCommit`: whether a file of the working folder differs from a commit's; and
 // `submodulesAt`: the submodules a commit's tree holds (as of 2026-11-30); and `filesAt`: the paths
 // of every file a commit's tree holds (as of 2026-12-04); and `changedPaths`: the paths that differ
-// between two commits (as of 2026-12-04)
+// between two commits (as of 2026-12-04); and `changedFiles`: the files that do, with the hash of
+// what each side holds (as of 2026-12-23)
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { join } from 'node:path';
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
 import {
+  changedFiles,
   changedPaths,
   commitOf,
   currentBranchOf,
@@ -620,6 +622,74 @@ describe('filesAt', () => {
     const { repo, commit } = committedWith({ 'a.txt': 'a' });
 
     expect(filesAt(repo, commit, { PATH: tempFolder() })).toBeUndefined();
+  });
+});
+
+describe('changedFiles', () => {
+  // A repository of two commits: the second edits a file, removes one, adds one, moves one, makes one
+  // executable and moves a submodule
+  function twoTrees(): string {
+    const repo = repoWith({ 'z.sql': 'z', 'a "b".sql': 'a', 'gone.sql': 'g', 'sub/m.sql': 'm' });
+    writeFileSync(join(repo, 'run.sh'), 'r');
+    git(repo, 'add', '-A');
+    git(repo, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},lib`);
+    git(repo, 'commit', '-q', '-m', 'one');
+    git(repo, 'update-index', '--cacheinfo', `160000,${'2'.repeat(40)},lib`);
+    git(repo, 'update-index', '--chmod=+x', 'run.sh');
+    git(repo, 'rm', '-q', 'gone.sql');
+    git(repo, 'mv', 'sub/m.sql', 'ü m.sql');
+    writeFileSync(join(repo, 'a "b".sql'), 'A');
+    writeFileSync(join(repo, 'new.sql'), 'n');
+    git(repo, 'add', 'a "b".sql', 'new.sql');
+    git(repo, 'commit', '-q', '-m', 'two');
+    return repo;
+  }
+
+  // The hash of a file's content at a commit
+  function hashOf(repo: string, at: string): string {
+    return git(repo, 'rev-parse', at).trim();
+  }
+
+  test('lists each file whose content differs, with the hash of either side, by its path’s bytes', () => {
+    const repo = twoTrees();
+    const moved = hashOf(repo, 'main~1:sub/m.sql');
+
+    expect(changedFiles(repo, 'main~1', 'main', gitEnvironment())).toEqual([
+      {
+        path: 'a "b".sql',
+        before: hashOf(repo, 'main~1:a "b".sql'),
+        after: hashOf(repo, 'main:a "b".sql')
+      },
+      { path: 'gone.sql', before: hashOf(repo, 'main~1:gone.sql'), after: null },
+      { path: 'new.sql', before: null, after: hashOf(repo, 'main:new.sql') },
+      { path: 'sub/m.sql', before: moved, after: null },
+      { path: 'ü m.sql', before: null, after: moved }
+    ]);
+  });
+
+  test.each([
+    { key: 'diff.relative', value: 'true' },
+    { key: 'diff.renames', value: 'copies' },
+    { key: 'core.abbrev', value: '4' },
+    { key: 'core.quotePath', value: 'true' }
+  ])('says the same with $key set to $value, asked from a subfolder', ({ key, value }) => {
+    const repo = twoTrees();
+    mkdirSync(join(repo, 'here'));
+    const before = changedFiles(repo, 'main~1', 'main', gitEnvironment());
+    git(repo, 'config', key, value);
+
+    expect(before).toHaveLength(5);
+    expect(changedFiles(join(repo, 'here'), 'main~1', 'main', gitEnvironment())).toEqual(before);
+  });
+
+  test('gives an empty list for one commit, and nothing where git can’t say', () => {
+    const repo = twoTrees();
+
+    expect(changedFiles(repo, 'main', 'main', gitEnvironment())).toEqual([]);
+    expect(changedFiles(repo, 'a'.repeat(40), 'main', gitEnvironment())).toBeUndefined();
+    expect(changedFiles(repo, '--all', 'main', gitEnvironment())).toBeUndefined();
+    expect(changedFiles(repo, 'main', '--all', gitEnvironment())).toBeUndefined();
+    expect(changedFiles(tempFolder(), 'main~1', 'main', gitEnvironment())).toBeUndefined();
   });
 });
 

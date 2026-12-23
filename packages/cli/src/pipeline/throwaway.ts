@@ -4,7 +4,6 @@
 // leaves it for the next run's sweep, as of 2026-12-04)
 
 import { randomBytes } from 'node:crypto';
-import { pid } from 'node:process';
 
 import type { Failure } from '@bfloo/database/connection/explain';
 import { readServer, type ServerFacts } from '@bfloo/database/connection/session';
@@ -12,8 +11,9 @@ import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asVariable, say, type Words } from '@bfloo/words';
 
 import { type DockerRun, runDocker } from '../lib/docker.ts';
-import { isRunning } from '../lib/process.ts';
+import { ownMark, ownSweeper } from '../lib/process.ts';
 import { MS_PER_MINUTE } from '../replay/constants.ts';
+import { latestEndOf } from '../replay/latest-end.ts';
 import { CONNECTION_LIMITS } from '../variables/constants.ts';
 import {
   CONTAINER_PORT,
@@ -30,9 +30,17 @@ import {
   REPLAY_DATABASE,
   START_TIME_LIMIT,
   STARTED_ADDRESS_QUERY,
-  THROWAWAY_LABEL
+  THROWAWAY_LABEL,
+  UNTIL_LABEL
 } from './constants.ts';
-import { type Labelled, labelledIn, leftoversOf, portOf, runArguments } from './containers.ts';
+import {
+  type Labelled,
+  labelledIn,
+  leftoversOf,
+  portOf,
+  runArguments,
+  throwawayLabelOf
+} from './containers.ts';
 import { replayDatabaseOf } from './throwaway-database.ts';
 import type { RunProblem } from './types.ts';
 
@@ -138,10 +146,10 @@ async function removeContainers(ids: readonly string[], shell: Shell): Promise<v
   }
 }
 
-// Lists the containers carrying the throwaway label, with the label's value (those of one process
-// when a value is given); none when docker can't list them, and why when it can't be used at all
+// Lists the containers carrying the throwaway label, with both labels' values (those of one run
+// when its value is given); none when docker can't list them, and why when it can't be used at all
 async function labelledOn(shell: Shell, value?: string): Promise<Labelled[] | { unusable: Words }> {
-  // 1. The list, of one process's containers when a value is given
+  // 1. The list, of one run's containers when a value is given
   const filter = value === undefined ? THROWAWAY_LABEL : `${THROWAWAY_LABEL}=${value}`;
   const listed = await quick(
     [
@@ -150,7 +158,7 @@ async function labelledOn(shell: Shell, value?: string): Promise<Labelled[] | { 
       '--filter',
       `label=${filter}`,
       '--format',
-      `{{.ID}}\t{{.Label "${THROWAWAY_LABEL}"}}`
+      `{{.ID}}\t{{.Label "${THROWAWAY_LABEL}"}}\t{{.Label "${UNTIL_LABEL}"}}`
     ],
     shell
   );
@@ -263,10 +271,12 @@ export async function imageDigestOf(id: string, shell: Shell): Promise<string | 
 }
 
 /**
- * Starts a throwaway PostgreSQL with Docker. First the containers an earlier run left are removed
- * (those labelled {@link THROWAWAY_LABEL} with the id of a bfloo process that no longer runs, so
- * an interrupted run's container goes at the next run). Then one container is started from the
- * image, labelled with this process's id, with a random password given to docker through its
+ * Starts a throwaway PostgreSQL with Docker. First the containers an earlier run left are removed:
+ * those labelled {@link THROWAWAY_LABEL} whose run is certainly over (`leftoversOf`), so an
+ * interrupted run's container goes at the next run in the same place, and one of a run elsewhere
+ * that shares this Docker stays until its latest end has passed (as of 2026-12-23). Then one
+ * container is started from the image, labelled with this run's place, its process's id and its
+ * latest end, with a random password given to docker through its
  * environment (never on its command line), and PostgreSQL's port published on a port Docker picks
  * on `127.0.0.1` alone. It waits for the server to answer, for a minute at most; `docker run` may
  * take several minutes while it pulls the image the first time. Once the server answers, it asks
@@ -281,6 +291,8 @@ export async function imageDigestOf(id: string, shell: Shell): Promise<string | 
  *
  * @param shell - The process's environment, which docker runs with.
  * @param image - The image to start, such as `postgres:16`.
+ * @param timeLimit - The time each of the run's commands may take, in milliseconds
+ * (`ReplayInput.timeLimit`), which the run's latest end is counted from (`latestEndOf`).
  * @param encoding - The encoding the replay's database must be in (`targetEncodingOf`), such as
  * `LATIN1`; `undefined` when none is expected, as for `bfloo review`.
  * @param limits - The milliseconds each wait may take, which a spec shortens; left out, each is
@@ -296,6 +308,7 @@ export async function imageDigestOf(id: string, shell: Shell): Promise<string | 
 export async function startThrowaway(
   shell: Shell,
   image: string,
+  timeLimit: number,
   encoding: string | undefined,
   limits: { start: number; port: number; ready: number } = {
     start: START_TIME_LIMIT,
@@ -308,11 +321,12 @@ export async function startThrowaway(
   if ('unusable' in leftovers) {
     return startProblem(leftovers.unusable, image, START_DOCKER);
   }
-  await removeContainers(leftoversOf(leftovers, isRunning), shell);
+  await removeContainers(leftoversOf(leftovers, ownSweeper()), shell);
 
-  // 2. The container, labelled with this process; the password reaches docker in its environment
+  // 2. The container, labelled as this run's; the password reaches docker in its environment
+  const mark = ownMark(latestEndOf(timeLimit));
   const password = randomBytes(PASSWORD_BYTES).toString('hex');
-  const started = await runDocker(runArguments(image, pid, THROWAWAY_LABEL), {
+  const started = await runDocker(runArguments(image, mark), {
     env: { ...shell, POSTGRES_PASSWORD: password },
     timeLimit: limits.start
   });
@@ -322,9 +336,10 @@ export async function startThrowaway(
   }
 
   // 3. A start that fell short: pulling the image or starting the container failed. A container
-  // docker may have made before the limit is removed by its label
+  // docker may have made before the limit is removed by its label, whole, so never one of a
+  // process elsewhere that has the same id
   if (started.found !== 'ran' || started.exit !== 0 || started.stdout.trim() === '') {
-    const mine = await labelledOn(shell, String(pid));
+    const mine = await labelledOn(shell, throwawayLabelOf(mark));
     await removeContainers('unusable' in mine ? [] : mine.map(({ id }) => id), shell);
     return startProblem(
       say`pulling the image or starting the container failed${started.found === 'timed_out' ? ` or took more than ${String(limits.start / MS_PER_MINUTE)} minutes` : ''}`,

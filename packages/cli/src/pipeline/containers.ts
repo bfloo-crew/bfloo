@@ -1,19 +1,39 @@
 // What bfloo reads of docker's answers about its throwaway containers, pure: the labelled
-// containers it listed, the port Docker picked, and which containers an earlier run left behind
+// containers it listed, the port Docker picked, and which containers an earlier run left behind;
+// and what it tells docker of them: the labels a container carries and the arguments it starts with
 
-import { CONTAINER_PORT } from './constants.ts';
+import { isOver, type RunMark, type Sweeper } from '../lib/process.ts';
+import { CONTAINER_PORT, THROWAWAY_LABEL, UNTIL_LABEL } from './constants.ts';
 
 /** A container bfloo started, as docker lists it. */
 export interface Labelled {
   /** The container's id. */
   id: string;
-  /** The label's value: the id of the bfloo process that started it, as text. */
-  process: string;
+  /** The throwaway label's value: the place of the run and its process's id ({@link throwawayLabelOf}). */
+  run: string;
+  /** The until label's value: the latest moment the run can still be going; empty without one. */
+  until: string;
+}
+
+// The throwaway label's value as `throwawayLabelOf` writes it: its groups the place and the id
+const RUN_VALUE = /^([0-9a-z]+)\/([1-9]\d*)$/;
+
+// The until label's value as `runArguments` writes it, a time in UTC to the millisecond
+const UNTIL_VALUE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * Writes the throwaway label's value for a run, `<place>/<process id>`.
+ *
+ * @param mark - The run's mark (`ownMark`).
+ * @returns The value.
+ */
+export function throwawayLabelOf(mark: RunMark): string {
+  return `${mark.place}/${String(mark.processId)}`;
 }
 
 /**
- * Reads `docker ps --format '{{.ID}}\t{{.Label "…"}}'`: a container a line, its id and the
- * label's value apart by a tab.
+ * Reads `docker ps --format '{{.ID}}\t{{.Label "…"}}\t{{.Label "…"}}'`: a container a line, its id,
+ * the throwaway label's value and the until label's apart by tabs.
  *
  * @param output - What docker printed.
  * @returns Each container listed; a line with no id is skipped.
@@ -23,27 +43,40 @@ export function labelledIn(output: string): Labelled[] {
     .split('\n')
     .filter((line) => line.trim() !== '')
     .map((line) => {
-      const [id = '', process = ''] = line.split('\t');
-      return { id: id.trim(), process: process.trim() };
+      const [id = '', run = '', until = ''] = line.split('\t');
+      return { id: id.trim(), run: run.trim(), until: until.trim() };
     })
     .filter(({ id }) => id !== '');
 }
 
+// The mark of the run a container's labels name; `undefined` when either label is not as bfloo
+// writes it now, the id alone of a 0.1 release among them
+function markOf({ run, until }: Labelled): RunMark | undefined {
+  // 1. The place and the process's id
+  const [, place, processId] = RUN_VALUE.exec(run) ?? [];
+  if (place === undefined || processId === undefined || !UNTIL_VALUE.test(until)) return undefined;
+
+  // 2. The moment, which a date that is none (a 13th month) doesn't give
+  const moment = Date.parse(until);
+  return Number.isNaN(moment) ? undefined : { place, processId: Number(processId), until: moment };
+}
+
 /**
- * Chooses the containers an earlier run left behind: those whose label holds the id of a process
- * that is no longer running. A label that is not a process id is not bfloo's own to judge, and its
- * container stays.
+ * Chooses the containers an earlier run left behind: those whose run is certainly over (`isOver`),
+ * so a run in another container or on another machine that shares this Docker keeps its own (as of
+ * 2026-12-23). A container whose labels are not as bfloo writes them is not one to judge, and
+ * stays; so does one a 0.1 release started, whose label doesn't say where its process ran.
  *
  * @param labelled - The containers carrying the throwaway label ({@link labelledIn}).
- * @param isRunning - Says whether a process with an id runs on this machine.
+ * @param sweeper - What the sweep judges by (`ownSweeper`).
  * @returns The ids of the containers to remove.
  */
-export function leftoversOf(
-  labelled: readonly Labelled[],
-  isRunning: (process: number) => boolean
-): string[] {
+export function leftoversOf(labelled: readonly Labelled[], sweeper: Sweeper): string[] {
   return labelled
-    .filter(({ process }) => /^[1-9]\d*$/.test(process) && !isRunning(Number(process)))
+    .filter((container) => {
+      const mark = markOf(container);
+      return mark !== undefined && isOver(mark, sweeper);
+    })
     .map(({ id }) => id);
 }
 
@@ -65,17 +98,19 @@ export function portOf(output: string): number | undefined {
  * processes never shows it.
  *
  * @param image - The image to start.
- * @param process - The id of the bfloo process that starts it, for the label.
- * @param label - The label's key.
+ * @param mark - The mark of the run that starts it, for its two labels ({@link THROWAWAY_LABEL},
+ * {@link UNTIL_LABEL}).
  * @returns The arguments after `docker`.
  */
-export function runArguments(image: string, process: number, label: string): string[] {
+export function runArguments(image: string, mark: RunMark): string[] {
   return [
     'run',
     '--detach',
     '--rm',
     '--label',
-    `${label}=${process}`,
+    `${THROWAWAY_LABEL}=${throwawayLabelOf(mark)}`,
+    '--label',
+    `${UNTIL_LABEL}=${new Date(mark.until).toISOString()}`,
     '--env',
     'POSTGRES_PASSWORD',
     '--publish',

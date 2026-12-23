@@ -58,6 +58,13 @@ export const SUMMARY_MAX_BYTES = 1000000;
  */
 export const SHOWN_LEFT_OUT = 20;
 
+/**
+ * The most migrations removed, and the most edited, that a text or the pull request comment lists
+ * (as of 2026-12-23), as squashing old ones removes many at once; the rest are counted, and all are
+ * in the record.
+ */
+export const SHOWN_MERGED_MIGRATIONS = 10;
+
 /** The severities from the gravest to the lightest: the order the terminal tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
 

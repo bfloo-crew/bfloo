@@ -1,6 +1,7 @@
 // `startThrowaway` against the real docker: a PostgreSQL that answers on localhost and is removed,
 // the password given through the environment and never in the command, the image reaching docker,
-// the containers of runs that ended swept and those of live ones left, and the problems when
+// the containers of runs that ended swept and those of live ones and of runs in another place left
+// (as of 2026-12-23), and the problems when
 // Docker is missing or the image can't be started, `replayShown` refusing a started throwaway
 // whose major is not the one expected, with the image named and the container removed (a fake
 // reader says the version), and `replayOrRefuse` doing the same for a real PostgreSQL 18 image
@@ -33,11 +34,13 @@ import { describePostgres, tempFolder } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
 import { runDocker } from '../lib/docker.ts';
+import { processPlace } from '../lib/process.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import {
   dockerShell,
   fakeDocker,
+  ownLabel,
   PINNED_IMAGE,
   PINNED_IMAGES,
   removeContainers,
@@ -53,16 +56,18 @@ import type { ReplayExpectation, RunProblem } from './types.ts';
 // fill
 const START = 90_000;
 
-// A container that only sleeps, labelled as bfloo labels its own with the process id given, for a
-// test to find or leave: its id
-async function sleepingContainer(process: number): Promise<string> {
+// The time each command of a run may take, which its container's latest end is counted from
+const TIME_LIMIT = 60_000;
+
+// A container that only sleeps, with the labels given (`bfloo.throwaway=…`), for a test to find or
+// leave: its id
+async function sleepingContainer(...labels: string[]): Promise<string> {
   const run = await runDocker(
     [
       'run',
       '--detach',
       '--rm',
-      '--label',
-      `bfloo.throwaway=${process}`,
+      ...labels.flatMap((label) => ['--label', label]),
       '--entrypoint',
       'sleep',
       PINNED_IMAGE,
@@ -98,7 +103,7 @@ async function startedOn(
   image: string,
   encoding?: string
 ): Promise<StartedThrowaway> {
-  const started = await startThrowaway(shell, image, encoding);
+  const started = await startThrowaway(shell, image, TIME_LIMIT, encoding);
   if ('problem' in started) {
     throw new Error(textOf(started.problem));
   }
@@ -151,7 +156,7 @@ async function problemOf(
   limits?: { start: number; port: number; ready: number },
   encoding?: string
 ): Promise<string> {
-  const started = await startThrowaway(shell, image, encoding, limits);
+  const started = await startThrowaway(shell, image, TIME_LIMIT, encoding, limits);
   if ('problem' in started) {
     return textOf(started.problem);
   }
@@ -162,6 +167,34 @@ async function problemOf(
 // The id of a process that ended: one that is no longer running
 function endedProcess(): number {
   return spawnSync(process.execPath, ['-e', '']).pid;
+}
+
+// The until label of a run that may still be going, for an hour
+const IN_TIME = `bfloo.until=${new Date(Date.now() + 60 * 60_000).toISOString()}`;
+
+// The until label of a run that can't be going any more, since a minute
+const OUT_OF_TIME = `bfloo.until=${new Date(Date.now() - 60_000).toISOString()}`;
+
+// Which of a test's own containers are there while a throwaway database it starts runs, and once
+// that is removed; every one of them is removed in the end
+async function keptAround(made: string[]): Promise<{ during: string[]; after: string[] }> {
+  // 1. Each was made, or the test would find it gone for another reason
+  expect(made).not.toContain('');
+
+  const there = async () => {
+    const listed = await throwawayContainers(null);
+    return made.filter((full) => listed.some(({ id }) => full.startsWith(id)));
+  };
+
+  // 2. The database started, which sweeps first, and removed
+  try {
+    const started = await startedOn(dockerShell(), PINNED_IMAGE);
+    const during = await there();
+    await started.remove();
+    return { during, after: await there() };
+  } finally {
+    await removeContainers(made);
+  }
 }
 
 describePostgres('replayShown, a started throwaway whose read gets no answer in time', () => {
@@ -648,8 +681,29 @@ describePostgres('startThrowaway', () => {
       expect(started.settings.host).toBe('127.0.0.1');
       expect(started.settings.tls).toEqual({ mode: 'disable', chosen: true });
       expect('server' in answered).toBe(true);
-      expect(running).toEqual([{ id: expect.any(String), process: String(process.pid) }]);
+      expect(running).toEqual([
+        { id: expect.any(String), run: `${processPlace()}/${process.pid}` }
+      ]);
       expect(left).toEqual([]);
+    },
+    START
+  );
+
+  test(
+    'labels the container with the latest moment its run can still be going, a day and four time limits on',
+    async () => {
+      const before = Date.now();
+      const started = await startedOn(dockerShell(), PINNED_IMAGE);
+      const [container] = await throwawayContainers();
+      const inspected = await runDocker(
+        ['inspect', '--format', '{{index .Config.Labels "bfloo.until"}}', container?.id ?? ''],
+        { env: dockerShell(), timeLimit: 30_000 }
+      );
+      await started.remove();
+      const until = Date.parse(inspected.stdout.trim());
+
+      expect(until).toBeGreaterThanOrEqual(before + 24 * 60 * 60_000 + 4 * TIME_LIMIT);
+      expect(until).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60_000 + 4 * TIME_LIMIT);
     },
     START
   );
@@ -766,28 +820,31 @@ describePostgres('startThrowaway', () => {
     async () => {
       // The containers of an ended process, a live one (the parent) and pid 1, which exists and
       // answers EPERM to a user that is not root
-      const ended = await sleepingContainer(endedProcess());
-      const live = await sleepingContainer(process.ppid);
-      const foreign = await sleepingContainer(1);
-      const madeHere = <T extends { id: string }>(listed: T[]): T[] =>
-        listed.filter(({ id }) => [ended, live, foreign].some((full) => full.startsWith(id)));
+      const here = processPlace() ?? 'no-place';
+      const ended = await sleepingContainer(`bfloo.throwaway=${here}/${endedProcess()}`, IN_TIME);
+      const live = await sleepingContainer(`bfloo.throwaway=${here}/${process.ppid}`, IN_TIME);
+      const foreign = await sleepingContainer(`bfloo.throwaway=${here}/1`, IN_TIME);
 
-      const started = await startedOn(dockerShell(), PINNED_IMAGE);
-      const during = [
-        ...madeHere(await throwawayContainers(null)),
-        ...(await throwawayContainers())
-      ]
-        .map(({ process: owner }) => owner)
-        .sort();
-      await started.remove();
-      const after = madeHere(await throwawayContainers(null)).map(({ id }) => id);
-      await removeContainers([live, foreign]);
+      const { during, after } = await keptAround([ended, live, foreign]);
 
-      expect(ended).not.toBe('');
-      expect(during).toEqual([String(process.pid), String(process.ppid), '1'].sort());
-      expect(
-        [ended, live, foreign].filter((full) => after.some((id) => full.startsWith(id)))
-      ).toEqual([live, foreign]);
+      expect(during).toEqual([live, foreign]);
+      expect(after).toEqual([live, foreign]);
+    },
+    START
+  );
+
+  test(
+    'leaves the container of a run in another place until its latest end, and one of a 0.1 release, though no process here has their ids',
+    async () => {
+      const gone = endedProcess();
+      const elsewhere = await sleepingContainer(`bfloo.throwaway=bb22/${gone}`, IN_TIME);
+      const over = await sleepingContainer(`bfloo.throwaway=bb22/${gone}`, OUT_OF_TIME);
+      const old = await sleepingContainer(`bfloo.throwaway=${gone}`);
+
+      const { during, after } = await keptAround([elsewhere, over, old]);
+
+      expect(during).toEqual([elsewhere, old]);
+      expect(after).toEqual([elsewhere, old]);
     },
     START
   );
@@ -831,9 +888,9 @@ describePostgres('startThrowaway', () => {
 // takes a moment
 const SHORT = { start: 400, port: 300, ready: 500 };
 
-// The line a fake docker answers `ps` with when asked for this process's own label: a container
-// `leftover1` carrying it
-const LISTS_MINE = `case "$*" in *label=bfloo.throwaway=*) printf 'leftover1\\t${process.pid}\\n';; esac`;
+// The line a fake docker answers `ps` with when asked for this process's own label, whole: a
+// container `leftover1` carrying it
+const LISTS_MINE = `case "$*" in *label=bfloo.throwaway=${ownLabel()}\\ *) printf 'leftover1\\t${ownLabel()}\\t\\n';; esac`;
 
 describe('startThrowaway, with a fake docker and no daemon', () => {
   test("says the daemon isn't running when docker says it failed to connect to its API", async () => {
@@ -858,7 +915,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     );
     expect(problem).not.toContain('or took more than');
     expect(
-      docker.calls().filter((call) => call.includes(`label=bfloo.throwaway=${process.pid}`))
+      docker.calls().filter((call) => call.includes(`label=bfloo.throwaway=${ownLabel()} `))
     ).toHaveLength(1);
   });
 

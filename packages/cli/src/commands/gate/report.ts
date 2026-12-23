@@ -24,6 +24,7 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
+import { mergedMigrationsClause, mergedMigrationsLines } from '../../report/merged-migrations.ts';
 import { placeOf } from '../../report/place.ts';
 import { howMany } from '../../report/plural.ts';
 import { gateReferencesLines } from '../../report/references-lines.ts';
@@ -50,16 +51,23 @@ function failingCounts(record: GateRecord): number {
 
 // The sentence of the verdict: what blocks the deploy, or that nothing does, or, for a pass that
 // accepted dangers, how many were and how many by an earlier entry (`acceptedWords`); a pass whose
-// counts say the migration fails says so after those words, as the gate still lets it through
+// counts say the migration fails says so after those words, as the gate still lets it through; and
+// a pass that removes or edits a merged migration ends with how many (as of 2026-12-23)
 function verdictSentence(record: GateRecord): Line {
   // 1. A pass: nothing blocks it, or the dangers that were accepted are counted, and then the
-  // counts that say the migration fails, when there are any
+  // counts that say the migration fails, when there are any, and the merged migrations touched
   if (record.outcome === 'passed') {
     const failing = failingCounts(record);
     const failure = `the migration fails on rows in ${record.environment} (${howMany(failing, 'count')})`;
     const accepted = record.counts.accepted === 0 ? [] : acceptedWords(record);
-    if (failing === 0) return accepted.length === 0 ? ['nothing blocks this deploy'] : accepted;
-    return accepted.length === 0 ? [failure] : [...accepted, ` · ${failure}`];
+    const nothing = accepted.length === 0 && failing === 0 ? ['nothing blocks this deploy'] : [];
+    const merged = mergedMigrationsClause(record.run);
+    return [
+      ...nothing,
+      ...accepted,
+      ...(failing === 0 ? [] : [`${accepted.length === 0 ? '' : ' · '}${failure}`]),
+      ...(merged === '' ? [] : [merged])
+    ];
   }
 
   // 2. A block: the drift, the dangers not accepted, or both
@@ -72,15 +80,21 @@ function verdictSentence(record: GateRecord): Line {
 }
 
 // The verdict's label: blocked in red, passed in green, and passed in yellow when dangers were
-// accepted or a count says the migration fails, as it is a pass someone should know the cost of
+// accepted, a count says the migration fails or a merged migration was removed or edited, as it is
+// a pass someone should know the cost of
 function verdictLabel(record: GateRecord): Label {
   if (record.outcome === 'blocked') return { label: 'blocked', tone: 'red' };
-  const costly = record.counts.accepted > 0 || failingCounts(record) > 0;
+  const costly =
+    record.counts.accepted > 0 ||
+    failingCounts(record) > 0 ||
+    mergedMigrationsClause(record.run) !== '';
   return { label: 'passed', tone: costly ? 'yellow' : 'green' };
 }
 
 // Which way the gate looked: the target against the deployed commit, with how many differences at
-// the right, and the deployed commit against the head
+// the right, or that there is none in what was checked (as of 2026-12-23: a function made by hand
+// is not looked for, so `no drift` alone would claim too much), and the deployed commit against
+// the head
 function direction(record: GateRecord, headName: string): Line[] {
   const deployed = placeOf(record.deployed.ref, record.deployed.commit);
   const drift = record.drift.length;
@@ -90,7 +104,9 @@ function direction(record: GateRecord, headName: string): Line[] {
       to: deployed,
       kind: drift > 0 ? 'drift' : 'match',
       right:
-        drift > 0 ? [mark('fail'), ` ${howMany(drift, 'difference')}`] : [mark('ok'), ' no drift']
+        drift > 0
+          ? [mark('fail'), ` ${howMany(drift, 'difference')}`]
+          : [mark('ok'), ' no drift in what was checked']
     }),
     ...directionLines({
       from: deployed,
@@ -211,14 +227,19 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails on rows in
  * production (2 counts)` in place of `nothing blocks this deploy`, or after the dangers accepted,
  * `1 danger accepted · the migration fails on rows in production (1 count)`, and its label is
- * yellow, as the gate still passes), under it, each part moved in two spaces and set apart by a
- * blank line:
+ * yellow, as the gate still passes; a pass that removes or edits a merged migration is yellow too,
+ * and its sentence ends with how many, `; 1 merged migration removed`, as of 2026-12-23), under it,
+ * each part moved in two spaces and set apart by a blank line:
  *
  * - the direction, two lines: the target against the deployed commit (`production ≠ main
  *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
- *   `✓ no drift`), then the deployed commit against the head, an arrow between;
+ *   `✓ no drift in what was checked`, as of 2026-12-23), then the deployed commit against the head,
+ *   an arrow between;
  * - the Schemas block (`schemasLines`, as of 2026-11-28), as a review's, and under it a line for
  *   each listed schema that is in no database (`schemaTypoLines`), outside the counts;
+ * - the migrations of the deployed commit that the head removed or edited, as a review's, each
+ *   warning ending `The next gate can then report drift.` (`mergedMigrationsLines`, as of
+ *   2026-12-23), outside the counts;
  * - the counts: the changes and each severity, a zero dim, the dangers saying how many were
  *   accepted when any were;
  * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
@@ -340,6 +361,11 @@ export function renderGate(
     direction(record, headName),
     schemasLines(record.schemas),
     schemaTypoLines(record.schemas.notFound, record.bflooVersion),
+    mergedMigrationsLines(
+      record.run,
+      placeOf(record.deployed.ref, record.deployed.commit).name,
+      'gate'
+    ),
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),

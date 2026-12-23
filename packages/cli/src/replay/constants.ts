@@ -1,5 +1,6 @@
-// The replay's named settings: the milliseconds in a minute and a second, the variable the address
-// goes in, how much output is kept, and which of the person's variables are left out
+// The replay's named settings: the milliseconds in a minute, a second and a day, how many commands
+// a replay times, the variable the address goes in, how much output is kept, and which of the
+// person's variables are left out
 
 /**
  * The milliseconds in a minute: `--time-limit` is given in minutes, and `pipeline` says a command
@@ -9,6 +10,15 @@ export const MS_PER_MINUTE = 60_000;
 
 /** The milliseconds in a second, for a limit that is not a whole number of minutes. */
 export const MS_PER_SECOND = 1000;
+
+/** The milliseconds in a day, for the latest moment a run can still be going (`latestEndOf`). */
+export const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
+
+/**
+ * The most commands of a team's that one replay runs, each with the whole time limit: the install
+ * command and the migrate command, at the base and at the head.
+ */
+export const TIMED_COMMANDS = 4;
 
 /** The variable the throwaway database's address is passed in, unless the caller names another. */
 export const DEFAULT_URL_VARIABLE = 'DATABASE_URL';

@@ -1,28 +1,36 @@
 // Checkouts of a repository's commits, as git worktrees in a temporary folder, made for the length
 // of one piece of work and removed after it, whatever happened; and the sweep of what a run that
-// was killed left behind (as of 2026-11-23). git runs as `lib/git.ts` runs it
+// was killed left behind (as of 2026-11-23). git runs as `lib/git.ts` runs it, and never as
+// `worktree prune` (as of 2026-12-23): that forgets every worktree whose folder this process can't
+// see, a running checkout of another container's and a person's own on a disk that isn't mounted
+// among them
 
 import { mkdtempSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { pid } from 'node:process';
 
 import { firstLine, runGit } from './git.ts';
-import { isRunning } from './process.ts';
+import { isOver, ownMark, ownSweeper, type RunMark, type Sweeper } from './process.ts';
 
 // The start of the name of the temporary folder the checkouts are made in, inside the system's:
-// the id of the process that makes it follows, then a dash and what `mkdtemp` adds, so a later run
-// can tell whose folder it is (as of 2026-11-23)
-const TEMPORARY_PREFIX = 'worktrees-';
+// the run's mark follows (its place, its process's id and its latest end), so a later run can tell
+// whose folder it is (as of 2026-11-23; the place and the end as of 2026-12-23). Until 0.2.0 the
+// name was `worktrees-<id>-…`, which no run judges any more; the `of` keeps a 0.1 release from
+// reading a place as an id
+const TEMPORARY_PREFIX = 'worktrees-of-';
 
-// A temporary folder's name as `withCheckouts` makes it, its first group the id of the process
-const TEMPORARY_NAME = new RegExp(`^${TEMPORARY_PREFIX}([1-9]\\d*)-`);
+// A temporary folder's name as `temporaryName` makes it and `mkdtemp` ends it: its groups the
+// place, the process's id and the latest end in seconds since 1970
+const TEMPORARY_NAME = new RegExp(`^${TEMPORARY_PREFIX}([0-9a-z]+)-([1-9]\\d*)-(\\d+)-`);
 
 // The start of the name of each checkout in the temporary folder
 const CHECKOUT_PREFIX = 'checkout-';
 
 // A checkout's name as `withCheckouts` makes it
 const CHECKOUT_NAME = new RegExp(`^${CHECKOUT_PREFIX}\\d+$`);
+
+// The milliseconds in a second: the name holds seconds, to stay short
+const MS_PER_SECOND = 1000;
 
 /** Why checkouts couldn't be made. */
 export type CheckoutProblem =
@@ -43,19 +51,45 @@ export type CheckoutProblem =
       message: string;
     };
 
+// The name of a run's temporary folder, up to what `mkdtemp` adds
+function temporaryName({ place, processId, until }: RunMark): string {
+  const seconds = Math.ceil(until / MS_PER_SECOND);
+  return `${TEMPORARY_PREFIX}${place}-${String(processId)}-${String(seconds)}-`;
+}
+
+// The mark of the run a temporary folder is named for; `undefined` for a name that isn't ours
+function markOf(name: string): RunMark | undefined {
+  const [, place, processId, seconds] = TEMPORARY_NAME.exec(name) ?? [];
+  return place === undefined || processId === undefined || seconds === undefined
+    ? undefined
+    : { place, processId: Number(processId), until: Number(seconds) * MS_PER_SECOND };
+}
+
+// Takes one worktree off the repository's list, its folder with it, even a locked one (`--force`
+// twice) or one whose folder is gone already; whether git did
+function unregister(
+  repo: string,
+  worktree: string,
+  env: Readonly<Record<string, string | undefined>>
+): boolean {
+  return runGit(repo, ['worktree', 'remove', '--force', '--force', worktree], env)?.status === 0;
+}
+
 /**
  * Checks out commits of a repository, each in a folder of its own inside one temporary folder (a
- * `worktrees-<process id>-…` folder of the system's temporary one, so {@link sweepCheckouts} can
- * tell a dead run's), runs a piece of work with them and removes them all: the worktrees (`git
- * worktree remove --force`) and the temporary folder, when the work returns, when it throws, and
- * when a checkout fails halfway. Every ref is resolved before anything is made, so a ref that
- * names no commit makes no checkout at all. The checkouts are detached: no branch is created or
- * moved. A run that is killed removes nothing: the next run's sweep does.
+ * `worktrees-of-<place>-<process id>-<end>-…` folder of the system's temporary one, so
+ * {@link sweepCheckouts} can tell a dead run's), runs a piece of work with them and removes them
+ * all: the worktrees (`git worktree remove --force`) and the temporary folder, when the work
+ * returns, when it throws, and when a checkout fails halfway. Every ref is resolved before anything
+ * is made, so a ref that names no commit makes no checkout at all. The checkouts are detached: no
+ * branch is created or moved. A run that is killed removes nothing: a later run's sweep does.
  *
  * @typeParam T - What the work gives back.
  * @param repo - The repository's folder.
  * @param refs - The commits to check out: branch names, tags, hashes.
  * @param env - The environment git runs with: the person's own.
+ * @param until - The latest moment the work can still be going, in milliseconds since 1970: after
+ * it, any run may sweep the checkouts.
  * @param use - The work, given the checkouts' folders in the order of `refs`.
  * @param root - The folder the temporary folder is made in; left out: the system's temporary one.
  * @returns What the work gave back; or why the checkouts couldn't be made.
@@ -66,6 +100,7 @@ export async function withCheckouts<T>(
   repo: string,
   refs: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
+  until: number,
   use: (folders: string[]) => Promise<T>,
   root: string = tmpdir()
 ): Promise<{ result: T } | { problem: CheckoutProblem }> {
@@ -91,39 +126,38 @@ export async function withCheckouts<T>(
   }
 
   // 2. The temporary folder, and the checkouts made in it; whatever follows, they are removed
-  const temporary = mkdtempSync(join(root, `${TEMPORARY_PREFIX}${pid}-`));
+  const temporary = mkdtempSync(join(root, temporaryName(ownMark(until))));
   const folders: string[] = [];
   try {
-    // 3. One detached worktree per commit
+    // 3. One detached worktree per commit, noted before it is made, so one made halfway goes too
     for (const [index, hash] of hashes.entries()) {
       const folder = join(temporary, `${CHECKOUT_PREFIX}${index}`);
+      folders.push(folder);
       const added = runGit(repo, ['worktree', 'add', '--detach', '--quiet', folder, hash], env);
       if (added === undefined || added.status !== 0) {
         return { problem: { kind: 'failed', message: firstLine(added?.stderr ?? '') } };
       }
-      folders.push(folder);
     }
 
     // 4. The work, with the checkouts
     return { result: await use(folders) };
   } finally {
-    // 5. Each worktree unregistered, the folder removed, and what git still lists of them pruned
-    for (const folder of folders) {
-      runGit(repo, ['worktree', 'remove', '--force', folder], env);
-    }
+    // 5. Each worktree unregistered and the folder removed; one git would not remove with its
+    // folder there is asked for once more without it
+    const kept = folders.filter((folder) => !unregister(repo, folder, env));
     rmSync(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-    runGit(repo, ['worktree', 'prune'], env);
+    for (const folder of kept) unregister(repo, folder, env);
   }
 }
 
-// Whether a worktree git lists is a checkout `withCheckouts` made in a folder of `base` for a
-// process that is gone: its folder is `<base>/worktrees-<id>-…/checkout-<n>`, by real paths (git
-// may list the folder by the link or by the real path), and no process has the id
-function isLeftover(worktree: string, base: string, runs: (processId: number) => boolean): boolean {
+// Whether a worktree git lists is a checkout `withCheckouts` made in a folder of `base` for a run
+// that is certainly over: its folder is `<base>/worktrees-of-<mark>-…/checkout-<n>`, by real paths
+// (git may list the folder by the link or by the real path), and `isOver` says so of the mark
+function isLeftover(worktree: string, base: string, sweeper: Sweeper): boolean {
   // 1. The names of the checkout and of the folder it is in
   const temporary = dirname(worktree);
-  const processId = TEMPORARY_NAME.exec(basename(temporary))?.[1];
-  if (processId === undefined || !CHECKOUT_NAME.test(basename(worktree))) {
+  const mark = markOf(basename(temporary));
+  if (mark === undefined || !CHECKOUT_NAME.test(basename(worktree))) {
     return false;
   }
 
@@ -137,34 +171,35 @@ function isLeftover(worktree: string, base: string, runs: (processId: number) =>
     return false;
   }
 
-  // 3. The run that made it is gone
-  return !runs(Number(processId));
+  // 3. The run that made it is over
+  return isOver(mark, sweeper);
 }
 
 /**
  * Removes the checkouts a run that was killed left behind: the worktrees that this repository
- * lists, in a `worktrees-<process id>-…` folder of the temporary one, made for a process that no
- * longer runs (as of 2026-11-23). Each is removed from the repository (`git worktree remove
- * --force`) and its folders from the disk, and what git still lists is pruned. Only checkouts that
- * bear bfloo's own names and that this repository lists are touched: another worktree of the
- * repository, a folder of the same name that another repository lists, and a run still going are
- * never; older folders without a process id, and ones whose id another live process now holds, are
- * left too. A sweep that can't be made (no git, not a repository, a folder that won't go) says
- * nothing and stops nothing: what is left is tried again by the next run.
+ * lists, in a `worktrees-of-…` folder of the temporary one, made for a run that is certainly over
+ * (`isOver`): its process is gone from the place this one runs in, or its latest end has passed (as
+ * of 2026-12-23). Each is taken off the repository's list and its folders off the disk. Only
+ * checkouts that bear bfloo's own names and that this repository lists are touched: another
+ * worktree of the repository, a folder of the same name that another repository lists, and a run
+ * that may still be going, here, in another container or on another machine that shares the
+ * repository, are never; a folder a 0.1 release named is left too, as its name doesn't say where
+ * its process ran. A sweep that can't be made (no git, not a repository, a folder that won't go)
+ * says nothing and stops nothing: what is left is tried again by the next run.
  *
  * @param repo - The repository's folder.
  * @param env - The environment git runs with: the person's own.
  * @param root - The folder the temporary folders are made in; left out: the system's temporary one.
- * @param runs - Says whether a process with an id still runs; left out: {@link isRunning}, as the
- * sweep of the throwaway containers asks it.
- * @returns The checkouts' folders that were removed, for a spec to see; none for a sweep with
+ * @param sweeper - What the sweep judges by; left out: this process's own (`ownSweeper`), as the
+ * sweep of the throwaway containers does.
+ * @returns The checkouts' folders that were chosen to go, for a spec to see; none for a sweep with
  * nothing to do or that could not be made.
  */
 export function sweepCheckouts(
   repo: string,
   env: Readonly<Record<string, string | undefined>>,
   root: string = tmpdir(),
-  runs: (processId: number) => boolean = isRunning
+  sweeper: Sweeper = ownSweeper()
 ): string[] {
   try {
     // 1. The worktrees this repository lists, by the folder each is in
@@ -177,14 +212,13 @@ export function sweepCheckouts(
       .split('\n')
       .filter((line) => line.startsWith('worktree '))
       .map((line) => line.slice('worktree '.length))
-      .filter((worktree) => isLeftover(worktree, base, runs));
+      .filter((worktree) => isLeftover(worktree, base, sweeper));
 
     // 2. Each unregistered, its folder and the temporary folder it was in removed (the latter only
-    // when empty, as it may hold something that isn't ours), then what git still lists pruned; a
-    // locked worktree needs `--force` twice, and one git won't remove is left for the next run
+    // when empty, as it may hold something that isn't ours); one git won't remove is left for the
+    // next run
     for (const worktree of leftovers) {
-      const removed = runGit(repo, ['worktree', 'remove', '--force', '--force', worktree], env);
-      if (removed === undefined || removed.status !== 0) {
+      if (!unregister(repo, worktree, env)) {
         continue;
       }
       rmSync(worktree, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
@@ -193,9 +227,6 @@ export function sweepCheckouts(
       } catch {
         // Not empty, or already gone: left as it is
       }
-    }
-    if (leftovers.length > 0) {
-      runGit(repo, ['worktree', 'prune'], env);
     }
     return leftovers;
   } catch {
