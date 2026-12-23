@@ -82,7 +82,7 @@ jobs:
 
       - name: Install the Bfloo CLI
         run: |
-          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH" # so the next steps find bfloo
 
       - name: Gate
@@ -330,7 +330,7 @@ that, but when it says another major, one dim line under the footer says so, wit
 config option:
 
 ```text
-• bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
+• bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/config.md
 ```
 
 `production` is the environment's name. The line is left out when the key is, or when it says the
@@ -353,7 +353,7 @@ a link to every config option. It is left out with `--engine-image`, or when the
 image:
 
 ```text
-• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
+• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/config.md
 ```
 
 **Drift is never accepted.** Your head's migrations and their findings are judged against the
@@ -1092,8 +1092,8 @@ bfloo gate · blocked · 1 danger is not accepted
   ──────────────────────────────
 
   Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1132,7 +1132,7 @@ bfloo gate · passed · 1 danger accepted
   users
   └─ ✗ nick   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:7)  column-dropped
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1178,7 +1178,7 @@ bfloo gate · passed · 1 danger accepted
   orders
   └─ ✗ amount   type changes from integer to numeric(12,2): bfloo cannot tell whether this loses data or rewrites the table (accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed-unknown
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1300,7 +1300,7 @@ jobs:
 
       - name: Install the Bfloo CLI
         run: |
-          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Gate, with the danger accepted
@@ -1344,7 +1344,7 @@ jobs:
 
       - name: Install the Bfloo CLI
         run: |
-          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Gate
@@ -1392,7 +1392,7 @@ jobs:
 
       - name: Install the Bfloo CLI
         run: |
-          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+          curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Gate, with the danger accepted
@@ -1618,7 +1618,7 @@ here for reading:
 ```json
 {
   "format_version": 1,
-  "bfloo_version": "0.1.0",
+  "bfloo_version": "0.2.0",
   "deployed": {
     "ref": "main",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
@@ -1697,7 +1697,7 @@ here for reading:
       },
       "partitions": [],
       "sentence": "Index `users_email_idx` on `users` is added: if it is not built CONCURRENTLY, writes to `users` wait until it is done.",
-      "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md#index-added",
+      "docs": "https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md#index-added",
       "accepted": null,
       "rows": null
     }
@@ -1811,8 +1811,8 @@ dangers:
   ──────────────────────────────
 
   Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1887,8 +1887,8 @@ dangers:
   ──────────────────────────────
 
   Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
-  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/accepted-dangers.md
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  How to accept a danger: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1922,7 +1922,7 @@ bfloo gate · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1955,7 +1955,7 @@ bfloo gate · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -1988,7 +1988,7 @@ bfloo gate · passed · 1 danger accepted earlier
   │                      the entry was already deployed: check that its reason still holds
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -2032,7 +2032,7 @@ bfloo gate · blocked · production has drifted from what main deploys
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
   Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main 7ecf845, give the commit deployed there with --deployed.
-  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/findings.md
+  What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
@@ -2309,7 +2309,7 @@ migrations ran, and the names are quoted as written:
   migrations   ran at both commits
 
   Next: check the names of the schemas in bfloo/config.yaml, then run it again.
-  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/config.md
+  See every config option: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/config.md
 ```
 
 ### A call that is wrong

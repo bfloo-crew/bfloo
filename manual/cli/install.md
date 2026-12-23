@@ -95,7 +95,7 @@ bfloo --version
 ```
 
 ```text
-0.1.0
+0.2.0
 ```
 
 `bfloo --help` lists the commands. Next:
@@ -111,10 +111,10 @@ Name the release with its tag, which starts with a `v`, and take the install scr
 release, so a later release cannot change what runs:
 
 ```bash
-curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+curl -fsSL https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0
 ```
 
-`bfloo --version` then prints the version without the `v`: `0.1.0`.
+`bfloo --version` then prints the version without the `v`: `0.2.0`.
 
 A release candidate, such as `v0.2.0-rc.1`, is installed only this way, with its own tag in both
 places: the plain command above never picks one. Homebrew installs the newest release alone; for
@@ -127,11 +127,11 @@ The script does nothing you cannot do yourself. Download two files from the rele
 folder of your own: the archive for your platform and `SHA256SUMS`. The archive is one of
 `bfloo-darwin-arm64.tar.gz`, `bfloo-darwin-x64.tar.gz`, `bfloo-linux-x64.tar.gz` and
 `bfloo-linux-arm64.tar.gz`. Fetch them with `curl`, as the script does, with the release's tag
-in the address (here `v0.1.0` and `bfloo-darwin-arm64.tar.gz`):
+in the address (here `v0.2.0` and `bfloo-darwin-arm64.tar.gz`):
 
 ```bash
-curl -fsSLO https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/bfloo-darwin-arm64.tar.gz
-curl -fsSLO https://github.com/bfloo-crew/bfloo/releases/download/v0.1.0/SHA256SUMS
+curl -fsSLO https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/bfloo-darwin-arm64.tar.gz
+curl -fsSLO https://github.com/bfloo-crew/bfloo/releases/download/v0.2.0/SHA256SUMS
 ```
 
 Check the archive against its line of `SHA256SUMS`. On macOS, for the Apple silicon archive:
