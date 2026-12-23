@@ -125,8 +125,12 @@ jobs:
 
 Commit it with `bfloo/config.yaml`. The job sets no address and needs no secret: the Action starts
 the throwaway PostgreSQL itself. It uses the Node the runner has; if your project needs another, add
-your own setup step before the Action's. Keep the versions in the two `uses:` lines as they are
-written ([pinning the Action](github-action.md#pinning-the-action)).
+your own setup step before the Action's.
+
+Copy both `uses:` lines whole, the long hash of the first and the release's tag of the second. They
+name exact versions, so what runs in your repository changes only when you change it
+([pinning the Action](github-action.md#pinning-the-action)). The deploy job below has the first of
+them too.
 
 The pull request that adds these two files changes no migration, so its check is green and it gets
 no comment. The comment comes on a pull request, from a branch of this repository, that changes a

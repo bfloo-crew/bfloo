@@ -116,8 +116,12 @@ x86-64 runner the example names. If your workflows already install dbmate, keep 
 leave this one out, here and in the deploy job.
 
 Commit it with `bfloo/config.yaml`. The job sets no address and needs no secret: the Action starts
-the throwaway PostgreSQL itself. Keep the versions in the two `uses:` lines as they are written
-([pinning the Action](github-action.md#pinning-the-action)).
+the throwaway PostgreSQL itself.
+
+Copy both `uses:` lines whole, the long hash of the first and the release's tag of the second. They
+name exact versions, so what runs in your repository changes only when you change it
+([pinning the Action](github-action.md#pinning-the-action)). The deploy job below has the first of
+them too.
 
 The pull request that adds these two files changes no migration, so its check is green and it gets
 no comment. The comment comes on a pull request, from a branch of this repository, that changes a
