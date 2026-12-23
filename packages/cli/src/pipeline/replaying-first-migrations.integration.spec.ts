@@ -168,7 +168,7 @@ describePostgres('replayShown, a base with no migrations yet', () => {
   });
 
   describe('a head whose command fails too', () => {
-    test('stops with the head’s own error, the base having been taken as empty', async () => {
+    test('stops with the head’s own error, and says the base’s command failed too', async () => {
       const { connection } = await freshDatabase();
       // Fails at the base for want of a folder, and at the head with a code of its own
       const command = `${NEEDS_FOLDER}; test ! -d migrations || exit 5`;
@@ -176,7 +176,9 @@ describePostgres('replayShown, a base with no migrations yet', () => {
       const stopped = await stoppedOn(firstMigrations(), connection, command);
 
       expect(stopped.what).toBe('the migrate command failed at the head commit');
-      expect(stopped.next).toBe('run the command in a clean checkout of feat/x to see why.');
+      expect(stopped.next).toBe(
+        'run the command in a clean checkout of feat/x to see why. The migrate command failed at main too (exit code 1), which has no migrations yet: anything it made there is still in the throwaway database.'
+      );
       expect(stopped.see).toBeUndefined();
       expect(stopped.events).toEqual([
         'start transient checklist',
