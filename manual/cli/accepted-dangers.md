@@ -214,8 +214,8 @@ bfloo review · passed · 1 danger accepted
   Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
 ```
 
-`bfloo gate` shows the same, with the target's line, when the commit being deployed holds the
-entry:
+`bfloo gate` shows the same, with the target's line and the rows it counted there, when the commit
+being deployed holds the entry:
 
 ```text
 bfloo gate · passed · 1 danger accepted
@@ -231,6 +231,9 @@ bfloo gate · passed · 1 danger accepted
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
+
+  Rows in production
+    ✗ users.nickname   8,420 of 48,310 rows hold a value: dropping the column loses them
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 

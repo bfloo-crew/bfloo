@@ -363,7 +363,7 @@ describe('renderGate: the deployed migrations removed or edited (as of 2026-12-2
       'bfloo gate · passed · 1 danger accepted; 1 merged migration edited'
     );
     expect(linesOf(failing)[0]).toBe(
-      'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count); 1 merged migration edited'
+      'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows in production first (1 count); 1 merged migration edited'
     );
   });
 
@@ -1219,8 +1219,14 @@ describe('renderGate: counts that say the migration fails', () => {
   }
 
   test.each([
-    { counts: 1, sentence: 'the migration fails on rows in production (1 count)' },
-    { counts: 2, sentence: 'the migration fails on rows in production (2 counts)' }
+    {
+      counts: 1,
+      sentence: 'the migration fails unless it changes rows in production first (1 count)'
+    },
+    {
+      counts: 2,
+      sentence: 'the migration fails unless it changes rows in production first (2 counts)'
+    }
   ])('says $sentence on a pass', ({ counts, sentence }) => {
     const findings = Array.from({ length: counts }, () => WARNED);
     const rows = new Map(findings.map((_, index) => [index, nullsFound()]));
@@ -1238,7 +1244,7 @@ describe('renderGate: counts that say the migration fails', () => {
     });
 
     expect(linesOf(record)[0]).toBe(
-      'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+      'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows in production first (1 count)'
     );
     expect(exitCodeOf(record)).toBe(0);
   });
@@ -1271,7 +1277,7 @@ describe('renderGate: counts that say the migration fails', () => {
     const text = shown(record);
 
     expect(linesOf(record)[0]).toBe('bfloo gate · blocked · 1 danger is not accepted');
-    expect(text).not.toContain('the migration fails on rows in');
+    expect(text).not.toContain('the migration fails unless it changes rows in');
     expect(text).not.toContain('The gate does not block on rows');
     expect(render(renderGate(record), 16)).toContain('\x1b[41m blocked \x1b[49m');
   });
@@ -1335,7 +1341,7 @@ describe('renderGate: counts that say the migration fails', () => {
       );
 
       expect(text).toContain('rates_value_check');
-      expect(text).not.toContain('the migration fails on rows in');
+      expect(text).not.toContain('the migration fails unless it changes rows in');
       expect(text).not.toContain('Next: change the rows');
       expect(exitCodeOf(record)).toBe(0);
     }
@@ -1383,7 +1389,7 @@ describe('renderGate: counts that say the migration fails', () => {
       const record = passing(sequenced('users', 'bigint', 0, '3000000000'));
 
       expect(linesOf(record)[0]).toBe(
-        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes a sequence in production first (1 count)'
       );
       expect(exitCodeOf(record)).toBe(0);
       expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
@@ -1417,6 +1423,9 @@ describe('renderGate: counts that say the migration fails', () => {
         sequenced('orders', 'bigint', 0, '4000000000')
       );
 
+      expect(linesOf(record)[0]).toContain(
+        'the migration fails unless it changes sequences in production first (2 counts)'
+      );
       expect(shown(record)).toContain(
         'Next: set the sequences lower, or make the migration do it first.'
       );
@@ -1464,7 +1473,9 @@ describe('renderGate: counts that say the migration fails', () => {
       expect(shown(record)).toContain(
         'Next: change the rows counted above and set the sequence lower, or make the migration do both first.'
       );
-      expect(linesOf(record)[0]).toContain('the migration fails on rows in production (2 counts)');
+      expect(linesOf(record)[0]).toContain(
+        'the migration fails unless it changes rows in production first (2 counts)'
+      );
     });
   });
 

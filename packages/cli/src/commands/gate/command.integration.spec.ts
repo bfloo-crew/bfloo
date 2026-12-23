@@ -4839,7 +4839,7 @@ describePostgres("the run's server", () => {
         /✗ mood\.happy +2 of 3 rows hold it \(people\.m 2\): the migration fails unless they change first/
       );
       expect(accepted.stdout).toStartWith(
-        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows in production first (1 count)'
       );
     });
 
@@ -4951,7 +4951,7 @@ describePostgres("the run's server", () => {
         /✗ users\.id +no row holds a value integer cannot hold \(2 rows\), but its sequence is at 3,000,000,000: the migration fails unless the sequence is set lower first/
       );
       expect(accepted.stdout).toStartWith(
-        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes a sequence in production first (1 count)'
       );
       expect(accepted.stdout).toContain(
         'Next: set the sequence lower, or make the migration do it first. The gate does not block on rows in this version.'
@@ -4998,7 +4998,7 @@ describePostgres("the run's server", () => {
         { counted: 'not_fitting', count: 0, sequence_value: null }
       ]);
       expect(text.stdout).not.toContain('its sequence');
-      expect(text.stdout).not.toContain('the migration fails on rows');
+      expect(text.stdout).not.toContain('the migration fails');
     });
 
     test('gives every question drift, counting nothing, when the target has drifted', async () => {

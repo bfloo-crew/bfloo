@@ -429,7 +429,7 @@ the schemas, the tables left out, what was and was not checked, and how the revi
     "major_from": "default",
     "image": {
       "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "from": "pinned"
     },
     "database": "started",
@@ -587,6 +587,9 @@ bfloo gate · blocked · 1 danger is not accepted
   users
   └─ ✗ nickname   dropped: its data is lost  column-dropped
 
+  Rows in local
+    ✓ users.nickname   no row holds a value (0 rows): dropping the column loses nothing
+
   Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
 
   ──────────────────────────────
@@ -611,8 +614,10 @@ dangers:
 It exits with code `1`: the deploy is blocked. `✓ no drift in what was checked` says the
 tables, columns, constraints, indexes and enum types of the database are what `main` makes. The last
 lines of the report list what the gate does not check, such as functions and triggers. The deploy is
-blocked only by the danger finding. The next step has the same lines as the review's, for a pull
-request, and the way at deploy.
+blocked only by the danger finding. `Rows in local` is what the gate counted in the database itself:
+the table is empty here, so the drop would lose nothing, but a count never lifts a block
+([the rows it counts](gate.md#rows-it-counts-in-the-target)). The next step has the same lines as
+the review's, for a pull request, and the way at deploy.
 
 If you have decided the column's data is not needed, a person lets the deploy through with
 `--accept-danger`:
@@ -636,6 +641,9 @@ bfloo gate · passed · 1 danger accepted
 
   users
   └─ ✗ nickname   dropped: its data is lost (accepted, --accept-danger)  column-dropped
+
+  Rows in local
+    ✓ users.nickname   no row holds a value (0 rows): dropping the column loses nothing
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 

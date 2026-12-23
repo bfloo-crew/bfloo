@@ -49,6 +49,25 @@ function failingCounts(record: GateRecord): number {
   return record.findings.filter((finding) => failsMigration(finding)).length;
 }
 
+// Whether any count that says the migration fails found rows it fails on, and not only an identity
+// column's sequence outside its new type
+function anyRowFails(record: GateRecord): boolean {
+  return record.findings.some(
+    (finding) => failsMigration(finding) && (finding.rows?.count ?? 0) > 0
+  );
+}
+
+// What the counts say of a pass whose migration fails on the target as it is now: `the migration
+// fails unless it changes rows in production first (2 counts)`. The gate counts before the
+// migration runs and cannot see that it changes those rows itself, so the sentence keeps to that
+// condition (as of 2026-12-23)
+function failureSentence(record: GateRecord): string {
+  const failing = failingCounts(record);
+  const sequences = failing === 1 ? 'a sequence' : 'sequences';
+  const what = anyRowFails(record) ? 'rows' : sequences;
+  return `the migration fails unless it changes ${what} in ${record.environment} first (${howMany(failing, 'count')})`;
+}
+
 // The sentence of the verdict: what blocks the deploy, or that nothing does, or, for a pass that
 // accepted dangers, how many were and how many by an earlier entry (`acceptedWords`); a pass whose
 // counts say the migration fails says so after those words, as the gate still lets it through; and
@@ -58,14 +77,13 @@ function verdictSentence(record: GateRecord): Line {
   // counts that say the migration fails, when there are any, and the merged migrations touched
   if (record.outcome === 'passed') {
     const failing = failingCounts(record);
-    const failure = `the migration fails on rows in ${record.environment} (${howMany(failing, 'count')})`;
     const accepted = record.counts.accepted === 0 ? [] : acceptedWords(record);
     const nothing = accepted.length === 0 && failing === 0 ? ['nothing blocks this deploy'] : [];
     const merged = mergedMigrationsClause(record.run);
     return [
       ...nothing,
       ...accepted,
-      ...(failing === 0 ? [] : [`${accepted.length === 0 ? '' : ' · '}${failure}`]),
+      ...(failing === 0 ? [] : [`${accepted.length === 0 ? '' : ' · '}${failureSentence(record)}`]),
       ...(merged === '' ? [] : [merged])
     ];
   }
@@ -172,7 +190,7 @@ function rowsStep(record: GateRecord): string {
     const value = rows?.sequenceValue ?? null;
     return value === null ? [] : [sequenceSetting(value, narrowingOfFacts(facts))];
   });
-  const rowsFail = failing.some(({ rows }) => (rows?.count ?? 0) > 0);
+  const rowsFail = anyRowFails(record);
 
   // 2. No sequence: the rows alone, as before
   const wait = 'The gate does not block on rows in this version.';
@@ -224,12 +242,13 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * nothing blocks, or, for a pass that accepted dangers, how many (`2 dangers accepted`, and `, 1 of
  * them earlier` for those by an entry the commit deployed already held; as of 2026-11-24 neither
  * the file nor `--accept-danger` is named: the rows say it); a pass with counts that say the
- * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails on rows in
- * production (2 counts)` in place of `nothing blocks this deploy`, or after the dangers accepted,
- * `1 danger accepted · the migration fails on rows in production (1 count)`, and its label is
- * yellow, as the gate still passes; a pass that removes or edits a merged migration is yellow too,
- * and its sentence ends with how many, `; 1 merged migration removed`, as of 2026-12-23), under it,
- * each part moved in two spaces and set apart by a blank line:
+ * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails unless it changes
+ * rows in production first (2 counts)` (as of 2026-12-23, `a sequence` or `sequences` in place of
+ * `rows` when no row fails) in place of `nothing blocks this deploy`, or after the dangers accepted,
+ * `1 danger accepted · the migration fails unless it changes rows in production first (1 count)`,
+ * and its label is yellow, as the gate still passes; a pass that removes or edits a merged migration
+ * is yellow too, and its sentence ends with how many, `; 1 merged migration removed`, as of
+ * 2026-12-23), under it, each part moved in two spaces and set apart by a blank line:
  *
  * - the direction, two lines: the target against the deployed commit (`production ≠ main
  *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and

@@ -128,6 +128,16 @@ environment, the ref you gave and its short commit.
 Before the first deploy the tag does not exist, and the gate cannot find the commit. Make it once,
 by hand, at the commit the target holds.
 
+**When the target is empty**, because nothing was ever deployed to it, that is a commit from before
+your first migration, such as the first one of the repository. The gate then compares the empty
+database with a commit that makes nothing, finds no drift, and reads every table as added. It runs
+your commands at that commit too, which has no migrations: give them
+[the guard](migrate-command.md#the-guard), or the run stops with exit code 4. Start at step 2 with
+that commit. If your first commit already has migrations, there is none to give: run the first
+deploy without the gate, then make the tag at the commit you deployed.
+
+**When the target is already in use**, start at step 1.
+
 1. Find the commit. It is the one your last successful deploy put live. Take it from the deploy's
    log or your host's list of deploys. If your deploy workflow is named `Deploy` and ran on each
    push to `main` before you added the gate, `gh` prints the commit of its last successful run in
@@ -844,12 +854,17 @@ say `nothing blocks this deploy` over it. A `passed` gate with such counts says 
 and gives a next step:
 
 ```text
-bfloo gate · passed · the migration fails on rows in production (2 counts)
+bfloo gate · passed · the migration fails unless it changes rows in production first (2 counts)
 ```
 
 ```text
-bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)
+bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows in production first (1 count)
 ```
+
+The gate counts before the migration runs, so it cannot tell whether the migration changes those
+rows itself: if it does, as one that fills the NULLs before it adds the `NOT NULL`, it does not fail
+on them. When no row fails and only an identity column's sequence is past its new type, the line
+says `a sequence`, or `sequences`, in place of `rows`.
 
 The next step, above the link to the findings, reads `change the rows counted above, or make the
 migration change them first. The gate does not block on rows in this version.` When a sequence is
@@ -1081,6 +1096,9 @@ bfloo gate · blocked · 1 danger is not accepted
   └─ ✗ nick   dropped: its data is lost  column-dropped
               bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, deployed-production a41468e, has it as nick: accept it under that name for this deploy
 
+  Rows in production
+    ✗ users.nick   8,420 of 48,310 rows hold a value: dropping the column loses them
+
   Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml in a pull request.
 
   ──────────────────────────────
@@ -1131,6 +1149,9 @@ bfloo gate · passed · 1 danger accepted
 
   users
   └─ ✗ nick   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:7)  column-dropped
+
+  Rows in production
+    ✗ users.nick   8,420 of 48,310 rows hold a value: dropping the column loses them
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
@@ -1634,7 +1655,7 @@ here for reading:
     "major_from": "database",
     "image": {
       "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "from": "pinned"
     },
     "database": "started",
@@ -1799,6 +1820,9 @@ bfloo gate · blocked · 1 danger is not accepted
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
+  Rows in production
+    ✗ users.nickname   8,420 of 48,310 rows hold a value: dropping the column loses them
+
   Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
 
   ──────────────────────────────
@@ -1873,6 +1897,9 @@ bfloo gate · blocked · 1 danger is not accepted
   users
   └─ ✗ nickname   dropped: its data is lost  column-dropped
 
+  Rows in production
+    ✗ users.nickname   8,420 of 48,310 rows hold a value: dropping the column loses them
+
   • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (drop-nickname 35d7349)
 
   Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
@@ -1922,6 +1949,9 @@ bfloo gate · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
+  Rows in production
+    ✗ users.nickname   8,420 of 48,310 rows hold a value: dropping the column loses them
+
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
@@ -1955,6 +1985,9 @@ bfloo gate · passed · 1 danger accepted
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
 
+  Rows in production
+    ✗ users.nickname   8,420 of 48,310 rows hold a value: dropping the column loses them
+
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
@@ -1987,6 +2020,9 @@ bfloo gate · passed · 1 danger accepted earlier
   ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
   │                      the entry was already deployed: check that its reason still holds
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
+
+  Rows in production
+    ✗ users.nickname   8,420 of 48,310 rows hold a value: dropping the column loses them
 
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
@@ -2030,6 +2066,9 @@ bfloo gate · blocked · production has drifted from what main deploys
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
   └─ • users_email_idx   index added: if it is not built CONCURRENTLY, writes to users wait until it is done  index-added
+
+  Rows in production
+    – users.nickname   not counted: production differs from the deployed commit
 
   Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main 7ecf845, give the commit deployed there with --deployed.
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md

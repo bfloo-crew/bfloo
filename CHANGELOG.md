@@ -56,9 +56,10 @@ migration.
   hold.
 - It counts what the migration loses or changes: the rows of a dropped table, the values of a dropped
   column, and the values a narrower type rounds or cuts.
-- A count never changes a verdict or an exit code. When the counts say the migration fails, a pass
-  says so in its first line, `the migration fails on rows in production (2 counts)`, and a next step
-  says to change those rows.
+- A count never changes a verdict or an exit code. It is made before the migration runs. When it
+  finds rows the migration fails on, a pass says in its first line
+  `the migration fails unless it changes rows in production first (2 counts)`, and a next step says
+  to change those rows.
 - The counts are exact and read-only, and give way to any other session that waits on them. A count
   that cannot be made says why. `--rows-time-limit <seconds>` bounds the time all of them may take
   (60 when left out, 1 to 3600).
