@@ -165,7 +165,8 @@ drops a column, from a real run (written over several lines here):
     "submodules_moved": [],
     "migration_files_changed": true,
     "migrations_removed": [],
-    "migrations_edited": []
+    "migrations_edited": [],
+    "base_taken_as_empty": false
   },
   "schemas": {
     "compared": ["public"],
@@ -323,6 +324,7 @@ server it was replayed on. Every field is always there, in a review's record and
 | `migration_files_changed` | boolean         | `true` when a migration file was added, changed, removed or moved between the base and the head, and `true` when git cannot say; `false` only when git says that none was                                     |
 | `migrations_removed`      | list of strings | The paths of the migrations the base has and the head removed, in byte order; empty when none                                                                                                                 |
 | `migrations_edited`       | list of strings | The paths of the migrations the base has and the head edited, in byte order; empty when none                                                                                                                  |
+| `base_taken_as_empty`     | boolean         | `true` when the base had no migrations yet, so the run compared with an empty database in its place ([below](#a-base-with-no-migrations-yet)); `false` otherwise. For a gate, the base is the deployed commit |
 
 A database that was given has no `image`: nothing was started. Its `major_from` is `database` unless
 the option or the config named a major, which the database must then run. A gate's major always
@@ -349,6 +351,23 @@ and one that moved with its content unchanged is not
 ([which files count](how-it-works.md#a-merged-migration-removed-or-edited)). A database that ran one
 skips it from then on, so `changes` and `outcome` say nothing of it. When git cannot say, both are
 empty.
+
+#### A base with no migrations yet
+
+`base_taken_as_empty` is `true` when the run took the base as an empty database, because the base
+had no migrations yet. That is so when all of these hold:
+
+- The base commit holds no migration file, and the head holds at least one.
+- The install or migrate command ended with an exit code at the base commit.
+- It made no table in the schemas compared and no enum type before it failed.
+
+The run then goes on, with an empty database in the base's place. The text says so under the two
+lines that name the commits (`main has no migrations yet: compared with an empty database`), and the
+pull request comment of a review has a note. The verdict, the counts and the exit code are those
+of any run. If the head's command fails too, the run stops with the head's own error. A command
+that does not fail at the base, as one with [a guard](migrate-command.md#the-guard) does not, leaves
+the field `false`. For a gate, the base is the deployed commit
+([First deploy](gate.md#first-deploy)).
 
 #### The image of a run
 
@@ -896,10 +915,40 @@ commit given to `--deployed`, as you gave it, not a merge base. `changes` and `f
 of the deployed commit's migrations to the head's. `drift` is written in the same change kinds,
 from the deployed commit's structure to the target's: a `column-added` in it is a column that
 exists only on the target. In a gate `database` is the name of the target's database in the
-config, and a finding's `accepted` says whether the file accepted it (`by` `file`) or
-`--accept-danger` let it through (`by` `flag`), as [described above](#accepted-dangers). Its
-`references` are those of the replayed head, each with `added` `null`
-([above](#the-references-into-schemas-not-compared)).
+config, which an entry's `database` in the project's file is matched to. A finding's `accepted`
+says whether the file accepted it (`by` `file`) or `--accept-danger` let it through (`by` `flag`),
+as [described above](#accepted-dangers), and `counts.accepted` counts both. Its `references` are
+those of the replayed head, each with `added` `null`
+([above](#the-references-into-schemas-not-compared)). The target's left-out tables are in
+`left_out` with the others, and `run.major_from` is always `database`, as the target decides the
+major.
+
+The `run` of a gate has the fields of [a review's](#how-the-run-was-made). This is the `run` of a
+first deploy, where the deployed commit had no migrations yet and the gate took it as an empty
+database ([First deploy](gate.md#first-deploy)):
+
+```json
+{
+  "major_from": "database",
+  "image": {
+    "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "from": "pinned"
+  },
+  "database": "started",
+  "submodules_moved": [],
+  "migration_files_changed": true,
+  "migrations_removed": [],
+  "migrations_edited": [],
+  "base_taken_as_empty": true
+}
+```
+
+To stop a deploy on the rows a gate counted, read each finding's `rows`
+([below](#a-findings-rows)). A gate whose counts say the migration fails still has `outcome`
+`passed` and exit code `0`: the gate counts before the migration runs, and cannot see whether the
+migration changes those rows first. Choose the findings by `code`. A count also stands on a drop,
+which loses rows and does not fail.
 
 ### A finding's rows
 
@@ -907,8 +956,9 @@ Every finding of a gate's record has `rows`: what the gate counted for it on the
 when it counted nothing for it. It is `null` for a finding of a kind the gate does not count, for
 every finding when `--no-rows` is given, and for a finding about a table or column the deployed
 commit's database lacks. A review record's findings have no `rows` at all, as a review never
-connects to a database. [What the gate counts, and how](gate.md#rows-it-counts-in-the-target) is on
-its page. The fields of a `rows` that is not `null`:
+connects to a database. [What the gate counts](gate.md#rows-it-counts-in-the-target) is on its page,
+and [how each count is made](gate-rows.md) on the page of the rows. The fields of a `rows` that is
+not `null`:
 
 | Field            | Type           | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

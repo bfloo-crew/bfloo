@@ -111,7 +111,8 @@ database takes, as of 2026-11-25; `pipeline/first-migrations-docs.unit.spec.ts`:
 command's error gives for a base with no migrations yet, against a heading of
 `migrate-command.md`, as of 2026-12-04; `manual/links-docs.unit.spec.ts`: every link the CLI can
 give, each page of `MANUAL_PAGES`, each command's page, each finding code's section and the
-first-migrations section, against the files and headings of the manual at this commit, since a
+first-migrations section and the section of what is not checked (the footer's link, as of
+2026-12-23), against the files and headings of the manual at this commit, since a
 release links its own tag, where a page missing stays missing, as of 2026-12-07; the last two read
 a page's anchors with `test/manual.fixtures.ts`), and `packages/verify` holds every page to the
 rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integration.spec.ts`: each
@@ -354,11 +355,14 @@ this list: a change that adds, moves or removes a file updates it.
   with the table it points at, as of 2026-12-12, and, as of 2026-12-20, the rows a narrower type
   does not fit, those it fails on and those it rounds or cuts, with the keys and checks PostgreSQL
   tries again on the converted values, which the line names as what it can fail on, the sequence
-  of an identity column outside the new type, which fails a line with no row failing, and the `⚠`
+  of an identity column outside the new type, which fails a line with no row failing, a key's
+  duplicates told as `1 value is held by 2 of 48,310 rows`, as of 2026-12-23, and the `⚠`
   line of an expression that can overflow when no row fails or changes), or why nothing was
   counted; the gate's own, as a review reads no row), `report.ts` (the text of a gate, built from
   the `output` and `report` pieces: the verdict, the two direction lines, the counts, the drift as
-  a tree, the findings, the block of rows counted (`rows-block.ts`), the next step and the footer;
+  a tree, the findings, the block of rows counted (`rows-block.ts`), the next step (with a warning
+  above it when the dangers are blocked and the counts say the migration fails anyway, as of
+  2026-12-23) and the footer;
   the drift's words are `report`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
@@ -444,7 +448,7 @@ this list: a change that adds, moves or removes a file updates it.
   as of 2026-11-28), `throwaway-lock.ts` (pure: `lockedProblem`, another run using the throwaway
   database as a `RunProblem` with its address, never its user or password, and the two ways out;
   as of 2026-11-23; `lockFailedProblem`, a lock that could not be taken, in the failure's own
-  words; `lockLostProblem`, a lock lost during the run, by how the loss was found out,
+  words, its own next step first when it has one (`givenDatabaseNext`, as of 2026-12-23); `lockLostProblem`, a lock lost during the run, by how the loss was found out,
   `LockLoss`; as of 2026-11-28), `pooler-address.ts` (pure: `poolerOf`, the transaction pooler
   an address is, Neon's pooled host or Supabase's pooler on 6543, from the host and the port
   alone, by `POOLER_ADDRESSES` in `constants.ts`; as of 2026-11-28), `submodules.ts`
@@ -456,8 +460,11 @@ this list: a change that adds, moves or removes a file updates it.
   file, a `.sql` file or one in a folder named for migrations, by `MIGRATION_FOLDER_WORDS` in
   `constants.ts`; and `areFirstMigrations`: whether the start commit holds none and the head holds
   some, read from the two trees through `lib/git.ts`'s `filesAt`; `replaying.ts` asks it only for
-  a command that failed at the start commit with an exit code, and the error then says the start
-  commit may have none to run yet and links the manual's section on it, as of 2026-12-04; and
+  a command that failed at the start commit with an exit code, once, and a run whose failed
+  command made nothing takes the start commit as an empty database (`Replayed.baseTakenAsEmpty`,
+  as of 2026-12-23), while one whose command made a table first stops with the error, which then
+  says the start commit may have none to run yet and links the manual's section on it, as of
+  2026-12-04; and
   `migrationFilesChanged`: whether a migration file was added, changed, removed or moved between the
   two commits, read from the paths that differ through `lib/git.ts`'s `changedPaths`, and `true`
   when git can't say, so that the Action stays silent only when it is sure, as of 2026-12-04; and,
@@ -467,8 +474,9 @@ this list: a change that adds, moves or removes a file updates it.
   one that moved with its content unchanged left out),
   `run-facts.ts` (`runOf`, how a run was made, the record's `run`: `majorFromOf` says where the
   major came from, with the image the replay started, whether the database was started or given,
-  the submodules moved, whether a migration file changed and which merged migrations were removed
-  or edited; both commands use it, as of 2026-12-04), `throwaway-version.ts` (pure:
+  the submodules moved, whether a migration file changed, which merged migrations were removed
+  or edited and, as of 2026-12-23, whether the base was taken as an empty database; both commands
+  use it, as of 2026-12-04), `throwaway-version.ts` (pure:
   the throwaway on another
   major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
   environment's name, the option, the config's key with the databases that say it, or the default,
@@ -512,8 +520,11 @@ this list: a change that adds, moves or removes a file updates it.
   stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
   `<hash> (<name>)`, how it ended, what a gate's command had (`environment`, the names and never
   a value; none for a review), the end of its output, and, as of 2026-12-04, for a command that
-  failed at the start commit with an exit code when the migrations are first ones
-  (`ReplayContext.firstMigrations`, beside the pooler), a sentence saying so and the link;
+  failed at the start commit with an exit code when the migrations are first ones and the failed
+  command made a table or an enum type
+  (`ReplayContext.firstMigrations`, beside the pooler), a sentence saying so and the link, and,
+  as of 2026-12-23, for a throwaway given in `BFLOO_REPLAY_DATABASE_URL` that could not be read,
+  the connection's own next step first;
   `noTablesProblem`, a migrate command
   that made no tables, as of 2026-11-23; and `limitWords`, a time limit in
   minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
@@ -600,8 +611,9 @@ this list: a change that adds, moves or removes a file updates it.
   `drift-parts.ts` (every type of change as drift in short parts for the terminal's tree, naming
   the environment, with no Markdown; the types that never appear across two databases are told as
   changes), `report-words.ts` (a left-out table told in short words for the footer: its
-  name and why, a bookkeeping table's tools joined with `or`; the comment words it in its own
-  part, `comment-checked.ts`, as of 2026-11-30),
+  name and why, a name several tools share as `a migration tool's own table` with no tool named,
+  as of 2026-12-23; the comment words it in its own part, `comment-checked.ts`, as of
+  2026-11-30),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
   line (`accepted earlier` with a note under its row for an entry the base already held; a gate
@@ -610,7 +622,8 @@ this list: a change that adds, moves or removes a file updates it.
   with a note under its row (for a near miss on a name key at the gate, the note naming the
   commit deployed's name), or the changes with their signs, or the drift marked as failures; as
   of 2026-11-23), `grouped-tree.ts` (those rows as the tree's nodes, a table or enum type a
-  root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
+  root), `listing.ts` (the first rows as that tree, and a line counting the rest, dim, with
+  `--record` as a command, saying it writes them all, as of 2026-12-23),
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted, from the
   record's `counts.accepted`),
   `accepting.ts` (as of 2026-11-23: how a text shows what a run tells of the file beyond the
@@ -636,7 +649,9 @@ this list: a change that adds, moves or removes a file updates it.
   unused, carried as data (`ImageNotUsedNote`): the footer draws it last and the comment says it in
   "How it was run" (`comment-run.ts`), and, as of 2026-11-30, `variable`, the variable that gives
   the replay a database, which that part names; as of 2026-12-10, `rowsNotRead`, a gate given
-  `--no-rows`, said in one dim note line after the files written),
+  `--no-rows`, said in one dim note line after the files written; and, as of 2026-12-23, the line
+  of what was not checked ends with a link to the manual's section that lists every kind, made
+  with `manualPage` at the record's version and held to the page by `manual/links-docs.unit.spec.ts`),
   `reference-groups.ts` (the references into schemas not compared grouped by the schema and the
   parts of the target's name, sorted in byte order at every level, a table's own reference before
   its columns', with how a referrer and a kind are told: the one grouping both texts draw from, as
@@ -656,12 +671,18 @@ this list: a change that adds, moves or removes a file updates it.
   2026-12-23: the merged migrations the head removed or edited, as the block both commands' text
   shows before the counts, `mergedMigrationsLines`, what a pass says of them in its first line,
   `mergedMigrationsClause`, and the advice and the cut list the comment's boxes use too),
+  `empty-base.ts` (as of 2026-12-23: the note both commands' text shows right under the direction
+  lines when the base had no migrations yet and was taken as an empty database, `emptyBaseLines`
+  from `run.baseTakenAsEmpty`, naming the base as the report does, a gate's deployed commit
+  included; the comment's note is in `comment-boxes.ts`),
   `schemas-block.ts` (the Schemas block
   of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the words of the snapshot's two lists, never their covers, for the terminal's footer, which wraps
-  them under themselves, as of 2026-12-04; and,
+  them under themselves, as of 2026-12-04; as of 2026-12-23 the second names four kinds
+  (`NOT_CHECKED_NAMED`), counts the others from the list and ends with a colon, for the footer's
+  link to the manual's section of them all; and,
   as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-12-11, the
   encoding of a replay that was not in UTF8; as of 2026-11-28, the
   labels of the schemas compared, the words of a typo and the headings of the references not
@@ -732,7 +753,9 @@ this list: a change that adds, moves or removes a file updates it.
   address it links from,
   `REPOSITORY_URL`, is in `constants.ts`), `comment-boxes.ts` (the warning alerts for the merged migrations a pull request
   removes or edits, as of 2026-12-23, a listed schema no migration makes
-  and the git submodules a pull request moves, `run.submodulesMoved`), `comment-item-words.ts` (a
+  and the git submodules a pull request moves, `run.submodulesMoved`; and, as of 2026-12-23, the
+  one note alert, `noteBoxes`, for a base with no migrations yet that was compared as an empty
+  database, `run.baseTakenAsEmpty`, put before the warnings by `commentBoxes`), `comment-item-words.ts` (a
   finding or a change as one item's sentence, in `finding-parts.ts`'s and `change-parts.ts`'s
   words, the object's name in bold code and without its schema, what a dropped table or column
   takes with it told after `dropped`, and a partition added, removed or dropped told as a
@@ -758,12 +781,13 @@ this list: a change that adds, moves or removes a file updates it.
   `output`'s pieces, or written as Markdown.
 - **`manual`** (as of 2026-12-07): `constants.ts` (`BLOB_ADDRESS`, the repository's files on
   GitHub without a ref, `MANUAL_PATH`, the manual's folder from the repository's root, and
-  `MANUAL_PAGES`, the file name of each page the CLI links to), `page.ts` (`manualFolder` and
-  `manualPage`, the address of the folder and of a page, with an anchor if asked, at the ref of a
-  version: the one place a link to the manual is made, so moving the links to the website's
-  addresses is a change there) and `folder.ts` (`MANUAL_FOLDER`, the folder at this build's own
-  `VERSION`, which the help's `Manual` lines are made from; `CONFIG_DOCS`, `ACCEPTED_DANGERS_DOCS`
-  and the pipeline's links are made by `manualPage` at that `VERSION`). A link in a record or in
+  `MANUAL_PAGES`, the file name of each page the CLI links to, `how-it-works.md` since 2026-12-23),
+  `page.ts` (`manualFolder` and `manualPage`, the address of the folder and of a page, with an
+  anchor if asked, at the ref of a version: the one place a link to the manual is made, so moving
+  the links to the website's addresses is a change there) and `folder.ts` (`MANUAL_FOLDER`, the
+  folder at this build's own `VERSION`, which the help's `Manual` lines are made from;
+  `CONFIG_DOCS`, `ACCEPTED_DANGERS_DOCS` and the pipeline's links are made by `manualPage` at that
+  `VERSION`). A link in a record or in
   what shows one is made by `manualPage` at the record's own `bflooVersion`, so an old record
   keeps opening the manual of the release that wrote it; `folder.ts` is apart from the rest of
   the area so that `report` and `review` cannot import it (the table below). The area imports
@@ -1103,7 +1127,9 @@ this list: a change that adds, moves or removes a file updates it.
   the address and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
   2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of
-  2026-11-21), `latest-end.ts` (`latestEndOf`: until when a run that starts now can be going at the
+  2026-11-21), `failed-at-start.ts` (`failedAtStartWithExit`: whether a problem is the install or
+  the migrate command of the start commit ending with an exit code, the one case a replay and its
+  caller ask whether the start commit has no migrations yet, as of 2026-12-23), `latest-end.ts` (`latestEndOf`: until when a run that starts now can be going at the
   very most, which its container and its checkouts carry, as of 2026-12-23), `replay.ts`
   (`replayMigrations`: the database checked to hold no tables in the schemas compared, every one
   named in the problem, a migration tool's and an extension's included, as of 2026-11-28, and
@@ -1115,7 +1141,13 @@ this list: a change that adds, moves or removes a file updates it.
   another schema, a type, view or function the database holds besides is not looked for; an
   `onStart` the caller gives is told as each commit's run begins, which is how `pipeline` shows a
   step of the checklist for each; the checkouts of a killed run swept first, by
-  `lib/worktree.ts`'s `sweepCheckouts`, as of 2026-11-23). It sits
+  `lib/worktree.ts`'s `sweepCheckouts`, as of 2026-11-23). A start commit's command that ended
+  with an exit code is asked about once through `ReplayInput.firstMigrations` (as of 2026-12-23):
+  when the caller answers that the start commit has no migrations yet and the throwaway, read after
+  the failure, holds no table of the schemas compared and no enum type beyond what it held first,
+  the snapshot read then is the start commit's, `onBaseEmpty` tells the caller, the head is
+  replayed on the same database and `Replayed.baseTakenAsEmpty` is `true`; any other case ends
+  as `command`. It sits
   after `snapshot` and before `diff` in the flow: the gate replays the pull request's migrations on
   one throwaway database, at the base and then the head, so only the head's new migrations run on
   the second pass, and compares the two snapshots with `sameDatabase` true; `bfloo review` and
@@ -1913,9 +1945,11 @@ number (`null` for a final release), or as `{ problem }`, one sentence that echo
 `release-notes.ts` finds a version's section in the changelog (`changelogSection`: the lines after
 the heading `## <base>` or `## <base> - <YYYY-MM-DD>` up to the next `## ` heading, a heading inside
 a fenced code block not counting, no heading, two and an empty section each a problem of its own)
-and makes the release page of it (`releaseNotes`: a release candidate's line, the section as it is,
-and the install footer, whose addresses all carry the tag). The entry `release-notes-write.ts <tag>
-<changelog file> <out file>` ties them together: exit code 0 with the `version=` and `prerelease=`
+and makes the release page of it (`releaseNotes`: a release candidate's line, the section (as it is
+for a final release; for a candidate with this repository's `/blob/v<base>/` and `/tree/v<base>/`
+addresses moved to its own tag, as of 2026-12-23), and the install footer, whose addresses all
+carry the tag). The entry `release-notes-write.ts <tag> <changelog file> <out file>` ties them
+together: exit code 0 with the `version=` and `prerelease=`
 lines on standard output, and nothing else there, for the release workflow to append to
 `$GITHUB_OUTPUT` (the line saying what was written goes to standard error), 1 with the problem on
 standard error and nothing written, 2 for a wrong call (listed in the root `eslint.config.js` as an

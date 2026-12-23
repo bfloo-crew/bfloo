@@ -103,7 +103,7 @@ describe('optionsOf', () => {
       '--env is needed: the environment in the config whose database is the target.',
       '--deployed is needed: the commit deployed to the target now.',
       '--migrate is needed: the command that runs your migrations.',
-      '--time-limit must be a whole number of minutes from 1 to 35791'
+      "--time-limit must be a whole number of minutes from 1 to 35791, not 'x'"
     ]);
   });
 
@@ -117,7 +117,10 @@ describe('optionsOf', () => {
           ['--migrate <command>', 'the command that runs your migrations']
         ]
       },
-      { summary: '--time-limit must be a whole number of minutes from 1 to 35791', fields: [] }
+      {
+        summary: "--time-limit must be a whole number of minutes from 1 to 35791, not 'x'",
+        fields: []
+      }
     ]);
   });
 
@@ -224,7 +227,7 @@ describe('optionsOf, --pass-env', () => {
 
   test('says every wrong name at once, in the order given, beside the other options’ problems', () => {
     expect(checked({ ...NEEDED, 'time-limit': 'x', 'pass-env': '1A,PGHOST,OK,B-' })).toEqual([
-      '--time-limit must be a whole number of minutes from 1 to 35791',
+      "--time-limit must be a whole number of minutes from 1 to 35791, not 'x'",
       `--pass-env takes variables' names, and '1A' is not one: a name is letters, digits and underscores, and starts with no digit`,
       `--pass-env can't give 'PGHOST': libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`,
       `--pass-env takes variables' names, and 'B-' is not one: a name is letters, digits and underscores, and starts with no digit`
@@ -282,6 +285,13 @@ describe('optionsOf, --no-rows and --rows-time-limit', () => {
     ]);
   });
 
+  test('marks --time-limit as a command in the words of its problem, and echoes the value as typed', () => {
+    expect(firstSummary({ ...NEEDED, 'time-limit': '-5' })).toEqual([
+      { text: '--time-limit', style: 'command' },
+      " must be a whole number of minutes from 1 to 35791, not '-5'"
+    ]);
+  });
+
   test('refuses a time limit given with --no-rows, which counts nothing to limit', () => {
     expect(checked({ ...NEEDED, 'no-rows': true, 'rows-time-limit': '30' })).toEqual([
       '--rows-time-limit has nothing to limit with --no-rows, which counts no rows'
@@ -299,7 +309,7 @@ describe('optionsOf, --no-rows and --rows-time-limit', () => {
     expect(
       checked({ ...NEEDED, 'time-limit': 'x', 'pass-env': '1A', 'rows-time-limit': '0' })
     ).toEqual([
-      '--time-limit must be a whole number of minutes from 1 to 35791',
+      "--time-limit must be a whole number of minutes from 1 to 35791, not 'x'",
       `--pass-env takes variables' names, and '1A' is not one: a name is letters, digits and underscores, and starts with no digit`,
       `--rows-time-limit must be a whole number of seconds from 1 to 3600, not '0'`
     ]);

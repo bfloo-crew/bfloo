@@ -201,7 +201,8 @@ export function outcomeOf(
  *
  * - the verdict line: `bfloo ping`, a label (`N failed` in red; `nothing checked` in red;
  *   `reached`, in green), and a sentence: how many of the databases checked were reached, and
- *   how many aren't set up here ({@link verdictSentence});
+ *   how many aren't set up here; when nothing was checked, that no database could be tried as
+ *   its variables are not set, or that no environment is set up (`verdictSentence`);
  * - under it, one tree: each environment a root, each database under it with its mark, its name
  *   and what it came to:
  *   - `✓` reachable: the server's version, where it is, the role (a superuser said so), then its
@@ -213,7 +214,9 @@ export function outcomeOf(
  *     line behind an edge, never wrapped), or what to do (`next`), or, for a connection that
  *     failed with neither, where to look next;
  *   - `–` not set up here: the variables with no value; `✗` when `--env` named the environment, as
- *     it fails then, with where `bfloo env` shows they're looked for.
+ *     it fails then, with where `bfloo env` shows they're looked for;
+ * - below the tree, when nothing was checked for want of variables, one `Next:` line: `bfloo env`
+ *   shows where each variable is looked for (as of 2026-12-23).
  *
  * @param environments - Each environment checked, in order.
  * @param strict - Whether `--env` named the environment, so a database not set up fails.
@@ -229,7 +232,13 @@ export function renderPing(environments: readonly CheckedEnvironment[], strict: 
     name,
     children: connections.map((checked) => rowOf(checked, name, strict))
   }));
-  return assembled(verdict, [tree(nodes, 'depth')]);
+  // 3. Where to look when nothing could be tried for want of variables: the one next step there
+  // is, `bfloo env`, which every row of a database not set up would otherwise repeat
+  const unset =
+    outcome.checked === 0 && outcome.notSetUp > 0
+      ? [nextStep(say`${asCommand('bfloo env')} shows where each variable is looked for`)]
+      : [];
+  return assembled(verdict, [tree(nodes, 'depth'), unset]);
 }
 
 // The verdict's label: how many failed, or that nothing was checked, in red; else that the
@@ -241,11 +250,15 @@ function verdictLabel({ checked, failed }: PingOutcome): Label {
 }
 
 // The verdict's sentence: how many of the databases checked were reached, and how many aren't set
-// up here; or that no environment is
+// up here; or, when nothing was checked, why: the variables of the databases are not set, or no
+// environment is (as of 2026-12-23)
 function verdictSentence({ checked, failed, notSetUp }: PingOutcome): string {
-  // 1. Nothing checked
+  // 1. Nothing checked: for want of variables when some database is not set up, else for want of
+  // a database
   if (checked === 0) {
-    return 'no environment is set up here';
+    return notSetUp > 0
+      ? `no database could be tried: ${notSetUp === 1 ? 'its' : 'their'} variables are not set`
+      : 'no environment is set up here';
   }
 
   // 2. How many were reached of those checked: the one, all of them, or some

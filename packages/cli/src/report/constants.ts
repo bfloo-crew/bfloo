@@ -75,10 +75,32 @@ export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
 export const SHOWN_FINDINGS = 20;
 
 /**
+ * The four kinds the terminal's `Not checked:` line names before it counts the others (as of
+ * 2026-12-23), in the order it says them: each is a `word` of `SNAPSHOT_NOT_CHECKED`, which
+ * `report/scope-words.unit.spec.ts` holds. The count of the others is told from the snapshot's
+ * list, never written by hand.
+ */
+export const NOT_CHECKED_NAMED: readonly string[] = ['functions', 'triggers', 'views', 'grants'];
+
+/**
+ * The heading of `how-it-works.md` that lists what is not checked, as the anchor GitHub gives it
+ * (as of 2026-12-23): where the footer's `Not checked:` line links to, which
+ * `manual/links-docs.unit.spec.ts` holds to the page. Not `NOT_CHECKED_ANCHOR`, which is the
+ * pull request comment's own.
+ */
+export const MANUAL_NOT_CHECKED_ANCHOR = 'not-checked';
+
+/**
  * The option of `bfloo gate` that accepts the dangers the project's file does not (as of
  * 2026-11-23): what a row says a danger was accepted by, and the verdict, as a key.
  */
 export const ACCEPT_DANGER_FLAG = '--accept-danger';
+
+/**
+ * The option of `bfloo review` and `bfloo gate` that writes the record (as of 2026-12-23): a list
+ * the terminal cut says it writes the rest, as a command.
+ */
+export const RECORD_FLAG = '--record';
 
 /**
  * The option of `bfloo gate` that stops it counting the rows of the target (as of 2026-12-10):

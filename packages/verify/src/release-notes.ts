@@ -83,25 +83,42 @@ export function changelogSection(
 
 /**
  * Makes the Markdown of a release's page: for a release candidate a line saying so, then the
- * changelog's section as it is (with LF line ends), then the install footer, whose two addresses,
- * the script's and the manual's, both carry the tag.
+ * changelog's section (with LF line ends), then the install footer, whose two addresses, the
+ * script's and the manual's, both carry the tag. A final release's section is as it is. A
+ * candidate's has each address of this repository's files at the base version's tag
+ * (`.../blob/v0.2.0/...` and `.../tree/v0.2.0/...`) moved to the candidate's own tag, as the
+ * base version's tag does not exist while only a candidate is out (as of 2026-12-23); no other
+ * text of it changes.
  *
  * @param tag - The release's tag, read.
  * @param section - The changelog's section of its version (`changelogSection`).
  * @returns The page, ending with one newline.
  */
 export function releaseNotes(tag: ReleaseTag, section: string): string {
-  // 1. A candidate says what it is and how it is installed
+  // 1. A candidate says what it is, how it is installed and which tag its manual's `v<base>` is
   const parts: string[] = [];
   if (tag.candidate !== null) {
     parts.push(
       `This is release candidate ${tag.candidate} of ${tag.base}. ` +
-        `It is installed only by naming it: \`--version ${tag.tag}\`.`
+        `It is installed only by naming it: \`--version ${tag.tag}\`. ` +
+        `Where its manual names \`v${tag.base}\`, read \`${tag.tag}\`, ` +
+        'because the commands on those pages name a release that is not out yet.'
     );
   }
 
-  // 2. The changelog's words, as they are
-  parts.push(section);
+  // 2. The changelog's words: as they are for a final release, and for a candidate with this
+  // repository's addresses at the base tag moved to its own (the slash after the tag keeps
+  // another candidate's `v0.2.0-rc.1/` from matching, and another repository's address is never one)
+  let words = section;
+  if (tag.candidate !== null) {
+    for (const kind of ['blob', 'tree']) {
+      words = words.replaceAll(
+        `${REPOSITORY}/${kind}/v${tag.base}/`,
+        `${REPOSITORY}/${kind}/${tag.tag}/`
+      );
+    }
+  }
+  parts.push(words);
 
   // 3. The footer: the command, what checks the download, and where the other ways are
   parts.push(

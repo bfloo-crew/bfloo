@@ -50,10 +50,12 @@ tool that reads another variable names it in `url-variable`.
 
 For Drizzle, dbmate, Rails, Django or plain SQL files, take the two commands from
 [One command for each tool](migrate-command.md#one-command-for-each-tool): what `--migrate` and
-`--install` hold there goes in `migrate` and `install` here. The Bfloo CLI is not tried with
-Prisma 8, whose command for this differs.
+`--install` hold there goes in `migrate` and `install` here. The example is for Prisma 7 and 6:
+Prisma 8 has no `prisma migrate deploy`, and the Bfloo CLI has not been run with Prisma 8
+([the Prisma quick start](quick-start-prisma.md)).
 
-If your pull request adds the first migrations, the base has none to run yet: see
+If your pull request adds the first migrations, the base has none to run yet. The Bfloo CLI takes
+the base as an empty database, and you write nothing: see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
 
 ## Pinning the Action
@@ -73,6 +75,9 @@ a release and its candidate share the commit, it is the release. Any other ref i
 build (`0.0.0-dev`): a short hash, a branch, a commit no release's tag names, and the Action used
 from a fork, which runs other code. If the tags cannot be listed, the run is a development build
 and the job's log has a warning that says so.
+
+The Action builds the Bfloo CLI from source at the tag you pin, so it runs the same code as that
+release, and not the release's own file (the `bfloo` binary of [Install](install.md)).
 
 There is no moving tag such as `@v0`: what `0.x` keeps can change in a `0.x.0` release, so each
 release is named whole ([what each version keeps](versioning.md)).
@@ -113,10 +118,6 @@ needs what a platform provides, such as Supabase's `auth` schema, replays on the
 image ([a Supabase project](review.md#a-supabase-project)). And if your job sets
 `BFLOO_REPLAY_DATABASE_URL`, the review uses that database as the throwaway, such as a branch of a
 Neon database ([a Neon database](review.md#a-neon-database)).
-
-The Action builds the Bfloo CLI from its own checkout, so the version in `uses:` is the code that
-runs. The `bfloo` binary a release ships is a separate thing (see [Install](install.md)); the Action
-does not download it.
 
 ## A team on PostgreSQL 17
 
@@ -310,6 +311,8 @@ The comment is the one [`bfloo review --comment`](review.md#the-pull-request-com
 job summary is the same text, whole unless it is over the 1 MiB GitHub takes from a step, which
 `--summary` writes): a
 banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
+note box when the base has no migrations yet (the Bfloo CLI compared with an empty database:
+[when the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)), a
 warning box when the pull request removes or edits a migration that is already merged
 ([which files count](how-it-works.md#a-merged-migration-removed-or-edited)), when the config lists a
 schema no migration makes or when the pull request moves a git submodule, the findings and the

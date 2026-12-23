@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { asCommand, asName, asPath, plain, say } from '@bfloo/words';
 
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
+import { NOT_CHECKED_NAMED } from './constants.ts';
 import {
   checkedKindsWords,
   checkedWords,
@@ -274,17 +275,36 @@ describe('checkedKindsWords', () => {
 });
 
 describe('notCheckedWords', () => {
-  test('lists what a snapshot does not read, as a sentence lists things', () => {
+  test('names four kinds, counts the others and ends with a colon, for the link after it', () => {
     expect(plain(notCheckedWords())).toBe(
-      'Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+      'Not checked: functions, triggers, views, grants and 25 other kinds:'
     );
   });
 
-  test('says every word of the snapshot’s list, in its order', () => {
+  test('counts the others from the snapshot’s list, never by hand', () => {
+    const others = SNAPSHOT_NOT_CHECKED.length - NOT_CHECKED_NAMED.length;
+
+    expect(plain(notCheckedWords())).toContain(` and ${others} other kinds:`);
+  });
+
+  test('names each kind in the order of the constant', () => {
     const text = plain(notCheckedWords());
-    const positions = SNAPSHOT_NOT_CHECKED.map((item) => text.indexOf(item.word));
+    const positions = NOT_CHECKED_NAMED.map((word) => text.indexOf(word));
 
     expect(positions.every((position) => position > 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+});
+
+describe('NOT_CHECKED_NAMED', () => {
+  test('holds only words of the snapshot’s list of what is not checked', () => {
+    const words = SNAPSHOT_NOT_CHECKED.map((item) => item.word);
+
+    expect(NOT_CHECKED_NAMED.filter((word) => !words.includes(word))).toEqual([]);
+  });
+
+  test('names four kinds, once each', () => {
+    expect(NOT_CHECKED_NAMED).toEqual(['functions', 'triggers', 'views', 'grants']);
+    expect(new Set(NOT_CHECKED_NAMED).size).toBe(NOT_CHECKED_NAMED.length);
   });
 });

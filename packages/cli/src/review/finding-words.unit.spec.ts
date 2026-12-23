@@ -14,8 +14,9 @@ function addedSentence(kind: string, facts: Record<string, string> = {}): string
 
 // The longest a sentence may be, in characters, for names and definitions of ordinary length: a
 // finding is at most two short sentences, so ten of them fit a pull request comment. 290 since a
-// foreign key enforced again says its three locks, as a condition (2026-11-26); it was 260
-const LONGEST_SENTENCE = 290;
+// foreign key enforced again says its three locks, as a condition (2026-11-26); it was 260. 330
+// since a primary key added says its two waits as conditions (2026-12-23)
+const LONGEST_SENTENCE = 330;
 
 // The sentence of `constraint-made-again` for a constraint of the given kind, under the later name
 // `y` and the earlier one given (`y` for one name, a note; another, a warning), on the ordinary
@@ -319,7 +320,7 @@ describe('findingSentence', () => {
 
   test.each(MADE_AGAIN_ONE_NAME)('tells a %s made again under its name', (kind, noun, wait) => {
     expect(madeAgainSentence(kind, 'y')).toBe(
-      `${noun} \`y\` on \`users\` is made again, the same rule. If the migration dropped and added it, ${wait}`
+      `${noun} \`y\` on \`users\` is made again, the same rule. The two schemas cannot show whether the migration dropped and added it. If it did, ${wait}`
     );
   });
 
@@ -849,7 +850,7 @@ describe('findingSentence', () => {
   describe('a constraint added', () => {
     test('tells a primary key', () => {
       expect(addedSentence('primary-key')).toBe(
-        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. Reads and writes of `users` wait while its index is built (if not built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).'
+        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built. If the columns were not already NOT NULL, reads and writes also wait while the table is scanned for NULLs.'
       );
     });
 

@@ -491,7 +491,8 @@ describe('reviewRecordOf', () => {
         submodulesMoved: ['b/lib', 'vendor/lib'],
         migrationFilesChanged: true,
         migrationsRemoved: ['db/migrations/002_drop.sql'],
-        migrationsEdited: ['db/migrations/001_init.sql']
+        migrationsEdited: ['db/migrations/001_init.sql'],
+        baseTakenAsEmpty: true
       }
     },
     {
@@ -503,7 +504,8 @@ describe('reviewRecordOf', () => {
         submodulesMoved: [],
         migrationFilesChanged: false,
         migrationsRemoved: [],
-        migrationsEdited: []
+        migrationsEdited: [],
+        baseTakenAsEmpty: false
       }
     }
   ])('holds how the run was made as the run gave it: $way', ({ run }) => {

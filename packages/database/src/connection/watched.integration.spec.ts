@@ -20,7 +20,7 @@ import {
   freshDatabase,
   testRole
 } from '@bfloo/test-harness';
-import { plain } from '@bfloo/words';
+import { asName, plain, say } from '@bfloo/words';
 
 import { closedPort, cuttingRelay, settingsOf } from '../test/postgres.fixtures.ts';
 import type { Settings } from './settings.ts';
@@ -39,6 +39,10 @@ interface Login {
 
 // The limits of a read no test here reaches: generous
 const LIMITS: ReadLimits = { statementMillis: 10_000, lockMillis: 5000 };
+
+// What a read that ran past its limit says to do, once connected: another session's lock may be
+// why, as `explain` says it (as of 2026-12-23)
+const WAIT_OR_LOOK = say`another session may hold a lock on a table the run reads, so wait for it to finish, or look in ${asName('pg_stat_activity')} and ${asName('pg_locks')}, and run it again`;
 
 // How often the watcher asks in these specs, in milliseconds: short, so no test waits on it
 const WATCH_EVERY = 50;
@@ -649,7 +653,10 @@ describePostgres(
         expect(answers).toEqual({
           slow: {
             problem: {
-              what: [`${connection.host}:${connection.port} didn't answer in time`],
+              what: [
+                `${connection.host}:${connection.port} answered, but a read did not finish in time`
+              ],
+              next: WAIT_OR_LOOK,
               code: '57014',
               timedOut: true
             },
@@ -846,8 +853,8 @@ describePostgres(
 
         const timedOut: WatchedRead = {
           problem: {
-            what: [`${relay.host}:${relay.port} didn't answer in time`],
-            next: ['check the host and port, or the network'],
+            what: [`${relay.host}:${relay.port} answered, but a read did not finish in time`],
+            next: WAIT_OR_LOOK,
             timedOut: true
           },
           code: undefined

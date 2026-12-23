@@ -32,9 +32,9 @@ import { unverified } from './tls.ts';
  * |            | better                                                                       |
  * | `code`     | The code that told the failure apart, when one did (`28P01`), for a program  |
  * |            | that says more of one failure than the words do; left out for the rest       |
- * | `timedOut` | `true` when the server gave no answer in time (as of 2026-11-28): pg's own   |
- * |            | limit, the server's `statement_timeout` (57014) or a pooler's wait error     |
- * |            | (PgBouncer's `query_wait_timeout`, 08P01); left out for the rest             |
+ * | `timedOut` | `true` when a time limit ran out (as of 2026-11-28): pg's own limit, the     |
+ * |            | server's `statement_timeout` (57014) or a pooler's wait error (PgBouncer's   |
+ * |            | `query_wait_timeout`, 08P01); left out for the rest                          |
  */
 export interface Failure {
   /** What happened, as above. */
@@ -43,7 +43,7 @@ export interface Failure {
   next?: Words;
   /** The code that told the failure apart; left out when none did. */
   code?: string;
-  /** Whether the server gave no answer in time, as above; left out when it did not. */
+  /** Whether a time limit ran out, as above; left out when none did. */
   timedOut?: true;
 }
 
@@ -129,7 +129,8 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => Said>([
       next: ['try again in a moment']
     })
   ],
-  // The server's own time limit on a statement, `statement_timeout`
+  // The server's own time limit on a statement, `statement_timeout`, as said when no connection
+  // is open yet; once connected, `explain` says it as a read that did not finish in time
   ['57014', (_, place) => ({ what: [`${place} didn't answer in time`], timedOut: true })],
   [
     '57P01',
@@ -221,6 +222,18 @@ function timedOut(place: string): Said {
   };
 }
 
+// A read that ran past its time limit once the connection was open: the server did answer at the
+// connection, so the host and the network are not blamed. Another session's lock on a table the
+// read needs is the likely cause, and a slow network ends the same way, so it is said as a cause
+// that may be (as of 2026-12-23)
+function readTimedOut(place: string): Said {
+  return {
+    what: [`${place} answered, but a read did not finish in time`],
+    next: say`another session may hold a lock on a table the run reads, so wait for it to finish, or look in ${asName('pg_stat_activity')} and ${asName('pg_locks')}, and run it again`,
+    timedOut: true
+  };
+}
+
 // A server that closed the connection before it was made
 function closedEarly(place: string): Said {
   return { what: [`${place} closed the connection before it was made`], next: ['try again'] };
@@ -241,7 +254,7 @@ function hide(message: string, { password }: Settings): string {
  * | Failure                                                     | `what`, then `next`           |
  * | ----------------------------------------------------------- | ----------------------------- |
  * | Refused, unknown host, unreachable, closed, timed out       | Which, and where; check it    |
- * | A statement past the server's time limit (`57014`)          | That it didn't answer         |
+ * | A read past its limit, once connected (`57014`, or pg's)    | Not finished; check for locks |
  * | A session the server ended (`57P01`), or closed partway     | Which; try again              |
  * | A session a server limit ended (`25P04`, `25P03`, `57P05`)  | Which setting; raise it       |
  * | Wrong password or role (`28P01`)                            | Naming the role; no next      |
@@ -266,7 +279,12 @@ function hide(message: string, { password }: Settings): string {
  *
  * Where the server is, it is `host:port`, an IPv6 address in brackets (`placeOf`). Once connected
  * (`reading`), a connection closed under it is said to have closed partway, and anything else
- * is what the server answered, not a connection that couldn't be made.
+ * is what the server answered, not a connection that couldn't be made. A read past its time limit
+ * is then said as a read that did not finish, never as a host or a network that didn't answer:
+ * another session's lock on a table the read needs may be why, and `next` says to wait for it or
+ * to look in `pg_stat_activity` and `pg_locks` (as of 2026-12-23). A pooler's wait error and the
+ * system's own `ETIMEDOUT` keep the words of a server that didn't answer. `timedOut` is `true`
+ * either way.
  *
  * @param error - What connecting, or a statement once connected, threw.
  * @param settings - How the database was reached.
@@ -296,13 +314,23 @@ export function explain(
     return { what: [`${place} closed the connection partway`], next: ['try again'] };
   }
 
-  // 3. A failure known by its code
+  // 3. Once connected, a read past its time limit: the server's own (`statement_timeout`, 57014),
+  // or pg's wait for the answer, which says so in words with no code. A pooler's wait error
+  // (08P01) and the system's own (ETIMEDOUT) keep their codes' words, below
+  if (
+    during === 'reading' &&
+    (code === '57014' || (code === undefined && /timeout/i.test(message)))
+  ) {
+    return { ...readTimedOut(place), ...(code === undefined ? {} : { code }) };
+  }
+
+  // 4. A failure known by its code
   const known = code === undefined ? undefined : BY_CODE.get(code);
   if (code !== undefined && known !== undefined) {
     return { ...known(settings, place), code };
   }
 
-  // 4. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
+  // 5. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
   // words of the way the connection is written; pg says so in words only, with no code. TLS off to
   // another machine needs the connection's permission too (`unverified`), so it is said with it
   const { url, tls, host } = settings;
@@ -322,7 +350,7 @@ export function explain(
     };
   }
 
-  // 5. A server that takes only encrypted connections, reached without: its code, 28000, is that of
+  // 6. A server that takes only encrypted connections, reached without: its code, 28000, is that of
   // every refusal its access rules make, so the words tell this one apart
   if (code === '28000' && /no encryption/i.test(message)) {
     return {
@@ -334,12 +362,13 @@ export function explain(
     };
   }
 
-  // 6. A time limit reached: pg's own limits say so in words, with no code
+  // 7. A time limit reached while connecting, or a pooler's wait error once connected: pg's own
+  // limits say so in words, with no code
   if (/timeout/i.test(message)) {
     return timedOut(place);
   }
 
-  // 7. Anything else, in the library's words, the password taken out: what the server answered
+  // 8. Anything else, in the library's words, the password taken out: what the server answered
   return { what: [`${place} answered with an error: ${hide(message, settings)}`] };
 }
 

@@ -170,13 +170,15 @@ notes are made from).
 - The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
   a quick start for each migration tool it was run with (`quick-start-drizzle.md`,
   `quick-start-prisma.md`, `quick-start-dbmate.md`), `how-it-works.md`, a page for each command
-  (`init.md`, `env.md`, `ping.md`, `review.md`, `gate.md`), `config.md`, `github-action.md`,
-  `findings.md`, `accepted-dangers.md`, `exit-codes.md`, `json.md`, `migrate-command.md` and
-  `versioning.md` (what a `0.x` release keeps). Every page is for users, not contributors: `docs/`
-  is for the people who work on the code. A change to what a user sees (an option, a message's
-  meaning, an exit code, a JSON field, a finding, the config, the Action) changes its page in the
-  same commit. A page says what is true today and holds no plan or TODO: what the manual is planned
-  to gain is listed in `docs/manual-todo.md`, and an item leaves it in the commit that does it.
+  (`init.md`, `env.md`, `ping.md`, `review.md`, `gate.md`), `gate-rows.md` (the rows the gate
+  counts, which `gate.md`'s section of that name takes the detail of), `config.md`,
+  `github-action.md`, `findings.md`, `accepted-dangers.md`, `exit-codes.md`, `json.md`,
+  `migrate-command.md` and `versioning.md` (what a `0.x` release keeps). Every page is for users,
+  not contributors: `docs/` is for the people who work on the code. A change to what a user sees
+  (an option, a message's meaning, an exit code, a JSON field, a finding, the config, the Action)
+  changes its page in the same commit. A page says what is true today and holds no plan or TODO:
+  what the manual is planned to gain is listed in `docs/manual-todo.md`, and an item leaves it in
+  the commit that does it.
   Every CLI message about the config links to `config.md`, and each finding links to its section of
   `findings.md`. Specs hold the manual to the code: a command page's options against its help
   (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes

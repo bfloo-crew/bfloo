@@ -562,8 +562,8 @@ export const IMAGE_DIGEST = `sha256:${'c'.repeat(64)}`;
 
 /**
  * How the fixture records' runs were made: the default major, the pinned image started with its
- * digest, no submodule moved, no migration file changed (as of 2026-12-04) and no merged migration
- * removed or edited (as of 2026-12-23).
+ * digest, no submodule moved, no migration file changed (as of 2026-12-04), no merged migration
+ * removed or edited, and the base not taken as an empty database (as of 2026-12-23).
  */
 export const STARTED_RUN: RecordRun = {
   majorFrom: 'default',
@@ -572,7 +572,8 @@ export const STARTED_RUN: RecordRun = {
   submodulesMoved: [],
   migrationFilesChanged: false,
   migrationsRemoved: [],
-  migrationsEdited: []
+  migrationsEdited: [],
+  baseTakenAsEmpty: false
 };
 
 /** Makes a snapshot of no table, enum type or schema (as of 2026-11-30). */

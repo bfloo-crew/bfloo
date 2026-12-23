@@ -58,6 +58,7 @@ const KEYS = [
   'after_namespace',
   'after_virtual',
   'base',
+  'base_taken_as_empty',
   'before',
   'before_expression',
   'before_name',
@@ -457,7 +458,8 @@ describe('recordJson', () => {
         submodules_moved: [],
         migration_files_changed: false,
         migrations_removed: [],
-        migrations_edited: []
+        migrations_edited: [],
+        base_taken_as_empty: false
       },
       schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],
@@ -509,7 +511,8 @@ describe('recordJson', () => {
       submodulesMoved: ['vendor/lib'],
       migrationFilesChanged: true,
       migrationsRemoved: ['db/migrations/002_drop.sql'],
-      migrationsEdited: ['db/migrations/001_init.sql']
+      migrationsEdited: ['db/migrations/001_init.sql'],
+      baseTakenAsEmpty: true
     };
 
     expect(recordJson(recordOf({ run }))).toMatchObject({
@@ -520,7 +523,8 @@ describe('recordJson', () => {
         submodules_moved: ['vendor/lib'],
         migration_files_changed: true,
         migrations_removed: ['db/migrations/002_drop.sql'],
-        migrations_edited: ['db/migrations/001_init.sql']
+        migrations_edited: ['db/migrations/001_init.sql'],
+        base_taken_as_empty: true
       }
     });
     expect(recordJson(gateRecordWith({ run }))).toMatchObject({ run: { image: null } });
@@ -534,7 +538,8 @@ describe('recordJson', () => {
       submodulesMoved: [],
       migrationFilesChanged: false,
       migrationsRemoved: [],
-      migrationsEdited: []
+      migrationsEdited: [],
+      baseTakenAsEmpty: false
     };
 
     expect(recordJson(recordOf({ run }))).toMatchObject({
@@ -662,7 +667,8 @@ describe('recordJson', () => {
         submodules_moved: [],
         migration_files_changed: false,
         migrations_removed: [],
-        migrations_edited: []
+        migrations_edited: [],
+        base_taken_as_empty: false
       },
       schemas: { compared: ['public'], not_compared: [], not_found: [] },
       references: [],

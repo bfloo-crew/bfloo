@@ -51,6 +51,9 @@ import { verdictLine } from './verdict.ts';
 // The manual's page for the findings
 const FINDINGS = `${MANUAL_FOLDER}findings.md`;
 
+// The manual's section of what is not checked, which the footer's line ends with (as of 2026-12-23)
+const HOW_IT_WORKS = `${MANUAL_FOLDER}how-it-works.md#not-checked`;
+
 // A failed review as the design draws it: the verdict, the direction, the counts, a table with a
 // danger and a note, what to do, a link, and a left-out table, each part moved in by the report
 const REVIEW: Text = [
@@ -104,7 +107,7 @@ const REVIEW: Text = [
   ...footerLines([
     replayedWords('16.11'),
     checkedWords(),
-    notCheckedWords(),
+    [...notCheckedWords(), ' ', urlLink(HOW_IT_WORKS)],
     ['Not compared: ', asPath('drizzle.__drizzle_migrations'), " (Drizzle's own table)"]
   ]).map((line) => indented(line, 2))
 ];
@@ -974,7 +977,7 @@ describe('the gallery', () => {
         '',
         '  Replayed on PostgreSQL 16.11.',
         '  Checked: tables, columns, constraints, indexes and enum types.',
-        '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.',
+        `  Not checked: functions, triggers, views, grants and 25 other kinds: ${HOW_IT_WORKS}`,
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -1153,12 +1156,8 @@ describe('the gallery', () => {
         '',
         '  Replayed on PostgreSQL 16.11.',
         '  Checked: tables, columns, constraints, indexes and enum types.',
-        '  Not checked: views, functions, triggers, rules, sequences, domains, composite',
-        '  types, range types, base types, casts and operators, collations and',
-        '  conversions, text search, languages and access methods, statistics objects,',
-        '  foreign data, publications and subscriptions, extensions, schemas, table',
-        '  options, column options, inheritance, comments and security labels, row',
-        '  security, owners, grants, default privileges, roles, cluster objects and rows.',
+        '  Not checked: functions, triggers, views, grants and 25 other kinds:',
+        `  ${HOW_IT_WORKS}`,
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -1187,12 +1186,8 @@ describe('the gallery', () => {
         '',
         '  \x1b[2mReplayed on PostgreSQL 16.11.\x1b[22m',
         '  \x1b[2mChecked: tables, columns, constraints, indexes and enum types.\x1b[22m',
-        '  \x1b[2mNot checked: views, functions, triggers, rules, sequences, domains, composite\x1b[22m',
-        '  \x1b[2mtypes, range types, base types, casts and operators, collations and\x1b[22m',
-        '  \x1b[2mconversions, text search, languages and access methods, statistics objects,\x1b[22m',
-        '  \x1b[2mforeign data, publications and subscriptions, extensions, schemas, table\x1b[22m',
-        '  \x1b[2moptions, column options, inheritance, comments and security labels, row\x1b[22m',
-        '  \x1b[2msecurity, owners, grants, default privileges, roles, cluster objects and rows.\x1b[22m',
+        '  \x1b[2mNot checked: functions, triggers, views, grants and 25 other kinds:\x1b[22m',
+        `  \x1b]8;;${HOW_IT_WORKS}\x1b\\\x1b[4m\x1b[34m${HOW_IT_WORKS}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`,
         "  \x1b[2mNot compared: \x1b[22m\x1b[36mdrizzle.__drizzle_migrations\x1b[39m\x1b[2m (Drizzle's own table)\x1b[22m",
         ''
       ].join('\n')

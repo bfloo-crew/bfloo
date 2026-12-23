@@ -26,7 +26,7 @@ describe('runOf, in a repository', () => {
 
     const run = runOf({
       expected: { major: 16, because: { found: 'default' } },
-      replayed: { image: null },
+      replayed: { image: null, baseTakenAsEmpty: false },
       root: repo,
       base,
       head,
@@ -53,7 +53,7 @@ describe('runOf, in a repository', () => {
     const runTo = (head: string) =>
       runOf({
         expected: { major: 16, because: { found: 'default' } },
-        replayed: { image: null },
+        replayed: { image: null, baseTakenAsEmpty: false },
         root: repo,
         base,
         head,
@@ -77,7 +77,7 @@ describe('runOf, in a repository', () => {
 
     const run = runOf({
       expected: { major: 16, because: { found: 'default' } },
-      replayed: { image: null },
+      replayed: { image: null, baseTakenAsEmpty: false },
       root: repo,
       base,
       head: git(repo, 'rev-parse', 'HEAD').trim(),

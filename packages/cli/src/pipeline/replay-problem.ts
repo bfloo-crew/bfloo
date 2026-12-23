@@ -19,6 +19,7 @@ import {
 import { commitWords, shortCommit } from '../lib/git.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
+import { failedAtStartWithExit } from '../replay/failed-at-start.ts';
 import type { Ended, NotEmptyProblem, ReplayProblem } from '../replay/types.ts';
 import { commaWords } from './compared-schemas.ts';
 import {
@@ -32,6 +33,7 @@ import {
 } from './constants.ts';
 import type { PoolerName } from './pooler-address.ts';
 import { noGitProblem, unknownRefProblem } from './repository.ts';
+import { givenDatabaseNext } from './throwaway-lock.ts';
 import type { EnvironmentGiven, ReplayNames, RunField, RunProblem } from './types.ts';
 
 /**
@@ -209,22 +211,11 @@ function listNext(made: { unlisted: readonly string[]; listed: readonly string[]
 }
 
 // What a failed command is told when the migrations are a project's first ones (as of 2026-12-04):
-// the commit it failed at holds none yet, which is the likely cause of a tool that finds nothing
+// the commit it failed at holds none yet, which is a likely cause of a tool that finds nothing. It
+// is said only for a failure that was not taken as an empty database (as of 2026-12-23): one where
+// the command made a table or an enum type before it failed, so the replay can't go on from it
 function firstMigrationsHint(name: string): Words {
   return say` If these are your first migrations, ${asName(name)} has none to run yet.`;
-}
-
-/**
- * Tells whether a replay's problem is a command that ended with an exit code at the start commit:
- * the one case where the migrations being a project's first ones may be the cause (as of
- * 2026-12-04), so the only one that asks for it and says it.
- *
- * @param problem - Why the replay stopped.
- * @returns `true` for a `command` problem at `base` that ended with an exit code, `false` for
- * any other.
- */
-export function failedAtStartWithExit(problem: ReplayProblem): boolean {
-  return problem.found === 'command' && problem.at === 'base' && problem.ended.found === 'exit';
 }
 
 /** What else is known of a run that stopped, which `replayProblemOf` words. */
@@ -236,7 +227,10 @@ export interface ReplayContext {
   pooler?: PoolerName;
   /**
    * Whether the migrations are a project's first ones: the start commit holds no migration file
-   * and the head holds some (`areFirstMigrations`, as of 2026-12-04); left out: no.
+   * and the head holds some (`areFirstMigrations`, as of 2026-12-04); left out: no. A failed
+   * command of the start commit that made nothing is not a problem of the run then, since the
+   * replay takes the start commit as an empty database (`ReplayInput.firstMigrations`, as of
+   * 2026-12-23), so this is said only of one that made a table or an enum type before it failed.
    */
   firstMigrations?: boolean;
 }
@@ -261,10 +255,13 @@ export interface ReplayContext {
  * at the start commit when the migrations are first ones (`ReplayContext.firstMigrations`, as of
  * 2026-12-04), its next step also says that the start commit may have none to run yet, before the
  * pooler's hint, and its `see` is the manual's section on it; in any other case it has no `see`.
- * For a database that gave no answer in time right after the run's lock was taken through the same
- * address (`poolMayBeFull`, as of 2026-11-28), its `why` adds that a pooler may have no server
- * connection free beside the one the lock holds, and its next step is a pool of two or more server
- * connections or the direct address.
+ * The replay stops with that problem only when the failed command made a table or an enum type: one
+ * that made nothing is taken as an empty database (as of 2026-12-23). For a database that can't
+ * be read, the next step is the connection's own when it has one, then the choice of leaving the
+ * variable unset (`givenDatabaseNext`, as of 2026-12-23). For a database that gave no answer in
+ * time right after the run's lock was taken through the same address (`poolMayBeFull`, as of
+ * 2026-11-28), its `why` adds that a pooler may have no server connection free beside the one the
+ * lock holds, and its next step is a pool of two or more server connections or the direct address.
  */
 export function replayProblemOf(
   problem: ReplayProblem,
@@ -336,7 +333,7 @@ export function replayProblemOf(
       return {
         what: say`the throwaway database could not be read`,
         fields: [{ label: 'why', value: problem.why }],
-        next: say`check the address in ${asVariable(DATABASE_VARIABLE)}, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.`
+        next: givenDatabaseNext(problem.next)
       };
     case 'no_git':
       return noGitProblem();

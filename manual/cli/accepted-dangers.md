@@ -169,10 +169,10 @@ bfloo review · failed · 1 danger blocks this pull request
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 With `--db main` the note ends `this run checks main`; for `gate`, it names the target's database
@@ -208,10 +208,10 @@ bfloo review · passed · 1 danger accepted
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 `bfloo gate` shows the same, with the target's line and the rows it counted there, when the commit
@@ -239,10 +239,10 @@ bfloo gate · passed · 1 danger accepted
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 In the pull request comment, the same danger reads like this, and the comment asks the reviewer to
@@ -321,10 +321,10 @@ dangers:
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The exit code is `1`. What is between the two rules is printed with no bar, as the file holds it, so
@@ -375,10 +375,10 @@ bfloo review · failed · 1 danger blocks this pull request
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 An entry that matches nothing says nothing, except one that names the danger exactly for another
@@ -412,11 +412,24 @@ and the switch lets through the dangers the file did not accept. Each row says w
 counts both together (`2 dangers accepted`). `review` has no `--accept-danger`. Drift is never
 accepted by either way.
 
+An accepted danger lets the gate pass. It does not change the rows. When the gate counted rows the
+migration fails on, a blocked gate says so in a warning above its next step: `Accepting lets the
+gate pass, but the migration still fails unless it changes the rows counted above first`. A pass
+says it in its next step too
+([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
+
 ## Old entries
 
-An entry stays in the file until someone removes it, and accepts the same danger again if the same
-one comes back. The Bfloo CLI does not remove entries: remove an entry in the pull request that no
-longer needs it. An entry that matches nothing is never an error and is never mentioned.
+An entry stays in the file until someone removes it. The Bfloo CLI does not remove entries.
+
+**Remove an entry in the first pull request after the deploy that carried the danger.** By then the
+entry has done its work. If it stays, it accepts the same danger again if the same one comes back,
+with nobody asked. The report then says `accepted earlier` and asks to check the reason, as shown
+below. But no entry was added for that change, so nobody had to approve it.
+
+The Bfloo CLI does not name an entry that matches nothing. It is never an error and never
+mentioned. So no message tells you that an entry is old, and the reviewer of that pull request
+looks for it: search the file for the table and the column the entry names.
 
 An entry that still accepts a danger is told as **earlier** when it was there before the change
 being checked, because the review that approved it was of another change. The Bfloo CLI reads
@@ -453,10 +466,10 @@ bfloo review · passed · 1 danger accepted earlier
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The check still passes, in yellow. `gate` words the note for what it knows:

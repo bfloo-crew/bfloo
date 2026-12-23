@@ -29,7 +29,7 @@ describe('leftOutName and leftOutReason', () => {
     ).toBe("Drizzle's own table");
   });
 
-  test('say a name several tools share as a migration tool’s own table, naming them', () => {
+  test('say a name several tools share as a migration tool’s own table, without naming them', () => {
     expect(
       leftOutReason({
         namespace: 'public',
@@ -37,6 +37,14 @@ describe('leftOutName and leftOutReason', () => {
         why: 'bookkeeping',
         tool: 'Rails, golang-migrate, dbmate and Ecto'
       })
-    ).toBe("a migration tool's own table: Rails, golang-migrate, dbmate or Ecto");
+    ).toBe("a migration tool's own table");
+    expect(
+      leftOutReason({
+        namespace: 'public',
+        name: 'schema_migrations',
+        why: 'bookkeeping',
+        tool: 'Rails and dbmate'
+      })
+    ).toBe("a migration tool's own table");
   });
 });

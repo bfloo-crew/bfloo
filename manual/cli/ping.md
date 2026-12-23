@@ -138,8 +138,25 @@ A database whose variables have no value is `– not set up here: ...`; with `--
 
 The first line counts them, as in `bfloo ping · reached · the database reached`, `bfloo ping ·
 reached · all 3 databases reached` or `bfloo ping · 1 failed · 1 of 2 databases reached`. A count
-of databases not set up follows, as in `; 1 not set up here`. It is `bfloo ping · nothing checked ·
-no environment is set up here` when no database could be tried.
+of databases not set up follows, as in `; 1 not set up here`.
+
+When no database could be tried, because every variable is missing, the first line says so and the
+report ends with a next step. This is the report for one database, with the exit code `1`:
+
+```text
+bfloo ping · nothing checked · no database could be tried: its variables are not set
+
+  production
+  └─ – main   not set up here: PRODUCTION_DATABASE_URL isn't set
+
+  Next: bfloo env shows where each variable is looked for
+```
+
+With more than one database, the line reads `their variables are not set`. The next step comes only
+when nothing was checked: a run that reached some database and left others not set up has none. The
+first line says `no environment is set up here` only when nothing was checked and no database is
+missing its variables. With `--env`, the row is `✗`, and its next step is
+`bfloo env --env <name> shows where it's looked for`.
 
 Without a terminal, or in CI, no spinner is drawn. On a terminal outside CI, the Bfloo CLI shows a
 spinner on stderr while it connects, and erases it for the report on stdout.

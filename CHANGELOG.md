@@ -15,13 +15,19 @@ last candidate where there is one, as the release is tagged on that candidate's 
 `bfloo gate` counts, on the database a deploy is about to change, the rows the migration would fail
 on or lose, and compares that database with your migrations by what each definition refers to, not
 by how PostgreSQL prints it. `bfloo review` warns when a pull request removes or edits a merged
-migration.
+migration, and a project's first pull request with migrations is reviewed, not stopped, when its base
+has none. The reports are shorter, and say more of what they leave out.
 
 ### When you update from 0.1
 
+- **What stays as it is in your project:** `bfloo/config.yaml` and `bfloo/accepted-dangers.yaml` are
+  read as before, the GitHub Action has the same inputs and outputs, and the install script works as
+  before. The links in your config's comments may stay at the release that wrote them. A project
+  that pins a release moves its `uses:` lines and its `--version` together
+  ([pinning a version](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/versioning.md#pinning-a-version)).
 - **The gate now reads the tables its findings are about,** to count their rows, for 60 seconds at
   most in all. Its role needs `SELECT` on them
-  ([what the role needs](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#what-the-gates-role-needs)):
+  ([what the role needs](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate-rows.md#what-the-gates-role-needs)):
   without it the count is not made, and the gate goes on. `--no-rows` turns counting off.
 - **The gate reports drift it passed over before:** a sequence default that names another sequence
   (`nextval('public.s')` against `nextval('app.s')`), a domain over another base type or another
@@ -97,6 +103,14 @@ migration.
 
 ### Review and gate
 
+- A project's first pull request with migrations no longer ends with exit code `4`. When the base
+  holds no migration yet and the install or migrate command fails there with an exit code before it
+  makes a table or an enum type, the base is taken as an empty database. The text says so
+  (`main has no migrations yet: compared with an empty database`), the comment has a note box, and
+  the JSON record's `run` has a new field, `base_taken_as_empty`, `false` when the base was run. A
+  gate does the same for its deployed commit, and reports a target that is not empty as drift. The
+  old error stays for a command that made a table or an enum type before it failed
+  ([when the base has no migrations yet](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet)).
 - `bfloo review`, `bfloo gate` and the pull request comment warn of a merged migration that is
   removed or edited, which they passed over without a word: a database that ran it skips it from
   then on, so the change its author means never happens. It is a warning, and changes no outcome
@@ -123,12 +137,46 @@ migration.
   It removes what such a run left only once it can no longer be going, after about a day
   ([what a run removes](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/review.md#what-it-reads-and-writes)).
 
+### Reports and errors
+
+- The footer's `Not checked:` line names four kinds, counts the others and ends with a link to
+  [the list of all of them](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked).
+  `not_checked` in the JSON record and the list in the pull request comment are as they were.
+- `Not compared:` says `a migration tool's own table` for a table that several tools use. The JSON
+  record still names the tools.
+- A list cut at 20 rows says how to see the rest: `and 4 more findings: --record <file> writes them all`.
+- The gate counts a unique key's duplicates against the table: `8 values are held by 16 of 48 rows`.
+  When its counts say the migration fails, a pass says there is nothing to do if the migration
+  changes those rows first, and a blocked gate adds a line before its next step: accepting lets the
+  gate pass, but the migration still fails unless it changes those rows first.
+- A constraint made again under one name says why the finding is a condition: the two schemas
+  cannot show whether the migration dropped and added it. A primary key's finding says its two
+  waits one by one.
+- `bfloo ping` with no variable set says `no database could be tried: its variables are not set`,
+  and ends with a next step, `bfloo env`.
+- A read that another session's lock held up says that the server answered but a read did not finish
+  in time, and to look at the locks, where it blamed the host and the network.
+- A `--time-limit` or `--rows-time-limit` that is a negative number is a bad value, with exit code
+  `2`, as it is for any other number, where it was said to need a value. The error of `--time-limit`
+  says the value it got, as the one of `--rows-time-limit` did.
+- A throwaway database given in `BFLOO_REPLAY_DATABASE_URL` that cannot be reached or read gets the
+  connection's own advice first (`start PostgreSQL there, or check the host and port`), then the
+  choice to leave the variable unset.
+
 ### The manual
 
 - It says how to build an index `CONCURRENTLY`
   [with dbmate, Prisma and Drizzle Kit](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md#steps-that-cannot-run-inside-a-transaction),
   and how to make the review
   [a required check](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/github-action.md#making-it-a-required-check).
+- Its first page lists what a project needs in the order of its life, from the install to the first
+  deploy. A page of its own holds how each count of rows is made, what the gate's role needs and
+  when a count is not made
+  ([the rows the gate counts](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate-rows.md)).
+- It shows how to
+  [install a release into a folder of your project](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/install.md#into-a-folder-of-your-project),
+  and how to
+  [check a release with GitHub](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/install.md#check-a-release-with-github).
 
 ## 0.1.1 - 2026-12-09
 

@@ -11,8 +11,10 @@ import { join } from 'node:path';
 
 import { plain } from '@bfloo/words';
 
+import { MANUAL_PAGES } from '../manual/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotScopeItem } from '../snapshot/types.ts';
+import { MANUAL_NOT_CHECKED_ANCHOR } from './constants.ts';
 import { checkedWords, notCheckedWords, replayedWords } from './scope-words.ts';
 
 // The folder of the manual's pages
@@ -77,7 +79,17 @@ function differences(at: string, label: string, found: string[], expected: strin
   return [`${at}: ${label} differs from the code: ${how}`];
 }
 
-// The `Checked:` or `Not checked:` lines of terminal examples, each held to the code's line
+// Whether a terminal example's line is the code's `Not checked:` words and then the link to the
+// manual's section of them, in the manual of any version (as of 2026-12-23)
+function endsWithTheLink(line: string, words: string): boolean {
+  return (
+    line.startsWith(`${words} https://github.com/bfloo-crew/bfloo/blob/`) &&
+    line.endsWith(`/manual/cli/${MANUAL_PAGES.howItWorks}#${MANUAL_NOT_CHECKED_ANCHOR}`)
+  );
+}
+
+// The `Checked:` or `Not checked:` lines of terminal examples, each held to the code's line; the
+// words of a `Not checked:` line may be followed by the link the footer ends it with
 function terminalLines(label: 'Checked' | 'Not checked', expected: string): Found {
   const found: Found = { copies: 0, problems: [] };
   for (const page of pages) {
@@ -87,7 +99,10 @@ function terminalLines(label: 'Checked' | 'Not checked', expected: string): Foun
       found.copies += 1;
 
       // 2. It holds the code's line, word for word
-      if (line.trim() !== expected) {
+      if (
+        line.trim() !== expected &&
+        !(label === 'Not checked' && endsWithTheLink(line.trim(), expected))
+      ) {
         found.problems.push(
           `${place(page, index)}: the "${label}:" line is not the code's line (${expected})`
         );

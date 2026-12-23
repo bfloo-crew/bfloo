@@ -15,6 +15,7 @@ import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { schemaTypoLines } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
+import { emptyBaseLines } from '../../report/empty-base.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
@@ -119,6 +120,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *
  * - the direction: the base's name and the merge base's commit, an arrow, the head's name and
  *   commit, and a dim line saying the head branched off the base;
+ * - when the base has no migrations yet and was taken as an empty database, a note line
+ *   (`emptyBaseLines`, as of 2026-12-23): `• main has no migrations yet: compared with an empty
+ *   database`, outside the counts;
  * - the Schemas block (`schemasLines`, as of 2026-11-28): the schemas compared, in the config's
  *   order, and the ones not compared, dim, in byte order, each list whole; a listed schema that is
  *   in no database is marked on its row and has a line of its own under the block
@@ -153,7 +157,8 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   as a tree for each schema they point into outside the dim, and how many more are
  *   unchanged); the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted); what was
  *   checked and what was not (`checkedWords` and `notCheckedWords`: the words of the snapshot's two
- *   lists, as of 2026-12-04); and where the files were written.
+ *   lists, as of 2026-12-04; the second names four kinds, counts the other 25 and ends with the
+ *   link to the manual's list of them all, as of 2026-12-23); and where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of, and so is one of a merged migration removed or edited, whose sentence ends with how
@@ -191,6 +196,7 @@ export function renderReview(
       kind: 'change',
       note: branchNote(headName, record.base.ref)
     }),
+    emptyBaseLines(record.run, base.name),
     schemasLines(record.schemas),
     schemaTypoLines(record.schemas.notFound, record.bflooVersion),
     mergedMigrationsLines(record.run, base.name, 'review'),

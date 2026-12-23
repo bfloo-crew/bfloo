@@ -44,6 +44,9 @@ export type ParsedCall = ParsedOptions | RefusedCall;
  * | A value given to a switch (`--json=1`)      | `--json takes no value`                        |
  * | An argument no option takes                 | `bfloo env takes no argument 'extra'`          |
  *
+ * A dash and a digit (`-5`) is a value, never an option, as no option starts with a digit: it is
+ * left to the option's own range check, which says what it was and echoes it (as of 2026-12-23).
+ *
  * @param args - The arguments after the command, or after `bfloo` for its own options.
  * @param options - The options they may hold, by long name.
  * @param command - The command's name, as typed after `bfloo`; left out for `bfloo`'s own.
@@ -139,7 +142,10 @@ export function parse(
 }
 
 // Whether an argument reads as an option, so is no value for the one before it: it starts with a
-// dash and has more after it, as a lone `-` is the usual name for the standard input
+// dash and has more after it, as a lone `-` is the usual name for the standard input, and a dash
+// and a digit is a negative number, a value (`--rows-time-limit -5`) for the option's own range
+// check to refuse and to echo. No option of the CLI, long or short, starts with a digit (checked
+// on 2026-12-23), so no option is read as a number
 function isOptionLike(argument: string): boolean {
-  return argument.length > 1 && argument.startsWith('-');
+  return argument.length > 1 && argument.startsWith('-') && !/^-\d/.test(argument);
 }

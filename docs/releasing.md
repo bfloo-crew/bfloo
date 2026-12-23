@@ -58,6 +58,11 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    `kept-surface.integration.spec.ts` fails without it. The line goes in the new version's section,
    never in a published one. Its links to the manual are whole addresses at the release's tag
    (`.../blob/v0.2.0/manual/cli/gate.md`), as a release's page does not resolve a relative one.
+   A candidate's page moves this repository's `/blob/v0.2.0/` and `/tree/v0.2.0/` addresses to the
+   candidate's own tag (`.../blob/v0.2.0-rc.1/manual/cli/gate.md`), since `v0.2.0` is no tag until
+   the final release, and its first line tells the reader that where the manual names `v0.2.0`,
+   the candidate's tag is meant (as of 2026-12-23). The final release's page keeps the section as
+   it is.
 2. In the same pull request, move the manual to the release's version: every `uses:` line, install
    command, link and sample output in `manual/` that names an earlier release. The new addresses
    open only once the final release is out.

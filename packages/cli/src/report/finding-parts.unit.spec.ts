@@ -354,7 +354,7 @@ describe('findingParts', () => {
 
     expect(findingParts(unique).predicate).toStartWith('unique index added: ');
     expect(findingParts(again).predicate).toBe(
-      'check constraint made again, the same rule. If the migration dropped and added it, reads and writes of users wait while its rows are checked again'
+      'check constraint made again, the same rule. The two schemas cannot show whether the migration dropped and added it. If it did, reads and writes of users wait while its rows are checked again'
     );
   });
 

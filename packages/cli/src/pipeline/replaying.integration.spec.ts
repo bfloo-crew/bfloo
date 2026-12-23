@@ -413,5 +413,20 @@ describePostgres("the run's server", () => {
         `${connection.host}:${port} refused the connection`
       ]);
     });
+
+    // The connection's own next step was thrown away for a fixed sentence before 2026-12-23; a
+    // database that does not exist is a failure whose own next step says to create it
+    test('says the connection’s own next step first for a database that does not exist, and the choice of leaving the variable unset', async () => {
+      const { connection } = await freshDatabase();
+      const given = givenOf(connection);
+      const absent = { ...given, settings: { ...given.settings, database: 'no_such_database' } };
+
+      const refused = refusalOf(await replayOn(twoCommits(), absent));
+
+      expect(plain(refused.problem.what)).toBe('the throwaway database could not be locked');
+      expect(plain(refused.problem.next)).toBe(
+        "create it, or check the database's name, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker."
+      );
+    });
   });
 });

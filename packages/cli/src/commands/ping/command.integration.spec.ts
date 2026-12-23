@@ -100,10 +100,31 @@ describe('bfloo ping, without a server', () => {
 
     expect({
       exitCode: outcome.exitCode,
-      verdict: outcome.stdout.split('\n')[0]
+      verdict: outcome.stdout.split('\n')[0],
+      next: outcome.stdout.trimEnd().split('\n').at(-1)
     }).toEqual({
       exitCode: 1,
-      verdict: 'bfloo ping · nothing checked · no environment is set up here'
+      verdict:
+        'bfloo ping · nothing checked · no database could be tried: their variables are not set',
+      next: '  Next: bfloo env shows where each variable is looked for'
+    });
+  });
+
+  test('says one database could not be tried for want of its variables, with where they are looked for', async () => {
+    const outcome = await ping(['--db', 'analytics'], project());
+
+    expect(outcome).toEqual({
+      exitCode: 1,
+      stdout: [
+        'bfloo ping · nothing checked · no database could be tried: its variables are not set',
+        '',
+        '  local',
+        "  └─ – analytics   not set up here: ANALYTICS_URL isn't set",
+        '',
+        '  Next: bfloo env shows where each variable is looked for',
+        ''
+      ].join('\n'),
+      stderr: ''
     });
   });
 

@@ -1,9 +1,9 @@
 // The pull request comment, in Markdown, rendered from a review record (rebuilt on 2026-11-30): the
-// marker, a banner, the verdict's sentence, the compared line, the warning boxes, then the groups
-// of what the pull request does (dangers, warnings, notes, and the plain changes), each item
-// numbered and ending with its code as a link, after the dangers the next step and the entries to
-// copy, and, below a rule, three closed dropdowns: the Equivalent SQL, the references not checked
-// and what was checked with how the review was run. Its words are the terminal's
+// marker, a banner, the verdict's sentence, the compared line, the boxes (a note and warnings),
+// then the groups of what the pull request does (dangers, warnings, notes, and the plain changes),
+// each item numbered and ending with its code as a link, after the dangers the next step and the
+// entries to copy, and, below a rule, three closed dropdowns: the Equivalent SQL, the references
+// not checked and what was checked with how the review was run. Its words are the terminal's
 // (`report/review-words.ts`, `finding-parts.ts`, `change-parts.ts`); here every name is in a code
 // span. A comment too long for GitHub is cut from its end (`cutToFit`), and the job summary's text
 // the same way to its own, much larger limit
@@ -11,7 +11,7 @@
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord, ScriptLine } from '../review/types.ts';
-import { warningBoxes } from './comment-boxes.ts';
+import { commentBoxes } from './comment-boxes.ts';
 import { checkedFold } from './comment-checked.ts';
 import { comparedMarkdown, type ComparedNames } from './comment-compared.ts';
 import { type CommentTotals, cutToFit } from './comment-cut.ts';
@@ -72,6 +72,8 @@ function itemsOf(groups: readonly CommentItems[], group: CommentGroup): number {
  *   names the branches the run was given and links to GitHub when it was given the repository's
  *   address, else the two commits as seven characters, and after them the database the run named
  *   and the project's folder, `` for the database `billing` in `apps/api` `` (`comparedMarkdown`);
+ * - the note of a base with no migrations yet (`noteBoxes`, as of 2026-12-23), GitHub's `> [!NOTE]`
+ *   alert, once, when the run took the base as an empty database, before the warnings;
  * - the warning boxes (`warningBoxes`), GitHub's `> [!WARNING]` alerts: the migrations the base has
  *   that the pull request removes or edits, a schema the config lists that no migration makes, and
  *   the git submodules the pull request moves;
@@ -134,7 +136,7 @@ export function commentOf(
     folder: projectFolder(accepting.file)
   };
   const version = record.bflooVersion;
-  const boxes = warningBoxes(record, compared.baseBranch);
+  const boxes = commentBoxes(record, compared.baseBranch);
   const head = [
     COMMENT_MARKER,
     bannerMarkdown(commentVerdict(record), version),

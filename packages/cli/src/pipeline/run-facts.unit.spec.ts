@@ -19,10 +19,14 @@ const STARTED: RecordImage = {
 };
 
 // The facts of a run whose commits are in no repository, so no submodule or changed file is read
-function runWith(expected: ReplayExpectation, image: RecordImage | null) {
+function runWith(
+  expected: ReplayExpectation,
+  image: RecordImage | null,
+  baseTakenAsEmpty: boolean = false
+) {
   return runOf({
     expected,
-    replayed: { image },
+    replayed: { image, baseTakenAsEmpty },
     root: tempFolder(),
     base: 'a'.repeat(40),
     head: 'b'.repeat(40),
@@ -77,8 +81,16 @@ describe('runOf', () => {
       submodulesMoved: [],
       migrationFilesChanged: true,
       migrationsRemoved: [],
-      migrationsEdited: []
+      migrationsEdited: [],
+      baseTakenAsEmpty: false
     });
+  });
+
+  test('says whether the replay took the base as an empty database, as the replay said (as of 2026-12-23)', () => {
+    const expected: ReplayExpectation = { major: 16, because: { found: 'default' } };
+
+    expect(runWith(expected, STARTED, true).baseTakenAsEmpty).toBe(true);
+    expect(runWith(expected, STARTED, false).baseTakenAsEmpty).toBe(false);
   });
 
   test('keeps the source of the image: the pinned one, the config’s and the option’s', () => {
@@ -113,7 +125,8 @@ describe('runOf', () => {
       submodulesMoved: [],
       migrationFilesChanged: true,
       migrationsRemoved: [],
-      migrationsEdited: []
+      migrationsEdited: [],
+      baseTakenAsEmpty: false
     });
   });
 

@@ -411,6 +411,14 @@ export interface RecordRun {
   migrationsRemoved: string[];
   /** The paths of the migrations the base holds and the head edited, as those removed are listed. */
   migrationsEdited: string[];
+  /**
+   * Whether the base was taken as an empty database (as of 2026-12-23): its install or migrate
+   * command ended with an exit code, the base holds no migration file and the head holds some (a
+   * project's first migrations), and the command had made nothing the comparison would see. The
+   * base's snapshot is then the empty database's, not the result of any migration. `false` when
+   * the base's command passed.
+   */
+  baseTakenAsEmpty: boolean;
 }
 
 /**

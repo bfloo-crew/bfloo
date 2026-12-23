@@ -9,6 +9,7 @@ import {
   addedEffect,
   deferralRest,
   enforcedRest,
+  MADE_AGAIN_UNKNOWN,
   madeAgainRenamedWait,
   madeAgainWait,
   notEnforcedRest,
@@ -32,7 +33,7 @@ function noun(finding: ConstraintFinding): string {
 function madeAgainPredicate(finding: ConstraintFinding, marks: Marks): string {
   const was = fact(finding, 'beforeName');
   if (was === finding.constraint) {
-    return `${noun(finding)} made again, the same rule. If the migration dropped and added it, ${unstopped(madeAgainWait(finding, marks))}`;
+    return `${noun(finding)} made again, the same rule. ${MADE_AGAIN_UNKNOWN} If it did, ${unstopped(madeAgainWait(finding, marks))}`;
   }
   return `${noun(finding)} dropped and added again under a new name, the same rule (it was ${marks.text(was)}). ${unstopped(madeAgainRenamedWait(finding, marks))}`;
 }

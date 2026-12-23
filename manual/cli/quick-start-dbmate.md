@@ -57,6 +57,11 @@ environments:
 List every schema your migrations make tables in, `public` unless yours make others: a schema left
 out is not compared.
 
+A review replays on PostgreSQL 16 unless told. If production runs another major, add `version: 17`
+(your major) under `main`, beside `schemas`
+([`version`](config.md#databases)). The gate does not need it: it always uses the major that
+production runs.
+
 ## Try it on your machine
 
 This step is optional: it shows you a review before any workflow runs. You need the `bfloo`
@@ -152,9 +157,10 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    ```
 
    The runner must be able to reach the database: one that only your own network reaches needs a
-   runner in that network, with Docker on it. For a server on another machine the Bfloo CLI checks
-   the server's certificate, and refuses an address that turns the check off, as `sslmode=require`
-   and `sslmode=disable` do.
+   runner in that network, with Docker on it. A database on `localhost`, `127.0.0.1` or `::1` is
+   reached without TLS and needs no certificate ([TLS](config.md#tls)). For a server on another
+   machine the Bfloo CLI checks the server's certificate, and refuses an address that turns the
+   check off, as `sslmode=require` and `sslmode=disable` do.
    [When the Bfloo CLI refuses a connection](config.md#when-the-bfloo-cli-refuses-a-connection) says
    what to write for your server. The gate never gives this address to your commands.
 
@@ -162,7 +168,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    which its last step moves after each deploy. Before the first run the tag does not exist. Make
    it at the commit production holds now, the one your last successful deploy put live, and never
    at a guess: a wrong commit reads as drift ([First deploy](gate.md#first-deploy) says how to find
-   it):
+   it, and what to use when production is still empty):
 
    ```bash
    git fetch origin
@@ -226,6 +232,10 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    `./deploy.sh` stands for your own deploy, which runs `dbmate up` with production's address in
    `DATABASE_URL`. That step alone gets the address in the variable dbmate reads.
 
+The gate also counts, on production, the rows some findings are about, and prints them in a block
+`Rows in production`. A count never blocks: it is made before the migration runs, so a count alone
+leaves the exit code at 0 ([the rows it counts](gate.md#rows-it-counts-in-the-target)).
+
 When the gate blocks, its step fails, so the deploy and the tag step do not run, and the tag stays
 where it was. The output says what blocks: where production differs from what the deployed commit
 makes, or a danger in the migrations about to run
@@ -245,16 +255,16 @@ approval, see
   ([a tool that asks for TLS, or rejects `sslmode`](migrate-command.md#a-tool-that-asks-for-tls-or-rejects-sslmode)).
   What production's own address needs is in step 1 of [Gate the deploy](#gate-the-deploy).
 - **A base with no migrations yet.** The pull request that adds your first migrations has a base
-  with none to run, and dbmate ends with an error when `db/migrations` is not there.
-  [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet) has
-  a guard for the migrate command, for the workflow and the gate alike; the path to write in it for
-  dbmate is `db/migrations/*.sql`.
+  with none to run, and dbmate ends with an error when `db/migrations` is not there. The Bfloo CLI
+  takes that base as an empty database, and you write nothing. The report says
+  `main has no migrations yet: compared with an empty database`.
 - **A project in a subfolder.** The command runs in the root of a checkout, wherever your project's
   folder is. In a monorepo it changes folder itself, in the workflow and in the gate alike:
   `cd packages/api && dbmate up` ([the rules](migrate-command.md#the-rules)).
 - **The schema file.** `dbmate up` also writes `db/schema.sql` with `pg_dump` when it finds one. In
   a review and a gate that happens in a checkout that is removed afterwards. A `pg_dump` that is
-  missing, or older than the throwaway's server, does not stop the review: it was run both ways.
+  missing, or older than the throwaway's server, does not stop a review or a gate, so
+  `--no-dump-schema` is not needed. Both were run.
 
 ## See also
 

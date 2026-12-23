@@ -31,7 +31,7 @@ import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { SOUND } from '../../test/config.fixtures.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
-import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
+import { FINDINGS_DOCS, NOT_CHECKED_LINE } from '../../test/manual.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import {
@@ -82,10 +82,10 @@ function comparedOf(head: string, base: string): string {
 const FOOTER_LINES = [
   `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
   '',
-  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
+  "  Not compared: schema_migrations (a migration tool's own table)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+  `  ${NOT_CHECKED_LINE}`
 ];
 
 // The Schemas block of a review of a project that lists `public` and whose databases hold no other
@@ -416,7 +416,8 @@ describePostgres("the run's server", () => {
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -547,7 +548,8 @@ describePostgres("the run's server", () => {
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -1678,7 +1680,8 @@ describePostgres(
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         });
       });
 
@@ -1730,7 +1733,8 @@ describePostgres(
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         });
       });
 
@@ -2389,7 +2393,7 @@ describePostgres("the run's server", () => {
           "  --base <ref>          the pull request's base, a branch or a commit",
           '  --migrate <command>   the command that runs your migrations',
           '',
-          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          "✗ --time-limit must be a whole number of minutes from 1 to 35791, not '1.5'",
           '',
           '  Next: bfloo review --help lists every option.',
           ''
@@ -2398,7 +2402,7 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test.each(['0', '35792', ''])('refuses the time limit %p', async (limit) => {
+    test.each(['0', '35792', '', '-5'])('refuses the time limit %p', async (limit) => {
       const { connection } = await freshDatabase();
 
       const outcome = await refused(
@@ -2411,7 +2415,7 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: [
-          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          `✗ --time-limit must be a whole number of minutes from 1 to 35791, not '${limit}'`,
           '',
           '  Next: bfloo review --help lists every option.',
           ''
@@ -4845,7 +4849,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+          `  ${NOT_CHECKED_LINE}`
         ),
         stderr: ''
       });
@@ -4914,7 +4918,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+          `  ${NOT_CHECKED_LINE}`
         ),
         stderr: ''
       });

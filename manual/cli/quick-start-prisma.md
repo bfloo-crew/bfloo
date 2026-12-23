@@ -15,8 +15,13 @@ removes, and only reads production.
 
 The commands were run with Prisma 7.10.1 and 6.19.3 on macOS, and the two workflows with Prisma
 7.10.1 on GitHub's `ubuntu-24.04` runner, with a test database in place of production. Prisma 5 has
-the same command and was not run. Prisma 8 replaces `prisma migrate deploy` with
-`prisma db migrate`, and the Bfloo CLI is not tried with it.
+the same command and was not run.
+
+**This page is for Prisma 7 and 6.** Prisma 8 became npm's `latest` on 22 December 2026, so
+`npm install prisma` now installs it. Prisma 8 has no `prisma migrate deploy`: `prisma db migrate`
+replaces it. The Bfloo CLI has not been run with Prisma 8. To follow this page, keep `prisma@7` and
+`@prisma/client@7` in your project. A project that already has Prisma 7 in its lock file changes
+nothing.
 
 If you have no project yet, [Getting started](getting-started.md) makes one from an empty folder.
 
@@ -76,6 +81,11 @@ environments:
 
 List every schema your migrations make tables in, `public` unless yours make others: a schema left
 out is not compared.
+
+A review replays on PostgreSQL 16 unless told. If production runs another major, add `version: 17`
+(your major) under `main`, beside `schemas`
+([`version`](config.md#databases)). The gate does not need it: it always uses the major that
+production runs.
 
 ## Try it on your machine
 
@@ -161,9 +171,10 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    ```
 
    The runner must be able to reach the database: one that only your own network reaches needs a
-   runner in that network, with Docker on it. For a server on another machine the Bfloo CLI checks
-   the server's certificate, and refuses an address that turns the check off, as `sslmode=require`
-   and `sslmode=disable` do.
+   runner in that network, with Docker on it. A database on `localhost`, `127.0.0.1` or `::1` is
+   reached without TLS and needs no certificate ([TLS](config.md#tls)). For a server on another
+   machine the Bfloo CLI checks the server's certificate, and refuses an address that turns the
+   check off, as `sslmode=require` and `sslmode=disable` do.
    [When the Bfloo CLI refuses a connection](config.md#when-the-bfloo-cli-refuses-a-connection) says
    what to write for your server. The gate never gives this address to your commands.
 
@@ -171,7 +182,7 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    which its last step moves after each deploy. Before the first run the tag does not exist. Make
    it at the commit production holds now, the one your last successful deploy put live, and never
    at a guess: a wrong commit reads as drift ([First deploy](gate.md#first-deploy) says how to find
-   it):
+   it, and what to use when production is still empty):
 
    ```bash
    git fetch origin
@@ -228,6 +239,10 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    `npm ci`: the gate installs in checkouts of its own, not in the job's folder. That step alone
    gets the address in the variable Prisma reads.
 
+The gate also counts, on production, the rows some findings are about, and prints them in a block
+`Rows in production`. A count never blocks: it is made before the migration runs, so a count alone
+leaves the exit code at 0 ([the rows it counts](gate.md#rows-it-counts-in-the-target)).
+
 When the gate blocks, its step fails, so the deploy and the tag step do not run, and the tag stays
 where it was. The output says what blocks: where production differs from what the deployed commit
 makes, or a danger in the migrations about to run
@@ -240,12 +255,11 @@ approval, see
 - **Prisma's own table.** Prisma records what it applied in `_prisma_migrations`. The Bfloo CLI
   leaves that table out of every comparison
   ([tables it leaves out](how-it-works.md#tables-it-leaves-out)).
-- **A base without Prisma yet.** When one pull request adds Prisma and your first migrations, its
-  base may have no lock file, and `npm ci` ends there with an error. Prisma itself does not: it ends
-  well when it finds no migrations.
-  [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet) has
-  a guard for both commands, for the workflow and the gate alike; the path to write in it for Prisma
-  is `prisma/migrations/*.sql`.
+- **A base with no migrations yet.** When one pull request adds Prisma and your first migrations,
+  its base may have no lock file, and `npm ci` ends there with an error. The Bfloo CLI takes that
+  base as an empty database, and you write nothing. The report says
+  `main has no migrations yet: compared with an empty database`. `prisma migrate deploy` itself
+  ends well when it finds no migrations, and then the report has no such line.
 - **A project in a subfolder.** Both commands run in the root of a checkout, wherever your
   project's folder is. In a monorepo each changes folder itself, in the workflow and in the gate
   alike: `cd packages/api && npm ci`, and `cd packages/api && npx prisma migrate deploy`

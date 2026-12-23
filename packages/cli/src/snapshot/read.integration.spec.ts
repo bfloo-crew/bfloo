@@ -83,6 +83,32 @@ function problemOf(read: Awaited<ReturnType<typeof readSnapshot>>): string | und
   return 'problem' in read ? plain(failureSentence(read.problem)) : undefined;
 }
 
+// The snapshot of the public schema read with a time limit of `limit` milliseconds while another
+// session holds `table` in ACCESS EXCLUSIVE mode, the lock let go once the read has ended (as of
+// 2026-12-23)
+async function readWhileLocked(
+  connection: DatabaseConnection,
+  table: string,
+  limit: number
+): Promise<Awaited<ReturnType<typeof readSnapshot>>> {
+  // 1. The other session, its errors left to the read's own checks
+  const holder = new Client({ ...connection });
+  holder.on('error', () => {});
+  await holder.connect();
+
+  // 2. The lock taken in a transaction left open, the read made, and the session ended either way
+  try {
+    await holder.query('BEGIN');
+    await holder.query(`LOCK TABLE ${holder.escapeIdentifier(table)} IN ACCESS EXCLUSIVE MODE`);
+    return await readSnapshot(
+      { ...settingsOf(connection), limits: { connect: 10_000, query: limit } },
+      PUBLIC_ONLY
+    );
+  } finally {
+    await holder.end().catch(() => {});
+  }
+}
+
 // The oids of the built-in types a test reads, with the oid of the collation a column of each has
 // by default: 100 for a type that has collations, 0 for one that has none. PostgreSQL 16 fixes
 // them, unlike the oids of a type a test creates
@@ -750,6 +776,22 @@ describePostgres(
         expect({ said: problemOf(read), sessions: sessions.rows }).toEqual({
           said: `${connection.host}:${connection.port} answered with an error: permission denied for table pg_attrdef.`,
           sessions: [{ n: 0 }]
+        });
+      });
+
+      // Another session holds a table the read needs (ACCESS EXCLUSIVE, as a migration running in
+      // production would): the read waits past its short limit, and the words say the server
+      // answered and a lock may be the cause, not the host or the network (as of 2026-12-23)
+      test('says a read held up by another session’s lock did not finish in time, and a lock may be why', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A table with a check, whose expression the read prints and so needs the table for
+        await sql.query('CREATE TABLE held (id int, CHECK (id > 0))');
+
+        const read = await readWhileLocked(connection, 'held', 1_000);
+
+        expect({ read, said: problemOf(read) }).toMatchObject({
+          read: { problem: { timedOut: true } },
+          said: `${connection.host}:${connection.port} answered, but a read did not finish in time: another session may hold a lock on a table the run reads, so wait for it to finish, or look in pg_stat_activity and pg_locks, and run it again.`
         });
       });
 

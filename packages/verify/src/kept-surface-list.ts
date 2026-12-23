@@ -94,6 +94,7 @@ const SHARED_FIELDS = [
   'references[].target.name[]',
   'references[].target.schema',
   'run',
+  'run.base_taken_as_empty',
   'run.database',
   'run.image',
   'run.image.digest',

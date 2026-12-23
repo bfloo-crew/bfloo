@@ -21,7 +21,8 @@ import {
 import { CONFIG_FILE } from '../project/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotScopeItem } from '../snapshot/types.ts';
-import { NO_ROWS_FLAG, USUAL_ENCODING } from './constants.ts';
+import { NO_ROWS_FLAG, NOT_CHECKED_NAMED, USUAL_ENCODING } from './constants.ts';
+import { wordFor } from './plural.ts';
 
 // A list of the words of a snapshot's kinds of things, as a sentence lists them
 function wordsOf(items: readonly SnapshotScopeItem[]): Words {
@@ -49,16 +50,18 @@ export function checkedKindsWords(): Words {
 }
 
 /**
- * What the run did not check: the kinds of things a snapshot does not read, listed as a sentence
- * does. A pass speaks only for what was checked, and this is what it leaves unsaid.
+ * What the run did not check, short (as of 2026-12-23): four of the kinds a snapshot does not read
+ * (`NOT_CHECKED_NAMED`) and how many others there are, counted from `SNAPSHOT_NOT_CHECKED`. A pass
+ * speaks only for what was checked, and this is what it leaves unsaid. The whole list is in the
+ * record's `not_checked`, the pull request comment and the manual, which the footer's line links
+ * to (`reportFooter`); what each kind covers is said there, never here.
  *
- * The words only: what each covers is said in the pull request comment and the manual, never here.
- *
- * @returns The words of `SNAPSHOT_NOT_CHECKED`, ended with a stop: `Not checked: views, functions,
- * …, roles and rows.`
+ * @returns The words, ended with a colon, as a link follows them: `Not checked: functions,
+ * triggers, views, grants and 25 other kinds:`
  */
 export function notCheckedWords(): Words {
-  return say`Not checked: ${wordsOf(SNAPSHOT_NOT_CHECKED)}.`;
+  const others = SNAPSHOT_NOT_CHECKED.length - NOT_CHECKED_NAMED.length;
+  return say`Not checked: ${joinedWords([...NOT_CHECKED_NAMED, `${others} other ${wordFor(others, 'kind')}`])}:`;
 }
 
 /**

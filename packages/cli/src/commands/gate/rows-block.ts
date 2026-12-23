@@ -138,8 +138,9 @@ function nameOf({ table, column }: Place): string {
 }
 
 // The mark and the words of a count of duplicates: the values held by more than one row and the
-// rows that hold them (`1 value is held by 2 rows`), or none of the table's rows (a count of
-// duplicates always has its values; one without is a bug)
+// rows that hold them, of all the table's rows, as every other line says it (`1 value is held by 2
+// of 48,310 rows`, as of 2026-12-23), or none of the table's rows (a count of duplicates always
+// has its values; one without is a bug)
 function duplicateWords(
   values: number | null,
   count: number,
@@ -154,7 +155,7 @@ function duplicateWords(
   const held = `${numberText(values)} ${wordFor(values, 'value')} ${values === 1 ? 'is' : 'are'}`;
   return {
     mark: 'fail',
-    words: say`${held} held by ${rowsText(count)}: the migration fails unless it changes them first`
+    words: say`${held} held by ${numberText(count)} of ${rowsText(tableRows)}: the migration fails unless it changes them first`
   };
 }
 
@@ -622,7 +623,7 @@ function lineWords(
  *
  * | Mark | The line says                                                                                                            |
  * | ---- | ------------------------------------------------------------------------------------------------------------------------ |
- * | `✗`  | rows were found: `12 of 48,310 rows hold NULL`, the rows of a table to fill, or `3 values are held by 7 rows`            |
+ * | `✗`  | rows were found: `12 of 48,310 rows hold NULL`, the rows of a table to fill, or `3 values are held by 7 of 48,310 rows`  |
  * | `✓`  | none was found: `no row holds NULL (48,310 rows)`, a table with no rows, or `no value is held by two rows (48,310 rows)` |
  * | `–`  | nothing was counted: `not counted:` and the reason, dim (`NotCountedReason`)                                             |
  *

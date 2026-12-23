@@ -190,7 +190,8 @@ describePostgres('bfloo review with no database address', () => {
         submodules_moved: [],
         migration_files_changed: true,
         migrations_removed: [],
-        migrations_edited: []
+        migrations_edited: [],
+        base_taken_as_empty: false
       });
       expect(pinnedDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     },
@@ -216,7 +217,8 @@ describePostgres('bfloo review with no database address', () => {
         submodules_moved: [],
         migration_files_changed: true,
         migrations_removed: [],
-        migrations_edited: []
+        migrations_edited: [],
+        base_taken_as_empty: false
       });
     },
     START
@@ -337,7 +339,8 @@ describePostgres('bfloo review with no database address', () => {
       submodules_moved: [],
       migration_files_changed: true,
       migrations_removed: [],
-      migrations_edited: []
+      migrations_edited: [],
+      base_taken_as_empty: false
     });
     expect(textOf(files.SEEN)).toBe('');
   });

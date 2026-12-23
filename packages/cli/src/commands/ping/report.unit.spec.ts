@@ -405,8 +405,23 @@ describe('renderPing', () => {
       said: '1 of 3 databases reached'
     },
     {
-      outcome: 'nothing checked',
+      outcome: 'nothing checked, as the one database has variables not set',
       connections: [{ database: 'main', status: 'not_set_up', variables: ['A'] }],
+      label: 'nothing checked',
+      said: 'no database could be tried: its variables are not set'
+    },
+    {
+      outcome: 'nothing checked, as every database has variables not set',
+      connections: [
+        { database: 'main', status: 'not_set_up', variables: ['A'] },
+        { database: 'audit', status: 'not_set_up', variables: ['B'] }
+      ],
+      label: 'nothing checked',
+      said: 'no database could be tried: their variables are not set'
+    },
+    {
+      outcome: 'nothing checked, as there is no database',
+      connections: [],
       label: 'nothing checked',
       said: 'no environment is set up here'
     }
@@ -418,6 +433,36 @@ describe('renderPing', () => {
       );
     }
   );
+
+  // Nothing could be tried as the variables are not set: the report says where to look, as it
+  // does for a database not set up when `--env` named its environment (as of 2026-12-23)
+  test('says where the variables are looked for when no database could be tried for want of them', () => {
+    expect(
+      shown([
+        {
+          name: 'prod',
+          connections: [{ database: 'main', status: 'not_set_up', variables: ['DATABASE_URL'] }]
+        }
+      ])
+    ).toBe(
+      [
+        'bfloo ping · nothing checked · no database could be tried: its variables are not set',
+        '',
+        '  prod',
+        "  └─ – main   not set up here: DATABASE_URL isn't set",
+        '',
+        '  Next: bfloo env shows where each variable is looked for',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says no next step once some database was tried, or when none is set up to try', () => {
+    const notSetUp: Checked = { database: 'b', status: 'not_set_up', variables: ['B'] };
+
+    expect(shown([{ name: 'local', connections: [reachable(), notSetUp] }])).not.toContain('Next:');
+    expect(shown([{ name: 'local', connections: [] }])).not.toContain('Next:');
+  });
 
   test('colours the verdict label red for a failure or nothing checked, green for all reached', () => {
     const toneOf = (connections: Checked[]) => {

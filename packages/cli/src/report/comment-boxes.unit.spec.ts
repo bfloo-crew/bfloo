@@ -1,11 +1,13 @@
 // `warningBoxes`: GitHub's warning alert for the merged migrations a pull request removes or edits
 // (as of 2026-12-23), for the schemas the config lists that no migration makes and for the
-// submodules a pull request moves, one box each, several names as a list in the box
+// submodules a pull request moves, one box each, several names as a list in the box; `noteBoxes`:
+// GitHub's note alert for a base with no migrations yet, which was taken as an empty database (as
+// of 2026-12-23); and `commentBoxes`, the note first and the warnings after it
 
 import { describe, expect, test } from 'bun:test';
 
 import { recordOf, STARTED_RUN } from '../review/review.fixtures.ts';
-import { warningBoxes } from './comment-boxes.ts';
+import { commentBoxes, noteBoxes, warningBoxes } from './comment-boxes.ts';
 
 // A record that compared `ref` and listed the given schemas that no database has, and moved the
 // given submodules
@@ -98,5 +100,65 @@ describe('warningBoxes', () => {
 
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('``a`b\\n> [!NOTE]``');
+  });
+});
+
+// A record whose base was taken as an empty database, as the given parts of a run say
+function emptyBaseRecord(rest: Partial<typeof STARTED_RUN> = {}, notFound: string[] = []) {
+  return recordOf({
+    schemas: { compared: ['ref'], notCompared: [], notFound },
+    run: { ...STARTED_RUN, baseTakenAsEmpty: true, ...rest }
+  });
+}
+
+describe('noteBoxes', () => {
+  test('writes nothing when the base was not taken as an empty database', () => {
+    expect(noteBoxes(recordOf(), 'main')).toEqual([]);
+  });
+
+  test('writes one note, with the base named in a code span (as of 2026-12-23)', () => {
+    expect(noteBoxes(emptyBaseRecord(), 'main')).toEqual([
+      '> [!NOTE]',
+      '> `main` has no migrations yet, so this pull request was compared with an empty database.'
+    ]);
+  });
+
+  test('names the base as its commit when no branch is given', () => {
+    expect(noteBoxes(emptyBaseRecord())).toEqual([
+      '> [!NOTE]',
+      '> `aaaaaaa` has no migrations yet, so this pull request was compared with an empty database.'
+    ]);
+  });
+});
+
+describe('commentBoxes', () => {
+  test('writes nothing when there is nothing to say', () => {
+    expect(commentBoxes(recordOf(), 'main')).toEqual([]);
+  });
+
+  test('writes the note alone, as it is', () => {
+    expect(commentBoxes(emptyBaseRecord(), 'main')).toEqual(noteBoxes(emptyBaseRecord(), 'main'));
+  });
+
+  test('writes the warnings alone, as they are', () => {
+    expect(commentBoxes(recordWith(['pubic']), 'main')).toEqual(
+      warningBoxes(recordWith(['pubic']), 'main')
+    );
+  });
+
+  test('writes the note first and a blank line between it and the warnings', () => {
+    const lines = commentBoxes(
+      emptyBaseRecord({ submodulesMoved: ['vendor/a'] }, ['pubic']),
+      'main'
+    );
+
+    expect(lines.filter((line) => line === '')).toHaveLength(2);
+    expect(lines.slice(0, 3)).toEqual([
+      '> [!NOTE]',
+      '> `main` has no migrations yet, so this pull request was compared with an empty database.',
+      ''
+    ]);
+    expect(lines[3]).toBe('> [!WARNING]');
+    expect(lines[4]).toStartWith('> Schema `pubic`');
   });
 });

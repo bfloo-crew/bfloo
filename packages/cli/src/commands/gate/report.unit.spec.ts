@@ -30,12 +30,20 @@ import {
   STARTED_RUN
 } from '../../review/review.fixtures.ts';
 import type { FindingRows, NotCountedReason } from '../../review/types.ts';
-import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
+import { FINDINGS_DOCS, NOT_CHECKED_LINE } from '../../test/manual.fixtures.ts';
 import { SHOWN_DRIFT } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 
 // The line saying where each finding is told, as the report indents it
 const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
+
+// What every next step of a pass whose counts say the migration fails ends with (as of 2026-12-23)
+const COUNTS_BEFORE =
+  'The gate counts before the migration runs, and does not block on rows in this version.';
+
+// The next step of such a pass whose rows fail and no sequence is outside its type, as it is
+// indented
+const ROWS_STEP = `  Next: if your migration changes these rows first, there is nothing to do. If not, change them, or make the migration do it. ${COUNTS_BEFORE}`;
 
 // The lines that end every gate, after a blank line (as of 2026-11-23): which PostgreSQL it ran
 // on (the fixtures' `16.11`), a blank line, then what was checked and what was not (the footer's
@@ -44,7 +52,7 @@ const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+  `  ${NOT_CHECKED_LINE}`
 ];
 
 // The line that says where accepting a danger is told, above the line of the findings' page
@@ -378,6 +386,48 @@ describe('renderGate: the deployed migrations removed or edited (as of 2026-12-2
   });
 });
 
+describe('renderGate: a deployed commit with no migrations yet (as of 2026-12-23)', () => {
+  // The run of a gate whose deployed commit has no migrations, taken as an empty database
+  const FIRST = { ...STARTED_RUN, baseTakenAsEmpty: true };
+
+  test('says it once as a note line under the direction lines, a blank line before it and one after', () => {
+    expect(linesOf(gateRecordWith({ run: FIRST })).slice(0, 9)).toEqual([
+      'bfloo gate · passed · nothing blocks this deploy',
+      '',
+      ...MATCHING,
+      '',
+      '  • main has no migrations yet: compared with an empty database',
+      ...SCHEMAS
+    ]);
+  });
+
+  test('names the deployed commit the way the gate’s other lines do', () => {
+    const record = gateRecordWith({
+      run: FIRST,
+      deployed: revision('v1.2.0', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c')
+    });
+
+    expect(shown(record)).toContain(
+      '• v1.2.0 has no migrations yet: compared with an empty database'
+    );
+  });
+
+  test('changes neither the verdict, the outcome nor the exit code, a drift still blocks', () => {
+    const drift = [CHANGES['table-removed']];
+    const first = gateRecordWith({ run: FIRST, drift });
+    const usual = gateRecordWith({ drift });
+
+    expect(linesOf(first)[0]).toBe(linesOf(usual)[0]);
+    expect(first.outcome).toBe('blocked');
+    expect(exitCodeOf(first)).toBe(1);
+    expect(exitCodeOf(gateRecordWith({ run: FIRST }))).toBe(0);
+  });
+
+  test('says nothing when the deployed commit was not taken as an empty database', () => {
+    expect(shown(gateRecordWith())).not.toContain('no migrations yet');
+  });
+});
+
 describe('renderGate: the direction and the counts', () => {
   test('draws the target matching the base, and the base going to the head, when there is no drift', () => {
     expect(linesOf(gateRecordWith()).slice(2, 4)).toEqual(MATCHING);
@@ -705,8 +755,12 @@ describe('renderGate: the drift', () => {
     expect(many(SHOWN_DRIFT + 2).filter((line) => line.includes('missing on'))).toHaveLength(
       SHOWN_DRIFT
     );
-    expect(many(SHOWN_DRIFT + 2)).toContain('  and 2 more differences in the record');
-    expect(many(SHOWN_DRIFT + 1)).toContain('  and 1 more difference in the record');
+    expect(many(SHOWN_DRIFT + 2)).toContain(
+      '  and 2 more differences: --record <file> writes them all'
+    );
+    expect(many(SHOWN_DRIFT + 1)).toContain(
+      '  and 1 more difference: --record <file> writes them all'
+    );
     expect(many(SHOWN_DRIFT).join('\n')).not.toContain('more difference');
   });
 
@@ -1052,7 +1106,7 @@ describe('renderGate: the findings and the changes', () => {
     const lines = linesOf(record);
 
     expect(lines.filter((line) => line.includes('default-removed'))).toHaveLength(SHOWN_FINDINGS);
-    expect(lines).toContain('  and 2 more findings in the record');
+    expect(lines).toContain('  and 2 more findings: --record <file> writes them all');
   });
 });
 
@@ -1079,7 +1133,7 @@ describe('renderGate: the rows counted of the target', () => {
       '    ✗ orders.shipped_at (public.orders.shipped in production)   12 of 48,310 rows hold NULL: the migration fails unless it fills them first',
       '    – invoices.due_at                                           not counted: another session needed the table',
       '',
-      '  Next: change the rows counted above, or make the migration change them first. The gate does not block on rows in this version.',
+      ROWS_STEP,
       DOCS_LINE
     ]);
   });
@@ -1096,7 +1150,8 @@ describe('renderGate: the rows counted of the target', () => {
     expect(lines.findIndex((line) => line.startsWith('  └─ ✗ shipped_at'))).toBeLessThan(heading);
     expect(lines[heading - 1]).toBe('');
     expect(lines[heading + 2]).toBe('');
-    expect(lines[heading + 3]).toStartWith('  Next: fix the danger');
+    expect(lines[heading + 3]).toStartWith('  ⚠ Accepting lets the gate pass');
+    expect(lines[heading + 4]).toStartWith('  Next: fix the danger');
   });
 
   test('says the sentence of a count that failed, by the finding’s place', () => {
@@ -1258,10 +1313,8 @@ describe('renderGate: counts that say the migration fails', () => {
   });
 
   test('adds the next step before the findings link, and only on such a pass', () => {
-    const next =
-      '  Next: change the rows counted above, or make the migration change them first. The gate does not block on rows in this version.';
     const lines = linesOf(counting(nullsFound()));
-    const at = lines.indexOf(next);
+    const at = lines.indexOf(ROWS_STEP);
 
     expect(at).toBeGreaterThan(-1);
     expect(lines[at + 1]).toBe(DOCS_LINE);
@@ -1278,7 +1331,7 @@ describe('renderGate: counts that say the migration fails', () => {
 
     expect(linesOf(record)[0]).toBe('bfloo gate · blocked · 1 danger is not accepted');
     expect(text).not.toContain('the migration fails unless it changes rows in');
-    expect(text).not.toContain('The gate does not block on rows');
+    expect(text).not.toContain('does not block on rows');
     expect(render(renderGate(record), 16)).toContain('\x1b[41m blocked \x1b[49m');
   });
 
@@ -1342,7 +1395,7 @@ describe('renderGate: counts that say the migration fails', () => {
 
       expect(text).toContain('rates_value_check');
       expect(text).not.toContain('the migration fails unless it changes rows in');
-      expect(text).not.toContain('Next: change the rows');
+      expect(text).not.toContain('Next: if your migration');
       expect(exitCodeOf(record)).toBe(0);
     }
   );
@@ -1395,26 +1448,28 @@ describe('renderGate: counts that say the migration fails', () => {
       expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
     });
 
-    test('says to set the sequence lower, or have the migration do it, when no row fails', () => {
+    test('says nothing is to be done if the migration sets the sequence lower, else to set it, when no row fails', () => {
       const record = passing(sequenced('users', 'bigint', 0, '3000000000'));
 
       expect(shown(record)).toContain(
-        '  Next: set the sequence lower, or make the migration do it first. The gate does not block on rows in this version.\n'
+        `  Next: if your migration sets the sequence lower first, there is nothing to do. If not, set the sequence lower, or make the migration do it. ${COUNTS_BEFORE}\n`
       );
     });
 
-    test('says to change the rows and set the sequence, when rows fail too', () => {
+    test('says the same of the rows and the sequence together, when rows fail too', () => {
       const record = passing(sequenced('users', 'bigint', 2, '3000000000'));
 
       expect(shown(record)).toContain(
-        '  Next: change the rows counted above and set the sequence lower, or make the migration do both first. The gate does not block on rows in this version.\n'
+        `  Next: if your migration changes these rows and sets the sequence lower first, there is nothing to do. If not, change the rows and set the sequence lower, or make the migration do both. ${COUNTS_BEFORE}\n`
       );
     });
 
     test('says higher for a sequence below its type', () => {
       const record = passing(sequenced('users', 'bigint', 0, '-3000000000'));
 
-      expect(shown(record)).toContain('Next: set the sequence higher, or make the migration');
+      expect(shown(record)).toContain(
+        `  Next: if your migration sets the sequence higher first, there is nothing to do. If not, set the sequence higher, or make the migration do it. ${COUNTS_BEFORE}\n`
+      );
     });
 
     test('says the sequences, lower, for several that are all above their types', () => {
@@ -1427,7 +1482,7 @@ describe('renderGate: counts that say the migration fails', () => {
         'the migration fails unless it changes sequences in production first (2 counts)'
       );
       expect(shown(record)).toContain(
-        'Next: set the sequences lower, or make the migration do it first.'
+        `  Next: if your migration sets the sequences lower first, there is nothing to do. If not, set the sequences lower, or make the migration do it. ${COUNTS_BEFORE}\n`
       );
     });
 
@@ -1437,7 +1492,9 @@ describe('renderGate: counts that say the migration fails', () => {
         sequenced('orders', 'bigint', 0, '-4000000000')
       );
 
-      expect(shown(record)).toContain('Next: set the sequences higher,');
+      expect(shown(record)).toContain(
+        `  Next: if your migration sets the sequences higher first, there is nothing to do. If not, set the sequences higher, or make the migration do it. ${COUNTS_BEFORE}\n`
+      );
     });
 
     test('says to values that fit for sequences that are above and below', () => {
@@ -1446,22 +1503,22 @@ describe('renderGate: counts that say the migration fails', () => {
         sequenced('orders', 'bigint', 0, '-4000000000')
       );
 
-      expect(shown(record)).toContain('Next: set the sequences to values that fit, or make');
+      expect(shown(record)).toContain(
+        `  Next: if your migration sets the sequences to values that fit first, there is nothing to do. If not, set the sequences to values that fit, or make the migration do it. ${COUNTS_BEFORE}\n`
+      );
     });
 
     test('keeps the text of rows alone for rows that fail beside a sequence that fits', () => {
       const record = passing(sequenced('users', 'bigint', 2, null));
 
-      expect(shown(record)).toContain(
-        '  Next: change the rows counted above, or make the migration change them first. The gate does not block on rows in this version.\n'
-      );
+      expect(shown(record)).toContain(`${ROWS_STEP}\n`);
     });
 
     test('counts no failure for a sequence that fits and no row that fails', () => {
       const record = passing(sequenced('users', 'bigint', 0, null));
 
       expect(linesOf(record)[0]).toBe('bfloo gate · passed · 1 danger accepted');
-      expect(shown(record)).not.toContain('Next: set');
+      expect(shown(record)).not.toContain('Next: if your migration');
     });
 
     test('says rows and sequences together, with the sequences of the findings that fail only', () => {
@@ -1471,11 +1528,107 @@ describe('renderGate: counts that say the migration fails', () => {
       );
 
       expect(shown(record)).toContain(
-        'Next: change the rows counted above and set the sequence lower, or make the migration do both first.'
+        `  Next: if your migration changes these rows and sets the sequence lower first, there is nothing to do. If not, change the rows and set the sequence lower, or make the migration do both. ${COUNTS_BEFORE}\n`
       );
       expect(linesOf(record)[0]).toContain(
         'the migration fails unless it changes rows in production first (2 counts)'
       );
+    });
+
+    // A blocked gate, which accepted nothing, from the findings and their counts
+    function blocked(...counts: [Finding, FindingRows][]) {
+      return gateRecordWith({
+        findings: counts.map(([finding]) => finding),
+        rows: new Map(counts.map(([, rows], index) => [index, rows]))
+      });
+    }
+
+    // The two lines above a blocked gate's next step: the warning and the next step itself
+    function aboveNext(record: ReturnType<typeof gateRecordWith>): string[] {
+      const lines = linesOf(record);
+      const next = lines.findIndex((line) => line.startsWith('  Next: fix the danger'));
+
+      return lines.slice(next - 1, next + 1);
+    }
+
+    test('warns above the next step of a blocked gate that accepting does not make safe: the rows', () => {
+      const record = blocked(sequenced('users', 'bigint', 2, null));
+
+      expect(aboveNext(record)[0]).toBe(
+        '  ⚠ Accepting lets the gate pass, but the migration still fails unless it changes the rows counted above first'
+      );
+      expect(aboveNext(record)[1]).toStartWith('  Next: fix the danger');
+    });
+
+    test('warns of the sequence alone when no row fails', () => {
+      const record = blocked(sequenced('users', 'bigint', 0, '3000000000'));
+
+      expect(aboveNext(record)[0]).toBe(
+        '  ⚠ Accepting lets the gate pass, but the migration still fails unless it sets the sequence first'
+      );
+    });
+
+    test('warns of the sequences, in the plural, for several', () => {
+      const record = blocked(
+        sequenced('users', 'bigint', 0, '3000000000'),
+        sequenced('orders', 'bigint', 0, '-4000000000')
+      );
+
+      expect(aboveNext(record)[0]).toBe(
+        '  ⚠ Accepting lets the gate pass, but the migration still fails unless it sets the sequences first'
+      );
+    });
+
+    test('warns of the rows and the sequence both, when both fail', () => {
+      const record = blocked(
+        sequenced('users', 'bigint', 2, null),
+        sequenced('orders', 'bigint', 0, '3000000000')
+      );
+
+      expect(aboveNext(record)[0]).toBe(
+        '  ⚠ Accepting lets the gate pass, but the migration still fails unless it changes the rows counted above and sets the sequence first'
+      );
+    });
+
+    test('says no such thing when no count says the migration fails', () => {
+      const record = blocked(sequenced('users', 'bigint', 0, null));
+
+      expect(shown(record)).not.toContain('Accepting lets the gate pass');
+      expect(aboveNext(record)[0]).not.toStartWith('  ⚠');
+    });
+
+    test('says no such thing for a pass, whose next step is the rows’, nor for drift', () => {
+      expect(shown(passing(sequenced('users', 'bigint', 2, null)))).not.toContain(
+        'Accepting lets the gate pass'
+      );
+
+      const drifted = gateRecordWith({
+        findings: [sequenced('users', 'bigint', 2, null)[0]],
+        rows: new Map([[0, sequenced('users', 'bigint', 2, null)[1]]]),
+        drift: [CHANGES['table-removed']]
+      });
+
+      expect(shown(drifted)).not.toContain('Accepting lets the gate pass');
+    });
+
+    test('leaves the verdict, the counts and the exit code of the blocked gate as they are', () => {
+      const record = blocked(sequenced('users', 'bigint', 2, null));
+
+      expect(linesOf(record)[0]).toBe('bfloo gate · blocked · 1 danger is not accepted');
+      expect(exitCodeOf(record)).toBe(1);
+    });
+
+    test('wraps the warning under its own text, the mark kept on its first line', () => {
+      const lines = render(renderGate(blocked(sequenced('users', 'bigint', 2, null))), 0, 60).split(
+        '\n'
+      );
+      const at = lines.findIndex((line) => line.startsWith('  ⚠ Accepting'));
+
+      expect(lines.slice(at, at + 3)).toEqual([
+        '  ⚠ Accepting lets the gate pass, but the migration still',
+        '    fails unless it changes the rows counted above first',
+        expect.stringMatching(/^ {2}Next: /)
+      ]);
     });
   });
 
@@ -1488,7 +1641,7 @@ describe('renderGate: counts that say the migration fails', () => {
     });
 
     expect(linesOf(record)[0]).toBe('bfloo gate · passed · 1 danger accepted');
-    expect(shown(record)).not.toContain('Next: change the rows');
+    expect(shown(record)).not.toContain('Next: if your migration');
     expect(render(renderGate(record), 16)).toContain('\x1b[43m passed \x1b[49m');
   });
 });
@@ -1956,25 +2109,15 @@ describe('renderGate: the footer', () => {
   test('wraps the lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
     const lines = render(renderGate(gateRecordWith()), 0, 40).split('\n');
 
-    expect(lines.slice(-19)).toEqual([
+    expect(lines.slice(-9)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
       '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
-      '  Not checked: views, functions,',
-      '  triggers, rules, sequences, domains,',
-      '  composite types, range types, base',
-      '  types, casts and operators, collations',
-      '  and conversions, text search,',
-      '  languages and access methods,',
-      '  statistics objects, foreign data,',
-      '  publications and subscriptions,',
-      '  extensions, schemas, table options,',
-      '  column options, inheritance, comments',
-      '  and security labels, row security,',
-      '  owners, grants, default privileges,',
-      '  roles, cluster objects and rows.',
+      '  Not checked: functions, triggers,',
+      '  views, grants and 25 other kinds:',
+      '  https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/how-it-works.md#not-checked',
       ''
     ]);
     expect(render(renderGate(gateRecordWith()), 16)).toContain(
@@ -2070,8 +2213,10 @@ describe('renderGate: the links follow the record’s version', () => {
     );
 
     // The gate reaches each link it can give: the findings, accepting a danger, the typo, the
-    // major's note and the note of an image not used, so a report that draws none cannot pass
-    expect(addresses?.length).toBe(5);
+    // major's note, the note of an image not used and what is not checked (as of 2026-12-23), so a
+    // report that draws none cannot pass
+    expect(addresses?.length).toBe(6);
+    expect(text).toContain('/v0.1.0/manual/cli/how-it-works.md#not-checked');
     expect(text).toContain('/v0.1.0/manual/cli/findings.md');
     expect(text).toContain('/v0.1.0/manual/cli/accepted-dangers.md');
     expect(text).toContain('/v0.1.0/manual/cli/config.md');

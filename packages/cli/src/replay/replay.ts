@@ -3,6 +3,7 @@
 // so the second run applies only what the pull request added
 
 import { placeOf } from '@bfloo/database/connection/settings';
+import type { Words } from '@bfloo/words';
 
 import type { CheckoutProblem } from '../lib/worktree.ts';
 import { sweepCheckouts, withCheckouts } from '../lib/worktree.ts';
@@ -11,6 +12,7 @@ import { byBytes } from '../snapshot/order.ts';
 import { readSnapshot } from '../snapshot/read.ts';
 import type { LeftOutPlace, Snapshot } from '../snapshot/types.ts';
 import { commandEnvironment, secretsOf } from './environment.ts';
+import { failedAtStartWithExit } from './failed-at-start.ts';
 import { latestEndOf } from './latest-end.ts';
 import { runStep, type StepContext } from './step.ts';
 import type {
@@ -21,6 +23,22 @@ import type {
   ReplayProblem,
   Side
 } from './types.ts';
+
+// What a read of a database that could not be made says in a problem of the replay: its reason and,
+// when the connection has one, what to do about it (as of 2026-12-23)
+function unreadableOf(failure: { what: Words; next?: Words }): ReplayProblem {
+  return {
+    found: 'unreadable',
+    why: failure.what,
+    ...(failure.next === undefined ? {} : { next: failure.next })
+  };
+}
+
+// How a snapshot is read after the run at a commit: the base's of a gate with the definitions a
+// person is shown where two databases differ (`ReplayInput.display`), the head's never
+function snapshotOptionsOf(at: Side, input: ReplayInput): { display?: true } {
+  return at === 'base' && input.display === true ? { display: true } : {};
+}
 
 // The schemas every snapshot of a replay reads: the ones compared, and bfloo's own namespace
 // beside them, so bfloo's tables are listed as left out
@@ -100,11 +118,58 @@ async function replayAt(
   const read = await readSnapshot(
     input.settings,
     readSchemasOf(input),
-    at === 'base' && input.display === true ? { display: true } : {}
+    snapshotOptionsOf(at, input)
   );
   return 'problem' in read
-    ? { problem: { found: 'unreadable', why: read.problem.what } }
+    ? { problem: unreadableOf(read.problem) }
     : { snapshot: read.snapshot, ...migrated };
+}
+
+// What the base's run comes to when its install or migrate command failed (as of 2026-12-23): an
+// empty database when the failure ended with an exit code, the caller says the migrations are a
+// project's first ones (`ReplayInput.firstMigrations`, asked after the failure and never for any
+// other) and the database holds nothing the comparison would see that was not there before
+// anything ran; else the failure itself, which stands also when the database can't be read. A
+// replay the caller has stopped ends as stopped, asking nothing and reading nothing
+async function baseAfterFailure(
+  problem: ReplayProblem,
+  input: ReplayInput,
+  existed: Existing
+): Promise<ReplayedCommit | { problem: ReplayProblem }> {
+  // 1. Only a command of the base that ended with an exit code, and a replay not stopped
+  if (!failedAtStartWithExit(problem)) {
+    return { problem };
+  }
+  if (stopped(input)) {
+    return STOPPED;
+  }
+
+  // 2. The caller's word that the migrations are first ones
+  if (input.firstMigrations?.() !== true) {
+    return { problem };
+  }
+
+  // 3. The database as the failed command left it, read the way the base's snapshot always is
+  const read = await readSnapshot(
+    input.settings,
+    readSchemasOf(input),
+    snapshotOptionsOf('base', input)
+  );
+  if ('problem' in read) {
+    return { problem };
+  }
+
+  // 4. Nothing it made that the comparison would see: no table (those a snapshot leaves out are
+  // not in its list) and no enum type the database did not hold before anything ran
+  const { snapshot } = read;
+  const madeEnum = snapshot.enums.some(
+    (made) =>
+      !existed.enums.some((had) => had.namespace === made.namespace && had.name === made.name)
+  );
+  if (snapshot.tables.length > 0 || madeEnum) {
+    return { problem };
+  }
+  return { snapshot, exit: problem.ended.code, output: problem.output };
 }
 
 /**
@@ -125,12 +190,24 @@ async function replayAt(
  * commands are given (as of 2026-11-23). The address and the password are blanked out of the
  * output, and appear in no word of bfloo's.
  *
+ * A project's first migrations have a base that holds none, so the install or the migrate command
+ * may fail there for want of a folder or a lock file. When that command ended with an exit code
+ * (never a signal, a time limit or an interrupt), the caller says the migrations are first ones
+ * (`input.firstMigrations`, asked only after such a failure, as of 2026-12-23) and the database,
+ * read after it, holds nothing the comparison would see that was not there before anything ran (no
+ * table outside those a snapshot leaves out, no enum type beyond the ones it held first), the base
+ * is taken as an empty database: that read is the base's snapshot, the caller is told
+ * (`input.onBaseEmpty`), the head is replayed on the same database as always, and `baseTakenAsEmpty`
+ * is `true`. A head command that fails then stops the replay with its own problem.
+ *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins, and `stop` is asked at each step's edge (as of 2026-11-28).
- * @returns What the database held before, and the run at each commit; or why the replay stopped,
- * as data ({@link ReplayProblem}): the database holds a table in the schemas compared or can't be
- * read, a ref names no commit, or a command failed, timed out, was interrupted or was ended by a
- * signal, with the end of its output, or the caller's `stop` ended it (`stopped`).
+ * @returns What the database held before, the run at each commit and whether the base was taken
+ * as an empty database (`baseTakenAsEmpty`); or why the replay stopped, as data
+ * ({@link ReplayProblem}): the database holds a table in the schemas compared or can't be read
+ * (with the connection's own next step when it has one, as of 2026-12-23), a ref names no commit,
+ * or a command failed, timed out, was interrupted or was ended by a signal, with the end of its
+ * output, or the caller's `stop` ended it (`stopped`).
  * @throws {unknown} What starting git or a command throws besides their absence or failure, such
  * as a shell that can't be started: a bug. Also an Error when a checkout was not made for each
  * commit: a bug.
@@ -150,7 +227,7 @@ export async function replayMigrations(
   }
   const first = await readSnapshot(input.settings, readSchemasOf(input));
   if ('problem' in first) {
-    return { problem: { found: 'unreadable', why: first.problem.what } };
+    return { problem: unreadableOf(first.problem) };
   }
   const held = tablesIn(first.snapshot, input.schemas);
   if (held.length > 0) {
@@ -179,7 +256,9 @@ export async function replayMigrations(
     ...(input.signal === undefined ? {} : { signal: input.signal })
   };
 
-  // 5. The base and the head checked out, and the base's migrations run, then the head's
+  // 5. The base and the head checked out, and the base's migrations run, then the head's. A base
+  // whose command failed with an exit code may be taken as an empty database (`baseAfterFailure`),
+  // the caller told before the head begins; the head's own failure then stands as it is
   const checked = await withCheckouts(
     input.repo,
     [input.base, input.head],
@@ -190,12 +269,17 @@ export async function replayMigrations(
       if (baseFolder === undefined || headFolder === undefined) {
         throw new Error('A checkout was not made for each commit.');
       }
-      const before = await replayAt('base', input.base, baseFolder, input, context);
+      const ran = await replayAt('base', input.base, baseFolder, input, context);
+      const before = 'problem' in ran ? await baseAfterFailure(ran.problem, input, existed) : ran;
       if ('problem' in before) {
         return before;
       }
+      const baseTakenAsEmpty = 'problem' in ran;
+      if (baseTakenAsEmpty) {
+        input.onBaseEmpty?.();
+      }
       const after = await replayAt('head', input.head, headFolder, input, context);
-      return 'problem' in after ? after : { existed, before, after };
+      return 'problem' in after ? after : { existed, before, after, baseTakenAsEmpty };
     }
   );
 

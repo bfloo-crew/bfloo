@@ -226,6 +226,39 @@ describe('replayProblemOf: the other ways a replay stops', () => {
     );
   });
 
+  test('says the connection’s own next step first when it gave one, and keeps the choice of leaving the variable unset (as of 2026-12-23)', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'unreadable',
+        why: say`localhost:1 answered with an error: database "app" does not exist`,
+        next: say`create it, or check the database's name`
+      },
+      NAMES
+    );
+
+    expect(fieldsOf(problem)).toEqual([
+      ['why', 'localhost:1 answered with an error: database "app" does not exist']
+    ]);
+    expect(plain(problem.next)).toBe(
+      "create it, or check the database's name, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker."
+    );
+    expect(problem.next).toContainEqual({ text: 'BFLOO_REPLAY_DATABASE_URL', style: 'variable' });
+  });
+
+  test('keeps the pooler’s advice, not the connection’s, for a read that got no answer after the lock', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'unreadable',
+        why: say`localhost:6432 didn't answer in time`,
+        next: say`try again`,
+        poolMayBeFull: true
+      },
+      NAMES
+    );
+
+    expect(plain(problem.next)).toStartWith('give the pooler a pool of two or more');
+  });
+
   test('says a pooler may have no server connection free, and the two ways out, for a read that got no answer after the lock', () => {
     const problem = replayProblemOf(
       {

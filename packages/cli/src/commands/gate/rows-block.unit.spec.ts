@@ -323,9 +323,9 @@ describe('rowsLines', () => {
 
     expect(lines).toEqual([
       'Rows in production',
-      '  ✗ customers_email_key                                1 value is held by 2 rows: the migration fails unless it changes them first',
+      '  ✗ customers_email_key                                1 value is held by 2 of 48,310 rows: the migration fails unless it changes them first',
       '  ✓ orders_number_key                                  no value is held by two rows (48,310 rows)',
-      '  ✗ invoices_number_key (public.bills in production)   3 values are held by 7 rows: the migration fails unless it changes them first',
+      '  ✗ invoices_number_key (public.bills in production)   3 values are held by 7 of 48,310 rows: the migration fails unless it changes them first',
       '  – tags_slug_key                                      not counted: slug is new in this change'
     ]);
   });

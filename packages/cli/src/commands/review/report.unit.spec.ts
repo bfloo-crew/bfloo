@@ -32,7 +32,7 @@ import {
   STARTED_RUN
 } from '../../review/review.fixtures.ts';
 import type { RecordReference } from '../../review/types.ts';
-import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
+import { FINDINGS_DOCS, NOT_CHECKED_LINE } from '../../test/manual.fixtures.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // The direction lines every review of the fixtures' record shows, and under them, after a blank
@@ -53,7 +53,7 @@ const SCOPE = [
   '  Replayed on PostgreSQL 16.11.',
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+  `  ${NOT_CHECKED_LINE}`
 ];
 
 // The line after the findings, which says where each is told
@@ -242,6 +242,62 @@ describe('renderReview: the merged migrations removed or edited (as of 2026-12-2
     expect(render(renderReview(recordOf({ run: REMOVING }), {}), 16)).toContain(
       '\x1b[43m passed \x1b[49m'
     );
+  });
+});
+
+describe('renderReview: a base with no migrations yet (as of 2026-12-23)', () => {
+  // The run of a pull request whose base has no migrations, taken as an empty database
+  const FIRST = { ...STARTED_RUN, baseTakenAsEmpty: true };
+
+  test('says it once as a note line under the direction lines, a blank line before it and one after', () => {
+    expect(linesOf(recordOf({ run: FIRST })).slice(0, 10)).toEqual([
+      'bfloo review · passed · no changes found in what was checked',
+      '',
+      '  main aaaaaaa ──▶ feat/x bbbbbbb',
+      '  from where feat/x branched off main',
+      '',
+      '  • main has no migrations yet: compared with an empty database',
+      '',
+      '  Schemas',
+      '    ✓ compared (1)   public   (bfloo/config.yaml)',
+      ''
+    ]);
+  });
+
+  test('changes neither the verdict, the counts nor the exit code', () => {
+    const findings = [FINDINGS['column-dropped']];
+    const first = recordOf({ run: FIRST, findings });
+    const usual = recordOf({ findings });
+
+    expect(linesOf(first)[0]).toBe(linesOf(usual)[0]);
+    expect(linesOf(first).filter((line) => line.includes('0 changes'))).toEqual(
+      linesOf(usual).filter((line) => line.includes('0 changes'))
+    );
+    expect(exitCodeOf(first)).toBe(exitCodeOf(usual));
+    expect(first.outcome).toBe(usual.outcome);
+  });
+
+  test('says nothing when the base was not taken as an empty database', () => {
+    expect(shown(recordOf())).not.toContain('no migrations yet');
+  });
+
+  test('names a base given as a commit by its short hash', () => {
+    const commit = '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c';
+    const record = recordOf({ run: FIRST, base: revision(commit, commit) });
+
+    expect(shown(record)).toContain(
+      '• 6d062a8 has no migrations yet: compared with an empty database'
+    );
+  });
+
+  test('wraps under its own text on a narrow terminal, the note mark kept', () => {
+    const wrapped = render(renderReview(recordOf({ run: FIRST }), {}), 0, 40).split('\n');
+    const note = wrapped.findIndex((line) => line.includes('• main has no migrations'));
+
+    expect(wrapped.slice(note, note + 2)).toEqual([
+      '  • main has no migrations yet: compared',
+      '    with an empty database'
+    ]);
   });
 });
 
@@ -534,7 +590,7 @@ describe('renderReview: the findings', () => {
     const lines = linesOf(record);
 
     expect(lines.filter((line) => line.includes('default-removed'))).toHaveLength(SHOWN_FINDINGS);
-    expect(lines).toContain('  and 2 more findings in the record');
+    expect(lines).toContain('  and 2 more findings: --record <file> writes them all');
   });
 
   test('says one finding more than it lists in the singular', () => {
@@ -542,7 +598,7 @@ describe('renderReview: the findings', () => {
       findings: Array.from({ length: SHOWN_FINDINGS + 1 }, () => FINDINGS['default-removed'])
     });
 
-    expect(linesOf(record)).toContain('  and 1 more finding in the record');
+    expect(linesOf(record)).toContain('  and 1 more finding: --record <file> writes them all');
   });
 
   test('lists exactly the findings it shows, with no count line', () => {
@@ -564,7 +620,7 @@ describe('renderReview: the findings', () => {
 
     expect(text).toContain('column-dropped');
     expect(text).not.toContain('t19');
-    expect(text).toContain('and 1 more finding in the record');
+    expect(text).toContain('and 1 more finding: --record <file> writes them all');
   });
 
   test.each(FINDING_CODES)('shows no Markdown backtick for a finding of code %s', (code) => {
@@ -846,9 +902,9 @@ describe('renderReview: the changes, when there is no finding', () => {
     const lines = linesOf(recordOf({ changes: tables(SHOWN_FINDINGS + 2) }));
 
     expect(lines.filter((line) => line.includes('table added'))).toHaveLength(SHOWN_FINDINGS);
-    expect(lines).toContain('  and 2 more changes in the record');
+    expect(lines).toContain('  and 2 more changes: --record <file> writes them all');
     expect(linesOf(recordOf({ changes: tables(SHOWN_FINDINGS + 1) }))).toContain(
-      '  and 1 more change in the record'
+      '  and 1 more change: --record <file> writes them all'
     );
     expect(linesOf(recordOf({ changes: tables(SHOWN_FINDINGS) })).join('\n')).not.toContain(
       'more change'
@@ -1022,25 +1078,15 @@ describe('renderReview: the footer', () => {
   test('wraps the lines under themselves on a terminal 40 columns wide', () => {
     const lines = render(renderReview(recordOf(), {}), 0, 40).split('\n');
 
-    expect(lines.slice(-19)).toEqual([
+    expect(lines.slice(-9)).toEqual([
       '',
       '  Replayed on PostgreSQL 16.11.',
       '',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
-      '  Not checked: views, functions,',
-      '  triggers, rules, sequences, domains,',
-      '  composite types, range types, base',
-      '  types, casts and operators, collations',
-      '  and conversions, text search,',
-      '  languages and access methods,',
-      '  statistics objects, foreign data,',
-      '  publications and subscriptions,',
-      '  extensions, schemas, table options,',
-      '  column options, inheritance, comments',
-      '  and security labels, row security,',
-      '  owners, grants, default privileges,',
-      '  roles, cluster objects and rows.',
+      '  Not checked: functions, triggers,',
+      '  views, grants and 25 other kinds:',
+      '  https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/how-it-works.md#not-checked',
       ''
     ]);
   });
@@ -1426,9 +1472,11 @@ describe('renderReview: the links follow the record’s version', () => {
       /github\.com\/bfloo-crew\/bfloo\/blob\/[^/\s)]+\/manual\/cli\/\S+/g
     );
 
-    // The review reaches each link it can give: the findings, accepting a danger, the typo and the
-    // note of an image not used, so a report that draws none cannot pass
-    expect(addresses?.length).toBe(4);
+    // The review reaches each link it can give: the findings, accepting a danger, the typo, the
+    // note of an image not used and what is not checked (as of 2026-12-23), so a report that draws
+    // none cannot pass
+    expect(addresses?.length).toBe(5);
+    expect(text).toContain('/v0.1.0/manual/cli/how-it-works.md#not-checked');
     expect(text).toContain('/v0.1.0/manual/cli/findings.md');
     expect(text).toContain('/v0.1.0/manual/cli/accepted-dangers.md');
     expect(text).toContain('/v0.1.0/manual/cli/config.md');
