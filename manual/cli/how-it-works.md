@@ -59,7 +59,7 @@ The throwaway database is one of two:
   ([`review`](review.md#which-postgresql-major-it-replays-on)); your database's major for a gate).
   It listens on `127.0.0.1` only, with a password made for the run, does no TLS (the address it
   gives your command says so, with `?sslmode=disable`), and is removed when the run ends by itself
-  (a run that is interrupted leaves it for the next run to remove).
+  (a run that is interrupted leaves it for a later run to remove).
 
 A gate replays in the encoding its target is in, because a text constant is stored as the bytes of
 its database's encoding and the gate compares what is stored. A review compares two replays on one

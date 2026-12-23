@@ -24,6 +24,8 @@ import {
 } from '@bfloo/test-harness';
 
 import { diffSnapshots } from '../diff/compare.ts';
+import { processPlace } from '../lib/process.ts';
+import { latestEndOf } from './latest-end.ts';
 import { replayMigrations } from './replay.ts';
 import type { ReplayInput, ReplayProblem } from './types.ts';
 
@@ -172,7 +174,9 @@ describePostgres("the run's server", () => {
         { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
       );
       const dead = Bun.spawnSync([process.execPath, '-e', '']).pid;
-      const temporary = mkdtempSync(join(tmpdir(), `worktrees-${dead}-`));
+      const place = processPlace() ?? 'no-place';
+      const end = Math.ceil(latestEndOf(1000) / 1000);
+      const temporary = mkdtempSync(join(tmpdir(), `worktrees-of-${place}-${dead}-${end}-`));
       onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
       const leftover = join(temporary, 'checkout-0');
       git(repo, 'worktree', 'add', '--detach', '--quiet', leftover, 'main');

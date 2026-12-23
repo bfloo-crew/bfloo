@@ -16,7 +16,9 @@ import {
 } from '@bfloo/test-harness';
 
 import { runDocker } from '../lib/docker.ts';
+import { ownMark } from '../lib/process.ts';
 import { THROWAWAY_LABEL } from '../pipeline/constants.ts';
+import { throwawayLabelOf } from '../pipeline/containers.ts';
 
 // The harness's Dockerfile, which pins the PostgreSQL images the integration specs run against
 const DOCKERFILE = join(import.meta.dirname, '../../../test-harness/postgres.Dockerfile');
@@ -52,17 +54,27 @@ export function dockerShell(): Record<string, string> {
 }
 
 /**
+ * Says the value of the throwaway label on the containers this process starts: its place and its
+ * id.
+ *
+ * @returns The value.
+ */
+export function ownLabel(): string {
+  return throwawayLabelOf(ownMark(0));
+}
+
+/**
  * Lists the containers bfloo labels as its throwaway databases, stopped ones included, with the
  * label's value. By default only this process's, so another run's live containers never show.
  *
- * @param owner - The label's value to list: the id of a process, as text; `null` for every
- * process's.
- * @returns Each container's id and the id of the process that started it, as text.
+ * @param owner - The label's value to list; `null` for every run's.
+ * @returns Each container's id and the label's value, the place and the id of the process that
+ * started it.
  * @throws {Error} When docker can't list them.
  */
 export async function throwawayContainers(
-  owner: string | null = String(process.pid)
-): Promise<{ id: string; process: string }[]> {
+  owner: string | null = ownLabel()
+): Promise<{ id: string; run: string }[]> {
   const listed = await runDocker(
     [
       'ps',
@@ -81,8 +93,8 @@ export async function throwawayContainers(
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => {
-      const [id = '', process = ''] = line.split('\t');
-      return { id, process };
+      const [id = '', run = ''] = line.split('\t');
+      return { id, run };
     });
 }
 

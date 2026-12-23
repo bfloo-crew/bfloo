@@ -266,23 +266,33 @@ export default [
         'variables'
       ],
       // Programs started: git, as the person has it installed (lib/git.ts), docker for the
-      // throwaway database (lib/docker.ts), and the team's own commands (lib/command.ts); nothing
-      // else starts one
-      'node:child_process': ['lib/git.ts', 'lib/docker.ts', 'lib/command.ts'],
-      // The password of the throwaway database bfloo starts, made at random
-      'node:crypto': ['pipeline'],
+      // throwaway database (lib/docker.ts), the team's own commands (lib/command.ts), and macOS's
+      // `sysctl`, which says the place a process's id belongs to (lib/process.ts, as of
+      // 2026-12-23); nothing else starts one
+      'node:child_process': ['lib/git.ts', 'lib/docker.ts', 'lib/command.ts', 'lib/process.ts'],
+      // The password of the throwaway database bfloo starts, made at random, and the place of a
+      // process, hashed (lib/process.ts, as of 2026-12-23)
+      'node:crypto': ['pipeline', 'lib/process.ts'],
       // The files `bfloo review` and `bfloo gate` write (--comment, --summary, --record) are the commands' own,
       // written through `pipeline`, which also reads a `.git` file that may point nowhere
-      // (`pipeline/repository.ts`, as of 2026-11-22)
-      'node:fs': ['project', 'variables', 'lib/worktree.ts', 'commands', 'pipeline'],
+      // (`pipeline/repository.ts`, as of 2026-11-22). `lib/process.ts` reads the two files of
+      // Linux that say the place a process's id belongs to (as of 2026-12-23)
+      'node:fs': [
+        'project',
+        'variables',
+        'lib/process.ts',
+        'lib/worktree.ts',
+        'commands',
+        'pipeline'
+      ],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
       'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands', 'pipeline'],
-      // Stopping a command's process group (lib/command.ts), whether another bfloo process runs
-      // (lib/process.ts) and, in `pipeline` and `lib/worktree.ts`, this process's id, for the
-      // labels of the throwaway containers and the names of the worktrees' folders (as of
-      // 2026-11-23); the `process` global stays main.ts's
-      'node:process': ['lib/command.ts', 'lib/process.ts', 'pipeline', 'lib/worktree.ts'],
+      // Stopping a command's process group (lib/command.ts), and whether another bfloo process
+      // runs and this process's own id and place, which mark the throwaway containers and the
+      // worktrees' folders (lib/process.ts alone, as of 2026-12-23); the `process` global stays
+      // main.ts's
+      'node:process': ['lib/command.ts', 'lib/process.ts'],
       'node:util': ['program', 'variables'],
       yaml: ['lib/yaml'],
       zod: ['config', 'acceptance']

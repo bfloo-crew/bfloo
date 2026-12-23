@@ -195,7 +195,7 @@ export async function replayShown(
   let database: { url: string; settings: Settings };
   if ('start' in throwaway) {
     const made = await stepped(shown, STARTING, () =>
-      startThrowaway(input.shell, on.image, target?.encoding)
+      startThrowaway(input.shell, on.image, input.timeLimit, target?.encoding)
     );
     if ('problem' in made) {
       return { kind: 'no_database', problem: made.problem };

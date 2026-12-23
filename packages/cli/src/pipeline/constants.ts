@@ -97,10 +97,18 @@ export const MIGRATION_FILE_ENDING = '.sql';
 export const PYTHON_PACKAGE_MARKER = '__init__.py';
 
 /**
- * The label every container bfloo starts carries, its value the id of the bfloo process that
- * started it: a later run removes the containers whose process is gone.
+ * The label every container bfloo starts carries, its value the place the run is in and its
+ * process's id, `<place>/<id>` (`throwawayLabelOf`): a later run in that place removes the
+ * containers whose process is gone. Until 0.2.0 the value was the id alone, which no run judges any
+ * more (as of 2026-12-23). The manual's command that removes the containers by hand names this key.
  */
 export const THROWAWAY_LABEL = 'bfloo.throwaway';
+
+/**
+ * The second label of a container bfloo starts (as of 2026-12-23), its value the latest moment its
+ * run can still be going, as `2026-12-24T10:00:00.000Z`: after it, any run removes the container.
+ */
+export const UNTIL_LABEL = 'bfloo.until';
 
 /** The port PostgreSQL listens on inside its container. */
 export const CONTAINER_PORT = 5432;

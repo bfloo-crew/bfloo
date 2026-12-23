@@ -408,8 +408,9 @@ this list: a change that adds, moves or removes a file updates it.
   (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
   port Docker picked, the arguments of `docker run`), `throwaway.ts` (starts the throwaway
   PostgreSQL with Docker when no address is given: sweeps the containers labelled
-  `bfloo.throwaway` whose bfloo process is gone (asked through `lib/process.ts`'s `isRunning`, the
-  one check the worktrees' sweep asks too), starts one with a random password given through
+  `bfloo.throwaway` whose run is certainly over (`lib/process.ts`'s `isOver`, the one rule the
+  worktrees' sweep asks too, as of 2026-12-23: the label holds the run's place and its process's
+  id, and `bfloo.until` its latest end), starts one with a random password given through
   docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
   hands back its address (`startedAddress`, which ends with `?sslmode=disable`, the container
   doing no TLS; a given address is never changed), a way to remove it and the repository digest
@@ -1090,14 +1091,16 @@ this list: a change that adds, moves or removes a file updates it.
   the address and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
   2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of
-  2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables in the
-  schemas compared, every one named in the problem, a migration tool's and an extension's included,
-  as of 2026-11-28, and the schemas and enum types it held kept as `Replayed.existed`, so what the
-  migrations made is told from what a database given had, as of 2026-12-03; the base and head
-  checked out, the team's install and migrate commands run at each, a snapshot read after each, of
-  the schemas compared and bfloo's own namespace (the one after the base with the display print
-  where the caller asks, `ReplayInput.display`, which only the gate does, as of 2026-12-11); a
-  table in another schema, a type, view or function the database holds besides is not looked for; an
+  2026-11-21), `latest-end.ts` (`latestEndOf`: until when a run that starts now can be going at the
+  very most, which its container and its checkouts carry, as of 2026-12-23), `replay.ts`
+  (`replayMigrations`: the database checked to hold no tables in the schemas compared, every one
+  named in the problem, a migration tool's and an extension's included, as of 2026-11-28, and
+  the schemas and enum types it held kept as `Replayed.existed`, so what the migrations made is
+  told from what a database given had, as of 2026-12-03; the base and head checked out, the
+  team's install and migrate commands run at each, a snapshot read after each, of the schemas
+  compared and bfloo's own namespace (the one after the base with the display print where the
+  caller asks, `ReplayInput.display`, which only the gate does, as of 2026-12-11); a table in
+  another schema, a type, view or function the database holds besides is not looked for; an
   `onStart` the caller gives is told as each commit's run begins, which is how `pipeline` shows a
   step of the checklist for each; the checkouts of a killed run swept first, by
   `lib/worktree.ts`'s `sweepCheckouts`, as of 2026-11-23). It sits
@@ -1597,18 +1600,25 @@ this list: a change that adds, moves or removes a file updates it.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
-  stopped. **`lib/process.ts`**: whether a process with an id still runs on this machine
-  (`isRunning`), the one check every sweep of what a killed run left asks (as of 2026-11-23).
+  stopped. **`lib/process.ts`**: whether a run of bfloo is over (`isOver`), the one rule every sweep
+  of what a killed run left asks (as of 2026-12-23). A process's id means something only in its own
+  place (`processPlace`: this start of the machine and, on Linux, the PID namespace, hashed), so
+  what a run leaves carries its mark (`ownMark`: the place, the id and the latest end), and it is
+  over when its process is gone from the sweep's own place (`isRunning`) or its latest end has
+  passed. A sweep never takes a run in another container or on another machine for one that is
+  gone.
   **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
-  (`worktrees-<process id>-…`) for the length of one piece of work, and removed after it whether it
-  worked or threw (a signal ends the process first); and `sweepCheckouts`, which removes from the
-  repository and the disk the checkouts this repository lists in such a folder of the temporary one
-  for a process that is gone, at the start of a replay, touching no other worktree (as of
-  2026-11-23); git is run through `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with
-  an argument list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
-  a time limit, and told apart when there is no `docker` on the PATH or its daemon isn't running;
-  a secret goes in the environment (`--env NAME`), never in an argument, which the list of
-  processes shows (as of 2026-11-12).
+  (`worktrees-of-<place>-<process id>-<end>-…`) for the length of one piece of work, and removed
+  after it whether it worked or threw (a signal ends the process first); and `sweepCheckouts`,
+  which removes from the repository and the disk the checkouts this repository lists in such a
+  folder of the temporary one for a run that is over, at the start of a replay, touching no other
+  worktree (as of 2026-11-23); it never runs `git worktree prune`, which forgets every worktree
+  whose folder can't be seen from here (as of 2026-12-23); git is run through `lib/git.ts`.
+  **`lib/docker.ts`**: `docker` run as a program with an argument list (no shell, so no argument is
+  read as anything else), its output kept to the end, stopped at a time limit, and told apart
+  when there is no `docker` on the PATH or its daemon isn't running; a secret goes in the
+  environment (`--env NAME`), never in an argument, which the list of processes shows
+  (as of 2026-11-12).
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
   holds, made from the catalog and from a snapshot), `snapshot.fixtures.ts` (the snapshot of every

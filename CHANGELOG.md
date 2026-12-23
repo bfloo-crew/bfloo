@@ -135,6 +135,12 @@ differs, and counts the rows its findings are about.
 - `bfloo gate` says `no drift in what was checked` where it said `no drift`: it compares tables,
   columns, constraints, indexes and enum types, and not functions, triggers or views, so one made
   by hand on production is not looked for.
+- `bfloo review` and `bfloo gate` no longer remove the throwaway PostgreSQL or the checkouts of a
+  run in another container or on another machine that shares the same Docker or the same
+  repository, which made that run fail. They remove what such a run left only once it can no longer
+  be going, after about a day
+  ([what a run removes](manual/cli/review.md#what-it-reads-and-writes)). What an interrupted run of
+  `0.1.x` left is not removed any more: remove its container once by hand, as the manual shows.
 
 ## 0.1.1 - 2026-12-09
 

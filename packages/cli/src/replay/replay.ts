@@ -11,6 +11,7 @@ import { byBytes } from '../snapshot/order.ts';
 import { readSnapshot } from '../snapshot/read.ts';
 import type { LeftOutPlace, Snapshot } from '../snapshot/types.ts';
 import { commandEnvironment, secretsOf } from './environment.ts';
+import { latestEndOf } from './latest-end.ts';
 import { runStep, type StepContext } from './step.ts';
 import type {
   Existing,
@@ -183,6 +184,7 @@ export async function replayMigrations(
     input.repo,
     [input.base, input.head],
     input.shell,
+    latestEndOf(input.timeLimit),
     async ([baseFolder, headFolder]) => {
       // One checkout for each ref asked for: a bug otherwise
       if (baseFolder === undefined || headFolder === undefined) {

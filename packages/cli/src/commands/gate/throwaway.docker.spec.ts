@@ -28,6 +28,7 @@ import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from '../../pipeline/constant
 import { run } from '../../program/run.ts';
 import {
   dockerShell,
+  ownLabel,
   PINNED_IMAGE,
   PINNED_IMAGES,
   throwawayContainers
@@ -53,7 +54,7 @@ const NO_DOCKER_TEXT = [
 const MIGRATOR_FILE = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 
 // A migrate command that runs the migrator, then writes down what a person could see of the
-// database while it runs: the containers this process labelled ($SEEN, of the process $OWNER), the
+// database while it runs: the containers this process labelled ($SEEN, with the label $OWNER), the
 // image of the first one ($INSPECTED), and the address the tool was given ($ADDRESS)
 const MIGRATE = [
   `"${process.execPath}" "${MIGRATOR_FILE}"`,
@@ -134,7 +135,7 @@ async function addingATable(
     ADDRESS: address,
     SEEN: files.seen,
     INSPECTED: files.inspected,
-    OWNER: String(process.pid),
+    OWNER: ownLabel(),
     PRODUCTION_DATABASE_URL: urlOf(target.connection)
   };
   return { repo, shell, address, files, target };

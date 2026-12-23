@@ -172,15 +172,23 @@ pull request added. The comparison of the two structures is what the pull reques
   a while.
 
 **It removes what it made.** The container and the two checkouts (in a temporary folder named for
-the process, `worktrees-<process id>-…`) are removed when the run ends with a verdict or an error.
+the run, `worktrees-of-…`) are removed when the run ends with a verdict or an error.
 
 **An interrupted run leaves them for the next one.** Ctrl+C, a cancelled job or a closed terminal
 stops the install or migrate command at once, with everything it started, and ends the run before
 it can remove the container and the checkouts. A run that is killed leaves them too, and cannot
-stop its command. The next run in the same repository removes the checkouts of a run that is gone,
-and never another worktree of yours. The next run that starts a container removes the containers
-such runs left, whichever repository they were for. To remove the containers yourself, while no
-review or gate is running on the machine:
+stop its command. The next run that starts a container removes the containers such runs left,
+whichever repository they were for. The next run in the same repository removes the checkouts they
+left, and never another worktree of yours.
+
+**A run elsewhere keeps its own.** Runs in two containers, or on two machines, can share one Docker
+or one repository, as on some self-hosted CI runners. The Bfloo CLI cannot see whether a run in
+another container or on another machine has ended. So it removes what that run left only when the
+run can no longer be going: one day after it started, plus four times its `--time-limit`. A run
+that was interrupted before the computer restarted counts as a run elsewhere too.
+
+To remove the containers yourself, use the command below. It also ends every review and gate that
+is running with this Docker, other people's included.
 
 ```sh
 docker rm -f -v $(docker ps -aq --filter label=bfloo.throwaway)

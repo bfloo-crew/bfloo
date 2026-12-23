@@ -25,7 +25,12 @@ import { render } from '../../output/terminal.ts';
 import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { SOUND } from '../../test/config.fixtures.ts';
-import { dockerShell, PINNED_IMAGE, throwawayContainers } from '../../test/docker.fixtures.ts';
+import {
+  dockerShell,
+  ownLabel,
+  PINNED_IMAGE,
+  throwawayContainers
+} from '../../test/docker.fixtures.ts';
 import { type RecordedProgress, recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
@@ -47,7 +52,7 @@ const NO_DOCKER_TEXT = [
 const MIGRATOR = `"${process.execPath}" "${join(import.meta.dirname, '../../test/migrator.fixtures.ts')}"`;
 
 // A migrate command that runs the migrator, then writes down what a person could see of the
-// database while it runs: the containers this process labelled ($SEEN, of the process $OWNER),
+// database while it runs: the containers this process labelled ($SEEN, with the label $OWNER),
 // the image and command of the first one ($INSPECTED), and the address the tool was given
 // ($ADDRESS)
 const MIGRATE = [
@@ -81,7 +86,7 @@ function shellWith(extra: Record<string, string> = {}) {
     SEEN: join(folder, 'seen'),
     INSPECTED: join(folder, 'inspected'),
     ADDRESS: join(folder, 'address'),
-    OWNER: String(process.pid)
+    OWNER: ownLabel()
   };
   return { files, shell: { ...dockerShell(), ...files, ...extra } };
 }

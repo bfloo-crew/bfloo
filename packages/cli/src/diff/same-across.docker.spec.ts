@@ -32,7 +32,7 @@ interface Cluster {
 
 // Starts a throwaway cluster that is expected to start
 async function started(): Promise<StartedThrowaway> {
-  const found = await startThrowaway(dockerShell(), PINNED_IMAGE, undefined);
+  const found = await startThrowaway(dockerShell(), PINNED_IMAGE, START, undefined);
   if ('problem' in found) {
     throw new Error(`The cluster did not start: ${JSON.stringify(found.problem.what)}`);
   }
