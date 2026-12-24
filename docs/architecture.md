@@ -544,9 +544,9 @@ this list: a change that adds, moves or removes a file updates it.
   `refused` is the same run kept as a `Refused`, with what it ends with when files could not be
   written, as of 2026-11-30),
   `write.ts` (a file written, or why not, as a problem of its own: never through a symbolic link,
-  but for the run's own streams such as `/dev/stdout` and a device or a pipe, as of 2026-12-24),
-  `accepted-dangers.ts` (the
-  project's accepted dangers read before anything slow runs, as of 2026-11-23: the project's folder
+  but for a device or a pipe; one of the run's own streams, such as `/dev/stdout`, is written as it
+  is, never opened again by its name, as of 2026-12-24), `accepted-dangers.ts` (the project's
+  accepted dangers read before anything slow runs, as of 2026-11-23: the project's folder
   in the repository, the folder of the config the command read for the gate and the review alike,
   the file read as the head commit holds it through `acceptance`, and a run ended with exit
   code 4 for a file with problems, as the numbered list of `output`'s `problem-list.ts` or as

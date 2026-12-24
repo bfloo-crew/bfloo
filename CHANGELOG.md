@@ -168,8 +168,10 @@ has none. The reports are shorter, and say more of what they leave out.
   review and in the comment. The JSON record's `schemas` has a new field for it, `removed`. The
   outcome is as before.
 - `bfloo init`, `--comment`, `--summary` and `--record` write nothing through a symbolic link: a link
-  in the repository is refused with its next step. A device or a pipe, such as `/dev/stdout`, is written
-  as before.
+  in the repository is refused with its next step. A device or a pipe is written as before.
+- `--record /dev/stdout` keeps the whole record. On Linux, with the output sent to a file, the report
+  was written over the record's start, and a program that reads the output through a socket, as one in
+  Node does, got an error. A long record stopped early when its reader was slow.
 - A `bfloo/config.yaml` found in a folder above the one you run in is used only when it belongs to
   you or to root. Otherwise the command stops and says whose it is.
 - The gate runs git and Docker without the variables the target's address is in, and with the two

@@ -47,7 +47,8 @@ The review replays on PostgreSQL 16 unless you say another major, from 15 to 18,
 left out for every option except `--time-limit`, `--db` and `--engine-version`, which refuse it.
 Each file is created or replaced, never through a symbolic link: a path that is a link in your
 repository, or goes through one there, is refused with its next step, and so is a link elsewhere
-that leads to a file. A device or a pipe you name, such as `/dev/stdout`, is written.
+that leads to a file. A device or a pipe you name is written. With `/dev/stdout`, the file's text
+comes before the report, in the same output.
 
 `--head-branch`, `--base-branch` and `--repository-url` only change the comment's compared line
 and the links of its last dropdown ([the pull request comment](#the-pull-request-comment)); the
