@@ -22,6 +22,7 @@ import { type Narrowing, narrowingOfFacts } from '../findings/type-changes.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
 import type { NodeValue } from '../lib/node-tree/types.ts';
+import { quoteIdent } from '../lib/sql-names.ts';
 import { tableText } from '../review/names.ts';
 import { treesByName } from '../snapshot/trees-by-name.ts';
 import type {
@@ -30,6 +31,7 @@ import type {
   Identities,
   IndexKeys,
   NamedIdentity,
+  PrintedEquality,
   PrintedKeys,
   PrintedReference,
   Snapshot,
@@ -855,13 +857,35 @@ function checkQuestionOf(
   return { ...asked, expression, references, reads, noInherit, unasked: null };
 }
 
+// Whether an equality may be written into a scan: its operator is one the key's references hold,
+// and the types it casts to are the ones of that operator's signature. The target is asked for each
+// reference by its signature before a scan is sent (`readSameOnTarget`), so what the scan writes
+// raw, the operator's name and the two types, is what the target prints too. A pseudo-type is cast
+// to nothing, and is so on both sides or on neither
+function isReferred(
+  { operator, referenced, referencing }: PrintedEquality,
+  references: readonly PrintedReference[]
+): boolean {
+  if (operator === null || (referenced === null) !== (referencing === null)) return false;
+  const { schema, name } = operator;
+  const signature = `${quoteIdent(schema)}.${name}(${referenced},${referencing})`;
+  return references.some(
+    (held) =>
+      held.catalog === 'operator' &&
+      held.schema === schema &&
+      held.name === name &&
+      (referenced === null || held.signature === signature)
+  );
+}
+
 // The table a foreign key points at, as the question asks the target for it, and what each key
 // column compares there (as of 2026-12-12), or why the question cannot be asked. A table the change
 // adds has nothing to compare with. Any other is walked back through renames and moves, and its
 // key columns with it, when the gate compares it; a table it does not (another schema's) is read as
 // the target has it, by the head's names. Each key column's equality is the operator the head's
-// snapshot names for it (`PrintedEquality`) with the types it takes on each side; `keyColumns` is
-// how many columns the key has, which the equality must have one entry for each of
+// snapshot names for it (`PrintedEquality`) with the types it takes on each side, one the key's
+// references hold (`isReferred`); `keyColumns` is how many columns the key has, which the equality
+// must have one entry for each of
 function referencedOf(
   name: string,
   reference: ConstraintReference,
@@ -900,6 +924,9 @@ function referencedOf(
     const equality = trees.printed.equality[at];
     if (equality?.operator === undefined || equality.operator === null) {
       return unaskedOf('not_same', say`the equality of ${asName(name)} could not be named`);
+    }
+    if (!isReferred(equality, trees.printed.references)) {
+      return unaskedOf('not_same', say`the equality of ${asName(name)} could not be read`);
     }
     equalities.push({
       column,

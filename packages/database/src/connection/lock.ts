@@ -6,6 +6,7 @@
 import {
   HOLD_CHECK_LIMIT_MILLIS,
   IDLE_TRANSACTION_SETTINGS,
+  PINNED_SEARCH_PATH,
   RELEASE_LIMIT_MILLIS
 } from './constants.ts';
 import { explain, type Failure } from './explain.ts';
@@ -200,14 +201,16 @@ export async function takeLock(
   const names = IDLE_TRANSACTION_SETTINGS.map((name) => `'${name}'`).join(', ');
   let locked: boolean | undefined;
   try {
-    // The transaction (read committed whatever the server defaults to), the idle limits the
-    // server has (off for this transaction alone; `current_setting` gives null for one it lacks)
-    // and the lock (tried for, never waited for). The limits are named, not read from
+    // The transaction (read committed whatever the server defaults to), its search path (so each
+    // function here, and in the question whether the lock is held, is PostgreSQL's own), the idle
+    // limits the server has (off for this transaction alone; `current_setting` gives null for one
+    // it lacks) and the lock (tried for, never waited for). The limits are named, not read from
     // `pg_settings`: the transaction's limit counts the server's own work from the moment the
     // query arrives, and a new session reading that view takes more than twice as long to reach
     // the `set_config` (PostgreSQL 17, measured on 2026-12-01)
     const answer: unknown = await client.query(
       `BEGIN ISOLATION LEVEL READ COMMITTED;
+       SET LOCAL search_path = ${PINNED_SEARCH_PATH};
        SELECT set_config(name, '0', true) FROM unnest(ARRAY[${names}]) AS name
          WHERE current_setting(name, true) IS NOT NULL;
        SELECT pg_try_advisory_xact_lock((${key})::bigint) AS locked`

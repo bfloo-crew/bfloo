@@ -269,6 +269,26 @@ describePostgres(
         await held(two).release();
       });
 
+      test('is taken, and asked about, with PostgreSQL’s own functions, whatever the role’s path finds first', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`
+          CREATE FUNCTION public.unnest(text[]) RETURNS SETOF text LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'not PostgreSQL''s own'; END $$;
+          CREATE FUNCTION public.pg_try_advisory_xact_lock(bigint) RETURNS boolean
+            LANGUAGE sql AS 'SELECT false';
+          CREATE FUNCTION public.pg_backend_pid() RETURNS integer LANGUAGE sql AS 'SELECT 0'
+        `);
+        await sql.query(
+          `ALTER DATABASE "${connection.database}" SET search_path = public, pg_catalog`
+        );
+
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+        const holds = await lock.holds();
+        await lock.release();
+
+        expect(holds).toBe(true);
+      });
+
       test('is dropped by the server when its connection ends, with no release, and its holder hears it', async () => {
         const { connection, sql } = await freshDatabase();
         const settings = settingsOf(connection);
