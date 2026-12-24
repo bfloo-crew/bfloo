@@ -1583,11 +1583,13 @@ describePostgres("the run's server", () => {
       expect(seen).not.toHaveProperty('DATABASE_URL');
     });
 
-    test('runs bfloo’s own docker with the whole shell, a variable that is not listed included', async () => {
+    test('runs bfloo’s own docker with the shell, a variable that is not listed included, less the target’s', async () => {
       // No address for the throwaway, so bfloo starts one with the fake docker, which writes what
       // it sees and fails to start it
       const { repo, shell } = await addingATable();
-      const docker = fakeDocker(`echo "$DEPLOY_SECRET" > "$(dirname "$0")/seen"\nexit 1`);
+      const docker = fakeDocker(
+        'echo "$DEPLOY_SECRET$PRODUCTION_DATABASE_URL" > "$(dirname "$0")/seen"\nexit 1'
+      );
       const { BFLOO_REPLAY_DATABASE_URL: _given, ...others } = shell;
 
       const outcome = await gate(argsOf(), repo, {
@@ -1598,6 +1600,59 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(readFileSync(join(docker.folder, 'seen'), 'utf8').trim()).toBe('docker-sees-this');
+    });
+
+    // A `git` at the path given that writes what it was given to `seen`, then runs the real one
+    function writeRecordingGit(path: string, seen: string): void {
+      const real = Bun.which('git', { PATH: gitEnvironment().PATH ?? '' }) ?? 'git';
+      writeFileSync(path, `#!/bin/sh\nenv >> '${seen}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    }
+
+    test('runs bfloo’s own git without the variables the target is reached by', async () => {
+      const { repo, shell } = await addingATable();
+      const folder = tempFolder();
+      const seen = join(folder, 'seen');
+      writeRecordingGit(join(folder, 'git'), seen);
+
+      const outcome = await gate(argsOf(), repo, {
+        ...shell,
+        PATH: `${folder}:${gitEnvironment().PATH}`,
+        DEPLOY_SECRET: 'git-sees-this'
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(readFileSync(seen, 'utf8')).toContain('git-sees-this');
+      expect(readFileSync(seen, 'utf8')).not.toContain('PRODUCTION_DATABASE_URL');
+    });
+
+    test('keeps to the git it found before a command ran, whatever the commands put on the PATH', async () => {
+      const { repo, shell } = await addingATable();
+      const folder = tempFolder();
+      const seen = join(tempFolder(), 'seen');
+      const script = join(tempFolder(), 'git');
+      writeRecordingGit(script, seen);
+
+      const outcome = await gate(argsWith(`cp "${script}" "${folder}/git" && ${MIGRATE}`), repo, {
+        ...shell,
+        PATH: `${folder}:${gitEnvironment().PATH}`
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(existsSync(join(folder, 'git'))).toBe(true);
+      expect(existsSync(seen)).toBe(false);
+    });
+
+    test('warns once of a checkout that stores a git token, never printing it', async () => {
+      const { repo, shell } = await addingATable();
+      git(repo, 'config', 'http.https://github.com/.extraheader', 'AUTHORIZATION: made-up');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        `\n  ⚠ this checkout stores a git token, which your commands can read; its checkout step leaves it out with persist-credentials: false\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`
+      );
+      expect(outcome.stdout).not.toContain('made-up');
     });
 
     test('refuses a variable the target is reached by in --pass-env, with 2, before the target is checked', async () => {

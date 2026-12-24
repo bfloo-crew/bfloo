@@ -156,6 +156,53 @@ describePostgres(
         ['column-dropped', 'orders_old', 'payload', []]
       ]);
     });
+
+    // The partition's copies of its parent's keys and index are its own once detached, so what the
+    // same change drops is told; the copy another table's foreign key had for the partition goes
+    // with the detach itself, and is not
+    test('tells a key, a foreign key and an index a detached partition drops, and nothing PostgreSQL removes with the detach', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(`CREATE TABLE owners (id int PRIMARY KEY);
+        CREATE TABLE ledger (id int, owner int REFERENCES owners (id), d date, PRIMARY KEY (id, d))
+          PARTITION BY RANGE (d);
+        CREATE INDEX ledger_owner_idx ON ledger (owner);
+        CREATE TABLE ledger_1 PARTITION OF ledger FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+        CREATE TABLE ledger_2 PARTITION OF ledger FOR VALUES FROM ('2027-01-01') TO ('2028-01-01');
+        CREATE TABLE notes (id int, ledger_id int, ledger_d date,
+          FOREIGN KEY (ledger_id, ledger_d) REFERENCES ledger (id, d))`);
+      const before = await snapshotOf(connection);
+
+      await sql.query(`ALTER TABLE ledger DETACH PARTITION ledger_2;
+        ALTER TABLE ledger_2 DROP CONSTRAINT ledger_2_pkey;
+        ALTER TABLE ledger_2 DROP CONSTRAINT ledger_owner_fkey;
+        DROP INDEX ledger_2_owner_idx`);
+      const after = await snapshotOf(connection);
+
+      expect(summary(findingsBetween(before, after))).toEqual([
+        ['partition-detached', 'ledger_2', '', []],
+        ['constraint-removed', 'ledger_2', 'ledger_2_pkey', []],
+        ['constraint-removed', 'ledger_2', 'ledger_owner_fkey', []],
+        ['index-removed', 'ledger_2', 'ledger_2_owner_idx', []]
+      ]);
+    });
+
+    test('tells a key a detached partition alters, and none it keeps as it was', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(`CREATE TABLE owners (id int PRIMARY KEY);
+        CREATE TABLE ledger (id int, owner int REFERENCES owners (id), d date)
+          PARTITION BY RANGE (d);
+        CREATE TABLE ledger_1 PARTITION OF ledger FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')`);
+      const before = await snapshotOf(connection);
+
+      await sql.query(`ALTER TABLE ledger DETACH PARTITION ledger_1;
+        ALTER TABLE ledger_1 ALTER CONSTRAINT ledger_owner_fkey DEFERRABLE`);
+      const after = await snapshotOf(connection);
+
+      expect(summary(findingsBetween(before, after))).toEqual([
+        ['partition-detached', 'ledger_1', '', []],
+        ['constraint-deferral-changed', 'ledger_1', 'ledger_owner_fkey', []]
+      ]);
+    });
   },
   { versions: 'every' }
 );

@@ -4,6 +4,7 @@
 
 import type { Client } from 'pg';
 
+import { closeConnection } from '@bfloo/database/connection/close';
 import { PINNED_SEARCH_PATH } from '@bfloo/database/connection/constants';
 import { explain, type Failure } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
@@ -12,8 +13,8 @@ import type { Settings } from '@bfloo/database/connection/settings';
 
 import { readByteOrder } from './byte-order.ts';
 import {
-  type CloneRow,
-  CLONES,
+  CLONED_CONSTRAINTS,
+  CLONED_INDEXES,
   type ColumnRow,
   COLUMNS,
   type ConstraintRow,
@@ -50,7 +51,6 @@ import type {
   GeneratedKind,
   IdentityKind,
   Snapshot,
-  SnapshotClone,
   SnapshotColumn,
   SnapshotConstraint,
   SnapshotIndex,
@@ -199,9 +199,25 @@ function parentOf(row: TableRow): SnapshotParent | null {
   };
 }
 
-// A clone row as the snapshot holds it, its numbers converted explicitly as pg may type them
-function cloneOf(row: CloneRow): SnapshotClone {
-  return { oid: Number(row.oid), name: row.name };
+// The clones of one table's constraints as the snapshot holds them: read as its own are, but with
+// no tree kept, as a clone is never compared across two databases by what it refers to
+function clonedConstraintsOf(
+  rows: readonly ConstraintRow[],
+  reader: TreeReader
+): SnapshotConstraint[] {
+  return rows.map((row) => constraintOf(row, readExpression(row.check_tree, reader)));
+}
+
+// The clones of one table's indexes as the snapshot holds them, as `clonedConstraintsOf` holds
+// the constraints'
+function clonedIndexesOf(rows: readonly IndexRow[], reader: TreeReader): SnapshotIndex[] {
+  return rows.map((row) =>
+    indexOf(
+      row,
+      readExpression(row.expressions_tree, reader),
+      readExpression(row.predicate_tree, reader)
+    )
+  );
 }
 
 /**
@@ -240,21 +256,21 @@ export async function readSchemasIn(client: Client): Promise<string[]> {
  * server's byte order, from a constant the server stored itself (`byteOrder`, `readByteOrder`);
  * and the names of the ids the trees, the rows and the constants hold (`identities`,
  * `readIdentities`); and the server's major version and encoding (`server`), asked with the first
- * query. Fourteen queries however many tables there are, the columns, constraints, indexes and
- * clones put with their tables here by `oid`: the eleven that ask the transaction what it is, pin
+ * query. Fifteen queries however many tables there are, the columns, constraints, indexes and
+ * clones put with their tables here by `oid`: the twelve that ask the transaction what it is, pin
  * the session and read the tables and what they hold (as of 2026-12-11: no form for a comparison
  * across two databases is read apart from the rows, a constraint's and an index's own rows
  * holding what it compares and its printed keys), the byte order's one, the identities' first,
  * which is always sent (with no id held it asks about none), and the printed references' one,
  * also always sent. A second identities statement is made only when the first answer brought more
  * ids to light, which a constant that holds an array or a composite of registered objects does,
- * and a third only when the second's did, so the count is fifteen for a second and sixteen at
+ * and a third only when the second's did, so the count is sixteen for a second and seventeen at
  * most (`MAX_IDENTITY_READS`); an id the last answer still leaves unnamed is a problem in
  * `identities`, never a guess. With `options.display` it reads three more, the definitions a
  * person is shown where two databases differ, under a path that leaves an extension's objects
  * bare (`display` of each table, `readDisplayPrints`, as of 2026-12-10), which puts the pinned
- * path back before the printed references are named: seventeen queries, eighteen for a second
- * identities statement and nineteen at most. It writes nothing, and it requires a read-only
+ * path back before the printed references are named: eighteen queries, nineteen for a second
+ * identities statement and twenty at most. It writes nothing, and it requires a read-only
  * transaction that sees one moment ({@link readOnly}: repeatable read): it asks the server first, in one query, and reads nothing
  * from a session that could change data or would read each query at a different moment. It pins
  * `search_path` to `pg_catalog, pg_temp` for the transaction, so a type or a default outside
@@ -351,7 +367,8 @@ export async function readSnapshotIn(
   const columns = await client.query<ColumnRow>(COLUMNS, [given]);
   const constraints = await client.query<ConstraintRow>(CONSTRAINTS, [given]);
   const indexes = await client.query<IndexRow>(INDEXES, [given]);
-  const clones = await client.query<CloneRow>(CLONES, [given]);
+  const clonedConstraints = await client.query<ConstraintRow>(CLONED_CONSTRAINTS, [given]);
+  const clonedIndexes = await client.query<IndexRow>(CLONED_INDEXES, [given]);
   const enums = await client.query<EnumRow>(ENUMS, [given]);
 
   // 6. The schemas the database has, which the snapshot records whichever it was given
@@ -383,15 +400,8 @@ export async function readSnapshotIn(
   const columnsByTable = groupByTable(columns.rows);
   const constraintsByTable = groupByTable(constraints.rows);
   const indexesByTable = groupByTable(indexes.rows);
-  const clonedConstraintsByTable = new Map<number, SnapshotClone[]>();
-  const clonedIndexesByTable = new Map<number, SnapshotClone[]>();
-  for (const row of clones.rows) {
-    const oid = Number(row.table_oid);
-    const byKind = row.kind === 'index' ? clonedIndexesByTable : clonedConstraintsByTable;
-    const group = byKind.get(oid) ?? [];
-    group.push(cloneOf(row));
-    byKind.set(oid, group);
-  }
+  const clonedConstraintsByTable = groupByTable(clonedConstraints.rows);
+  const clonedIndexesByTable = groupByTable(clonedIndexes.rows);
 
   // 11. Each table kept with its columns, constraints, indexes and clones, and the stored trees of
   // each read once, and each table left out with why, in the order the query gave (namespace,
@@ -421,8 +431,8 @@ export async function readSnapshotIn(
       columns: contents.columns,
       constraints: contents.constraints,
       indexes: contents.indexes,
-      clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
-      clonedIndexes: clonedIndexesByTable.get(oid) ?? [],
+      clonedConstraints: clonedConstraintsOf(clonedConstraintsByTable.get(oid) ?? [], reader),
+      clonedIndexes: clonedIndexesOf(clonedIndexesByTable.get(oid) ?? [], reader),
       trees: { ...contents.trees, partition: partitionTreesOf(row, reader) },
       ...(display === undefined ? {} : { display: display.get(oid) ?? noPrints() })
     });
@@ -493,6 +503,6 @@ export async function readSnapshot(
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {
-    await client.end().catch(() => {});
+    await closeConnection(client);
   }
 }

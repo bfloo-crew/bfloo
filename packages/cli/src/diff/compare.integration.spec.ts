@@ -1343,17 +1343,23 @@ describePostgres(
               onDelete: 'no action'
             });
 
-          expect<unknown>(changes.filter((change) => change.type === 'constraint-changed')).toEqual(
-            [
-              {
-                type: 'constraint-changed',
-                table: { namespace: 'public', name: 'b' },
-                before: key(1),
-                after: key(3),
-                fields: ['references']
-              }
-            ]
-          );
+          const changed = changes.filter((change) => change.type === 'constraint-changed');
+
+          expect<unknown>(changed.filter((change) => change.table.name === 'b')).toEqual([
+            {
+              type: 'constraint-changed',
+              table: { namespace: 'public', name: 'b' },
+              before: key(1),
+              after: key(3),
+              fields: ['references']
+            }
+          ]);
+          // The unique key of the column, made again under its name over the new column, covers
+          // another column, which is told as well
+          expect(changed.map((change) => [change.table.name, change.fields])).toEqual([
+            ['a', ['columns']],
+            ['b', ['references']]
+          ]);
         });
 
         test('keeps a removal and an addition when a unique key is made a primary key under its name', async () => {
@@ -1728,6 +1734,34 @@ describePostgres(
           );
 
           expect(changes).toEqual([]);
+        });
+
+        // The columns `c` and `d` trade names, so each index prints as before and covers the other
+        // column. The renames are left out: each is a change of its own
+        test('reports an index made again under the same text over another column, by what reads it', async () => {
+          const { connection, sql } = await freshDatabase();
+          const indexes = `CREATE INDEX by_key ON t (c);
+            CREATE INDEX by_include ON t (a) INCLUDE (c);
+            CREATE INDEX by_expression ON t (lower(c));
+            CREATE INDEX by_condition ON t (a) WHERE c IS NOT NULL;`;
+          await sql.query(`CREATE TABLE t (a int, c text, d text); ${indexes}`);
+
+          const changes = await migrate(
+            sql,
+            connection,
+            `DROP INDEX by_key, by_include, by_expression, by_condition;
+             ALTER TABLE t RENAME COLUMN c TO e;
+             ALTER TABLE t RENAME COLUMN d TO c;
+             ALTER TABLE t RENAME COLUMN e TO d;
+             ${indexes}`
+          );
+
+          expect(indexChanges(changes).filter(([type]) => type !== 'column-renamed')).toEqual([
+            ['t', 'by_condition', ['predicate']],
+            ['t', 'by_expression', ['expressions']],
+            ['t', 'by_include', ['includes']],
+            ['t', 'by_key', ['columns']]
+          ]);
         });
 
         // As for a check: the blanks move the position 15 and 16 store in the condition's nodes,
@@ -2376,19 +2410,28 @@ describePostgres(
           ]);
         });
 
-        test('tells a detached partition’s renamed copy of an index as nothing besides the detach', async () => {
+        test('tells a detached partition’s renamed copy of an index as a rename beside the detach', async () => {
           const { connection, sql } = await freshDatabase();
           await sql.query(PARENT_WITH_PARTITION);
 
           // The copy is told by its oid, which the rename keeps: a copy that becomes the table's own
-          // under another name is not an index added
+          // under another name is not an index added, and as the table's own it is renamed like any
           const changes = await migrate(
             sql,
             connection,
             'ALTER TABLE p DETACH PARTITION p1; ALTER INDEX p1_x_idx RENAME TO p1_renamed'
           );
 
-          expect(changes).toEqual([{ type: 'partition-detached', table: P1, parent: P }]);
+          expect(changes).toEqual([
+            { type: 'partition-detached', table: P1, parent: P },
+            {
+              type: 'index-renamed',
+              table: P1,
+              oid: expect.any(Number),
+              before: 'p1_x_idx',
+              after: 'p1_renamed'
+            }
+          ]);
         });
 
         test('tells a parent only renamed as a rename, its partitions unchanged', async () => {

@@ -3,6 +3,7 @@
 // through a direct address and through a transaction pooler (run through PgBouncer in transaction
 // mode, as of 2026-11-28)
 
+import { closeConnection } from './close.ts';
 import {
   HOLD_CHECK_LIMIT_MILLIS,
   IDLE_TRANSACTION_SETTINGS,
@@ -218,14 +219,14 @@ export async function takeLock(
     locked = lockedOf(answer);
   } catch (error) {
     released = true;
-    await client.end().catch(() => {});
+    await closeConnection(client);
     return { problem: explain(error, settings, 'reading') };
   }
 
   // 6. A lock held by another is told, the connection ended; so is an answer that is no answer
   if (locked !== true) {
     released = true;
-    await client.end().catch(() => {});
+    await closeConnection(client);
     return locked === false
       ? { taken: true }
       : {
@@ -280,16 +281,11 @@ export async function takeLock(
           unanswering = !(await answered);
         }
 
-        // 2. The connection ended, waited for only when it answers; one that does not is asked to
-        // end and its socket destroyed, as `pg` waits for the peer to close the socket, and a link
-        // that drops everything could keep the process alive until TCP keep-alive heard it (a
-        // relay that went silent did not show it on 2026-11-28: the process ended without it)
-        if (unanswering) {
-          void client.end().catch(() => {});
-          client.connection.stream.destroy();
-        } else {
-          await client.end().catch(() => {});
-        }
+        // 2. The connection ended, by the limit every close has; one known to answer nothing is
+        // asked to end and its socket destroyed at once, as a link that drops everything could keep
+        // the process alive until TCP keep-alive heard it (a relay that went silent did not show it
+        // on 2026-11-28: the process ended without it)
+        await closeConnection(client, unanswering ? 0 : undefined);
       }
     }
   };

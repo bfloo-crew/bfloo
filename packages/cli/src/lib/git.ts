@@ -4,14 +4,18 @@
 // holds (`submodulesAt`, as of 2026-11-30), the paths of every file it holds (`filesAt`, as of
 // 2026-12-04), the paths that differ between two commits (`changedPaths`, as of 2026-12-04), the
 // files that do with what each side holds (`changedFiles`, as of 2026-12-23), and how a commit is
-// shown to a person (`shortCommit`). git is run as a program, as the person has it installed,
-// through `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
-// `node:child_process`
+// shown to a person (`shortCommit`); and of a repository: every file it tracks (`trackedPaths`) and
+// whether its settings store a token (`storesToken`, both as of 2026-12-24). git is run as a
+// program, as the person has it installed, from the place it was found at first
+// (`lib/programs.ts`), through `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts`
+// it is a home of `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
 
 import { errorCode } from '@bfloo/error-code';
+
+import { programPath } from './programs.ts';
 
 // What git says when its search up from the folder finds no repository at all
 const OUTSIDE = 'not a git repository (or any of the parent directories)';
@@ -389,6 +393,25 @@ export function filesAt(
 }
 
 /**
+ * Lists every file a repository tracks (as of 2026-12-24): committed or added, by its index,
+ * whatever the working folder holds. A submodule is listed by its own path, never its files. git
+ * runs no program of the repository's to answer (`core.fsmonitor` is off).
+ *
+ * @param root - The repository's root, which exists: the paths are from it.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The paths, written with `/`, in the order git lists them; `undefined` when git can't
+ * say: no git, no repository, or a listing longer than the runtime can hold as one string.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function trackedPaths(
+  root: string,
+  env: Readonly<Record<string, string | undefined>>
+): string[] | undefined {
+  // The index listed whole, its names ended by a NUL so that no path is quoted
+  return nulList(root, ['-c', 'core.fsmonitor=false', 'ls-files', '-z'], env);
+}
+
+/**
  * Lists the paths that differ between two commits' trees (as of 2026-12-04): a file added, changed
  * or removed, and, as renames are not looked for, a file that moved by both its paths. A submodule
  * whose commit differs is listed by its own path, though `.gitmodules` says to ignore it
@@ -577,6 +600,34 @@ export function isShallow(
   return asked !== undefined && asked.status === 0 && asked.stdout.trim() === 'true';
 }
 
+// The settings that hold a header git sends with its requests over HTTP, for every address or for one
+const STORED_HEADER = String.raw`^http\.(.*\.)?extraheader$`;
+
+/**
+ * Tells whether a repository's git settings hold a header sent with its requests (as of
+ * 2026-12-24), which is how `actions/checkout` stores the job's token: written in the repository's
+ * own settings, or in a file they include. git is asked for the settings' names alone, so no
+ * token is read here.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param env - The environment git runs with: the person's own.
+ * @returns `true` when such a setting is there, in the repository's settings or the person's;
+ * `false` when none is, and when git can't answer.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function storesToken(
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>
+): boolean {
+  // Status 0 is a name found, 1 is none
+  const asked = runGit(
+    folder,
+    ['config', '--includes', '--name-only', '--get-regexp', STORED_HEADER],
+    env
+  );
+  return asked !== undefined && asked.status === 0;
+}
+
 /**
  * Tells whether a file of the working folder differs from the commit's (as of 2026-11-23): edited,
  * staged, deleted, or present where the commit has none (untracked); a file the repository ignores
@@ -633,8 +684,9 @@ export function differsFromCommit(
 }
 
 /**
- * Runs git in a folder, in English, as the person has it installed: with their environment less
- * the variables that would send it to another repository, and with no limit on what it prints.
+ * Runs git in a folder, in English, as the person has it installed: the one found on their `PATH`
+ * at the first call (`programPath`), with their environment less the variables that would send it
+ * to another repository, and with no limit on what it prints.
  *
  * @param folder - The folder to run in, which exists.
  * @param args - git's arguments.
@@ -649,10 +701,15 @@ export function runGit(
   env: Readonly<Record<string, string | undefined>>,
   input?: string
 ): { status: number | null; stdout: string; stderr: string } | undefined {
-  // 1. git, run as the person has it, with their environment less what would send it to another
-  // repository, and no limit on what it prints, as a folder's listing can run long
+  // 1. git, from the place it was found at first (`programPath`), with the person's environment
+  // less what would send it to another repository, and no limit on what it prints, as a folder's
+  // listing can run long
+  const git = programPath('git', env);
+  if (git === undefined) {
+    return undefined;
+  }
   const own = Object.entries(env).filter(([name]) => !ELSEWHERE.has(name));
-  const run = spawnSync('git', args, {
+  const run = spawnSync(git, args, {
     cwd: folder,
     env: { ...Object.fromEntries(own), LC_ALL: 'C' },
     encoding: 'utf8',
@@ -660,7 +717,7 @@ export function runGit(
     maxBuffer: Infinity
   });
 
-  // 2. No git to run is an answer; anything else that stops it starting is a bug
+  // 2. A git that is gone since is an answer too; anything else that stops it starting is a bug
   if (run.error !== undefined) {
     if (errorCode(run.error) === 'ENOENT') {
       return undefined;

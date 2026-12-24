@@ -9,7 +9,10 @@ so it never holds a secret: the Bfloo CLI refuses one written in it.
 The Bfloo CLI finds the file from the folder it runs in or any folder above it, as git finds
 `.git`, so every command that reads the file works from anywhere inside the project. The folder
 that holds `bfloo/` is the project's folder: paths in the file are relative to it, unless said
-otherwise below.
+otherwise below. A file in a folder above the one you run in is used only when it and its `bfloo/`
+folder belong to you or to root, or you run as root: another user may have made a folder where you
+happen to work, and a command that connects would use its file. Otherwise the command stops, says
+which folder and whose file, and its next step is to run it in the project's own folder.
 
 Which commands read the file:
 
@@ -128,7 +131,7 @@ environments:
   local:
     connections:
       main:
-        host: db
+        host: { env: DB_HOST }
         name: app
         user: app
         password: { env: DB_PASSWORD }
@@ -136,8 +139,10 @@ environments:
         allow_unverified_tls: true
 ```
 
-With an address, write `?sslmode=disable` at its end, and `allow_unverified_tls: true` beside
-`url`. Do this only where the network between is yours, as Docker's network on your machine is.
+`DB_HOST` is `db`, set beside `DB_PASSWORD`, in the container's environment or a `.env` file: a
+password goes only to [a host from the same side](#where-a-variables-value-may-go). With an address,
+write `?sslmode=disable` at its end, and `allow_unverified_tls: true` beside `url`. Do this only
+where the network between is yours, as Docker's network on your machine is.
 
 ### A server signed by your own certificate authority
 
@@ -175,19 +180,20 @@ a server that does not do TLS, reached with the default for another machine:
 
 The phrases about TLS:
 
-| The phrase says                             | What to do                                                      |
-| ------------------------------------------- | --------------------------------------------------------------- |
-| … nothing checks it reaches your server     | Use `verify-full`; on a network that is yours, allow it instead |
-| … doesn't encrypt connections               | Turn TLS on there; on a network that is yours, `disable` it     |
-| … isn't signed by an authority trusted here | Give the CA's certificate: `ca_file`, or `sslrootcert` in a URL |
-| … isn't for `<name>`                        | Connect by that name, or, in parts, give it as `server_name`    |
-| … only takes encrypted connections          | Write `verify-full`: as `mode`, or as `sslmode` in a URL        |
-| … has expired, or … isn't valid yet         | Renew it at the server, or check this machine's clock           |
+| The phrase says                             | What to do                                                                                         |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| … nothing checks it reaches your server     | Use `verify-full`, or give `verify-ca` its `ca_file`; on a network that is yours, allow it instead |
+| … doesn't encrypt connections               | Turn TLS on there; on a network that is yours, `disable` it                                        |
+| … isn't signed by an authority trusted here | Give the CA's certificate: `ca_file`, or `sslrootcert` in a URL                                    |
+| … isn't for `<name>`                        | Connect by that name, or, in parts, give it as `server_name`                                       |
+| … only takes encrypted connections          | Write `verify-full`: as `mode`, or as `sslmode` in a URL                                           |
+| … has expired, or … isn't valid yet         | Renew it at the server, or check this machine's clock                                              |
 
 "Allow it" is `allow_unverified_tls: true`, beside the connection's keys
 ([below](#tls)); `disable` to another machine needs it too.
 
-[TLS](#tls) explains the modes.
+[TLS](#tls) explains the modes. A phrase that says a variable "would go to a host that only the
+project's files name" is about [where its value may go](#where-a-variables-value-may-go).
 
 ## The file, key by key
 
@@ -475,7 +481,7 @@ connections:
 
 | Key        | Holds                                                       | Needed |
 | ---------- | ----------------------------------------------------------- | ------ |
-| `host`     | The server's name or address: text or a variable            | Yes    |
+| `host`     | The server's name or address: a variable, or text           | Yes    |
 | `port`     | A number from 1 to 65535, or a variable; 5432 when left out | No     |
 | `name`     | The database's name on the server: text or a variable       | Yes    |
 | `user`     | The role to connect as: text or a variable                  | Yes    |
@@ -483,7 +489,9 @@ connections:
 | `tls`      | How the connection is encrypted ([TLS](#tls))               | No     |
 
 `port` is a number: `"5432"`, in quotes, is text, and refused. A `host` that starts with `/` (a
-Unix socket) is refused when `bfloo ping` connects.
+Unix socket) is refused when `bfloo ping` connects. Read `host` from a variable when `password` is
+in your shell or your CI's secrets: a password from there is
+[not sent to a host written here](#where-a-variables-value-may-go), this machine aside.
 
 **Without a password,** the Bfloo CLI connects with none: it never reads `~/.pgpass`. If the
 server asks for one, `bfloo ping` says so: for a URL, it names the variable that holds it; for
@@ -498,7 +506,7 @@ mode:
 | ------------- | --------- | --------------------------------------------------------- |
 | `disable`     | No        | No                                                        |
 | `require`     | Yes       | No                                                        |
-| `verify-ca`   | Yes       | Its certificate is signed by a CA it trusts               |
+| `verify-ca`   | Yes       | Its certificate is signed by the CA in `ca_file`          |
 | `verify-full` | Yes       | That, and the certificate is for the host it connected to |
 
 libpq's `allow` and `prefer` (libpq is PostgreSQL's own client library, whose words URLs use) are
@@ -532,22 +540,26 @@ any other `sslmode` it is refused.
 
 **Unchecked TLS to another machine.** `disable` or `require` to a server on another machine leaves
 the connection open to anyone on the network between: `require` encrypts it, but nothing checks it
-reaches your server. The Bfloo CLI refuses it, unless the connection allows it with
-`allow_unverified_tls: true`:
+reaches your server. So does `verify-ca` with no `ca_file` (or `sslrootcert`): without the file, the
+CAs the Bfloo CLI trusts out of the box are the ones that count, and any certificate a public
+authority signed is taken, one made for a domain that is not yours too. The Bfloo CLI refuses
+these, unless the connection allows it with `allow_unverified_tls: true`; the way to fix it is to
+give `ca_file`, or to write `verify-full`:
 
 ```yaml
 connections:
   main:
-    host: db.internal
+    host: { env: DB_HOST }
     name: app
     user: app
+    password: { env: DB_PASSWORD }
     tls: { mode: require }
     allow_unverified_tls: true
 ```
 
 `allow_unverified_tls` sits beside the connection's other keys, in either shape, never inside
-`tls`. `true` lets the connection go unchecked, and `bfloo ping` says in the database's line that the config allows it; `false`, or
-leaving it out, refuses it. On this machine it is never needed.
+`tls`. `true` lets the connection go unchecked, and `bfloo ping` says in the database's line that
+the config allows it; `false`, or leaving it out, refuses it. On this machine it is never needed.
 
 ### Variables
 
@@ -589,6 +601,39 @@ Bfloo CLI connects: only the config does. The config can still read them, as `{ 
 
 `bfloo env` shows where each variable comes from (the shell, or a file and its line), never its
 value.
+
+### Where a variable's value may go
+
+This file belongs to the project: whoever can commit to it can write any host in it. A password in
+your shell belongs to you. So the Bfloo CLI sends a value from your side to another machine only
+when the host is from your side too, and it checks that before it connects.
+
+**Your side** is the shell, and a `.env` file git doesn't track. **The project's side** is this file,
+and a `.env` file git tracks.
+
+| The host comes from               | The value comes from | The value is |
+| --------------------------------- | -------------------- | ------------ |
+| Your side                         | Anywhere             | Sent         |
+| The project's side                | The project's side   | Sent         |
+| A `.env` file, tracked or not     | The same file        | Sent         |
+| The project's side                | Your side            | Refused      |
+| `localhost`, `127.0.0.1` or `::1` | Anywhere             | Sent         |
+
+The rule covers `port`, `name`, `user` and `password` when they are read from a variable. A
+connection written as a `url` always passes: its host and its password are one value. So does the
+config `bfloo init` writes.
+
+A connection it refuses says where the host and each value come from, and what to set:
+
+```text
+  └─ ✗ main   DB_PASSWORD would go to a host that only the project's files name
+              host       db.example.com, from bfloo/config.yaml
+              password   DB_PASSWORD, from the shell
+              Next: if that host is yours, set DB_HOST in the shell beside DB_PASSWORD, and write host in the config as { env: DB_HOST }
+```
+
+Where git can't say whether it tracks a file (outside a repository, or with no `git` here), a host
+in that file counts as the project's, and any other value in it as yours.
 
 ### What the file can't hold
 

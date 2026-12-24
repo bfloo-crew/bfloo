@@ -165,6 +165,7 @@ function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
   return {
     entries,
     earlier: [],
+    withdrawn: [],
     exists: true,
     uncommitted: false,
     path: 'bfloo/accepted-dangers.yaml',

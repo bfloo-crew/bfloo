@@ -34,6 +34,7 @@ import { changesAcross } from './across.fixtures.ts';
 import { diffColumns } from './columns.ts';
 import { diffSnapshots as diffSnapshotsOf } from './compare.ts';
 import { diffEnums, pairMadeAgain } from './enums.ts';
+import { storedReading } from './hand-snapshots.fixtures.ts';
 import type { Change, ConstraintField, IndexField } from './types.ts';
 
 // The changes between two snapshots, by ids in one database or by names across two (`sameDatabase`
@@ -828,9 +829,7 @@ describe('diffSnapshots on partitions', () => {
 
       test('tells no constraint removed that became a clone on either side', () => {
         const before = snapshot(part(null, { constraints: [key] }));
-        const after = snapshot(
-          part(parent(1, 'p'), { clonedConstraints: [{ oid: 7, name: 'part_pkey' }] })
-        );
+        const after = snapshot(part(parent(1, 'p'), { clonedConstraints: [key] }));
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
           'partition-attached'
@@ -838,9 +837,7 @@ describe('diffSnapshots on partitions', () => {
       });
 
       test('tells no constraint added that was a clone', () => {
-        const before = snapshot(
-          part(parent(1, 'p'), { clonedConstraints: [{ oid: 7, name: 'part_pkey' }] })
-        );
+        const before = snapshot(part(parent(1, 'p'), { clonedConstraints: [key] }));
         const after = snapshot(part(null, { constraints: [key] }));
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
@@ -849,9 +846,7 @@ describe('diffSnapshots on partitions', () => {
       });
 
       test('tells no index added or removed that was or became a clone', () => {
-        const attached = snapshot(
-          part(parent(1, 'p'), { clonedIndexes: [{ oid: 8, name: 'part_x_idx' }] })
-        );
+        const attached = snapshot(part(parent(1, 'p'), { clonedIndexes: [own] }));
         const detached = snapshot(part(null, { indexes: [own] }));
 
         expect([
@@ -861,9 +856,7 @@ describe('diffSnapshots on partitions', () => {
       });
 
       test('still tells an addition in the same migration, whose oid is no clone’s', () => {
-        const before = snapshot(
-          part(parent(1, 'p'), { clonedIndexes: [{ oid: 8, name: 'part_x_idx' }] })
-        );
+        const before = snapshot(part(parent(1, 'p'), { clonedIndexes: [own] }));
         const after = snapshot(part(null, { indexes: [own, index(9, 'part_new', [1])] }));
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
@@ -874,14 +867,69 @@ describe('diffSnapshots on partitions', () => {
 
       test('matches a clone by oid, not by name, in one database', () => {
         const before = snapshot(
-          part(parent(1, 'p'), { clonedConstraints: [{ oid: 99, name: 'part_pkey' }] })
+          part(parent(1, 'p'), {
+            clonedConstraints: [constraint(99, 'part_pkey', [1], { kind: 'primary-key' })]
+          })
         );
         const after = snapshot(part(null, { constraints: [key] }));
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
           'partition-detached',
-          'constraint-added'
+          'constraint-made-again'
         ]);
+      });
+
+      // A clone is the table's own once detached, so what the same migration then does to it is told
+      // as it is for any constraint or index
+      describe('after the partition is detached', () => {
+        const detached = (rest: Partial<SnapshotTable>) => snapshot(part(null, rest));
+        const attached = snapshot(
+          part(parent(1, 'p'), { clonedConstraints: [key], clonedIndexes: [own] })
+        );
+
+        test('tells a primary key dropped in the same migration as removed', () => {
+          expect(diffSnapshots(attached, detached({ indexes: [own] }), same)).toEqual([
+            { type: 'partition-detached', table: PART, parent: P },
+            { type: 'constraint-removed', table: PART, constraint: key }
+          ]);
+        });
+
+        test('tells an index dropped in the same migration as removed', () => {
+          expect(diffSnapshots(attached, detached({ constraints: [key] }), same)).toEqual([
+            { type: 'partition-detached', table: PART, parent: P },
+            { type: 'index-removed', table: PART, index: own }
+          ]);
+        });
+
+        test('tells a key and an index altered in the same migration as changed', () => {
+          const later = detached({
+            constraints: [{ ...key, deferrable: true }],
+            indexes: [{ ...own, valid: false }]
+          });
+
+          expect(
+            diffSnapshots(attached, later, same).map((c) => [c.type, 'fields' in c && c.fields])
+          ).toEqual([
+            ['partition-detached', false],
+            ['constraint-changed', ['deferrable']],
+            ['index-changed', ['valid']]
+          ]);
+        });
+
+        test('tells nothing of a key and an index left as they were', () => {
+          expect(
+            diffSnapshots(attached, detached({ constraints: [key], indexes: [own] }), same).map(
+              (c) => c.type
+            )
+          ).toEqual(['partition-detached']);
+        });
+
+        test('tells no removal for a clone of a partition that is still one', () => {
+          // The same partition of the same parent, its clones given up by the parent's change
+          const kept = snapshot(part(parent(1, 'p')));
+
+          expect(diffSnapshots(attached, kept, same)).toEqual([]);
+        });
       });
     });
   });
@@ -948,8 +996,8 @@ describe('diffSnapshots on partitions', () => {
       const own = index(8, 'part_x_idx', [1]);
       const attached = snapshot(
         part(parent(1, 'p'), {
-          clonedConstraints: [{ oid: 70, name: 'part_pkey' }],
-          clonedIndexes: [{ oid: 80, name: 'part_x_idx' }]
+          clonedConstraints: [{ ...key, oid: 70 }],
+          clonedIndexes: [{ ...own, oid: 80 }]
         })
       );
       const detached = snapshot(part(null, { constraints: [key], indexes: [own] }));
@@ -962,7 +1010,7 @@ describe('diffSnapshots on partitions', () => {
 
     test('still tells an own constraint of another name than the clone', () => {
       const attached = snapshot(
-        part(parent(1, 'p'), { clonedConstraints: [{ oid: 70, name: 'other_pkey' }] })
+        part(parent(1, 'p'), { clonedConstraints: [constraint(70, 'other_pkey', [1])] })
       );
       const detached = snapshot(part(null, { constraints: [constraint(7, 'part_pkey', [1])] }));
 
@@ -2014,15 +2062,19 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test.each([{ kind: 'primary-key' }, { kind: 'unique' }, { kind: 'exclusion' }] as const)(
-        'tells a $kind constraint made again with other columns but the same printed form as made again',
+      test.each([
+        { kind: 'primary-key' },
+        { kind: 'unique' },
+        { kind: 'exclusion' },
+        { kind: 'check' }
+      ] as const)(
+        'tells a $kind constraint made again under the same text over other columns as a change of the columns',
         ({ kind }) => {
-          const removed = constraint(7, 'k', [1], { kind });
-          const added = constraint(8, 'k', [2], { kind, definition: 'UNIQUE (1)' });
+          const text = { kind, definition: 'UNIQUE (email)', checkStored: '{A}' };
+          const before = withConstraints(constraint(7, 'k', [1], text));
+          const after = withConstraints(constraint(8, 'k', [2], text));
 
-          expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
-            madeAgainAs(removed, added)
-          ]);
+          expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([['columns']]);
         }
       );
 
@@ -2532,9 +2584,10 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('gives no constraint change when a key made again covers the retyped column on one side only', () => {
+      test('tells a key made again over other columns as a change of them, though one is retyped', () => {
         // The same printed rule over column 1 before and column 2 after, and the reverse: the
-        // retyped column 1 is covered by one constraint of the pair, whichever side it is on
+        // retyped column 1 is covered by one constraint of the pair, whichever side it is on, yet
+        // the key covers another column, which the retype does not explain
         const pairs = [
           [constraint(7, 'k', [1]), constraint(8, 'k', [2], { definition: 'UNIQUE (1)' })],
           [constraint(7, 'k', [2], { definition: 'UNIQUE (1)' }), constraint(8, 'k', [1])]
@@ -2546,13 +2599,13 @@ describe('diffSnapshots', () => {
             attnum: 1,
             rest: { typeOid: 20 }
           });
-          return constraintChanges(diffSnapshots(before, after, same));
+          return fieldsOf(constraintChanges(diffSnapshots(before, after, same)));
         });
 
-        expect(found).toEqual([[], []]);
+        expect(found).toEqual([[['columns']], [['columns']]]);
       });
 
-      test('tells a constraint made again over a column the later table adds, which is no retype', () => {
+      test('tells a constraint made again over a column the later table adds as a change of its columns', () => {
         // The column 3 has no earlier column to differ from, so the constraint over it stands
         const removed = constraint(7, 'k', [1]);
         const added = constraint(8, 'k', [3], { definition: 'UNIQUE (1)' });
@@ -2561,8 +2614,8 @@ describe('diffSnapshots', () => {
           table(1, 'users', [column(1, 'a'), column(3, 'c')], { constraints: [added] })
         );
 
-        expect(constraintChanges(diffSnapshots(before, after, same))).toEqual([
-          madeAgainAs(removed, added)
+        expect(fieldsOf(constraintChanges(diffSnapshots(before, after, same)))).toEqual([
+          ['columns']
         ]);
       });
 
@@ -2992,6 +3045,54 @@ describe('diffSnapshots', () => {
       test('gives no change for an index removed and added again unchanged under a new oid', () => {
         const before = withIndexes(index(7, 'i', [1]));
         const after = withIndexes(index(70, 'i', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      // A column renamed away and another given its name makes the printed definition equal, while
+      // the index now covers another column
+      test.each<{
+        title: string;
+        was: Partial<SnapshotIndex>;
+        now: Partial<SnapshotIndex>;
+        fields: IndexField[];
+      }>([
+        { title: 'key columns', was: { columns: [1] }, now: { columns: [2] }, fields: ['columns'] },
+        {
+          title: 'INCLUDE columns',
+          was: { includes: [2] },
+          now: { includes: [3] },
+          fields: ['includes']
+        },
+        {
+          title: 'the columns an expression reads',
+          was: { columns: [0], expressionsStored: storedReading([1]) },
+          now: { columns: [0], expressionsStored: storedReading([2]) },
+          fields: ['expressions']
+        },
+        {
+          title: 'the columns a condition reads',
+          was: { predicateStored: storedReading([1]) },
+          now: { predicateStored: storedReading([2]) },
+          fields: ['predicate']
+        }
+      ])(
+        'tells an index made again under the same text with other $title as one change of it',
+        ({ was, now, fields }) => {
+          // The same printed text on both sides, whatever the numbers say
+          const text = { definition: 'CREATE INDEX i ON public.users USING btree (email)' };
+          const before = withIndexes(index(7, 'i', [1], { ...text, ...was }));
+          const after = withIndexes(index(70, 'i', [1], { ...text, ...now }));
+
+          expect(indexFields(diffSnapshots(before, after, same))).toEqual([fields]);
+        }
+      );
+
+      test('gives no change for an index made again that reads the same columns with other types', () => {
+        const before = withIndexes(index(7, 'i', [0], { expressionsStored: storedReading([1]) }));
+        const after = withIndexes(
+          index(70, 'i', [0], { expressionsStored: storedReading([1], 20) })
+        );
 
         expect(diffSnapshots(before, after, same)).toEqual([]);
       });

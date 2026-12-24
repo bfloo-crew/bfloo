@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -410,6 +411,59 @@ describe('sweepCheckouts', () => {
     expect(swept).toEqual([]);
     expect(existsSync(foreign)).toBe(true);
     expect(listed(other)).toHaveLength(2);
+  });
+
+  test('keeps a checkout that is a symbolic link, and what it points at', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+    const elsewhere = join(tempFolder(), 'precious');
+    renameSync(folder, elsewhere);
+    symlinkSync(elsewhere, folder);
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([]);
+    expect(existsSync(join(elsewhere, 'file.txt'))).toBe(true);
+    expect(listed(repo)).toEqual([`worktree ${repo}`, `worktree ${folder}`]);
+  });
+
+  test('keeps a checkout in a temporary folder that is a symbolic link', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+    const moved = join(tempFolder(), 'moved');
+    renameSync(dirname(folder), moved);
+    symlinkSync(moved, dirname(folder));
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([]);
+    expect(existsSync(join(moved, 'checkout-0', 'file.txt'))).toBe(true);
+  });
+
+  test('keeps a checkout, and its temporary folder, that another user owns', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+    const another = (process.getuid?.() ?? 0) + 1;
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root, ownSweeper(), another);
+
+    expect(swept).toEqual([]);
+    expect(existsSync(folder)).toBe(true);
+  });
+
+  test('removes the registration of a checkout whose folder is gone, as nothing is there to remove', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+    rmSync(dirname(folder), { recursive: true });
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([folder]);
+    expect(listed(repo)).toEqual([`worktree ${repo}`]);
   });
 
   test('keeps what else a temporary folder holds, and removes the checkout beside it', () => {

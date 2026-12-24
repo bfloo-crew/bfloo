@@ -197,11 +197,11 @@ export function throwawayOf(
     return { start: true };
   }
 
-  // 2. Its settings
+  // 2. Its settings, from the shell alone: no `.env` file is read for it
   const made = connectionSettings(
     { url: { env: DATABASE_VARIABLE } },
-    new Map([[DATABASE_VARIABLE, url]]),
-    cwd
+    new Map([[DATABASE_VARIABLE, { value: url, source: { from: 'shell' } }]]),
+    { root: cwd, files: [], originOf: () => 'unknown' }
   );
   if ('problem' in made) {
     // The refusal of unchecked TLS tells of the config's key, which this database has none of

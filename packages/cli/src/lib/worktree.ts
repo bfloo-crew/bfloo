@@ -5,12 +5,12 @@
 // see, a running checkout of another container's and a person's own on a disk that isn't mounted
 // among them
 
-import { mkdtempSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { firstLine, runGit } from './git.ts';
-import { isOver, ownMark, ownSweeper, type RunMark, type Sweeper } from './process.ts';
+import { currentUser, isOver, ownMark, ownSweeper, type RunMark, type Sweeper } from './process.ts';
 
 // The start of the name of the temporary folder the checkouts are made in, inside the system's:
 // the run's mark follows (its place, its process's id and its latest end), so a later run can tell
@@ -150,10 +150,28 @@ export async function withCheckouts<T>(
   }
 }
 
+// Whether a path is nothing, or a real folder (never a link to one) that belongs to `user`: what a
+// run's own `mkdtemp` and `git worktree add` make. A path that is gone has nothing to remove; any
+// other thing at it, or a folder of another user, is not ours to remove, whatever its name. Where
+// the system has no user ids (`user` is `undefined`), only the kind of thing is checked
+function isOursOrGone(path: string, user: number | undefined): boolean {
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (found === undefined) {
+    return true;
+  }
+  return found.isDirectory() && (user === undefined || found.uid === user);
+}
+
 // Whether a worktree git lists is a checkout `withCheckouts` made in a folder of `base` for a run
 // that is certainly over: its folder is `<base>/worktrees-of-<mark>-…/checkout-<n>`, by real paths
-// (git may list the folder by the link or by the real path), and `isOver` says so of the mark
-function isLeftover(worktree: string, base: string, sweeper: Sweeper): boolean {
+// (git may list the folder by the link or by the real path), `isOver` says so of the mark, and the
+// checkout and the folder it is in are real folders of `user`, or gone
+function isLeftover(
+  worktree: string,
+  base: string,
+  sweeper: Sweeper,
+  user: number | undefined
+): boolean {
   // 1. The names of the checkout and of the folder it is in
   const temporary = dirname(worktree);
   const mark = markOf(basename(temporary));
@@ -171,7 +189,13 @@ function isLeftover(worktree: string, base: string, sweeper: Sweeper): boolean {
     return false;
   }
 
-  // 3. The run that made it is over
+  // 3. Both are folders the person's own run made: another user's folder of the same name, or a
+  // link put in its place, is no checkout of ours, and nothing is handed to a removal there
+  if (!isOursOrGone(temporary, user) || !isOursOrGone(worktree, user)) {
+    return false;
+  }
+
+  // 4. The run that made it is over
   return isOver(mark, sweeper);
 }
 
@@ -192,6 +216,9 @@ function isLeftover(worktree: string, base: string, sweeper: Sweeper): boolean {
  * @param root - The folder the temporary folders are made in; left out: the system's temporary one.
  * @param sweeper - What the sweep judges by; left out: this process's own (`ownSweeper`), as the
  * sweep of the throwaway containers does.
+ * @param user - The user whose folders the sweep may remove: a checkout and its temporary folder
+ * must be real folders (never links) that belong to this user, or be gone; left out: the user
+ * running this process, and where the system has none, any.
  * @returns The checkouts' folders that were chosen to go, for a spec to see; none for a sweep with
  * nothing to do or that could not be made.
  */
@@ -199,7 +226,8 @@ export function sweepCheckouts(
   repo: string,
   env: Readonly<Record<string, string | undefined>>,
   root: string = tmpdir(),
-  sweeper: Sweeper = ownSweeper()
+  sweeper: Sweeper = ownSweeper(),
+  user: number | undefined = currentUser()
 ): string[] {
   try {
     // 1. The worktrees this repository lists, by the folder each is in
@@ -212,7 +240,7 @@ export function sweepCheckouts(
       .split('\n')
       .filter((line) => line.startsWith('worktree '))
       .map((line) => line.slice('worktree '.length))
-      .filter((worktree) => isLeftover(worktree, base, sweeper));
+      .filter((worktree) => isLeftover(worktree, base, sweeper, user));
 
     // 2. Each unregistered, its folder and the temporary folder it was in removed (the latter only
     // when empty, as it may hold something that isn't ours); one git won't remove is left for the

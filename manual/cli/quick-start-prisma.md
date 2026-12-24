@@ -64,7 +64,7 @@ read [What to watch for](#what-to-watch-for) before you copy the files.
 ## The config
 
 Save this as `bfloo/config.yaml` and commit it. It names one database, the schemas to compare, and
-an environment `production` whose address is read from a variable that the deploy job sets. The
+an environment `production` whose address is read from a variable that the gate's job sets. The
 file holds no address ([the config file](config.md)):
 
 ```yaml
@@ -111,7 +111,9 @@ Save this as `.github/workflows/bfloo.yml`:
 ```yaml
 name: Bfloo
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the base changed
 
 permissions:
   contents: read
@@ -158,15 +160,25 @@ this on its paid plans only. On the free plan, read the check before you merge.
 
 ## Gate the deploy
 
-The gate is the command [`bfloo gate`](gate.md). It runs in your deploy job, just before the deploy.
+The gate is the command [`bfloo gate`](gate.md). It runs in a job of its own, just before the deploy.
 Steps 1 and 2 need what only a person has, the production address and the commit that production
-holds. Do them before the job reaches `main`: without them, the gate fails every deploy.
+holds. Do them before the workflow reaches `main`: without them, the gate fails every deploy.
 
-1. **Create the secret.** The gate reads production, so the job needs its address. Store it as a
-   secret of the repository named `PRODUCTION_DATABASE_URL`, in the repository's settings or with
-   `gh`, which asks for the value:
+1. **Create a role that only reads, and two secrets.** The gate reads production and never writes to
+   it, so give it a role that cannot. Run this once on production
+   ([more](gate.md#the-role-the-gate-reads-with)):
+
+   ```sql
+   CREATE ROLE bfloo_gate LOGIN PASSWORD '<a long random password>';
+   GRANT pg_read_all_data TO bfloo_gate;
+   ```
+
+   Then store two addresses of production as secrets of the repository, in its settings or with
+   `gh`, which asks for each value. The first is the address with that role, for the gate. The
+   second is the one with the role your migrations run as, for the deploy:
 
    ```bash
+   gh secret set PRODUCTION_READONLY_DATABASE_URL
    gh secret set PRODUCTION_DATABASE_URL
    ```
 
@@ -176,9 +188,9 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    machine the Bfloo CLI checks the server's certificate, and refuses an address that turns the
    check off, as `sslmode=require` and `sslmode=disable` do.
    [When the Bfloo CLI refuses a connection](config.md#when-the-bfloo-cli-refuses-a-connection) says
-   what to write for your server. The gate never gives this address to your commands.
+   what to write for your server. The gate gives neither address to your commands.
 
-2. **Make the tag, once.** The job below finds the deployed commit by a tag, `deployed-production`,
+2. **Make the tag, once.** The workflow finds the deployed commit by a tag, `deployed-production`,
    which its last step moves after each deploy. Before the first run the tag does not exist. Make
    it at the commit production holds now, the one your last successful deploy put live, and never
    at a guess: a wrong commit reads as drift ([First deploy](gate.md#first-deploy) says how to find
@@ -190,10 +202,11 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
    git push origin deployed-production
    ```
 
-3. **Add the job.** If you have no deploy workflow, save this as `.github/workflows/deploy.yml`.
-   If you have one, do not add a second: give it the `permissions`, the job's `env` with
-   `PRODUCTION_DATABASE_URL` and the checkout's `fetch-depth: 0`, put the two steps Install the
-   Bfloo CLI and Gate before the step that runs your migrations, and the step Move the tag last:
+3. **Add the two jobs.** If you have no deploy workflow, save this as `.github/workflows/deploy.yml`.
+   If you have one, do not add a second: add the job `gate` to it as it stands here, give the job
+   that runs your migrations `needs: gate` and the permission `contents: write`, and put the step
+   Move the tag last in it. Each job has a machine of its own, so the commands the gate runs never
+   sit beside what deploys ([why](gate.md#a-gate-in-a-github-workflow)):
 
    ```yaml
    name: Deploy
@@ -203,16 +216,19 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
        branches: [main]
 
    permissions:
-     contents: write # to move the tag
+     contents: read
+
+   concurrency: deploy-production # one deploy at a time
 
    jobs:
-     deploy:
+     gate:
        runs-on: ubuntu-24.04
        env:
-         PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+         PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
        steps:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
            with:
+             persist-credentials: false
              fetch-depth: 0 # the tags and the history the gate needs
 
          - name: Install the Bfloo CLI
@@ -225,6 +241,14 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
              bfloo gate --env production --deployed deployed-production
              --install 'npm ci' --migrate 'npx prisma migrate deploy'
 
+     deploy:
+       needs: gate # starts only when the gate passed
+       runs-on: ubuntu-24.04
+       permissions:
+         contents: write # to move the tag
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
          - name: Deploy
            run: ./deploy.sh # yours: what deploys your project, its migrations included
            env:
@@ -236,15 +260,15 @@ holds. Do them before the job reaches `main`: without them, the gate fails every
 
    `./deploy.sh` stands for your own deploy, which runs `npm ci` and then
    `npx prisma migrate deploy`, with production's address in `DATABASE_URL`. It needs its own
-   `npm ci`: the gate installs in checkouts of its own, not in the job's folder. That step alone
-   gets the address in the variable Prisma reads.
+   `npm ci`: the gate installed on another machine. That step alone gets the address in the variable
+   Prisma reads.
 
 The gate also counts, on production, the rows some findings are about, and prints them in a block
 `Rows in production`. A count never blocks: it is made before the migration runs, so a count alone
 leaves the exit code at 0 ([the rows it counts](gate.md#rows-it-counts-in-the-target)).
 
-When the gate blocks, its step fails, so the deploy and the tag step do not run, and the tag stays
-where it was. The output says what blocks: where production differs from what the deployed commit
+When the gate blocks, its job fails, so the job `deploy` does not start, and the tag stays where it
+was. The output says what blocks: where production differs from what the deployed commit
 makes, or a danger in the migrations about to run
 ([when the gate blocks](gate.md#when-the-gate-blocks)). To let a danger through with a person's
 approval, see

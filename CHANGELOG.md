@@ -29,6 +29,24 @@ has none. The reports are shorter, and say more of what they leave out.
   most in all. Its role needs `SELECT` on them
   ([what the role needs](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate-rows.md#what-the-gates-role-needs)):
   without it the count is not made, and the gate goes on. `--no-rows` turns counting off.
+- **A host written in the config by hand needs a variable, when the password is one of yours.** A
+  value from your shell or from a file git ignores now goes only to a host from the same place, so
+  a config a pull request changed cannot choose where your password goes. `localhost` is always
+  fine, and so is a config that `bfloo init` wrote. For another machine's host, set a variable
+  beside the password and write `host: { env: DB_HOST }`: `bfloo ping` and `bfloo gate` say so, with
+  the names of yours
+  ([where a variable's value may go](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/config.md#where-a-variables-value-may-go)).
+- **`verify-ca` without a CA file is refused,** like `require`: without the file, a certificate any
+  public authority signed is taken. Give the file in `ca_file` or `sslrootcert`, use `verify-full`,
+  or allow it with `allow_unverified_tls: true`.
+- **Give the gate a job of its own.** The manual's deploy workflow has two jobs now: `gate`, which
+  holds only the address of a role that can only read, and `deploy`, which starts after it on another
+  machine and holds what deploys. A workflow with one job still works. The gate warns when the
+  checkout it runs in stores a git token
+  ([the workflow](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#a-gate-in-a-github-workflow)).
+- **Add `edited` to the review workflow's `pull_request` types,** so the review runs again when a
+  pull request is pointed at another base branch
+  ([the workflow](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/github-action.md)).
 - **The gate reports drift it passed over before:** a sequence default that names another sequence
   (`nextval('public.s')` against `nextval('app.s')`), a domain over another base type or another
   collation, an enum and a domain of one name, and a partitioned table split by another key. The
@@ -68,8 +86,9 @@ has none. The reports are shorter, and say more of what they leave out.
   when a sequence fails too), and a next step says to change those rows. A `jq` command on the
   record stops a deploy on them
   ([how](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#rows-it-counts-in-the-target)).
-- The counts are exact and read-only, and give way to any other session that waits on them. A count
-  that cannot be made says why. `--rows-time-limit <seconds>` bounds the time all of them may take
+- The counts are exact and read-only, and give way to any other session that waits on them. They read
+  tables alone, never a view, which needs PostgreSQL 15.8, 16.4 or any later major. A count that
+  cannot be made says why. `--rows-time-limit <seconds>` bounds the time all of them may take
   (60 when left out, 1 to 3600).
 - In the JSON, each finding of the gate has `rows`, `null` when the gate does not count it: `counted`,
   `count`, `changed`, `sequence_value`, `table_rows`, `values`, `name_in_target`, `query`, the SQL
@@ -134,6 +153,27 @@ has none. The reports are shorter, and say more of what they leave out.
   record's `column-changed` has `type_over` for it.
 - A default or a check whose only change is how a cast was written (`x::bigint` against `int8(x)`)
   or where in the SQL it stood is no longer reported.
+- Changes that were passed over are told: an index or a constraint made again under the same text
+  over another column (one renamed away, another given its name), the same of a column dropped and
+  added again, a key or an index a partition had from its parent and that the migration drops,
+  renames or alters after detaching it, and a table of yours that only inherits from an extension's.
+- A column replaced by a `NOT NULL` one that nothing fills raises `not-null-added` beside the drop.
+- `bfloo review` tells an accepted-danger entry that was there before the pull request by what it
+  names, not by its line. An entry the base branch has removed since the pull request branched off
+  accepts nothing, and its row says so
+  ([accepted dangers](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/accepted-dangers.md)).
+- A pull request that takes a schema off the config's `schemas` list has a `taken off` row in its
+  review and in the comment. The JSON record's `schemas` has a new field for it, `removed`. The
+  outcome is as before.
+- `bfloo init`, `--comment`, `--summary` and `--record` write nothing through a symbolic link: a link
+  in the folder is refused with its next step. A device or a pipe, such as `/dev/stdout`, is written
+  as before.
+- A `bfloo/config.yaml` found in a folder above the one you run in is used only when it belongs to
+  you or to root. Otherwise the command stops and says whose it is.
+- The gate runs git and Docker without the variables the target's address is in, and with the two
+  programs it found before your commands ran.
+- A run removes only leftovers it can show are its own: a container by its whole id, and a checkout
+  that is a real folder of yours.
 - A definition PostgreSQL prints on several lines, such as a generated column's `CASE`, is shown on
   one line, where it showed `\u000a` for each line break.
 - A run no longer removes the throwaway PostgreSQL or the checkouts of a run in another container or
@@ -172,10 +212,28 @@ has none. The reports are shorter, and say more of what they leave out.
   connection's own advice first (`start PostgreSQL there, or check the host and port`), then the
   choice to leave the variable unset.
 - The password of an address in a message is blanked whole, also where it or the user name holds an
-  `@` or a `/` that is not percent-encoded.
+  `@` or a `/` that is not percent-encoded, and also in the command line an error shows.
+- In GitHub Actions, no line the Bfloo CLI prints can be read as a workflow command, whatever a table
+  or a column is called.
+- An invisible or bidirectional character, or a line break, in a name is written as its code in the
+  comment's SQL block, in the `--record` file and in the accepted-danger entry the report suggests,
+  which still names the same object when it is pasted.
+- The SQL block reads the same whether a server has `standard_conforming_strings` on or off, and
+  quotes every value of an index option (`fillfactor = '70'`).
+- A server that never answers the end of a connection no longer holds a command up: the connection
+  is dropped after 5 seconds.
+
+### The GitHub Action
+
+- It updates only a comment its own token's account wrote, and leaves one with the same first line
+  from anyone else alone.
+- A run for an older commit that ends after a newer one's leaves the comment to the newer run.
 
 ### The manual
 
+- The workflow that accepts a danger by hand asks for the commit whose blocked gate a person read,
+  and stops when the branch has moved since
+  ([without required reviewers](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#without-required-reviewers)).
 - It says how to build an index `CONCURRENTLY`
   [with dbmate, Prisma and Drizzle Kit](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md#steps-that-cannot-run-inside-a-transaction),
   and how to make the review

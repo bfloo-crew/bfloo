@@ -436,12 +436,21 @@ being checked, because the review that approved it was of another change. The Bf
 `bfloo/accepted-dangers.yaml` at the base commit too: for `review`, the merge base; for `gate`, the
 commit deployed now (`--deployed`). An entry of the head's file is **new** when the base's file
 holds no entry with the same `code`, the same `database` (or none) and the same keys. A changed
-`reason` or a moved line does not make an entry new. A base with no file, a file git cannot show
-or a file with
+`reason` or a moved line does not make an entry new, and an entry is told by what it names, never by
+the line it stands on: two entries written on one line are told apart. A base with no file, a file
+git cannot show or a file with
 problems makes every entry new, and says nothing: only the head's file is checked and can stop the
 run. What is accepted does not change at all: an earlier entry accepts as a new one does. The
 difference is in what is told, so that a reviewer sees that nobody has approved this entry for this
 change.
+
+One entry accepts nothing in a review: an entry that the base branch has removed since your branch
+left it. When the merge base's file holds an entry and the base branch's latest commit no longer
+does, your branch only carries a copy of an entry its owners have withdrawn. The danger it names is
+not accepted, the row says `names this, but the base branch has removed that entry`, and the next
+step is to update the branch from the base and keep the entry only if the danger is meant, so that
+it is a new entry again, which the file's owners approve. A base whose file git cannot show, or
+whose file has problems, removes nothing. The gate has no such base and reads its entries as before.
 
 Here the base commit already holds the entry for `users.nickname`, and this pull request drops the
 column:

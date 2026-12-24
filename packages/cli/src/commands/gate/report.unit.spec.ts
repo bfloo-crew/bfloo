@@ -11,6 +11,7 @@ import { say } from '@bfloo/words';
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
+import { dangerSignature } from '../../acceptance/rules.ts';
 import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import type { Finding } from '../../findings/types.ts';
@@ -261,7 +262,7 @@ describe('renderGate: the verdict', () => {
     const { accepted } = acceptingOf({
       file: {
         entries: [entryFor('column-dropped', { line: 3 })],
-        earlier: [3],
+        earlier: [dangerSignature(entryFor('column-dropped'))],
         path: FILE,
         shown: FILE
       },
@@ -279,7 +280,7 @@ describe('renderGate: the verdict', () => {
     const { accepted } = acceptingOf({
       file: {
         entries: [entryFor('column-dropped', { line: 3 }), entryFor('table-dropped', { line: 9 })],
-        earlier: [9],
+        earlier: [dangerSignature(entryFor('table-dropped'))],
         path: FILE,
         shown: FILE
       },
@@ -296,7 +297,7 @@ describe('renderGate: the verdict', () => {
     const { accepted } = acceptingOf({
       file: {
         entries: [entryFor('column-dropped', { line: 3 })],
-        earlier: [3],
+        earlier: [dangerSignature(entryFor('column-dropped'))],
         path: FILE,
         shown: FILE
       },
@@ -895,7 +896,7 @@ describe('renderGate: the findings and the changes', () => {
     const { accepted, accepting } = acceptingOf({
       file: {
         entries: [entryFor('column-dropped', { line: 9 })],
-        earlier: [9],
+        earlier: [dangerSignature(entryFor('column-dropped'))],
         path: FILE,
         shown: FILE
       },
@@ -1031,7 +1032,7 @@ describe('renderGate: the findings and the changes', () => {
     const { accepted, accepting } = acceptingOf({
       file: {
         entries: [entryFor('type-changed', { keys: { from: 'smallint' }, line: 2 })],
-        earlier: [2],
+        earlier: [dangerSignature(entryFor('type-changed', { keys: { from: 'smallint' } }))],
         path: FILE,
         shown: FILE
       },

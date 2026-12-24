@@ -107,6 +107,35 @@ describe('render', () => {
   test('shows a control inside a styled span as its code, in colour too', () => {
     expect(render([[{ text: 'a\x1bb', style: 'heading' }]], 16)).toBe('\x1b[1ma\\u001bb\x1b[22m\n');
   });
+
+  test('in GitHub Actions, writes no line that starts with two colons, after spaces too', () => {
+    const text: Text = [['::a::x'], ['    ::b::y'], [{ text: '  ::z::', style: 'name' }]];
+
+    expect(render(text, 0, Infinity, false, true)).toBe(
+      '\\u003a:a::x\n    \\u003a:b::y\n  \\u003a:z::\n'
+    );
+  });
+
+  test('in GitHub Actions, writes no line that starts with two colons, in colour too', () => {
+    expect(render([[{ text: '::z::', style: 'name' }]], 16, Infinity, false, true)).toBe(
+      '\x1b[1m\\u003a:z::\x1b[22m\n'
+    );
+  });
+
+  test('in GitHub Actions, writes the older command form anywhere in a line as its code', () => {
+    const text: Text = [['a ##[b]c'], [{ text: 'x##[y]', style: 'name' }]];
+
+    expect(render(text, 0, Infinity, false, true)).toBe('a ##\\u005bb]c\nx##\\u005by]\n');
+  });
+
+  test('in GitHub Actions, checks each line a long line wraps to', () => {
+    expect(render([['aaa ::bbb']], 0, 4, false, true)).toBe('aaa\n\\u003a:bbb\n');
+  });
+
+  test('leaves such text as it is outside GitHub Actions, and colons inside a line anywhere', () => {
+    expect(render([['::x::', 'a ##[b]']], 0)).toBe('::x::a ##[b]\n');
+    expect(render([['a::b ::c']], 0, Infinity, false, true)).toBe('a::b ::c\n');
+  });
 });
 
 describe('looks', () => {

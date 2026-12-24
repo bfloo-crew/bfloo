@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { escapedLiteral, literal, qualified, quoteIdent } from './sql-names.ts';
+import { escapedLiteral, literal, portableLiteral, qualified, quoteIdent } from './sql-names.ts';
 
 describe('quoteIdent', () => {
   test('leaves a name of lower-case letters, digits and underscores as it is', () => {
@@ -60,6 +60,17 @@ describe('literal', () => {
 
   test('doubles a single quote inside the text', () => {
     expect(literal("won't")).toBe("'won''t'");
+  });
+});
+
+describe('portableLiteral', () => {
+  test('writes text with no backslash as a plain literal, as it reads the same on every server', () => {
+    expect(portableLiteral('open')).toBe("'open'");
+    expect(portableLiteral("don't")).toBe("'don''t'");
+  });
+
+  test('writes text with a backslash as an escape string, so no server reads it as an escape', () => {
+    expect(portableLiteral(String.raw`a\'b`)).toBe(String.raw`E'a\\''b'`);
   });
 });
 

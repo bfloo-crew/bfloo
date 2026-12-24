@@ -48,17 +48,23 @@ function identity(tls: TlsSettings, host: string): Error | undefined | 'no check
 }
 
 describe('unverified', () => {
-  test.each([
-    { mode: 'require', host: 'db.example.com', unchecked: true },
-    { mode: 'disable', host: 'db', unchecked: true },
-    { mode: 'disable', host: '127.0.0.2', unchecked: true },
-    { mode: 'verify-ca', host: 'db.example.com', unchecked: false },
-    { mode: 'verify-full', host: 'db.example.com', unchecked: false },
-    { mode: 'require', host: 'localhost', unchecked: false },
-    { mode: 'disable', host: '::1', unchecked: false },
-    { mode: 'disable', host: 'LOCALHOST.', unchecked: false }
-  ] as const)('judges $mode to $host unchecked: $unchecked', ({ mode, host, unchecked }) => {
-    expect(unverified({ mode, chosen: false }, host)).toBe(unchecked);
+  test.each<{ tls: TlsSettings; host: string; unchecked: boolean }>([
+    { tls: { mode: 'require', chosen: false }, host: 'db.example.com', unchecked: true },
+    { tls: { mode: 'disable', chosen: false }, host: 'db', unchecked: true },
+    { tls: { mode: 'disable', chosen: false }, host: '127.0.0.2', unchecked: true },
+    { tls: { mode: 'verify-ca', chosen: false }, host: 'db.example.com', unchecked: true },
+    {
+      tls: { mode: 'verify-ca', chosen: false, caFile: '/work/ca.pem' },
+      host: 'db.example.com',
+      unchecked: false
+    },
+    { tls: { mode: 'verify-full', chosen: false }, host: 'db.example.com', unchecked: false },
+    { tls: { mode: 'require', chosen: false }, host: 'localhost', unchecked: false },
+    { tls: { mode: 'verify-ca', chosen: false }, host: 'localhost', unchecked: false },
+    { tls: { mode: 'disable', chosen: false }, host: '::1', unchecked: false },
+    { tls: { mode: 'disable', chosen: false }, host: 'LOCALHOST.', unchecked: false }
+  ])('judges $tls to $host unchecked: $unchecked', ({ tls, host, unchecked }) => {
+    expect(unverified(tls, host)).toBe(unchecked);
   });
 });
 

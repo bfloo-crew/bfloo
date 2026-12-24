@@ -135,7 +135,10 @@ export function checkedFold(
 ): string[] {
   // 1. The closed line: the schemas compared of all the database has, and the PostgreSQL
   const { compared, notFound, notCompared } = record.schemas;
-  const summary = `What was checked: ${compared.length} of ${counted(compared.length + notCompared.length, 'schema')}, on PostgreSQL ${htmlText(record.engineVersion)}`;
+  const takenOff = record.schemas.removed ?? [];
+  const taken =
+    takenOff.length === 0 ? '' : ` (this pull request took ${takenOff.length} off the list)`;
+  const summary = `What was checked: ${compared.length} of ${counted(compared.length + notCompared.length, 'schema')}${taken}, on PostgreSQL ${htmlText(record.engineVersion)}`;
 
   // 2. The parts that have something to say, in their order
   const parts = [
@@ -156,6 +159,12 @@ export function checkedFold(
       : titled(
           `${counted(notCompared.length, 'schema')} not compared`,
           namesLines(notCompared, shown.schemas, runUrl, inSummary)
+        )),
+    ...(takenOff.length === 0
+      ? []
+      : titled(
+          `${counted(takenOff.length, 'schema')} taken off the list by this pull request`,
+          namesLines(takenOff, takenOff.length, undefined, inSummary)
         )),
     ...referencesLines(record),
     ...(record.leftOut.length === 0

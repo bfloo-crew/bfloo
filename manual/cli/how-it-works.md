@@ -49,8 +49,8 @@ The commands of `bfloo review` run with your shell's environment, less every var
 with `PG` and a capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects
 through libpq cannot reach your own database by mistake. The commands of `bfloo gate` start from a
 small environment instead (`PATH`, `HOME`, `LANG`, `CI` and a few more, and the variables you name
-with `--pass-env`), because the gate runs in a deploy job whose environment holds what deploys; it
-never gives them the variables the target's connection reads either
+with `--pass-env`), because the environment a deploy is decided in may hold what deploys; it never
+gives them the variables the target's connection reads either
 ([what your commands are given](gate.md#what-your-commands-are-given)). For both, the throwaway's
 address is added in the variable named by `--url-variable` (`DATABASE_URL` when left out). Each
 command may run as long as `--time-limit` allows, 10 minutes when left out.
@@ -276,8 +276,9 @@ A snapshot reads these tables, and then leaves them out of every comparison. It 
 review record, as `left_out`:
 
 - Tables in the `bfloo` schema, whatever they are called.
-- Tables an extension created. The enum types an extension created are left out of every
-  comparison too, but they are not listed anywhere.
+- Tables an extension created, and the partitions of such a table. A table of yours that only
+  inherits (`INHERITS`) from one is yours, and is compared. The enum types an extension created
+  are left out of every comparison too, but they are not listed anywhere.
 - The bookkeeping tables of migration tools, matched by exact name in any schema, so a table of
   yours with a similar name stays:
 
@@ -431,8 +432,11 @@ costs the target.
   cleaned afterwards: use a database made for the run.
 - It never prints a password. A password cannot be written in `bfloo/config.yaml`: it is read from
   a variable. The throwaway's address and its password are replaced by `***` in the output of your
-  commands that the Bfloo CLI shows. A password of four characters or more is blanked wherever it
-  appears, a shorter one only where it stands alone; the address always is.
+  commands that the Bfloo CLI shows, and in the command line it shows beside them (the error, the
+  comment). A password of four characters or more is blanked wherever it appears, a shorter one
+  only where it stands alone; the address always is, and so is the password of any address written
+  as `scheme://user:password@host`. A secret you write into the text of your `install` or `migrate`
+  command is shown in that line, so let the command read it from a variable instead.
 - The binary does not load the `.env` or `bunfig.toml` of the folder it runs in. A variable
   reaches the Bfloo CLI only from your shell, or from the `.env` files your config names in
   `env_files`.

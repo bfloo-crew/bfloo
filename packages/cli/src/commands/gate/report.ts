@@ -400,9 +400,10 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   deploy (`bfloo gate --accept-danger`) and the link to how to accept a danger), and when
  *   there is a finding, the link to the page that tells each;
  * - the footer, dim, in groups a blank line apart (as a review's, as of 2026-11-28): the warning of
- *   git submodules when the repository has any (as of 2026-11-23) and which PostgreSQL the replay
- *   ran on; the references not checked, every reference of the replayed head with the total in the
- *   heading (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
+ *   git submodules when the repository has any (as of 2026-11-23), that of a checkout that stores a
+ *   git token (`FooterNotes.tokenStored`, as of 2026-12-24) and which PostgreSQL the replay ran on;
+ *   the references not checked, every reference of the replayed head with the total in the heading
+ *   (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
  *   review's, as of 2026-11-23); and where the record was written, then, when `--no-rows` kept
  *   the gate from counting (`FooterNotes.rowsNotRead`, as of 2026-12-10), `• Rows not read:
  *   --no-rows`, then the note of a key not followed, then the note of an image the config names

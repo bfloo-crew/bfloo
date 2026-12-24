@@ -136,7 +136,8 @@ should treat a `kind` it doesn't know as a problem, not as a crash: more kinds m
 ## The review record
 
 [`bfloo review --json`](review.md#json-output) prints the review record. `--record <file>` writes
-the same document to a file, indented by two spaces. This is the record of a pull request that
+the same document to a file, indented by two spaces, a character that a terminal or an editor would
+act on or show out of order written as its `\u` escape, as `--json` writes it. This is the record of a pull request that
 drops a column, from a real run (written over several lines here):
 
 ```json
@@ -386,11 +387,12 @@ When the Bfloo CLI started the throwaway database, `image` says what from:
 `schemas` says which schemas the run compared and which it did not, each as a list of names (never
 an object keyed by a name, so a schema called anything is one more item):
 
-| Field          | Type            | Holds                                                                                                                                                                      |
-| -------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compared`     | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked that some database the run read has, in the file's order                     |
-| `not_compared` | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                            |
-| `not_found`    | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one |
+| Field          | Type            | Holds                                                                                                                                                                                                                                                    |
+| -------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compared`     | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked that some database the run read has, in the file's order                                                                                                   |
+| `not_compared` | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                                                                                                          |
+| `not_found`    | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one                                                                               |
+| `removed`      | list of strings | A review's only: the schemas the file at the merge base lists for the database the run checked that the file the review read no longer does, in the base's order. Empty when the pull request took none off, or when the merge base has no readable file |
 
 The file's list is `compared` and `not_found` together. The databases the run read are, for a
 review, the replay's database at the base and at the head, and for a gate, the one at the deployed

@@ -89,6 +89,19 @@ describe('reportFooter', () => {
     expect(plainFooter()).not.toContain('submodules');
   });
 
+  test('warns of a checkout that stores a token above the version, after the submodules', () => {
+    const lines = render(reportFooter([], [], VERSION, true, [], { tokenStored: true }), 0).split(
+      '\n'
+    );
+
+    expect(lines.slice(0, 4)).toEqual([
+      WARNING,
+      '⚠ this checkout stores a git token, which your commands can read; its checkout step leaves it out with persist-credentials: false',
+      REPLAYED,
+      ''
+    ]);
+  });
+
   test('puts the warning above the tables left out and the files written too', () => {
     const lines = render(
       reportFooter([OWN], [['Wrote the record to out.json.']], VERSION, true, []),

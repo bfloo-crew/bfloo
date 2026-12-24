@@ -419,7 +419,7 @@ describePostgres("the run's server", () => {
           migrations_edited: [],
           base_taken_as_empty: false
         },
-        schemas: { compared: ['public'], not_compared: [], not_found: [] },
+        schemas: { compared: ['public'], not_compared: [], not_found: [], removed: [] },
         references: [],
         changes: written.changes,
         findings: [],
@@ -551,7 +551,7 @@ describePostgres("the run's server", () => {
           migrations_edited: [],
           base_taken_as_empty: false
         },
-        schemas: { compared: ['public'], not_compared: [], not_found: [] },
+        schemas: { compared: ['public'], not_compared: [], not_found: [], removed: [] },
         references: [],
         changes: printed.changes,
         findings: printed.findings,
@@ -4672,7 +4672,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'unused', 'vault'],
-        not_found: []
+        not_found: [],
+        removed: []
       });
     });
 
@@ -4692,7 +4693,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['app', 'public'],
         not_compared: [],
-        not_found: []
+        not_found: [],
+        removed: []
       });
       expect(JSON.parse(outcome.stdout).changes).toMatchObject([
         { type: 'table-added', table: { namespace: 'app', name: 'posts' } }
@@ -5149,7 +5151,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['Billing', 'a"b', 'my.schema x'],
         not_compared: ['public'],
-        not_found: []
+        not_found: [],
+        removed: []
       });
     });
 
@@ -5174,7 +5177,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['public'],
         not_compared: [],
-        not_found: ['pubic']
+        not_found: ['pubic'],
+        removed: []
       });
     });
 
@@ -5338,7 +5342,8 @@ describePostgres(
       expect(record.schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'extensions'],
-        not_found: []
+        not_found: [],
+        removed: []
       });
       expect(record.references).toEqual(PLATFORM_REFERENCES);
     });

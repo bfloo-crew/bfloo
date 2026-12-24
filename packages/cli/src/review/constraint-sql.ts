@@ -14,7 +14,7 @@ import type {
   IndexRenamed,
   TableName
 } from '../diff/types.ts';
-import { qualified, quoteIdent } from '../lib/sql-names.ts';
+import { portableLiteral, qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotConstraint, SnapshotIndex, SnapshotTable } from '../snapshot/types.ts';
 import { FOREIGN_KEY_DROP_RANK, KEY_DROP_RANK, SQL_PHASES } from './constants.ts';
 import {
@@ -368,11 +368,14 @@ function optionSteps(change: IndexChanged): SqlStep[] {
   // Each statement in its own step, `SET` first
   const steps: SqlStep[] = [];
   if (set.length > 0) {
-    const pairs = set.map(([key, value]) => `${key} = ${value}`).join(', ');
+    const pairs = set
+      .map(([key, value]) => `${quoteIdent(key)} = ${portableLiteral(value)}`)
+      .join(', ');
     steps.push(step(SQL_PHASES.addConstraint, `ALTER INDEX ${name} SET (${pairs});`));
   }
   if (reset.length > 0) {
-    steps.push(step(SQL_PHASES.addConstraint, `ALTER INDEX ${name} RESET (${reset.join(', ')});`));
+    const names = reset.map(quoteIdent).join(', ');
+    steps.push(step(SQL_PHASES.addConstraint, `ALTER INDEX ${name} RESET (${names});`));
   }
   return steps;
 }

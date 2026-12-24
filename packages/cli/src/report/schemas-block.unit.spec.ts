@@ -186,6 +186,24 @@ describe('schemasLines', () => {
     expect(text).toContain('\x1b[2m· vault\x1b[22m');
   });
 
+  test('says the schemas a pull request took off the list on a row of their own, with who and where', () => {
+    expect(
+      shown({ compared: ['public'], notCompared: ['auth'], removed: ['billing', 'audit'] })
+    ).toBe(
+      [
+        '  Schemas',
+        '    ✓ compared (1)       public   (bfloo/config.yaml)',
+        '    – not compared (1)   auth',
+        '    ⚠ taken off (2)      billing · audit   (by this pull request, in bfloo/config.yaml)',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('has no such row for a run that took none off, or one whose record has no such list', () => {
+    expect(shown({ removed: [] })).toBe(shown({}));
+  });
+
   test('paints the warning mark of a typo in the warning colour', () => {
     const text = shown({ compared: [], notFound: ['pubic'] }, 16);
 

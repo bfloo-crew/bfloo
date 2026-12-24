@@ -235,8 +235,8 @@ export function noTablesRefusal(input: {
  * deployed for a gate.
  * @param input.headCommit - The head's full hash.
  * @param input.headName - The head as the report names it.
- * @param input.shell - What bfloo's own programs run with, docker and git: the process's, whole,
- * for both commands.
+ * @param input.shell - What bfloo's own programs run with, docker and git: the process's, whole
+ * for a review, less the target's variables for a gate (`withoutTarget`).
  * @param input.environment - What the team's commands start from: a review's whole shell, a gate's
  * small environment (`gateEnvironmentOf`); the replay leaves libpq's variables out of either.
  * @param input.given - What a gate's commands were given, as data, for an error that names one to

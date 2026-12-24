@@ -116,7 +116,8 @@ const outcome = await run(process.argv.slice(2), COMMANDS, {
 prompter?.close();
 
 // 8. What came back, written to each stream, in as many colours as that stream shows (none where
-// it wants none), each line wrapped to its width (none for a pipe or a file)
+// it wants none), each line wrapped to its width (none for a pipe or a file), and in GitHub Actions
+// with no line a workflow command (`render`)
 for (const [stream, text] of [
   [process.stdout, outcome.stdout],
   [process.stderr, outcome.stderr]
@@ -124,7 +125,8 @@ for (const [stream, text] of [
   const isTTY = stream.isTTY === true;
   const width = widthOf({ isTTY, columns: stream.columns });
   const facts = { isTTY, env: process.env };
-  stream.write(render(text, coloursOf(facts), width, wantsLinks(facts)));
+  const inActions = process.env.GITHUB_ACTIONS === 'true';
+  stream.write(render(text, coloursOf(facts), width, wantsLinks(facts), inActions));
 }
 
 // 9. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write

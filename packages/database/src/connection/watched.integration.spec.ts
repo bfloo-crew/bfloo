@@ -457,17 +457,36 @@ async function readWhoseProgramDies(
   });
 }
 
-// What a server that can't tell that a socket was closed answers to a request to set the check of
-// a client that has gone: an ErrorResponse with the code 22023 (`invalid_parameter_value`), as its
-// source gives for a value it can't take, then ReadyForQuery for a failed transaction
-function refusal(): Buffer {
-  const field = (code: string, text: string) => Buffer.from(`${code}${text}\0`);
+// A setting a server refuses, by its name, with the SQLSTATE and the message its source gives
+interface RefusedSetting {
+  name: string;
+  code: string;
+  message: string;
+}
+
+// The check of a client that has gone, on a server that can't tell that a socket was closed
+const NO_CHECK_INTERVAL: RefusedSetting = {
+  name: 'client_connection_check_interval',
+  code: '22023',
+  message: 'invalid value for parameter "client_connection_check_interval": 1000'
+};
+
+// The setting that keeps a statement to tables, on a server from before it was made
+const NO_RELATION_KINDS: RefusedSetting = {
+  name: 'restrict_nonsystem_relation_kind',
+  code: '42704',
+  message: 'unrecognized configuration parameter "restrict_nonsystem_relation_kind"'
+};
+
+// What a server answers to a request for a setting it refuses: an ErrorResponse, then
+// ReadyForQuery for a failed transaction
+function refusal({ code, message }: RefusedSetting): Buffer {
+  const field = (kind: string, text: string) => Buffer.from(`${kind}${text}\0`);
   const body = Buffer.concat([
     field('S', 'ERROR'),
     field('V', 'ERROR'),
-    field('C', '22023'),
-    field('M', 'invalid value for parameter "client_connection_check_interval": 1000'),
-    field('D', 'client_connection_check_interval must be set to 0 on this platform.'),
+    field('C', code),
+    field('M', message),
     Buffer.from([0])
   ]);
   const length = Buffer.alloc(4);
@@ -475,12 +494,13 @@ function refusal(): Buffer {
   return Buffer.concat([Buffer.from('E'), length, body, Buffer.from([0x5a, 0, 0, 0, 5, 0x45])]);
 }
 
-// A relay in front of the test's database that answers a request to set the check of a client that
-// has gone as a server on a platform without the kernel's support does (`refusal`), and passes
-// everything else on; the real server, run on Linux, can't play that platform. How many requests
-// it refused is `refusals()`. Closed when the test ends
+// A relay in front of the test's database that answers a request for the setting given as a server
+// that refuses it does (`refusal`), and passes everything else on; the real server, a new release
+// run on Linux, can't play one. How many requests it refused is `refusals()`. Closed when the test
+// ends
 async function refusingRelay(
-  connection: DatabaseConnection
+  connection: DatabaseConnection,
+  setting: RefusedSetting
 ): Promise<{ host: string; port: number; refusals: () => number }> {
   const sockets = new Set<Socket>();
   let refused = 0;
@@ -491,11 +511,11 @@ async function refusingRelay(
       socket.on('close', () => sockets.delete(socket));
       socket.on('error', () => {});
     }
-    // A simple query (`Q`) that sets the check is answered here, and never reaches the server
+    // A simple query (`Q`) that asks for it is answered here, and never reaches the server
     client.on('data', (chunk) => {
-      if (chunk[0] === 0x51 && chunk.includes('SET LOCAL client_connection_check_interval')) {
+      if (chunk[0] === 0x51 && chunk.includes(`SET LOCAL ${setting.name}`)) {
         refused += 1;
-        client.write(refusal());
+        client.write(refusal(setting));
         return;
       }
       upstream.write(chunk);
@@ -924,7 +944,7 @@ describePostgres(
 
       test('is left out of the reads where the server refuses it, found out once when the session opens', async () => {
         const { connection } = await freshDatabase();
-        const relay = await refusingRelay(connection);
+        const relay = await refusingRelay(connection, NO_CHECK_INTERVAL);
         const settings = { ...settingsOf(connection), host: relay.host, port: relay.port };
 
         const answers = await withSession(settings, async (session) => ({
@@ -949,6 +969,88 @@ describePostgres(
         await expect(sql.query('SET client_connection_check_interval = -1')).rejects.toMatchObject({
           code: '22023'
         });
+      });
+    });
+
+    describe('a read kept to tables', () => {
+      // A caller learns what a name is in one read and reads it in the next. A view under a table's
+      // or a sequence's name by then would run the functions it calls as the role that reads
+      test.each([
+        { was: 'CREATE TABLE named (n int)', drop: 'DROP TABLE named' },
+        { was: 'CREATE SEQUENCE named', drop: 'DROP SEQUENCE named' }
+      ])(
+        'refuses a view that took the name between two reads, running none of its code: $was',
+        async ({ was, drop }) => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`${was};
+            CREATE FUNCTION called() RETURNS int LANGUAGE plpgsql
+              AS $$ BEGIN RAISE EXCEPTION 'the function ran'; END $$`);
+
+          const answers = await withSession(settingsOf(connection), async (session) => {
+            const before = await session.read(
+              'SELECT count(*)::int AS n FROM public.named',
+              LIMITS
+            );
+            await sql.query(`${drop}; CREATE VIEW named AS SELECT called() AS n`);
+            return { before, after: await session.read('SELECT n FROM public.named', LIMITS) };
+          });
+
+          expect(answers).toEqual({
+            before: { rows: [{ n: expect.any(Number) }] },
+            after: { problem: expect.any(Object), code: '55000' }
+          });
+        }
+      );
+
+      test('refuses a table whose row security applies to the role, running no policy of it', async () => {
+        const { connection, sql } = await freshDatabase();
+        const reader = await testRole(connection, sql, 'reader');
+        await sql.query(`CREATE TABLE kept (n int);
+          CREATE FUNCTION called() RETURNS boolean LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'the function ran'; END $$;
+          CREATE POLICY only_some ON kept USING (called());
+          ALTER TABLE kept ENABLE ROW LEVEL SECURITY;
+          INSERT INTO kept VALUES (1);
+          GRANT SELECT ON kept TO "${reader.user}"`);
+
+        const answer = await withSession(settingsOf(connection, undefined, reader), (session) =>
+          session.read('SELECT n FROM public.kept', LIMITS)
+        );
+
+        expect(answer).toEqual({ problem: expect.any(Object), code: '42501' });
+      });
+
+      test("reads the system's own views as ever", async () => {
+        const { connection } = await freshDatabase();
+
+        const answer = await withSession(settingsOf(connection), (session) =>
+          session.read(
+            "SELECT count(*)::int AS n FROM pg_catalog.pg_settings WHERE name = 'port'",
+            LIMITS
+          )
+        );
+
+        expect(answer).toEqual({ rows: [{ n: 1 }] });
+      });
+
+      test('opens no session on a server too old to keep a read to tables, and leaves nothing open', async () => {
+        const { connection, sql } = await freshDatabase();
+        const relay = await refusingRelay(connection, NO_RELATION_KINDS);
+
+        const answer = await openWatchedSession(
+          { ...settingsOf(connection), host: relay.host, port: relay.port },
+          { watchEveryMillis: WATCH_EVERY }
+        );
+
+        expect(answer).toEqual({
+          problem: {
+            what: [expect.stringContaining('older than PostgreSQL 15.8 or 16.4')],
+            next: [expect.stringContaining('minor release')]
+          },
+          connection: 'read'
+        });
+
+        await waitForNoSessions(sql);
       });
     });
 

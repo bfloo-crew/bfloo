@@ -162,7 +162,22 @@ describe('the SQL of an index changed', () => {
     );
 
     expect(sql).toBe(
-      'ALTER INDEX trading.fills_order_idx SET (fillfactor = 70, deduplicate_items = off);'
+      "ALTER INDEX trading.fills_order_idx SET (fillfactor = '70', deduplicate_items = 'off');"
+    );
+  });
+
+  test('quotes an option name and writes its value as a literal that no quote or backslash ends', () => {
+    const sql = indexChange(
+      ['options'],
+      ordered({ options: ['Mixed Case=a', 'gone name=1'] }),
+      ordered({ options: ["Mixed Case=x'y\\"] })
+    );
+
+    expect(sql).toBe(
+      [
+        String.raw`ALTER INDEX trading.fills_order_idx SET ("Mixed Case" = E'x''y\\');`,
+        'ALTER INDEX trading.fills_order_idx RESET ("gone name");'
+      ].join('\n')
     );
   });
 
@@ -185,7 +200,7 @@ describe('the SQL of an index changed', () => {
 
     expect(sql).toBe(
       [
-        'ALTER INDEX trading.fills_order_idx SET (fillfactor = 70);',
+        "ALTER INDEX trading.fills_order_idx SET (fillfactor = '70');",
         'ALTER INDEX trading.fills_order_idx RESET (deduplicate_items);'
       ].join('\n')
     );

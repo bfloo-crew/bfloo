@@ -889,8 +889,8 @@ describePostgres('startThrowaway', () => {
 const SHORT = { start: 400, port: 300, ready: 500 };
 
 // The line a fake docker answers `ps` with when asked for this process's own label, whole: a
-// container `leftover1` carrying it
-const LISTS_MINE = `case "$*" in *label=bfloo.throwaway=${ownLabel()}\\ *) printf 'leftover1\\t${ownLabel()}\\t\\n';; esac`;
+// container `a1b2c3d4e5f6` carrying it
+const LISTS_MINE = `case "$*" in *label=bfloo.throwaway=${ownLabel()}\\ *) printf 'a1b2c3d4e5f6\\t${ownLabel()}\\t\\n';; esac`;
 
 describe('startThrowaway, with a fake docker and no daemon', () => {
   test("says the daemon isn't running when docker says it failed to connect to its API", async () => {
@@ -925,7 +925,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toContain(' or took more than ');
-    expect(docker.calls()).toContain('rm --force --volumes leftover1');
+    expect(docker.calls()).toContain('rm --force --volumes a1b2c3d4e5f6');
   });
 
   test("removes the container a failed start left, found by this process's label", async () => {
@@ -936,7 +936,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toContain('\nThe end of what Docker said: no space\n');
-    expect(docker.calls()).toContain('rm --force --volumes leftover1');
+    expect(docker.calls()).toContain('rm --force --volumes a1b2c3d4e5f6');
   });
 
   test('goes on to the start when the list of containers fails', async () => {

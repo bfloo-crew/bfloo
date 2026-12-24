@@ -121,6 +121,35 @@ describe('checkedFold', () => {
     );
   });
 
+  test('says in the closed line and in a part of its own that the pull request took schemas off the list', () => {
+    const lines = checkedFold(
+      recordFor({
+        schemas: {
+          compared: ['public'],
+          notCompared: ['billing'],
+          notFound: [],
+          removed: ['billing', 'audit']
+        }
+      }),
+      BARE,
+      { schemas: 5, tables: 0 }
+    );
+
+    expect(lines[1]).toBe(
+      '<summary>What was checked: 1 of 2 schemas (this pull request took 2 off the list), on PostgreSQL 18.7</summary>'
+    );
+
+    const at = lines.indexOf('#### 2 schemas taken off the list by this pull request');
+
+    expect(lines.slice(at, at + 5)).toEqual([
+      '#### 2 schemas taken off the list by this pull request',
+      '',
+      '- `billing`',
+      '- `audit`',
+      ''
+    ]);
+  });
+
   test('puts the anchor the verdict links to on a line of its own, a blank line after it, then the title', () => {
     const lines = checkedFold(recordFor(), BARE, { schemas: 0, tables: 0 });
     const at = lines.indexOf('<a name="bfloo-not-checked"></a>');

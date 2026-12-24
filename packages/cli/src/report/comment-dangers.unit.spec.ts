@@ -9,6 +9,7 @@ import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import { matchDangers } from '../acceptance/match.ts';
 import { readAcceptances } from '../acceptance/read.ts';
+import { dangerSignature } from '../acceptance/rules.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
 import type { Finding } from '../findings/types.ts';
 import { at, found, recordOf } from '../review/review.fixtures.ts';
@@ -36,7 +37,9 @@ function reviewed(
   const { accepted, accepting } = acceptingOf({
     file: {
       entries,
-      earlier: options.earlier ?? [],
+      earlier: entries
+        .filter(({ line }) => (options.earlier ?? []).includes(line))
+        .map(dangerSignature),
       path,
       shown: path,
       ...(options.exists === undefined ? {} : { exists: options.exists })

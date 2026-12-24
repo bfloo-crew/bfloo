@@ -19,6 +19,7 @@ import {
 import { commitWords, shortCommit } from '../lib/git.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
+import { blankOut } from '../replay/environment.ts';
 import { failedAtStartWithExit } from '../replay/failed-at-start.ts';
 import type { BaseFailure, Ended, NotEmptyProblem, ReplayProblem } from '../replay/types.ts';
 import { commaWords } from './compared-schemas.ts';
@@ -170,7 +171,8 @@ export function noTablesProblem(input: {
   return {
     what: say`the migrate command made no tables`,
     fields: [
-      { label: 'command', value: [asCommand(input.command)] },
+      // The line as a failed command's is shown: the password of an address in it blanked
+      { label: 'command', value: [asCommand(blankOut(input.command, []))] },
       {
         label: 'commits',
         value: [

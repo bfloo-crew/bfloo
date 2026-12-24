@@ -151,7 +151,9 @@ and error handlers that match on the constraint's name. Check those by hand.
 > **Note:** A constraint dropped and added again under another name, with the same rule, is not
 > told as one removed and one added: it is `constraint-made-again`. An index dropped and created
 > again under a new name is told as `index-removed` and `index-added`. An index made again under
-> its own name with the same definition has no finding.
+> its own name with the same definition, over the same columns, has no finding. When the same text
+> now covers other columns (a column renamed away and another given its name), a constraint is told
+> as `constraint-replaced` and an index as `index-replaced`, each naming the columns that changed.
 
 A constraint or an index that PostgreSQL drops together with a column or table dropped in the same
 pull request has no finding of its own, and neither has a foreign key that points at a dropped
@@ -291,6 +293,11 @@ new column differs: another type, another expression, a stored generated column 
 as what a read of it gives changes and code that reads it may break. Safe way for a warning: add
 the new column under another name, move the code over, and drop the old column in a later deploy.
 A stored generated column that is dropped and added again holds data, so it is a danger.
+
+When the new column is NOT NULL and nothing fills it (no default, no identity), the migration
+also fails on any table that has rows, whatever the old column was. The review then raises
+[`not-null-added`](#not-null-added) for the column as well, beside this finding, so a virtual
+column's replacement is a danger too and each step is accepted on its own.
 
 `bfloo gate` counts the rows that hold a value in the old column, on the target, beside this
 finding: the values the drop loses
@@ -561,6 +568,12 @@ queries on the parent miss them. `DETACH PARTITION ... CONCURRENTLY` takes SHARE
 on the partitioned parent (and, in its second transaction, ACCESS EXCLUSIVE on the partition), but
 it cannot run in a transaction block and is not allowed when the parent has a default partition.
 See [Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction).
+
+The primary key, unique keys, foreign keys and indexes the partition had as copies of its parent's
+become its own when it is detached, with the same ids. When the same change drops or alters one of
+them, that is told as it is for any other table (`constraint-removed`, `index-removed`, and so on).
+What PostgreSQL itself removes with the detach, such as the copy another table's foreign key had
+for this partition, is not told.
 
 ### `partition-attached`
 

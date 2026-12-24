@@ -325,23 +325,6 @@ export interface SnapshotParent {
 }
 
 /**
- * A copy PostgreSQL keeps on a table for another table's constraint or index (as of 2026-11-13):
- * a partition's copy of its parent's primary key, unique key, foreign key or index, or the
- * foreign key a referencing table gets for each partition of the table it points at. Only what
- * tells it apart is read; no definition is printed for a clone.
- */
-export interface SnapshotClone {
-  /**
-   * The clone's `oid`. It stays when the clone becomes the table's own, as a partition is
-   * detached, and when the table's own becomes a clone, as one is attached. Compares only within
-   * one database.
-   */
-  oid: number;
-  /** The clone's name. */
-  name: string;
-}
-
-/**
  * How the server writes a number in memory, which a constant's bytes depend on (as of
  * 2026-12-10): `little` or `big` as read from a constant the server stored itself
  * (`readByteOrder`), `unknown` when that constant was not found or reads as neither.
@@ -795,17 +778,20 @@ export interface SnapshotTable {
   indexes: SnapshotIndex[];
   /**
    * The constraints PostgreSQL keeps on this table as copies of another's (`conparentid` set, of
-   * the kinds `constraints` holds), ordered by name in byte order; none of them is in
-   * `constraints`. A comparison uses them to tell a copy that became the table's own, or the other
-   * way, from a constraint added or removed.
+   * the kinds `constraints` holds), ordered by name in byte order, each read whole as an own
+   * constraint is (as of 2026-12-24); none of them is in `constraints`. A comparison uses them to
+   * tell a copy that became the table's own, or the other way, from a constraint added or removed,
+   * and a copy of a partition that was detached and then dropped or altered from one that was
+   * never there.
    */
-  clonedConstraints: SnapshotClone[];
+  clonedConstraints: SnapshotConstraint[];
   /**
    * The indexes PostgreSQL keeps on this table as copies of another's (`relispartition`) that no
-   * primary key, unique or exclusion constraint backs, ordered by name in byte order; none of them
-   * is in `indexes`. A backing index is told by its constraint, also when that is a clone.
+   * primary key, unique or exclusion constraint backs, ordered by name in byte order, each read
+   * whole as an own index is (as of 2026-12-24); none of them is in `indexes`. A backing index is
+   * told by its constraint, also when that is a clone.
    */
-  clonedIndexes: SnapshotClone[];
+  clonedIndexes: SnapshotIndex[];
   /**
    * The stored trees and the ids a comparison across two databases reads (as of 2026-12-10);
    * never shown to a person and never in the JSON record.

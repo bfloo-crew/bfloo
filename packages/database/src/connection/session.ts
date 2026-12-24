@@ -6,6 +6,7 @@ import type { Client } from 'pg';
 
 import { errorCode } from '@bfloo/error-code';
 
+import { closeConnection } from './close.ts';
 import { MAX_STATEMENT_TIMEOUT, PINNED_SEARCH_PATH } from './constants.ts';
 import { explain, type Failure } from './explain.ts';
 import { openConnection } from './open.ts';
@@ -234,7 +235,7 @@ export async function readServer(
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {
-    await client.end().catch(() => {});
+    await closeConnection(client);
   }
 
   // 3. The facts as bfloo names them; the question always gets one row from PostgreSQL, so none

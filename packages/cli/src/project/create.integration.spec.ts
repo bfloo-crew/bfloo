@@ -231,6 +231,20 @@ describe('writeNewConfig', () => {
     });
   });
 
+  test('refuses a bfloo that is a symbolic link to a folder, writing nothing through it', () => {
+    const folder = realFolder();
+    const elsewhere = realFolder();
+    symlinkSync(elsewhere, join(folder, 'bfloo'));
+
+    const written = writeNewConfig(folder, TEXT);
+
+    expect(written).toEqual({
+      found: 'failed',
+      message: say`Couldn't write ${asPath('bfloo/config.yaml')}: ${asPath('bfloo')} here is a symbolic link`
+    });
+    expect(readdirSync(elsewhere)).toEqual([]);
+  });
+
   test('makes nothing, not even the project folder, when that folder is gone', () => {
     const folder = join(realFolder(), 'gone');
 

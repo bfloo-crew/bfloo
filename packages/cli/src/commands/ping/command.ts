@@ -13,16 +13,18 @@ import { formatOf, JSON_OPTION } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { unknownTarget } from '../../program/unknown-target.ts';
 import { withoutConfig } from '../../program/without-config.ts';
+import { fileOrigin } from '../../project/file-origin.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import {
+  type ConnectionProject,
   connectionSettings,
   passwordVariable,
   unsetVariables
 } from '../../variables/connection-settings.ts';
 import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
-import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
+import { envFilesOf, type Found, resolveEnvironment } from '../../variables/resolve.ts';
 import {
   type Checked,
   type CheckedEnvironment,
@@ -40,23 +42,24 @@ async function checkOne(
   environment: string,
   database: string,
   connection: Parameters<typeof connectionSettings>[0],
-  values: ReadonlyMap<string, string>,
-  root: string
+  found: ReadonlyMap<string, Found>,
+  project: ConnectionProject
 ): Promise<Checked> {
   // 1. Every variable it reads, with a value here, or it isn't set up here
-  const unset = unsetVariables(connection, values);
+  const unset = unsetVariables(connection, found);
   if (unset.length > 0) {
     return { database, status: 'not_set_up', variables: unset };
   }
 
   // 2. Its settings, a refusal of unchecked TLS told apart from the others
-  const made = connectionSettings(connection, values, root);
+  const made = connectionSettings(connection, found, project);
   if ('problem' in made) {
     return {
       database,
       status: 'failed',
       kind: made.unverified === true ? 'weak_tls' : 'settings',
       message: made.problem,
+      ...(made.fields === undefined ? {} : { fields: made.fields }),
       ...(made.next === undefined ? {} : { next: made.next }),
       ...(made.fix === undefined ? {} : { fix: made.fix })
     };
@@ -149,13 +152,19 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // reported in the config's order
   const environments: CheckedEnvironment[] = await Promise.all(
     chosen.targets.map(async ({ environment: name, databases }, at) => {
-      // 6a. The environment's variables that have a value here, by name
+      // 6a. The environment's variables that have a value here, by name, and how whose a file is
+      // gets told, asked only where a connection mixes places
       const resolved = resolveEnvironment(config, name, shell, files);
       const found = new Map(
         resolved.variables.flatMap(({ name: variable, found: value }) =>
-          value === undefined ? [] : [[variable, value.value] as const]
+          value === undefined ? [] : [[variable, value] as const]
         )
       );
+      const project: ConnectionProject = {
+        root,
+        files: resolved.files,
+        originOf: (file) => fileOrigin(root, file, shell)
+      };
 
       // 6b. Each database covered in it, checked with those values, its task ended as the report
       // will show it. Every name `targetsOf` gives is one of the environment's connections: one
@@ -169,7 +178,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
             if (connection === undefined) {
               throw new Error(`${name} has no connection '${db}', which targetsOf gave.`);
             }
-            const checked = await checkOne(name, db, connection, found, root);
+            const checked = await checkOne(name, db, connection, found, project);
             const { ending, words } = lineOf(checked, strict);
             watched[at]?.[index]?.[ending](plain(words));
             return checked;
@@ -194,7 +203,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * `bfloo ping`: whether each database the config lists can be reached, safely, as it says. Each
  * one covered (every one, or those `--env` and `--db` name) is checked at once: its variables, its
  * settings (TLS that leaves another machine's server unchecked refused unless the connection
- * allows it), the connection, and one transaction that changes nothing, which reads the server's
+ * allows it, and a value of the person's own refused to a host only the project's files name), the
+ * connection, and one transaction that changes nothing, which reads the server's
  * version, the role, whether it is a superuser, and the TLS in use. A server running another
  * PostgreSQL than the one bfloo works with fails (`versionProblem`).
  *

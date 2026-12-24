@@ -12,6 +12,7 @@ import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { matchDangers } from '../../acceptance/match.ts';
 import { readAcceptances } from '../../acceptance/read.ts';
+import { dangerSignature } from '../../acceptance/rules.ts';
 import type { AcceptedDanger } from '../../acceptance/types.ts';
 import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
@@ -96,7 +97,7 @@ function acceptingFor(
   return acceptingOf({
     file: {
       entries,
-      earlier,
+      earlier: entries.filter(({ line }) => earlier.includes(line)).map(dangerSignature),
       path: 'bfloo/accepted-dangers.yaml',
       shown: 'bfloo/accepted-dangers.yaml'
     },

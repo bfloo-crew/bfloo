@@ -1,6 +1,7 @@
 // The workflow-example checks on pages that are right and pages that are wrong, so each rule is
 // seen failing: another pin, a missing version, a placeholder, an action no workflow pins, the
-// repository's own Action without a release's tag, and two pins of one action in the workflows
+// repository's own Action without a release's tag, two pins of one action in the workflows, and a
+// review workflow that does not run again when its pull request's base changes
 
 import { describe, expect, test } from 'bun:test';
 
@@ -84,6 +85,33 @@ describe('workflowExampleProblems', () => {
       ]);
     }
   );
+
+  test.each([
+    { name: 'on: pull_request', trigger: 'on: pull_request' },
+    { name: 'on: [pull_request]', trigger: 'on: [pull_request]' },
+    { name: 'a pull_request with no types', trigger: 'on:\n  pull_request:' },
+    {
+      name: 'types that leave out edited',
+      trigger: 'on:\n  pull_request:\n    types: [opened, synchronize, reopened]'
+    }
+  ])('names a review workflow triggered by $name, and what to write', ({ trigger }) => {
+    const page = `# Page\n\n${block(`name: Bfloo\n\n${trigger}\n\njobs:\n  review:\n    steps:\n      - uses: bfloo-crew/bfloo@v0.1.0`)}`;
+
+    expect(problemsOf(page)).toEqual([
+      'page.md:6 triggers the review without `types: [opened, synchronize, reopened, edited]` under `pull_request:`: a pull request pointed at another base is checked again only on `edited`'
+    ]);
+  });
+
+  test('accepts a review workflow that lists edited, and a block that is no review', () => {
+    const review = block(
+      `on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs:\n  review:\n    steps:\n      - uses: bfloo-crew/bfloo@v0.1.0`
+    );
+    const deploy = block(
+      'on:\n  push:\n    branches: [main]\njobs:\n  deploy:\n    steps:\n      - run: x'
+    );
+
+    expect(problemsOf(review + deploy)).toEqual([]);
+  });
 
   test('names a second pin of one action in the workflows', () => {
     const workflow = `${WORKFLOW}  - uses: actions/checkout@${OTHER_COMMIT} # v8.0.0\n`;

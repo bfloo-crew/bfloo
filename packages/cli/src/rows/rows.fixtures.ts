@@ -106,6 +106,38 @@ export function lingeringScans(seconds: number): typeof openWatchedSession {
 }
 
 /**
+ * Opens a watched session that makes a change to the database right before its first scan: after the
+ * rights query said what the scan's table is, and before the scan reads it by name. A spec gives it
+ * as `countRows`'s `open`.
+ *
+ * @param change - Makes the change.
+ * @returns A replacement for `openWatchedSession`.
+ */
+export function changingBeforeScan(change: () => Promise<unknown>): typeof openWatchedSession {
+  return async (settings, options) => {
+    // 1. The real session, or why it could not be opened
+    const opened = await openWatchedSession(settings, options);
+    if (!('session' in opened)) return opened;
+
+    // 2. The same session, whose first scan finds the change made
+    const { session } = opened;
+    let changed = false;
+    return {
+      session: {
+        close: () => session.close(),
+        read: async (sql, limits) => {
+          if (!changed && SCAN_STARTS.some((start) => sql.startsWith(start))) {
+            changed = true;
+            await change();
+          }
+          return await session.read(sql, limits);
+        }
+      }
+    };
+  };
+}
+
+/**
  * A table by its schema and name.
  *
  * @param name - The table's name.

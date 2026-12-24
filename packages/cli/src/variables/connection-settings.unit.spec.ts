@@ -10,10 +10,21 @@ import { openConnection } from '@bfloo/database/connection/open';
 import type { Names, Settings } from '@bfloo/database/connection/settings';
 import { asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
-import { connectionSettings, passwordVariable, unsetVariables } from './connection-settings.ts';
+import {
+  type ConnectionProject,
+  connectionSettings,
+  passwordVariable,
+  unsetVariables
+} from './connection-settings.ts';
+import type { Found } from './resolve.ts';
 
-// The project's folder, which a relative file is found from
-const ROOT = '/work/app';
+// The project: its folder, which a relative file is found from, and its one `.env` file, which git
+// tracks
+const PROJECT: ConnectionProject = {
+  root: '/work/app',
+  files: ['.env'],
+  originOf: () => 'project'
+};
 
 // A connection written as a `url`, read from DATABASE_URL
 const URL_CONNECTION = { url: { env: 'DATABASE_URL' } };
@@ -33,14 +44,16 @@ const NAMES: Names = {
   password: ['password: { env: … }']
 };
 
-// The values of `DATABASE_URL`, `DB_PORT` and the rest, none empty
-function values(entries: Record<string, string>): ReadonlyMap<string, string> {
-  return new Map(Object.entries(entries));
+// The values of `DATABASE_URL`, `DB_PORT` and the rest, none empty, each found in the shell
+function values(entries: Record<string, string>): ReadonlyMap<string, Found> {
+  return new Map(
+    Object.entries(entries).map(([name, value]) => [name, { value, source: { from: 'shell' } }])
+  );
 }
 
 // The settings of a connection by the address given, from DATABASE_URL
 function fromUrl(address: string) {
-  return connectionSettings(URL_CONNECTION, values({ DATABASE_URL: address }), ROOT);
+  return connectionSettings(URL_CONNECTION, values({ DATABASE_URL: address }), PROJECT);
 }
 
 // The settings of a URL connection to `host` with TLS as given, the rest as the address says
@@ -128,7 +141,7 @@ describe('connectionSettings', () => {
           password: { env: 'DB_PASSWORD' }
         },
         values({ DB_HOST: 'db.example.com', DB_USER: 'app', DB_PASSWORD: 'the-password' }),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual({
@@ -161,7 +174,7 @@ describe('connectionSettings', () => {
           }
         },
         values({ DB_PORT: '6543', DB_NAME_ON_CERT: 'db.internal' }),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual({
@@ -188,7 +201,7 @@ describe('connectionSettings', () => {
       const result = connectionSettings(
         { host: 'db.example.com', port: 6543, name: 'app', user: 'app' },
         values({}),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual({
@@ -223,8 +236,18 @@ describe('connectionSettings', () => {
         tls: { mode: 'require', chosen: false }
       },
       {
-        case: 'another host with verify-ca written',
-        connection: { host: 'db', name: 'app', user: 'app', tls: { mode: 'verify-ca' } },
+        case: 'another host with verify-ca written, and its authority',
+        connection: {
+          host: 'db',
+          name: 'app',
+          user: 'app',
+          tls: { mode: 'verify-ca', ca_file: '/etc/ca.pem' }
+        },
+        tls: { mode: 'verify-ca', chosen: false, caFile: '/etc/ca.pem' }
+      },
+      {
+        case: 'this machine with verify-ca written, and no authority',
+        connection: { host: 'localhost', name: 'app', user: 'app', tls: { mode: 'verify-ca' } },
         tls: { mode: 'verify-ca', chosen: false }
       },
       {
@@ -239,7 +262,7 @@ describe('connectionSettings', () => {
         tls: { mode: 'disable', chosen: false }
       }
     ] as const)('takes the TLS for $case', ({ connection, tls }) => {
-      const result = connectionSettings(connection, values({}), ROOT);
+      const result = connectionSettings(connection, values({}), PROJECT);
 
       expect(result).toEqual({
         settings: {
@@ -265,7 +288,7 @@ describe('connectionSettings', () => {
           tls: { mode: 'verify-full', ca_file: '/etc/ssl/db.pem' }
         },
         values({}),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual({
@@ -289,7 +312,7 @@ describe('connectionSettings', () => {
         const result = connectionSettings(
           { host: 'db', port: { env: 'DB_PORT' }, name: 'app', user: 'app' },
           values({ DB_PORT: port }),
-          ROOT
+          PROJECT
         );
 
         expect(result).toEqual({
@@ -302,7 +325,7 @@ describe('connectionSettings', () => {
       const result = connectionSettings(
         { host: '/run/postgresql', name: 'app', user: 'app' },
         values({}),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual({
@@ -315,10 +338,56 @@ describe('connectionSettings', () => {
     const result = connectionSettings(
       { host: { env: 'DB_HOST' }, name: 'app', user: { env: 'DB_USER' } },
       values({ DB_HOST: 'db' }),
-      ROOT
+      PROJECT
     );
 
     expect(result).toEqual({ problem: say`${asVariable('DB_USER')} isn't set.` });
+  });
+
+  // The mix of places a value and its host may come from is `strayValues`' own spec's
+  describe("a value of the person's own", () => {
+    test('is refused to a host the config writes, with where both come from', () => {
+      const result = connectionSettings(
+        { host: 'db.example.com', name: 'app', user: 'app', password: { env: 'DB_PASSWORD' } },
+        values({ DB_PASSWORD: 'the-password' }),
+        PROJECT
+      );
+
+      expect(result).toMatchObject({
+        problem: say`${asVariable('DB_PASSWORD')} would go to a host that only the project's files name`,
+        fields: [{ label: 'host' }, { label: 'password' }]
+      });
+      expect(JSON.stringify(result)).not.toContain('the-password');
+    });
+
+    test('is refused before the TLS of the connection is judged', () => {
+      const result = connectionSettings(
+        {
+          host: 'db.example.com',
+          name: 'app',
+          user: { env: 'DB_USER' },
+          tls: { mode: 'disable' }
+        },
+        values({ DB_USER: 'app' }),
+        PROJECT
+      );
+
+      expect(result).not.toHaveProperty('unverified');
+      expect(result).toHaveProperty('fields');
+    });
+
+    test.each([{ host: 'localhost' }, { host: 'LOCALHOST.' }, { host: '127.0.0.1' }])(
+      'goes to $host, this machine, whoever names it',
+      ({ host }) => {
+        const result = connectionSettings(
+          { host, name: 'app', user: 'app', password: { env: 'DB_PASSWORD' } },
+          values({ DB_PASSWORD: 'the-password' }),
+          PROJECT
+        );
+
+        expect('settings' in result && result.settings.password).toBe('the-password');
+      }
+    );
   });
 
   // Nothing would check such a connection reaches the server it names; the config can allow it
@@ -347,11 +416,28 @@ describe('connectionSettings', () => {
         connection: URL_CONNECTION,
         address: 'postgres://app@db.example.com/app?sslmode=disable',
         problem: say`${URL_VARIABLE} asks for sslmode=disable: the connection isn't encrypted, and nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file`
+      },
+      {
+        case: 'parts with verify-ca and no authority',
+        connection: {
+          host: 'db.example.com',
+          name: 'app',
+          user: 'app',
+          tls: { mode: 'verify-ca' }
+        },
+        address: '',
+        problem: say`${asKey('tls.mode')} is verify-ca: without the authority's file, any certificate a public authority signed is taken, so nothing checks it reaches your server. Set ${asKey('tls.ca_file')} to the authority's file, or ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file`
+      },
+      {
+        case: 'an address with sslmode=verify-ca and no sslrootcert',
+        connection: URL_CONNECTION,
+        address: 'postgres://app@db.example.com/app?sslmode=verify-ca',
+        problem: say`${URL_VARIABLE} asks for sslmode=verify-ca: without the authority's file, any certificate a public authority signed is taken, so nothing checks it reaches your server. Give sslrootcert the authority's file, or use sslmode=verify-full, or allow it for this connection in the configuration file`
       }
     ] as const)(
       'refuses $case, with the key that allows it',
       ({ connection, address, problem }) => {
-        const result = connectionSettings(connection, values({ DATABASE_URL: address }), ROOT);
+        const result = connectionSettings(connection, values({ DATABASE_URL: address }), PROJECT);
 
         expect(result).toEqual({ problem, fix: ['allow_unverified_tls: true'], unverified: true });
       }
@@ -366,7 +452,7 @@ describe('connectionSettings', () => {
           tls: { mode: 'require', ca_file: 'ca.pem' }
         },
         values({}),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual({
@@ -378,12 +464,13 @@ describe('connectionSettings', () => {
 
     test.each([
       { address: 'postgres://app@db.example.com/app?sslmode=disable', mode: 'disable' },
-      { address: 'postgres://app@db.example.com/app?sslmode=require', mode: 'require' }
+      { address: 'postgres://app@db.example.com/app?sslmode=require', mode: 'require' },
+      { address: 'postgres://app@db.example.com/app?sslmode=verify-ca', mode: 'verify-ca' }
     ] as const)('takes sslmode=$mode that the connection allows', ({ address, mode }) => {
       const result = connectionSettings(
         { ...URL_CONNECTION, allow_unverified_tls: true },
         values({ DATABASE_URL: address }),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual(urlSettings('db.example.com', { mode, chosen: false }));
@@ -393,7 +480,7 @@ describe('connectionSettings', () => {
       { host: 'localhost', address: 'postgres://app@localhost/app?sslmode=require' },
       { host: '::1', address: 'postgres://app@[::1]/app?sslmode=disable' }
     ])('takes unverified TLS to $host, this machine, unasked', ({ host, address }) => {
-      const result = connectionSettings(URL_CONNECTION, values({ DATABASE_URL: address }), ROOT);
+      const result = connectionSettings(URL_CONNECTION, values({ DATABASE_URL: address }), PROJECT);
 
       expect('settings' in result && result.settings.host).toBe(host);
     });
@@ -408,7 +495,7 @@ describe('connectionSettings', () => {
           allow_unverified_tls: true
         },
         values({}),
-        ROOT
+        PROJECT
       );
 
       expect('settings' in result && result.settings.tls).toEqual({
@@ -423,7 +510,7 @@ describe('connectionSettings', () => {
         values({
           DATABASE_URL: 'postgres://app@db.example.com/app?sslmode=require&sslrootcert=ca.pem'
         }),
-        ROOT
+        PROJECT
       );
 
       expect(result).toEqual(
@@ -445,7 +532,7 @@ describe('the messages of the settings it makes', () => {
     const result = connectionSettings(
       { host: 'db.example.com', name: 'app', user: 'app', ...extra },
       values(given),
-      ROOT
+      PROJECT
     );
     if (!('settings' in result)) {
       throw new Error('The connection was refused.');

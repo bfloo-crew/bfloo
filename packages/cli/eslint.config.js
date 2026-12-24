@@ -154,7 +154,9 @@ export default [
       // 2026-12-07)
       'version/version.ts': [],
       variables: ['config', 'project'],
-      project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
+      // `lib/process.ts` for the user running bfloo, whose configs above a folder are the only ones
+      // it uses (as of 2026-12-24)
+      project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/process.ts', 'lib/utils'],
       // `manual` and `version/version.ts` for the link to the manual at this build's version
       // (`manualPage`, as of 2026-12-07), and `output` for the problem list's shape; `snapshot` for
       // the schemas no one lists (`OWN_SCHEMAS`, in its `constants.ts`), which the config refuses
@@ -204,9 +206,11 @@ export default [
       'lib/sql-keywords.ts': [],
       // A definition PostgreSQL printed on several lines, put on one; it knows nothing of bfloo
       'lib/sql-on-one-line.ts': [],
-      'lib/git.ts': [],
+      // `lib/programs.ts` for where the program is, found once and kept (as of 2026-12-24)
+      'lib/git.ts': ['lib/programs.ts'],
       'lib/command.ts': [],
-      'lib/docker.ts': [],
+      'lib/docker.ts': ['lib/programs.ts'],
+      'lib/programs.ts': [],
       // `lib/process.ts` for whether the run that made a worktree is still there (as of 2026-11-23)
       'lib/worktree.ts': ['lib/git.ts', 'lib/process.ts'],
       'lib/process.ts': [],
@@ -240,6 +244,7 @@ export default [
       // place of the server's message (as of 2026-12-11)
       '@bfloo/error-code': [
         'lib/git.ts',
+        'lib/programs.ts',
         'main.ts',
         'pipeline',
         'program',
@@ -276,18 +281,28 @@ export default [
       // The files `bfloo review` and `bfloo gate` write (--comment, --summary, --record) are the commands' own,
       // written through `pipeline`, which also reads a `.git` file that may point nowhere
       // (`pipeline/repository.ts`, as of 2026-11-22). `lib/process.ts` reads the two files of
-      // Linux that say the place a process's id belongs to (as of 2026-12-23)
+      // Linux that say the place a process's id belongs to (as of 2026-12-23), and
+      // `lib/programs.ts` looks for a program on the PATH (as of 2026-12-24)
       'node:fs': [
         'project',
         'variables',
         'lib/process.ts',
+        'lib/programs.ts',
         'lib/worktree.ts',
         'commands',
         'pipeline'
       ],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
-      'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands', 'pipeline'],
+      'node:path': [
+        'program',
+        'project',
+        'lib/git.ts',
+        'lib/programs.ts',
+        'lib/worktree.ts',
+        'commands',
+        'pipeline'
+      ],
       // Stopping a command's process group (lib/command.ts), and whether another bfloo process
       // runs and this process's own id and place, which mark the throwaway containers and the
       // worktrees' folders (lib/process.ts alone, as of 2026-12-23); the `process` global stays

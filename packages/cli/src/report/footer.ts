@@ -1,6 +1,7 @@
-// The facts a report ends with, dim: the warning of a repository with git submodules, which
-// PostgreSQL it ran on and where its major came from, the references not checked, the tables left
-// out, what was checked and what was not, the files written and a gate's note
+// The facts a report ends with, dim: the warnings of a repository with git submodules and of a
+// checkout that stores a token, which PostgreSQL it ran on and where its major came from, the
+// references not checked, the tables left out, what was checked and what was not, the files
+// written and a gate's note
 
 import { asPath, say, type Words } from '@bfloo/words';
 
@@ -20,6 +21,7 @@ import {
   notCheckedWords,
   replayedWords,
   rowsNotReadWords,
+  storedTokenWords,
   submodulesWords
 } from './scope-words.ts';
 
@@ -68,6 +70,11 @@ export interface FooterNotes {
    * line. The record holds nothing of it, as a finding's `rows` is `null` either way.
    */
   rowsNotRead?: true;
+  /**
+   * Set when the checkout a gate runs in stores a git token (`storesToken`, as of 2026-12-24): the
+   * footer warns of it above the rest; left out: no line.
+   */
+  tokenStored?: true;
 }
 
 // The note of a gate that read no rows: a note mark and its words, which the footer dims but for
@@ -92,8 +99,9 @@ function notCheckedLine(version: string): Line {
  * 2026-11-28), in this order, each left out when it has nothing to say:
  *
  * 1. the warning of a repository with git submodules (`⚠ this repository has git submodules; …`,
- *    once and above the rest), then the line that says which PostgreSQL the replay ran on, with
- *    where the major came from when it is not the default;
+ *    once and above the rest), the warning of a checkout that stores a token
+ *    (`⚠ this checkout stores a git token, …`, as of 2026-12-24), then the line that says which
+ *    PostgreSQL the replay ran on, with where the major came from when it is not the default;
  * 2. the references not checked, which the command drew (`gateReferencesLines`,
  *    `reviewReferencesLines`): a dim heading and the trees under it, outside the dim;
  * 3. a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest counted);
@@ -128,10 +136,14 @@ export function reportFooter(
   version: string,
   notes: FooterNotes = {}
 ): Line[] {
-  // 1. The warning of submodules, then which PostgreSQL it ran on: they hold for the whole report
-  const warnings: Line[] = submodules ? [[mark('warn'), ' ', ...submodulesWords()]] : [];
+  // 1. The warnings of submodules and of a stored token, then which PostgreSQL it ran on: they hold
+  // for the whole report
+  const warnings = [
+    ...(submodules ? [submodulesWords()] : []),
+    ...(notes.tokenStored === true ? [storedTokenWords()] : [])
+  ];
   const replayed = footerLines([
-    ...warnings,
+    ...warnings.map((words): Line => [mark('warn'), ' ', ...words]),
     replayedWords(engineVersion, notes.source, notes.image, notes.encoding)
   ]);
 

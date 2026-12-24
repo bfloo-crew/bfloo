@@ -36,8 +36,9 @@ export interface ReplayInput {
   /** Variables a project needs besides the address, such as placeholders; left out: none. */
   extraEnvironment?: Readonly<Record<string, string>>;
   /**
-   * What bfloo's own programs run with, git and docker: the process's shell, whole (docker needs
-   * `DOCKER_HOST`, git `GIT_*` and `SSH_AUTH_SOCK`). Never what the team's commands start from
+   * What bfloo's own programs run with, git and docker: the process's shell (docker needs
+   * `DOCKER_HOST`, git `GIT_*` and `SSH_AUTH_SOCK`), whole for a review, less the target's
+   * variables for a gate (`withoutTarget`). Never what the team's commands start from
    * (`environment`).
    */
   shell: Readonly<Record<string, string | undefined>>;
@@ -249,7 +250,7 @@ export interface CommandProblem {
   at: Side;
   /** The commit as the replay was given it: a full hash from the commands. */
   ref: string;
-  /** The command line, as given. */
+  /** The command line, as given, the address and password blanked out. */
   command: string;
   /** How it ended. */
   ended: Ended;

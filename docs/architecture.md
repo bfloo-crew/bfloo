@@ -80,7 +80,9 @@ src/
 │   │                files that differ between two commits with the content of each side; a
 │   │                commit as a person reads it
 │   ├── process.ts   whether a run is over, which every sweep asks: by the place it ran in, its
-│   │                process's id and the latest moment it can still be going
+│   │                process's id and the latest moment it can still be going; and the user bfloo
+│   │                runs as
+│   ├── programs.ts  where git and docker are on the PATH, found once and kept for the run
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder named for the run,
 │   │                removed after a run that ends by itself; and the sweep of those a run that is
 │   │                over left
@@ -336,8 +338,9 @@ this list: a change that adds, moves or removes a file updates it.
   `--rows-time-limit`, `--record`),
   `environment.ts` (pure, as of 2026-11-23: `gateEnvironmentOf`
   makes the small environment the team's commands start from and says which names it gave and
-  which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
-  wrong call naming a variable the target is reached by),
+  which `--pass-env` asked for that the shell does not set, `targetVariableProblems` the
+  wrong call naming a variable the target is reached by, and `withoutTarget` the shell's
+  environment less those variables, which git and docker run with, as of 2026-12-24),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, the server checked first (`checkTarget`, which gives its major, the one the replay
   runs on, as of 2026-11-25, and its encoding, as of 2026-12-11) and its structure read through
@@ -499,6 +502,8 @@ this list: a change that adds, moves or removes a file updates it.
   `review-schemas.ts` (pure, beside it, the same shape: which schemas a review compares, the
   `schemas` of the databases it replays taken as sets, lists that differ a wrong call naming each
   database and its list; `chooseReviewSchemas`, `databaseSchemasOf`; as of 2026-11-28),
+  `removed-schemas.ts` (the schemas a pull request took off the config's list, told from the config
+  at the merge base, for the `taken off` row and the record's `schemas.removed`; as of 2026-12-24),
   `review-image.ts` (pure, beside them, the same shape: which image the throwaway starts from, the
   option, else the `image` of the databases a review replays, which must agree, a disagreement a
   wrong call naming each database and its image, else none, so the pinned image of the major
@@ -536,7 +541,9 @@ this list: a change that adds, moves or removes a file updates it.
   written as a `--json` message, exit code 4; a blank line first when a checklist was shown;
   `refused` is the same run kept as a `Refused`, with what it ends with when files could not be
   written, as of 2026-11-30),
-  `write.ts` (a file written, or why not, as a problem of its own), `accepted-dangers.ts` (the
+  `write.ts` (a file written, or why not, as a problem of its own: never through a symbolic link,
+  but for the run's own streams such as `/dev/stdout` and a device or a pipe, as of 2026-12-24),
+  `accepted-dangers.ts` (the
   project's accepted dangers read before anything slow runs, as of 2026-11-23: the project's folder
   in the repository, the folder of the config the command read for the gate and the review alike,
   the file read as the head commit holds it through `acceptance`, and a run ended with exit
@@ -819,9 +826,12 @@ this list: a change that adds, moves or removes a file updates it.
   the line that leads to the file's options, its words and link given by the file's reader:
   `See every config option:` for the config, `See every option:` for the accepted dangers, as of
   2026-11-23), `fix.ts` (`Fix:` and the text to write, behind an edge),
-  `json.ts` (the `--json` line, and one file's problems as `--json` problems, `fileProblemsJson`),
+  `json.ts` (the `--json` line, one file's problems as `--json` problems, `fileProblemsJson`, and
+  `escapedJson`, JSON with every character that is not shown written as its code, which `--json`
+  and the `--record` file share, as of 2026-12-24),
   `terminal.ts` (the look of each style, one table, and text
-  rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
+  rendered safely for a stream, each line wrapped to its width, and in a GitHub Actions log none
+  that the runner would read as a command, as of 2026-12-24; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
   spans, in the order a report reads: `spans.ts` (`asCode`, `asDim`, `asDimTogether`, and `mark`,
@@ -887,8 +897,9 @@ this list: a change that adds, moves or removes a file updates it.
   accepted danger saying how it matched, which an entry nearly names, one key apart (without the
   keys the way leaves out), and which an entry for another database names on every key the way
   compares, a skipped match that wins over a near miss), `earlier.ts` (which entries of the
-  head's file the base's file already holds, by the signature `rules.ts`'s `dangerSignature`
-  gives a danger, which also tells a danger written twice;
+  head's file were there before the pull request, `earlierSignatures`, and which the base branch
+  has removed since, `withdrawnSignatures`, which accept nothing, as of 2026-12-24; both by the
+  signature `rules.ts`'s `dangerSignature` gives a danger, which also tells a danger written twice;
   as of 2026-11-23), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
   written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text),
   `accepting.ts` (what a run makes of the entries and its findings, once, as of 2026-11-23: the
@@ -914,15 +925,22 @@ this list: a change that adds, moves or removes a file updates it.
   `create.ts` (a new project on disk:
   where it may start, its first config written whole or not at all, and the `.env` files of the
   folders above it), `gitignore.ts` (what git says of a project's file, and the `.gitignore` given
-  lines, through `lib/git.ts`).
+  lines, through `lib/git.ts`), `file-origin.ts` (as of 2026-12-24: whose a file the config lists
+  is, `FileOrigin`: one that came with the project, as git tracks it, or one of the person's own,
+  told by the file's identity on disk). `find.ts` uses a config in a folder above the one bfloo
+  runs in only when it belongs to the user running it or to root (as of 2026-12-24).
 - **`variables`**: `constants.ts` (the `.env` files a guess looks in, and the names it looks
   for; and what the CLI hands `@bfloo/database`: its time limits, the PostgreSQL versions it
   works with, and the config's key words for messages), `env-files.ts` (the `.env` files a config
   lists, read with the line of each value), `resolve.ts` (where each variable's value comes from,
   the shell first), `guess.ts` (a first config's connection guessed from the variables a project
   already sets, by name only),
+  `destination.ts` (pure, as of 2026-12-24: whether a connection's values may go to its host: a
+  value of the person's own, from the shell or a file of theirs, goes only to a host that is theirs
+  too, or to this machine, and to no host that only the project's files name),
   `connection-settings.ts` (a config's connection made into the settings a database is reached
-  with, its variables filled in, as of 2026-11-18; and `passwordVariable`, the variable a
+  with, its variables filled in and `destination.ts` asked before anything connects, as of
+  2026-11-18; and `passwordVariable`, the variable a
   connection's password is read from), and `version-range.ts` (the PostgreSQL versions bfloo works
   with as a person reads them, `16` or `15 to 18`, as of 2026-11-23, for the gate's target and the
   throwaway's version).
@@ -1083,11 +1101,11 @@ this list: a change that adds, moves or removes a file updates it.
   name PostgreSQL owns in it reads nothing; and, since 2026-12-10, each table's `trees` and the
   snapshot's `byteOrder`, `server` and `identities`, and since 2026-12-11 each index's printed
   keys and what they refer to, and since 2026-12-12 each constraint's printed check and foreign
-  key equality too: fourteen statements however many tables there are (the eleven of
+  key equality too: fifteen statements however many tables there are (the twelve of
   a snapshot without them, the byte order's, the identities' first and the printed references',
-  both always sent), and a fifteenth and a sixteenth only when an answer brought more ids to
-  light; with `options.display`, three more, seventeen, eighteen or nineteen in all, as of
-  2026-12-11). Only the gate asks for it: its target's snapshot and the replay's snapshot at the
+  both always sent), and a sixteenth and a seventeenth only when an answer brought more ids to
+  light; with `options.display`, three more, eighteen, nineteen or twenty in all, as of
+  2026-12-24). Only the gate asks for it: its target's snapshot and the replay's snapshot at the
   base, the two it compares across databases, so a gate run makes six statements more than the
   same run without them, and a review none. The cost is honest, not small: the one statement that
   holds the definitions reads every definition of every covered table, a second time (as of
@@ -1302,6 +1320,9 @@ this list: a change that adds, moves or removes a file updates it.
   the same types is the same type to the columns moved to it, told by the snapshots' identities
   and type facts; a composite, a range or a multirange under it is never paired, as what it holds
   is not compared),
+  `stored-columns.ts` (as of 2026-12-24, `sameColumnsRead`: whether two stored expressions of one
+  database read the same columns, by the numbers in their trees, so a definition whose text is the
+  same over another column of that name is told),
   `numbers.ts` (two lists of attnums told the same, as a list or as a
   set), `strings.ts` (two lists of strings, as an index's storage options, told the same),
   `compare.ts` (two snapshots compared: tables matched by oid or by schema and name, the changes
@@ -1665,7 +1686,11 @@ this list: a change that adds, moves or removes a file updates it.
   what a run leaves carries its mark (`ownMark`: the place, the id and the latest end), and it is
   over when its process is gone from the sweep's own place (`isRunning`) or its latest end has
   passed. A sweep never takes a run in another container or on another machine for one that is
-  gone.
+  gone. It also says which user bfloo runs as (`currentUser`, as of 2026-12-24), for what is used
+  or removed only when it is that user's.
+  **`lib/programs.ts`** (as of 2026-12-24): where git and docker are (`programPath`), looked for on
+  the PATH the first time each is run and kept for the rest of the run, so no program that turns up
+  on the PATH after the team's commands ran is taken for one of them.
   **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
   (`worktrees-of-<place>-<process id>-<end>-…`) for the length of one piece of work, and removed
   after it whether it worked or threw (a signal ends the process first); and `sweepCheckouts`,
@@ -1749,10 +1774,11 @@ this list: a change that adds, moves or removes a file updates it.
   major and read back).
 - **`lib/sql-names.ts`** and **`lib/sql-keywords.ts`** (as of 2026-12-11): a name as PostgreSQL's
   `quote_ident` writes it (`quoteIdent`), a schema-qualified name (`qualified`) and a string
-  literal (`literal`, and `escapedLiteral`, an escape string that reads the same on every server,
-  as of 2026-12-11), which `review` and `rows` write SQL with and `diff` tells differences with;
-  the keywords `quote_ident` quotes are a list held against `pg_get_keywords()` on 15 to 18
-  (`sql-keywords.integration.spec.ts`).
+  literal (`literal`; `escapedLiteral`, an escape string that reads the same on every server,
+  as of 2026-12-11; and `portableLiteral`, the plain one where that reads the same everywhere and
+  the escape string where not, as of 2026-12-24), which `review` and `rows` write SQL with and
+  `diff` tells differences with; the keywords `quote_ident` quotes are a list held against
+  `pg_get_keywords()` on 15 to 18 (`sql-keywords.integration.spec.ts`).
 - **`lib/sql-on-one-line.ts`**: a definition PostgreSQL printed on several lines
   (a generated column's `CASE`, from `pg_get_expr`) put on one (`sqlOnOneLine`): each run of blank
   space outside a quoted string or name becomes one space, and inside quotes nothing changes. The
@@ -1776,9 +1802,10 @@ keeps to the areas, but is free of the modules column.
 | `lib/sql-names.ts`       | lib/sql-keywords.ts                                                                                                                                               |                                                                                                                                  |
 | `lib/sql-keywords.ts`    | nothing                                                                                                                                                           |                                                                                                                                  |
 | `lib/sql-on-one-line.ts` | nothing                                                                                                                                                           |                                                                                                                                  |
-| `lib/git.ts`             | nothing                                                                                                                                                           | `@bfloo/error-code`, `node:child_process`, `node:path`                                                                           |
+| `lib/programs.ts`        | nothing                                                                                                                                                           | `@bfloo/error-code`, `node:fs`, `node:path`                                                                                      |
+| `lib/git.ts`             | lib/programs.ts                                                                                                                                                   | `@bfloo/error-code`, `node:child_process`, `node:path`                                                                           |
 | `lib/command.ts`         | nothing                                                                                                                                                           | `node:child_process`, `node:process`                                                                                             |
-| `lib/docker.ts`          | nothing                                                                                                                                                           | `node:child_process`                                                                                                             |
+| `lib/docker.ts`          | lib/programs.ts                                                                                                                                                   | `node:child_process`                                                                                                             |
 | `lib/process.ts`         | nothing                                                                                                                                                           | `node:process`                                                                                                                   |
 | `lib/worktree.ts`        | lib/git.ts, lib/process.ts                                                                                                                                        | `node:fs`, `node:os`, `node:path`, `node:process`                                                                                |
 | `output`                 | lib/problems.ts                                                                                                                                                   | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
@@ -1788,7 +1815,7 @@ keeps to the areas, but is free of the modules column.
 | `manual/folder.ts`       | manual, version/version.ts                                                                                                                                        |                                                                                                                                  |
 | `config`                 | manual, version/version.ts, output, lib/yaml, lib/problems.ts, lib/utils, snapshot                                                                                | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
 | `acceptance`             | config, findings, review, project, manual, version/version.ts, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                           | `@bfloo/words`, `zod`                                                                                                            |
-| `project`                | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                                                    | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
+| `project`                | config, lib/problems.ts, lib/git.ts, lib/process.ts, lib/utils                                                                                                    | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
 | `variables`              | config, project                                                                                                                                                   | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
 | `snapshot`               | lib/node-tree                                                                                                                                                     | `@bfloo/database`, `@bfloo/words`                                                                                                |
 | `replay`                 | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                                                             | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`                                                                             |
@@ -2299,13 +2326,18 @@ needs.
   connections, one that reads and one that watches; each read is one statement in a read-only
   transaction of its own with `lock_timeout`, `statement_timeout` and, where the server takes it,
   `client_connection_check_interval` set for it alone, so a program that dies leaves no statement
-  running; the watcher asks about every interval whether any session waits on the read, through
+  running; as of 2026-12-24 each is also kept to tables (`restrict_nonsystem_relation_kind` and
+  `row_security`), so a view or a policy that came since the caller looked is refused and never
+  run, and a server with no such setting (before 15.8 and 16.4) gets no session; the watcher asks
+  about every interval whether any session waits on the read, through
   `pg_stat_activity` for a role that sees other roles' waits and through `pg_locks` for any other,
   and cancels the read by its server process and its transaction's start in one statement, so
   behind a transaction pooler nothing else is cancelled; `close` cancels a read in flight first),
   `explain.ts` (a failure as a `Failure`: a short phrase, what to do and the code that told it
   apart, with every name marked and never quoted; and `failureSentence`, which makes one a
-  sentence for a `--json` message, as of 2026-11-21), `secret.ts` (`hideSecrets`: the one rule a
+  sentence for a `--json` message, as of 2026-11-21), `close.ts` (`closeConnection`: every
+  connection asked to end, and its socket dropped when the server has not answered within
+  `CLOSE_LIMIT_MILLIS`, as of 2026-12-24), `secret.ts` (`hideSecrets`: the one rule a
   secret is hidden by, for `explain`'s messages and the replay's output: four characters or more
   wherever it appears, a shorter one only where it stands alone, as of 2026-11-21),
   `constants.ts` (the name, the local hosts, the neutral words for messages when the settings give

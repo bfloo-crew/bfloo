@@ -10,6 +10,7 @@ import {
   CHANGES,
   FINDINGS,
   gateRecordWith,
+  PUBLIC_ONLY,
   recordOf
 } from '../../../cli/src/review/review.fixtures.ts';
 import type { AcceptedEntry, FindingRows, RecordReference } from '../../../cli/src/review/types.ts';
@@ -81,8 +82,10 @@ export function builtFieldPaths(): { review: string[]; gate: string[] } {
 
   // 2. A review accepted by the file's entry, and a gate accepted by its final type and by the
   // flag, with what it counted for a finding of NOT NULL added (a review counts nothing)
+  // (the review also says a schema was taken off the config's list, which only a review does)
   const review = recordOf({
     ...shared,
+    schemas: { ...PUBLIC_ONLY, removed: ['app'] },
     accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
   });
   // The gate's drift also holds an index that differs with what differs named (`differences`),

@@ -1,14 +1,15 @@
-// `gateEnvironmentOf` and `targetVariableProblems`, pure: what the gate's commands start from (the
-// list, `LC_*`, each only when the shell has it, the passed names, the names asked for and not
-// set, a target's variable and a libpq variable never, the address never overridden) and the names
-// it says it gave, in order; and the wrong call that asks for a variable the target is reached by
+// `gateEnvironmentOf`, `withoutTarget` and `targetVariableProblems`, pure: what the gate's commands
+// start from (the list, `LC_*`, each only when the shell has it, the passed names, the names asked
+// for and not set, a target's variable and a libpq variable never, the address never overridden)
+// and the names it says it gave, in order; what bfloo's own programs run with; and the wrong call
+// that asks for a variable the target is reached by
 
 import { describe, expect, test } from 'bun:test';
 
 import { plain } from '@bfloo/words';
 
 import { GATE_ENVIRONMENT } from './constants.ts';
-import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
+import { gateEnvironmentOf, targetVariableProblems, withoutTarget } from './environment.ts';
 
 // What the gate is given by a spec that changes a part: a shell, nothing passed, no target variable
 function environmentFor(
@@ -253,6 +254,18 @@ describe('gateEnvironmentOf, the address', () => {
     const { given } = environmentFor({}, { passEnv: ['DATABASE_URL'] });
 
     expect(given).toEqual({ names: ['DATABASE_URL'], notSet: [] });
+  });
+});
+
+describe('withoutTarget', () => {
+  test('leaves out the variables the target is reached by, and keeps every other', () => {
+    expect(
+      withoutTarget({ PATH: '/bin', DB_HOST: 'db', DB_PASSWORD: 'p', DOCKER_HOST: 'd' }, [
+        'DB_HOST',
+        'DB_PASSWORD',
+        'DB_USER'
+      ])
+    ).toEqual({ PATH: '/bin', DOCKER_HOST: 'd' });
   });
 });
 

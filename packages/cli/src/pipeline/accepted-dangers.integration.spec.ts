@@ -12,6 +12,8 @@ import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness
 import { asPath, plain, say } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
+import { entryFor } from '../acceptance/match.fixtures.ts';
+import { dangerSignature } from '../acceptance/rules.ts';
 import { render } from '../output/terminal.ts';
 import { acceptedDangersOf } from './accepted-dangers.ts';
 import type { Refused, RunProblem } from './types.ts';
@@ -46,6 +48,9 @@ const BAD = [
 // no base of its own
 const NO_COMMIT = 'c'.repeat(40);
 
+// The signature of the danger `SOUND` accepts, which tells an entry earlier
+const DROPPED = dangerSignature(entryFor('column-dropped'));
+
 // A repository whose one commit holds these files, by their paths, and its root as git gives it
 function committed(files: Readonly<Record<string, string>>): { root: string; commit: string } {
   const repo = createRepo();
@@ -64,7 +69,14 @@ const DATABASES = ['main', 'analytics'];
 // Reads the dangers of a repository from a folder of it, for a project's folder (the repository's
 // root where a test gives none), in text
 function read(
-  input: { root: string; commit: string; base?: string; cwd?: string; project?: string },
+  input: {
+    root: string;
+    commit: string;
+    base?: string;
+    tip?: string;
+    cwd?: string;
+    project?: string;
+  },
   more: { format?: 'text' | 'json'; command?: 'review' | 'gate'; afterChecklist?: boolean } = {}
 ) {
   return acceptedDangersOf({
@@ -73,6 +85,7 @@ function read(
     project: input.project ?? input.root,
     commit: input.commit,
     base: input.base ?? NO_COMMIT,
+    ...(input.tip === undefined ? {} : { tip: input.tip }),
     databases: DATABASES,
     shell: gitEnvironment(),
     format: more.format ?? 'text',
@@ -115,6 +128,7 @@ describe('acceptedDangersOf, where the file is', () => {
     expect(read({ root, commit })).toEqual({
       entries: [],
       earlier: [],
+      withdrawn: [],
       exists: false,
       uncommitted: false,
       path: FILE,
@@ -131,6 +145,7 @@ describe('acceptedDangersOf, where the file is', () => {
     ).toEqual({
       entries: [],
       earlier: [],
+      withdrawn: [],
       exists: false,
       uncommitted: false,
       path: `apps/api/${FILE}`,
@@ -203,6 +218,7 @@ describe('acceptedDangersOf, where the file is', () => {
     expect(read({ root, commit, project: tempFolder() })).toEqual({
       entries: [],
       earlier: [],
+      withdrawn: [],
       exists: false,
       uncommitted: false,
       path: FILE,
@@ -484,7 +500,7 @@ describe('acceptedDangersOf, which entries are earlier', () => {
 
     expect(read({ root, commit, base })).toMatchObject({
       entries: [{ code: 'column-dropped', line: 3 }],
-      earlier: [3]
+      earlier: [DROPPED]
     });
   });
 
@@ -496,7 +512,7 @@ describe('acceptedDangersOf, which entries are earlier', () => {
 
     expect(read({ root, commit, base })).toMatchObject({
       entries: [{ reason: 'A better reason.' }],
-      earlier: [2]
+      earlier: [DROPPED]
     });
   });
 
@@ -506,7 +522,7 @@ describe('acceptedDangersOf, which entries are earlier', () => {
 
     expect(read({ root, commit, base })).toMatchObject({
       entries: [{ line: 2 }, { line: 7 }],
-      earlier: [2]
+      earlier: [DROPPED]
     });
   });
 
@@ -554,13 +570,76 @@ describe('acceptedDangersOf, which entries are earlier', () => {
 
     expect(
       read({ root, commit, base, project: join(root, 'apps/api') }, { command: 'gate' })
-    ).toMatchObject({ earlier: [2] });
+    ).toMatchObject({ earlier: [DROPPED] });
   });
 
   test('has none earlier when the head accepts nothing', () => {
     const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { [FILE]: 'dangers: []\n' });
 
     expect(read({ root, commit, base })).toMatchObject({ entries: [], earlier: [] });
+  });
+});
+
+// A commit that starts from the base and holds these files in place of the base's file (a file
+// given as `undefined` is removed): the base's tip after it moved on. The checkout goes back to
+// `head` after
+function tipAfter(
+  root: string,
+  base: string,
+  head: string,
+  files: Readonly<Record<string, string | undefined>>
+): string {
+  git(root, 'checkout', '-q', '--detach', base);
+  for (const [path, text] of Object.entries(files)) {
+    if (text === undefined) git(root, 'rm', '-q', '-f', path);
+    else writeFileSync(join(root, path), text);
+  }
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'tip');
+  const tip = git(root, 'rev-parse', 'HEAD').trim();
+  git(root, 'checkout', '-q', '--detach', head);
+  return tip;
+}
+
+describe('acceptedDangersOf, which entries the base has removed', () => {
+  test('tells an entry the merge base holds and the base’s tip no longer does', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { 'README.md': 'head\n' });
+    const tip = tipAfter(root, base, commit, { [FILE]: 'dangers: []\n' });
+
+    expect(read({ root, commit, base, tip })).toMatchObject({
+      earlier: [DROPPED],
+      withdrawn: [DROPPED]
+    });
+  });
+
+  test('tells it too when the base’s tip has no file at all', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { 'README.md': 'head\n' });
+    const tip = tipAfter(root, base, commit, { [FILE]: undefined });
+
+    expect(read({ root, commit, base, tip })).toMatchObject({ withdrawn: [DROPPED] });
+  });
+
+  test('tells nothing of an entry the tip still holds', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { 'README.md': 'head\n' });
+    const kept = tipAfter(root, base, commit, { 'README.md': 'tip\n' });
+
+    expect(read({ root, commit, base, tip: kept })).toMatchObject({ withdrawn: [] });
+  });
+
+  test('tells nothing of an entry the head added, which the merge base never held', () => {
+    const { root, base, commit } = committedTwice({ 'README.md': 'base\n' }, { [FILE]: SOUND });
+    const tip = tipAfter(root, base, commit, { 'README.md': 'tip\n' });
+
+    expect(read({ root, commit, base, tip })).toMatchObject({ earlier: [], withdrawn: [] });
+  });
+
+  test('tells nothing when the tip is the merge base, or its file can not be read', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { 'README.md': 'head\n' });
+    const broken = tipAfter(root, base, commit, { [FILE]: BAD });
+
+    expect(read({ root, commit, base, tip: base })).toMatchObject({ withdrawn: [] });
+    expect(read({ root, commit, base, tip: broken })).toMatchObject({ withdrawn: [] });
+    expect(read({ root, commit, base, tip: 'd'.repeat(40) })).toMatchObject({ withdrawn: [] });
   });
 });
 

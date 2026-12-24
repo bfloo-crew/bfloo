@@ -438,6 +438,18 @@ describe('noTablesProblem', () => {
     ]);
   });
 
+  test('blanks the password of an address in the command line, as the output of a command is', () => {
+    const problem = noTablesProblem({
+      ...NO_TABLES,
+      command: 'migrate --to postgres://app:s3cret-pw@db.example.com/app'
+    });
+
+    expect(fieldsOf(problem)[0]).toEqual([
+      'command',
+      'migrate --to postgres://app:***@db.example.com/app'
+    ]);
+  });
+
   test('names DATABASE_URL in the next step when no variable was given, marked as a variable', () => {
     const problem = noTablesProblem(NO_TABLES);
 

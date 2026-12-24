@@ -242,6 +242,20 @@ export function skippedWords(
 }
 
 /**
+ * The note under the row of a danger that an entry names which the base branch has removed since
+ * the head branched off (as of 2026-12-24), said once for the terminal's tree and the pull request
+ * comment: the entry accepts nothing, and what to do.
+ *
+ * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
+ * entry's line.
+ * @returns The words: `bfloo/accepted-dangers.yaml:7 names this, but the base branch has removed
+ * that entry: update this branch from the base, and keep the entry only if this danger is meant`.
+ */
+export function removedWords(entryAt: string): Words {
+  return say`${asPath(entryAt)} names this, but the base branch has removed that entry: update this branch from the base, and keep the entry only if this danger is meant`;
+}
+
+/**
  * The note that the project's file has changes the run does not read (as of 2026-11-23): the run
  * reads the commit, never the working folder.
  *

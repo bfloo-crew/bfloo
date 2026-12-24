@@ -1,5 +1,5 @@
 // `verdictSentence`, `acceptedWords`, `acceptedTally`, `earlierNoteWords`, `acceptDangerWords`,
-// `deployWords`, `nearMissWords`, `skippedWords`, `uncommittedWords` and
+// `deployWords`, `nearMissWords`, `skippedWords`, `removedWords`, `uncommittedWords` and
 // `branchNote`: what a review says in words, once, for both of its texts
 
 import { describe, expect, test } from 'bun:test';
@@ -17,6 +17,7 @@ import {
   deployWords,
   earlierNoteWords,
   nearMissWords,
+  removedWords,
   skippedWords,
   uncommittedWords,
   verdictSentence
@@ -358,6 +359,18 @@ describe('skippedWords', () => {
       ')'
     ]);
     expect(skippedWords('a.yaml:7', 'analytics', 'main')).toContainEqual(asName('main'));
+  });
+});
+
+describe('removedWords', () => {
+  test('says the entry names the danger, the base branch has removed it, and what to do', () => {
+    expect(plain(removedWords('bfloo/accepted-dangers.yaml:7'))).toBe(
+      'bfloo/accepted-dangers.yaml:7 names this, but the base branch has removed that entry: update this branch from the base, and keep the entry only if this danger is meant'
+    );
+  });
+
+  test('marks the entry’s place as a path', () => {
+    expect(removedWords('a.yaml:7')[0]).toEqual(asPath('a.yaml:7'));
   });
 });
 

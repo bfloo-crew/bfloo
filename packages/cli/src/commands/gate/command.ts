@@ -8,8 +8,9 @@
 import { sameDatabase } from '@bfloo/database/connection/settings';
 
 import { diffSnapshots } from '../../diff/compare.ts';
+import { storesToken } from '../../lib/git.ts';
 import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
-import { json } from '../../output/json.ts';
+import { escapedJson, json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
@@ -36,7 +37,7 @@ import { schemasOf } from '../../review/schemas.ts';
 import { VERSION } from '../../version/version.ts';
 import { compareProblem } from './compare-problem.ts';
 import { countFindings } from './counting.ts';
-import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
+import { gateEnvironmentOf, targetVariableProblems, withoutTarget } from './environment.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 import { checkingStep, readingStep } from './steps.ts';
@@ -97,8 +98,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const fromConfig = options.engineImage === undefined ? configuredImage : undefined;
 
   // 4. The git repository the folder is in, and the throwaway database's settings, which must not
-  // name the target
-  const repository = repositoryOf(cwd, shell);
+  // name the target. From here on git and docker run without the target's variables
+  const programShell = withoutTarget(shell, target.variables);
+  const repository = repositoryOf(cwd, programShell);
   if ('problem' in repository) {
     return refusal('no_repository', [repository.problem], format, 'gate');
   }
@@ -124,7 +126,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     root,
     { ref: options.start, option: options.startOption },
     options.head,
-    shell
+    programShell
   );
   if ('problem' in commits) {
     return refusal('unknown_ref', [commits.problem], format, 'gate');
@@ -169,7 +171,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     commit: commits.headCommit,
     base: commits.startCommit,
     databases: Object.keys(config.databases),
-    shell,
+    shell: programShell,
     format,
     command: 'gate',
     afterChecklist: shown?.shows() === true
@@ -183,11 +185,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // The team's commands start from a small environment (`gateEnvironmentOf`), not the shell of a
   // deploy job, which holds what deploys; it has none of the variables the target's connection
   // reads either, as a tool reading them would run the migrations on the target. bfloo's own
-  // programs, docker and git, keep the process's shell whole. The throwaway must run the major the
-  // target runs (`checked.major`, as of 2026-11-25) and be in the encoding its database is in
-  // (`checked.encoding`, as of 2026-12-11), so that a text constant is stored as the same bytes.
-  // The head is named as the report names it
-  const headName = headNameOf(root, options.head, shell);
+  // programs, docker and git, keep the rest of the process's shell. The throwaway must run the
+  // major the target runs (`checked.major`, as of 2026-11-25) and be in the encoding its database
+  // is in (`checked.encoding`, as of 2026-12-11), so that a text constant is stored as the same
+  // bytes. The head is named as the report names it. Whether the checkout stores a token is asked
+  // before a command of the team's runs, so none has changed what git answers
+  const tokenStored = storesToken(root, programShell);
+  const headName = headNameOf(root, options.head, programShell);
   const { environment, given } = gateEnvironmentOf({
     shell,
     passEnv: options.passEnv,
@@ -211,7 +215,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     startCommit: commits.startCommit,
     headCommit: commits.headCommit,
     headName,
-    shell,
+    shell: programShell,
     environment,
     given,
     throwaway,
@@ -336,14 +340,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     deployed: { ref: options.start, commit: commits.startCommit },
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
-    submodules: hasSubmodules(root, [commits.startCommit, commits.headCommit], shell),
+    submodules: hasSubmodules(root, [commits.startCommit, commits.headCommit], programShell),
     run: runOf({
       expected,
       replayed,
       root,
       base: commits.startCommit,
       head: commits.headCommit,
-      shell
+      shell: programShell
     }),
     schemas: compared,
     references: recordReferencesOf(replayed.after.snapshot.references),
@@ -359,7 +363,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const failures: RunProblem[] = [];
   let written: string | undefined;
   if (options.record !== undefined) {
-    const failed = writeOutput(cwd, options.record, recordText(record));
+    const failed = writeOutput(cwd, options.record, escapedJson(recordText(record)));
     if (failed === undefined) {
       written = options.record;
     } else {
@@ -399,6 +403,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
             }
           }),
     ...(options.noRows ? { rowsNotRead: true as const } : {}),
+    ...(tokenStored ? { tokenStored: true as const } : {}),
     // The footer says the encoding the replay ran in unless it is the usual one (as of 2026-12-11)
     encoding: replayed.encoding
   };
@@ -479,10 +484,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * reading `DB_HOST`, say) finds no way to production and fails instead of migrating it, and an
  * install script or the migration tool runs with none of the deploy's secrets unless they are
  * named. A command that fails says what it had, the names alone (`environment`). bfloo's own
- * programs, docker and git, run with the process's shell, whole. bfloo can't strip a file: a tool
- * that reads its own `.env` file itself (dotenv) could still find a production address there, so
- * production addresses belong out of the files the deploy job's checkout holds (as of
- * 2026-11-12). The manual says so for a reader (`manual/cli/gate.md`). `bfloo review` gives its
+ * programs, docker and git, run with the process's shell less the target's variables
+ * (`withoutTarget`), each from the place it was found before the first command ran
+ * (`programPath`, both as of 2026-12-24). bfloo can't strip a file: a tool that reads its own
+ * `.env` file itself (dotenv) could still find a production address there, so production addresses
+ * belong out of the files the deploy job's checkout holds (as of 2026-11-12). Nor can it keep a
+ * command from what else the machine of the job holds, as both run as one user: the manual gives
+ * the gate a job of its own, whose only secret is a read-only address (`manual/cli/gate.md`), and
+ * the footer warns of a checkout that stores a git token (`storesToken`). `bfloo review` gives its
  * commands the whole shell instead, less libpq's variables.
  *
  * The gate is `blocked` when the target differs from what the deployed commit makes (drift, by

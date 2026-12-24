@@ -9,9 +9,9 @@ import type { Client } from 'pg';
 import { errorCode } from '@bfloo/error-code';
 import { say } from '@bfloo/words';
 
+import { closeConnection } from './close.ts';
 import {
   CLIENT_CHECK_INTERVAL_MILLIS,
-  CLOSE_LIMIT_MILLIS,
   MAX_STATEMENT_TIMEOUT,
   WATCH_CHECK_LIMIT_MILLIS,
   WATCHED_READ_MARGIN_MILLIS
@@ -323,39 +323,34 @@ function watching(watcher: Client, identity: Identity, everyMillis: number): Wat
   };
 }
 
-// Ends a connection and says nothing, whatever its state; one that does not answer within
-// `CLOSE_LIMIT_MILLIS` (a network that dropped it without a word) is not waited for: its socket is
-// destroyed, as `pg` waits for the peer to close it (the same as the lock's release, as of
-// 2026-12-10)
-async function endWithin(client: Client): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const unanswered = new Promise<void>((settle) => {
-    timer = setTimeout(() => {
-      client.connection.stream.destroy();
-      settle();
-    }, CLOSE_LIMIT_MILLIS);
-  });
-  try {
-    await Promise.race([client.end().catch(() => {}), unanswered]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // Whether the server takes `client_connection_check_interval`. PostgreSQL refuses it, with the
 // code 22023 (`invalid_parameter_value`), on a platform that can't tell that a socket was closed:
 // its check hook accepts only 0 where `WaitEventSetCanReportClosed()` is false, which is a build
 // with neither epoll, kqueue nor a `poll` that has `POLLRDHUP`, such as PostgreSQL on Windows
 // (`check_client_connection_check_interval`, read in the sources of PostgreSQL 15 to 18 on
-// 2026-12-10). A server before 14 has no such setting (42704). It is asked in a transaction of its
-// own, rolled back, so that nothing it sets outlives it: a setting made for a session would reach
-// other clients behind a transaction pooler. Any other failure is thrown
-async function takesCheckInterval(client: Client): Promise<boolean> {
+// 2026-12-10). A server before 14 has no such setting (42704)
+const CHECK_INTERVAL = `SET LOCAL client_connection_check_interval = ${CLIENT_CHECK_INTERVAL_MILLIS}`;
+
+// What keeps a statement to the tables it names, whatever their owners do between two reads: a view
+// or a foreign table that took a table's name is refused, and so is a table whose row security
+// would run a policy for the role. A server has the first setting from 15.8, 16.4 and 17 on, and
+// refuses the name before (42704); the second is every server's (as of 2026-12-24)
+const TABLES_ALONE = `SET LOCAL restrict_nonsystem_relation_kind = 'view, foreign-table'; SET LOCAL row_security = off`;
+
+// Why no session is opened on a server that lacks the first of them
+const TABLES_NOT_KEPT: Failure = {
+  what: say`the server is older than PostgreSQL 15.8 or 16.4, so it can't keep a read from a view put in a table's place`,
+  next: say`update the server to its major's newest minor release`
+};
+
+// Whether the server takes a setting for a transaction: false when it refuses the value or has no
+// such setting. It is asked in a transaction of its own, rolled back, so that nothing it sets
+// outlives it: a setting made for a session would reach other clients behind a transaction pooler.
+// Any other failure is thrown
+async function takes(client: Client, setting: string): Promise<boolean> {
   await client.query('BEGIN');
   try {
-    await client.query(
-      `SET LOCAL client_connection_check_interval = ${CLIENT_CHECK_INTERVAL_MILLIS}`
-    );
+    await client.query(setting);
     return true;
   } catch (error) {
     const code = errorCode(error);
@@ -397,14 +392,12 @@ async function readWatched(held: Held, sql: string, limits: ReadLimits): Promise
     const outcome = await readOnly<Outcome>(
       held.reader,
       async (session) => {
-        // The lock limit and, where the server takes it, the check of a client that has gone, so a
-        // program that dies leaves no statement running, in one message; then the transaction's
-        // name, for the watcher to cancel it by (the check is armed from the next message on)
-        await session.query(
-          held.guarded
-            ? `SET LOCAL lock_timeout = ${limits.lockMillis}; SET LOCAL client_connection_check_interval = ${CLIENT_CHECK_INTERVAL_MILLIS}`
-            : `SET LOCAL lock_timeout = ${limits.lockMillis}`
-        );
+        // The lock limit, the statement kept to tables and, where the server takes it, the check of
+        // a client that has gone, so a program that dies leaves no statement running, in one
+        // message; then the transaction's name, for the watcher to cancel it by (the check is armed
+        // from the next message on)
+        const settings = [`SET LOCAL lock_timeout = ${limits.lockMillis}`, TABLES_ALONE];
+        await session.query([...settings, ...(held.guarded ? [CHECK_INTERVAL] : [])].join('; '));
         const asked = await session.query<Record<string, unknown>>(IDENTITY);
         identity = identityOf(asked.rows[0]);
         if (identity === undefined) {
@@ -492,7 +485,7 @@ async function shutDown(held: Held): Promise<void> {
   }
 
   // 3. Both connections ended
-  await Promise.all([endWithin(held.reader), endWithin(held.watcher)]);
+  await Promise.all([closeConnection(held.reader), closeConnection(held.watcher)]);
 }
 
 // Refuses a limit that is no whole number in its range: it goes into SQL text as it is
@@ -541,13 +534,18 @@ function checkLimits({ statementMillis, lockMillis }: ReadLimits): void {
  * its own that is rolled back, and the reads set it only where it is accepted. Where it is not, a
  * dead program's statement ends only by its own `statement_timeout`.
  *
+ * Each read is kept to tables, so what a caller learned of a name in one read holds in the next: a
+ * view or a foreign table under that name by then, or a table with a policy for the role, is
+ * refused with an error, and none of its owner's code runs. The system's own views are read as ever.
+ *
  * **Problems** (never thrown, a connection that couldn't be made included):
  *
  * | `connection` | When                                                                          |
  * | ------------ | ----------------------------------------------------------------------------- |
  * | `read`       | The reading connection couldn't be opened, or the server failed the           |
  * |              | question whether it takes the check of a client that has gone (a refusal of   |
- * |              | the setting is no failure); nothing is left open                              |
+ * |              | the setting is no failure), or it can't keep a read to tables (PostgreSQL     |
+ * |              | before 15.8 and 16.4); nothing is left open                                   |
  * | `watch`      | The watching connection couldn't be opened (a server near its                 |
  * |              | `max_connections`, a role with a connection limit of one); the reading one is |
  * |              | ended again, and nothing is left open                                         |
@@ -578,21 +576,28 @@ export async function openWatchedSession(
     return { problem: opened.problem, connection: 'read' };
   }
 
-  // 3. Whether the server takes the check of a client that has gone; a failure of the question
-  // ends the reading connection, so nothing is left open
+  // 3. Whether the server takes the check of a client that has gone, and whether it can keep a
+  // statement to tables, without which no read is made; a failure of either question ends the
+  // reading connection, so nothing is left open
   let guarded: boolean;
+  let refused: Failure | undefined;
   try {
-    guarded = await takesCheckInterval(opened.client);
+    guarded = await takes(opened.client, CHECK_INTERVAL);
+    refused = (await takes(opened.client, TABLES_ALONE)) ? undefined : TABLES_NOT_KEPT;
   } catch (error) {
-    await endWithin(opened.client);
-    return { problem: explain(error, settings, 'reading'), connection: 'read' };
+    guarded = false;
+    refused = explain(error, settings, 'reading');
+  }
+  if (refused !== undefined) {
+    await closeConnection(opened.client);
+    return { problem: refused, connection: 'read' };
   }
 
   // 4. The watching connection; when it can't be opened the reading one is ended, so nothing is
   // left open
   const watcher = await openConnection(settings, { keepAlive: true });
   if ('problem' in watcher) {
-    await endWithin(opened.client);
+    await closeConnection(opened.client);
     return { problem: watcher.problem, connection: 'watch' };
   }
 

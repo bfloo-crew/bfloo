@@ -1,5 +1,6 @@
 // The database a started throwaway is replayed in: the image's own, or one in the target's encoding
 
+import { closeConnection } from '@bfloo/database/connection/close';
 import { explain, type Failure } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -51,7 +52,7 @@ export async function makeDatabase(
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {
-    await client.end().catch(() => {});
+    await closeConnection(client);
   }
 
   // 3. The new database's own settings

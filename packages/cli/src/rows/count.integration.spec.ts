@@ -56,6 +56,7 @@ import type { PrintedReference } from '../snapshot/types.ts';
 import { countRows } from './count.ts';
 import {
   changeWhileCounting,
+  changingBeforeScan,
   checking,
   duplicates,
   equalityOf,
@@ -1232,6 +1233,24 @@ describePostgres(
         expect((await sql.query("SELECT to_regclass('events_first') AS found")).rows).toEqual([
           { found: 'events_first' }
         ]);
+      });
+
+      test('gives no number for a table a view replaced since the gate looked, running none of its code', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE audit_log (id int);
+          CREATE FUNCTION called() RETURNS int LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'the function ran'; END $$`);
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('audit_log'), [])], {
+          open: changingBeforeScan(() =>
+            sql.query('DROP TABLE audit_log; CREATE VIEW audit_log AS SELECT called() AS id')
+          )
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'failed']]);
+        expect(counted.said.get(0)).toContain(
+          'access to non-system view "audit_log" is restricted'
+        );
       });
     });
 

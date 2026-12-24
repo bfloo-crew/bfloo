@@ -9,6 +9,7 @@ import { errorCode, reason } from '@bfloo/error-code';
 import { asPath, asVariable, say } from '@bfloo/words';
 
 import { clientConfig } from './client-config.ts';
+import { closeConnection } from './close.ts';
 import { explain, type Failure } from './explain.ts';
 import { namesOf, type Settings } from './settings.ts';
 
@@ -81,7 +82,7 @@ export async function openConnection(
     await client.connect();
     return { client };
   } catch (error) {
-    await client.end().catch(() => {});
+    await closeConnection(client);
     return { problem: explain(error, settings) };
   }
 }

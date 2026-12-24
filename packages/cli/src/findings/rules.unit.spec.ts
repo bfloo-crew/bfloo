@@ -432,12 +432,38 @@ describe('findingsOf', () => {
       expect(findingsOf([change])).toEqual([]);
     });
 
-    test('that replaces a removed column is told once, as the replacement', () => {
+    test('that replaces a removed column is told as the replacement and as a NOT NULL added', () => {
       const removed: Change = { type: 'column-removed', table: at('users'), column: column('b') };
 
       expect(findingsOf([removed, addedNotNull()]).map((found) => found.code)).toEqual([
-        'column-replaced'
+        'column-replaced',
+        'not-null-added'
       ]);
+    });
+
+    // A virtual column stores no data, so its replacement alone is a warning, while the new
+    // column still fails on any table with rows
+    test('that replaces a virtual column is a danger beside the replacement', () => {
+      const removed: Change = {
+        type: 'column-removed',
+        table: at('users'),
+        column: { ...column('b'), generatedKind: 'virtual', generated: '(a + 1)' }
+      };
+
+      expect(
+        findingsOf([removed, addedNotNull()]).map((found) => [found.code, found.severity])
+      ).toEqual([
+        ['column-replaced', 'warning'],
+        ['not-null-added', 'danger']
+      ]);
+    });
+
+    test('that replaces a removed column and is filled is only the replacement', () => {
+      const removed: Change = { type: 'column-removed', table: at('users'), column: column('b') };
+
+      expect(
+        findingsOf([removed, addedNotNull({ default: '0' })]).map((found) => found.code)
+      ).toEqual(['column-replaced']);
     });
   });
 

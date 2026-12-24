@@ -50,7 +50,8 @@ function listing(record: ReviewRecord, accepting: Accepting, recorded: boolean):
           via: 'review',
           file: accepting.file,
           nearMisses: accepting.nearMisses,
-          skipped: accepting.skipped
+          skipped: accepting.skipped,
+          removed: accepting.removed
         }),
         SHOWN_FINDINGS,
         'finding',

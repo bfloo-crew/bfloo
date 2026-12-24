@@ -217,6 +217,24 @@ describe('renderPing', () => {
     ).toContain('TLS (version not reported), server verified');
   });
 
+  test('says the server is not verified, as the config allows, for verify-ca with no authority', () => {
+    expect(
+      shown([
+        {
+          name: 'staging',
+          connections: [
+            reachable(
+              { host: 'db', tls: { mode: 'verify-ca', chosen: false }, unverified: true },
+              { tls: 'TLSv1.3' }
+            )
+          ]
+        }
+      ])
+    ).toContain(
+      '  └─ ✓ main   PostgreSQL 16.4   db:5432/app   app   TLS 1.3, server not verified, allowed in the config\n'
+    );
+  });
+
   test('says no TLS, as the connection allows, with a ✓ row and no glyph in the words', () => {
     expect(
       shown([

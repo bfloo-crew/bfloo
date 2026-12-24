@@ -113,8 +113,15 @@ const SHARED_FIELDS = [
   'submodules'
 ];
 
-// What the review record has in place of the gate's `deployed`: the pull request's base
-const REVIEW_ONLY_FIELDS = ['base', 'base.commit', 'base.ref'];
+// What only the review record has: the pull request's base, in place of the gate's `deployed`, and
+// the schemas it took off the config's list (as of 2026-12-24)
+const REVIEW_ONLY_FIELDS = [
+  'base',
+  'base.commit',
+  'base.ref',
+  'schemas.removed',
+  'schemas.removed[]'
+];
 
 // What only the gate record has: the commit deployed, the target's environment, the drift, the
 // entry's own `from` of a danger accepted by its final type, which only the gate does, and what the

@@ -151,12 +151,48 @@ describe('yamlScalar', () => {
     expect(readBack(`key: ${written}\n`)).toEqual({ key: text });
   });
 
+  test.each([
+    { kind: 'a no-break space', text: 'users\u00a0' },
+    { kind: 'an em space', text: 'users\u2003' },
+    { kind: 'an ideographic space', text: 'users\u3000' },
+    { kind: 'a line separator', text: 'users\u2028' },
+    { kind: 'a no-break space and a line break', text: 'users\u00a0\n' },
+    { kind: 'a line break, then a no-break space', text: 'users\n\u00a0' }
+  ])('keeps $kind at the end of the text, so it reads back as the same string', ({ text }) => {
+    const written = yamlScalar(text);
+
+    expect(written).not.toContain('\n');
+    expect(readBack(`key: ${written}\n`)).toEqual({ key: text });
+  });
+
   test('writes text with a line break on one line, double-quoted, and reads it back', () => {
     const written = yamlScalar('first\nsecond\r\nthird');
 
     expect(written).not.toContain('\n');
     expect(written).not.toContain('\r');
     expect(readBack(`key: ${written}\n`)).toEqual({ key: 'first\nsecond\r\nthird' });
+  });
+
+  test('writes a long text with a line break on one line', () => {
+    const text = `${'word '.repeat(12)}\n${'word '.repeat(12)}`;
+    const written = yamlScalar(text);
+
+    expect(written).not.toContain('\n');
+    expect(readBack(`key: ${written}\n`)).toEqual({ key: text });
+  });
+
+  test.each([
+    { kind: 'a zero-width space', char: '\u200b', code: '\\u200b' },
+    { kind: 'a bidirectional control', char: '\u202e', code: '\\u202e' },
+    { kind: 'a soft hyphen', char: '\u00ad', code: '\\u00ad' },
+    { kind: 'a line separator', char: '\u2028', code: '\\u2028' },
+    { kind: 'a control', char: '\u0085', code: '\\u0085' },
+    { kind: 'a tag character above the first plane', char: '\u{e0041}', code: '\\U000e0041' }
+  ])('writes $kind as its code between double quotes, and reads it back', ({ char, code }) => {
+    const written = yamlScalar(`a "${char}\\b`);
+
+    expect(written).toBe(`"a \\"${code}\\\\b"`);
+    expect(readBack(`key: ${written}\n`)).toEqual({ key: `a "${char}\\b` });
   });
 
   test.each([{ text: '---' }, { text: '...' }])(

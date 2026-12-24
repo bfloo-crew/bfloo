@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { FINDINGS } from '../review/review.fixtures.ts';
 import { acceptingOf } from './accepting.ts';
 import { DANGERS, entryFor } from './match.fixtures.ts';
+import { dangerSignature } from './rules.ts';
 
 // A file at the repository's root, as `acceptedDangersOf` gives it
 const FILE = {
@@ -88,14 +89,14 @@ describe('acceptingOf', () => {
     ]);
   });
 
-  test('says an entry is not new when its line is among the earlier ones, and another is', () => {
+  test('says an entry is not new when what it names is among the earlier ones, and another is', () => {
     const entries = [
       entryFor('column-dropped', { line: 3 }),
       entryFor('table-dropped', { line: 9 })
     ];
 
     const { accepted } = acceptingOf({
-      file: { entries, ...FILE, earlier: [3] },
+      file: { entries, ...FILE, earlier: [dangerSignature(entryFor('column-dropped'))] },
       findings: [DANGERS['column-dropped'], DANGERS['table-dropped']]
     });
 
@@ -105,14 +106,63 @@ describe('acceptingOf', () => {
     ]);
   });
 
+  test('tells two entries on one line apart: the new one is new though it shares the old one’s line', () => {
+    const entries = [
+      entryFor('column-dropped', { line: 2 }),
+      entryFor('table-dropped', { line: 2 })
+    ];
+
+    const { accepted } = acceptingOf({
+      file: { entries, ...FILE, earlier: [dangerSignature(entryFor('column-dropped'))] },
+      findings: [DANGERS['column-dropped'], DANGERS['table-dropped']]
+    });
+
+    expect(accepted.map(({ finding, entry }) => [finding.code, entry.new])).toEqual([
+      ['column-dropped', false],
+      ['table-dropped', true]
+    ]);
+  });
+
   test('still accepts, with no entry to paste, a danger an earlier entry accepts', () => {
     const { accepted, accepting } = acceptingOf({
-      file: { entries: [entryFor('column-dropped', { line: 3 })], ...FILE, earlier: [3] },
+      file: {
+        entries: [entryFor('column-dropped', { line: 3 })],
+        ...FILE,
+        earlier: [dangerSignature(entryFor('column-dropped'))]
+      },
       findings: [DANGERS['column-dropped']]
     });
 
     expect(accepted).toHaveLength(1);
     expect(accepting.entries).toEqual([]);
+  });
+
+  test('accepts nothing by an entry the base branch has removed, and says which entry names the danger', () => {
+    const signature = dangerSignature(entryFor('column-dropped'));
+    const entries = [
+      entryFor('column-dropped', { line: 3 }),
+      entryFor('table-dropped', { line: 8 })
+    ];
+
+    const { accepted, accepting } = acceptingOf({
+      file: { entries, ...FILE, earlier: [signature], withdrawn: [signature] },
+      findings: [DANGERS['column-dropped'], DANGERS['table-dropped']]
+    });
+
+    expect(accepted.map(({ finding }) => finding.code)).toEqual(['table-dropped']);
+    expect(accepting.removed.map(({ at, entry }) => [at, entry.line])).toEqual([[0, 3]]);
+    expect(accepting.entries).toEqual([]);
+  });
+
+  test('says nothing of a removed entry that names no danger of the run', () => {
+    const signature = dangerSignature(entryFor('column-dropped'));
+
+    const { accepting } = acceptingOf({
+      file: { entries: [entryFor('column-dropped')], ...FILE, withdrawn: [signature] },
+      findings: [DANGERS['table-dropped']]
+    });
+
+    expect(accepting.removed).toEqual([]);
   });
 
   test('names the file as the person is shown it, not as the record holds it', () => {

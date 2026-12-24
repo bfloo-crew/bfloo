@@ -38,7 +38,9 @@ danger through with a person's approval, see
 
 Another CI system or a deploy script runs the same command, as a step before the deploy, in a
 checkout with the full history and the tag, on a machine that has Docker and reaches the target,
-with the address in the variable the config names. The step must stop the deploy on every exit code
+with the address in the variable the config names. Where your CI can, give the gate a job of its own
+that holds no secret but that address, of a role that only reads
+([why](#a-gate-in-a-github-workflow)). The step must stop the deploy on every exit code
 but `0`: `1` is a deploy that is blocked, and `4` a gate that could not be made. After a deploy that
 worked, move the tag. To let a danger through there, use a manual job or an approval step that only
 the people allowed to accept a danger can start.
@@ -61,14 +63,27 @@ environments:
         url: { env: PRODUCTION_DATABASE_URL }
 ```
 
-This job is an example to adapt: the migrate command is that of a Prisma project, and `./deploy.sh`
-stands for what deploys yours, its migrations included. The quick starts for
+This workflow is an example to adapt: the migrate command is that of a Prisma project, and
+`./deploy.sh` stands for what deploys yours, its migrations included. The quick starts for
 [Drizzle](quick-start-drizzle.md), [Prisma](quick-start-prisma.md) and
-[dbmate](quick-start-dbmate.md) go through this job step by step, each with its tool's commands. For
+[dbmate](quick-start-dbmate.md) go through it step by step, each with its tool's commands. For
 another tool, take `--install` and `--migrate` from
 [One command for each tool](migrate-command.md#one-command-for-each-tool). If the deployed commit
 has no migrations yet, the gate takes it as an empty database: see [First deploy](#first-deploy).
 
+**It has two jobs, so what can change production never sits beside your commands.** The gate runs
+your install and migrate commands, which run code you did not write line by line, and every step of
+a job shares one machine. So the job `gate` holds one secret, the address of a role that can only
+read, and a token that can only read the repository. GitHub starts the job `deploy` on another
+machine, only after the gate passed, and only that job holds what deploys.
+
+- The two secrets are two addresses of one database. `PRODUCTION_READONLY_DATABASE_URL` is that of
+  [the role the gate reads with](#the-role-the-gate-reads-with), and `PRODUCTION_DATABASE_URL` that
+  of the role your migrations run as.
+- `persist-credentials: false` keeps the checkout from storing the job's token in the folder's git
+  settings, where your commands could read it. The job `deploy` leaves it out, as it pushes the tag.
+- `concurrency` runs one deploy at a time, so no other deploy changes the database between a gate and
+  the deploy it let through.
 - It installs the Bfloo CLI with the install script of a pinned release, taken from that release
   (see [Install a given version](install.md#install-a-given-version)), so a later release does not
   change a deploy you did not touch.
@@ -89,16 +104,19 @@ on:
     branches: [main]
 
 permissions:
-  contents: write # to move the tag
+  contents: read
+
+concurrency: deploy-production # one deploy at a time
 
 jobs:
-  deploy:
+  gate:
     runs-on: ubuntu-24.04
     env:
-      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # the tags and the history the gate needs
 
       - name: Install the Bfloo CLI
@@ -111,6 +129,14 @@ jobs:
           bfloo gate --env production --deployed deployed-production
           --install 'npm ci' --migrate 'npx prisma migrate deploy'
 
+  deploy:
+    needs: gate # starts only when the gate passed
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to move the tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Deploy
         run: ./deploy.sh # yours: what deploys your project, its migrations included
         env:
@@ -119,6 +145,21 @@ jobs:
       - name: Move the tag
         run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
 ```
+
+#### The role the gate reads with
+
+The gate never writes to the target, so give it a role of its own that cannot. PostgreSQL's built-in
+role `pg_read_all_data` may read every table, view and sequence of the database, new ones too, and
+holds no right to change one. Run this once on production, as a role that may create roles and grant
+that one:
+
+```sql
+CREATE ROLE bfloo_gate LOGIN PASSWORD '<a long random password>';
+GRANT pg_read_all_data TO bfloo_gate;
+```
+
+A role with fewer rights works too: the gate then says which counts it could not make
+([What the gate's role needs](gate-rows.md#what-the-gates-role-needs)).
 
 #### Knowing which commit is deployed
 
@@ -253,7 +294,8 @@ From then on the last step of the workflow moves the tag at each deploy.
 An empty text counts as left out for every option except `--time-limit`, `--rows-time-limit` and
 `--pass-env`, which refuse it. A value that is not a whole number in its range is a wrong call (exit
 code `2`), and the error echoes what you typed, as `--rows-time-limit must be a whole number of
-seconds from 1 to 3600, not '-5'`.
+seconds from 1 to 3600, not '-5'`. `--record`'s file is created or replaced, never through a
+symbolic link, as [`bfloo review`](review.md#options) writes its files.
 
 `--engine-image` is used when the Bfloo CLI starts the throwaway database itself, that is when
 `BFLOO_REPLAY_DATABASE_URL` is not set. It wins over the config's `image`. Without both, the image
@@ -284,10 +326,12 @@ them, the gate could not be made ([below](#the-gate-could-not-be-made)).
 
 **It reads the target without writing.** The Bfloo CLI makes the connection as
 [`bfloo ping`](ping.md) does (variables from your shell first, then the `.env` files the
-environment lists), checks that the server runs PostgreSQL 15 to 18, and reads the structure in a
-read-only transaction. Unless `--no-rows` is given, it then counts the rows of the findings it can
-count, in read-only transactions too ([below](#rows-it-counts-in-the-target)). It keeps no history
-and writes nothing to the target, and the address and password are never printed.
+environment lists; a value of yours goes only to a host that is yours too, as
+[the config page says](config.md#where-a-variables-value-may-go)), checks that the server runs
+PostgreSQL 15 to 18, and reads the structure in a read-only transaction. Unless `--no-rows` is
+given, it then counts the rows of the findings it can count, in read-only transactions too
+([below](#rows-it-counts-in-the-target)). It keeps no history and writes nothing to the target, and
+the address and password are never printed.
 
 **It replays your migrations on a throwaway database, as `review` does.** It makes temporary
 checkouts of committed files only, runs `--install` (if given) and `--migrate` at `--deployed`,
@@ -809,10 +853,12 @@ one deploy would carry, so it cannot say the type the column had before the firs
 person has decided is worth it, such as a column drop after its code was removed. The Bfloo CLI
 does not ask who you are: the approval is your pipeline's. Set the switch only in a job a person
 approved, such as a GitHub environment with required reviewers, and never in the job that runs on
-every push. A run with it says how many findings it let through, in the first line when the gate
-passes and in the counts (`1 danger (1 accepted)`), and marks each of them
-`(accepted, --accept-danger)`. When the file accepts some dangers and the switch the rest, the
-first line counts them together, `2 dangers accepted`, and each row says which way it passed.
+every push. It accepts every danger the run finds, so the job must also run on the commit whose
+report the person read, as both examples below do. A run with it says how many findings it let
+through, in the first line when the gate passes and in the counts (`1 danger (1 accepted)`), and
+marks each of them `(accepted, --accept-danger)`. When the file accepts some dangers and the switch
+the rest, the first line counts them together, `2 dangers accepted`, and each row says which way it
+passed.
 With drift present, the gate is still blocked, and its first line says the drift is why. Accepting a
 danger lets the gate pass, not the migration: when the counts say it fails on the rows, the report
 says so ([a blocked gate warns](#rows-it-counts-in-the-target)).
@@ -828,11 +874,12 @@ it in the run's page. The workflow then has three jobs:
    exit code and the record: `passed` (exit code `0`), `danger` (exit code `1` and no drift in the
    record: only danger findings block), or `stop` (drift, a gate that could not be made, a wrong
    call), which fails the run.
-2. `deploy` deploys when the gate passed.
-3. `deploy-accepting-danger` runs only when the gate blocked on danger alone. It names the
+2. `gate-accepting-danger` runs only when the gate blocked on danger alone. It names the
    environment `production-danger`, so it waits for a reviewer. Once approved, it runs the gate
-   again with `--accept-danger` (the target may have changed while it waited, and drift still
-   blocks), then deploys.
+   again, on the same commit, with `--accept-danger` (the target may have changed while it waited,
+   and drift still blocks).
+3. `deploy` deploys when either gate passed. It alone holds what deploys, as in
+   [the workflow without an approval](#a-gate-in-a-github-workflow).
 
 Create the environment `production-danger` in the repository's settings, under Environments, with
 the people who may accept a danger as its required reviewers, and select "Prevent self-review" so
@@ -848,19 +895,21 @@ on:
     branches: [main]
 
 permissions:
-  contents: write # to move the tag
+  contents: read
 
-env:
-  PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+concurrency: deploy-production # one deploy at a time
 
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    env:
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
     outputs:
       verdict: ${{ steps.gate.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # the tags and the history the gate needs
 
       - name: Install the Bfloo CLI
@@ -886,29 +935,17 @@ jobs:
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
           test "$verdict" != stop
 
-  deploy:
-    needs: gate
-    if: needs.gate.outputs.verdict == 'passed'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Deploy
-        run: ./deploy.sh
-
-      - name: Move the tag
-        run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
-
-  deploy-accepting-danger:
+  gate-accepting-danger:
     needs: gate
     if: needs.gate.outputs.verdict == 'danger'
     environment: production-danger # a required reviewer approves this job before it runs
     runs-on: ubuntu-24.04
+    env:
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Install the Bfloo CLI
@@ -921,15 +958,28 @@ jobs:
           bfloo gate --env production --deployed deployed-production
           --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
 
+  deploy:
+    needs: [gate, gate-accepting-danger]
+    if: >- # one of the two gates passed; the other one was skipped, or blocked
+      !cancelled() &&
+      (needs.gate.outputs.verdict == 'passed' || needs.gate-accepting-danger.result == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to move the tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Deploy
         run: ./deploy.sh
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
       - name: Move the tag
         run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
 ```
 
-The deploy steps are written twice here to keep the example whole; in your workflow, keep them in
-one script both jobs call.
+While a run waits for its reviewer, the deploys pushed after it wait too, as `concurrency` runs one
+at a time. Approve it or reject it, and the newest of them starts.
 
 #### Without required reviewers
 
@@ -953,22 +1003,28 @@ name: Deploy accepting danger
 on:
   workflow_dispatch:
     inputs:
+      commit:
+        description: The commit whose blocked gate you read
+        required: true
       reason:
-        description: Why the danger is accepted
+        description: Why its danger is accepted
         required: true
 
 permissions:
-  contents: write # to move the tag
+  contents: read
+
+concurrency: deploy-production # the same name as in the workflow that runs on a push
 
 jobs:
-  deploy-accepting-danger:
+  gate:
     runs-on: ubuntu-24.04
     env:
-      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
     steps:
-      - name: Check who started it
+      - name: Check who started it, and for which commit
         env:
           STARTED_BY: ${{ github.triggering_actor }}
+          COMMIT: ${{ inputs.commit }}
           REASON: ${{ inputs.reason }}
           BRANCH: ${{ github.ref }}
         run: |
@@ -977,10 +1033,15 @@ jobs:
             *) echo "::error::$STARTED_BY may not accept a danger."; exit 1 ;;
           esac
           test "$BRANCH" = refs/heads/main
-          echo "Danger accepted by $STARTED_BY: $REASON"
+          case "$GITHUB_SHA" in # main may have moved since the gate you read
+            "${COMMIT:?}"*) test "${#COMMIT}" -ge 7 ;;
+            *) echo "::error::main is at $GITHUB_SHA now: read the gate of that commit first."; exit 1 ;;
+          esac
+          echo "Danger of $GITHUB_SHA accepted by $STARTED_BY: $REASON"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Install the Bfloo CLI
@@ -993,12 +1054,25 @@ jobs:
           bfloo gate --env production --deployed deployed-production
           --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
 
+  deploy:
+    needs: gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to move the tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Deploy
         run: ./deploy.sh
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
 
       - name: Move the tag
         run: git tag --no-sign -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
 ```
+
+The commit is the one the blocked run was for, in full or its first seven characters or more. A
+change merged since then may bring a danger of its own, so the workflow stops when `main` has moved.
 
 Anyone with write access to the repository can change that list. On Pro or Team, protect the
 default branch with required pull request reviews, so a change to the workflow needs an approved
@@ -1006,10 +1080,18 @@ review too. On Free, the line is drawn at write access.
 
 ### What your commands are given
 
-The gate runs in a deploy job, and a deploy job's environment holds what deploys: the target's
-address and password, cloud keys, tokens. Your `--install` and `--migrate` commands run code you do
-not control line by line (a dependency's install script, the migration tool), so they do not start
-from that environment. They start from a small one, made in this order:
+The gate runs where a deploy is decided, and the environment there may hold what deploys: the
+target's address and password, cloud keys, tokens. Your `--install` and `--migrate` commands run
+code you do not control line by line (a dependency's install script, the migration tool), so they do
+not start from that environment.
+
+**A small environment is not a wall.** A command runs as the same user, on the same machine, as the
+rest of its job, so it can read what the job holds elsewhere: another process's environment, a file,
+a stored token. What a job does not hold, no command in it can read. So give the gate a job of its
+own, whose only secret is the address of a role that only reads, as
+[the example workflow](#a-gate-in-a-github-workflow) does.
+
+The commands start from a small environment, made in this order:
 
 1. These variables of the shell, each only when the shell has it: `PATH`, `HOME`, `USER`, `SHELL`,
    `LANG`, every `LC_*` variable (`LC_ALL`, `LC_CTYPE` and the others), `TZ`, `TMPDIR`, `TERM` and
@@ -1063,8 +1145,19 @@ The other wrong calls, all exit code 2, each said with what was typed in single 
 list (`--pass-env ""`), an empty name (`--pass-env "A,,B"`), and a name that is not letters, digits
 and underscores or that starts with a digit.
 
-Docker and git, which the Bfloo CLI runs itself, are not your commands: they run with the whole
-environment of the job, so Docker finds its daemon (`DOCKER_HOST`) and git its credentials.
+Docker and git, which the Bfloo CLI runs itself, are not your commands: they run with the
+environment of the job, so Docker finds its daemon (`DOCKER_HOST`) and git its credentials, less the
+variables the target's connection reads, which neither needs. The Bfloo CLI finds both programs
+before your commands run and keeps to those two files, so a command that changes what `PATH` leads
+to does not change which git or Docker runs after it.
+
+**A token the checkout stored is said.** `actions/checkout` keeps the job's token in the folder's
+git settings unless it is told not to, and your commands can read it there. When the checkout holds
+one, the gate's report says so at its end, and the verdict and the exit code stay as they are:
+
+```text
+⚠ this checkout stores a git token, which your commands can read; its checkout step leaves it out with persist-credentials: false
+```
 
 **A command that fails says what it had.** Every error that names your command, whatever its end
 (an exit code, a signal, its time limit, an interrupt, or an exit code 0 that made no tables),

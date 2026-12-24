@@ -1,14 +1,16 @@
 // What a report says about what the run checked and what it did not, for the terminal's texts of
 // `bfloo review` and `bfloo gate`: the two sentences, told from the snapshot's two lists
 // (`snapshot/constants.ts`), the sentence that says which PostgreSQL the replay ran on and where
-// its major came from, the warning of a repository with git submodules, the note of a config key a
-// gate did not follow, the note of a gate that read no rows and the words of the schemas a run
-// compared and did not and the headings of the references not checked. The terminal's footer
-// (`report/footer.ts`) takes them from here (as of 2026-11-23); the pull request comment words them
-// in its own parts (`comment-checked.ts`, `comment-run.ts`, as of 2026-11-30)
+// its major came from, the warnings of a repository with git submodules and of a checkout that
+// stores a token, the note of a config key a gate did not follow, the note of a gate that read no
+// rows and the words of the schemas a run compared and did not and the headings of the references
+// not checked. The terminal's footer (`report/footer.ts`) takes them from here (as of 2026-11-23);
+// the pull request comment words them in its own parts (`comment-checked.ts`, `comment-run.ts`,
+// as of 2026-11-30)
 
 import {
   asCommand,
+  asKey,
   asName,
   asPath,
   asTyped,
@@ -190,6 +192,17 @@ export function notComparedLabel(count: number): string {
 }
 
 /**
+ * The label of the schemas a pull request took off the config's list (as of 2026-12-24): `taken
+ * off (1)`.
+ *
+ * @param count - How many schemas.
+ * @returns The label, plain text.
+ */
+export function takenOffLabel(count: number): string {
+  return `taken off (${count})`;
+}
+
+/**
  * What a report says beside a listed schema that none of the databases has (the record's
  * `notFound`): `in no database`.
  *
@@ -254,4 +267,16 @@ export function reviewReferencesWords(added: number, unchanged: number): Words {
  */
 export function submodulesWords(): Words {
   return say`this repository has git submodules; the replay does not check them out, so migrations inside one are not run`;
+}
+
+/**
+ * What a gate says of a checkout whose git settings store a token (`storesToken`, as of
+ * 2026-12-24): the team's commands run as the same user, so they can read it. The terminal's
+ * footer puts the warning mark before it.
+ *
+ * @returns The words, with no stop and no mark: `this checkout stores a git token, which your
+ * commands can read; its checkout step leaves it out with persist-credentials: false`.
+ */
+export function storedTokenWords(): Words {
+  return say`this checkout stores a git token, which your commands can read; its checkout step leaves it out with ${asKey('persist-credentials: false')}`;
 }

@@ -20,20 +20,28 @@ const SWEEPER: Sweeper = {
   isRunning: (process) => process === 200
 };
 
+// A container's id, as docker prints it: 12 hexadecimal digits
+const FIRST = 'a1b2c3d4e5f6';
+
+// Another container's id
+const SECOND = 'd4e5f6a1b2c3';
+
 describe('labelledIn', () => {
   test('reads a container a line, its id and its two labels apart by tabs', () => {
-    expect(labelledIn(`a1b2c3\taa11/42\t${IN_TIME}\nd4e5f6\tbb22/7\t${OUT_OF_TIME}\n`)).toEqual([
-      { id: 'a1b2c3', run: 'aa11/42', until: IN_TIME },
-      { id: 'd4e5f6', run: 'bb22/7', until: OUT_OF_TIME }
+    expect(
+      labelledIn(`${FIRST}\taa11/42\t${IN_TIME}\n${SECOND}\tbb22/7\t${OUT_OF_TIME}\n`)
+    ).toEqual([
+      { id: FIRST, run: 'aa11/42', until: IN_TIME },
+      { id: SECOND, run: 'bb22/7', until: OUT_OF_TIME }
     ]);
   });
 
   test('reads a container whose labels are empty, and skips blank lines', () => {
-    expect(labelledIn('a1b2c3\t\t\n\n  \n')).toEqual([{ id: 'a1b2c3', run: '', until: '' }]);
+    expect(labelledIn(`${FIRST}\t\t\n\n  \n`)).toEqual([{ id: FIRST, run: '', until: '' }]);
   });
 
   test('reads a container of a 0.1 release, which has one label', () => {
-    expect(labelledIn('a1b2c3\t4242\t\n')).toEqual([{ id: 'a1b2c3', run: '4242', until: '' }]);
+    expect(labelledIn(`${FIRST}\t4242\t\n`)).toEqual([{ id: FIRST, run: '4242', until: '' }]);
   });
 
   test('reads nothing from no output', () => {
@@ -45,11 +53,30 @@ describe('labelledIn', () => {
   });
 
   test('trims spaces and carriage returns around the id and the labels', () => {
-    expect(labelledIn(' a1 \t 42 \t x \r\n')).toEqual([{ id: 'a1', run: '42', until: 'x' }]);
+    expect(labelledIn(` ${FIRST} \t 42 \t x \r\n`)).toEqual([{ id: FIRST, run: '42', until: 'x' }]);
   });
 
   test('reads an id with no tab as a container whose labels are empty', () => {
-    expect(labelledIn('abc\n')).toEqual([{ id: 'abc', run: '', until: '' }]);
+    expect(labelledIn(`${FIRST}\n`)).toEqual([{ id: FIRST, run: '', until: '' }]);
+  });
+
+  test('takes a full 64-digit id, and no text that is not an id', () => {
+    const full = 'f'.repeat(64);
+
+    expect(
+      labelledIn(
+        [full, 'app-db', 'A1B2C3D4E5F6', 'a1b2c3', 'a1b2c3d4e5f6a', `${'f'.repeat(65)}`]
+          .map((id) => `${id}\taa11/1\t${IN_TIME}`)
+          .join('\n')
+      ).map(({ id }) => id)
+    ).toEqual([full, 'a1b2c3d4e5f6a']);
+  });
+
+  test('reads a label that holds a line break and tabs as part of its container, forging no other', () => {
+    // The first container's throwaway label is `x`, then a line naming another container by name
+    const listed = `${FIRST}\tx\napp-db\taa11/1\t${IN_TIME}\ny\t${IN_TIME}\n${SECOND}\taa11/200\t${IN_TIME}\n`;
+
+    expect(labelledIn(listed).map(({ id }) => id)).toEqual([FIRST, SECOND]);
   });
 });
 

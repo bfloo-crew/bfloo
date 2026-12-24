@@ -14,7 +14,7 @@ import type {
   EnumRemoved,
   EnumRenamed
 } from '../diff/types.ts';
-import { literal, qualified, quoteIdent } from '../lib/sql-names.ts';
+import { portableLiteral, qualified, quoteIdent } from '../lib/sql-names.ts';
 import type { SnapshotEnum } from '../snapshot/types.ts';
 import { SQL_PHASES } from './constants.ts';
 import { cannotWrite, holdsName, laterEnum, nameHeld, step } from './sql-steps.ts';
@@ -22,7 +22,7 @@ import type { SqlContext, SqlStep } from './types.ts';
 
 // The labels as the list `AS ENUM (...)` takes
 function labelList(labels: readonly string[]): string {
-  return labels.map(literal).join(', ');
+  return labels.map(portableLiteral).join(', ');
 }
 
 /**
@@ -147,11 +147,11 @@ function earlierEnum(context: SqlContext, later: SnapshotEnum): SnapshotEnum | u
  */
 export function enumLabelAddedSteps(change: EnumLabelAdded, context: SqlContext): SqlStep[] {
   const type = qualified(change.enumType);
-  const added = `ALTER TYPE ${type} ADD VALUE ${literal(change.label)}`;
+  const added = `ALTER TYPE ${type} ADD VALUE ${portableLiteral(change.label)}`;
 
   // 1. After the label before it
   if (change.precededBy !== null) {
-    return [step(SQL_PHASES.createType, `${added} AFTER ${literal(change.precededBy)};`)];
+    return [step(SQL_PHASES.createType, `${added} AFTER ${portableLiteral(change.precededBy)};`)];
   }
 
   // 2. First: before the first label after it that the earlier type has too, as the labels added
@@ -169,7 +169,7 @@ export function enumLabelAddedSteps(change: EnumLabelAdded, context: SqlContext)
   return [
     step(
       SQL_PHASES.createType,
-      next === undefined ? `${added};` : `${added} BEFORE ${literal(next.label)};`
+      next === undefined ? `${added};` : `${added} BEFORE ${portableLiteral(next.label)};`
     )
   ];
 }
@@ -184,7 +184,7 @@ export function enumLabelRenamedSteps(change: EnumLabelRenamed): SqlStep[] {
   return [
     step(
       SQL_PHASES.createType,
-      `ALTER TYPE ${qualified(change.enumType)} RENAME VALUE ${literal(change.before)} TO ${literal(change.after)};`
+      `ALTER TYPE ${qualified(change.enumType)} RENAME VALUE ${portableLiteral(change.before)} TO ${portableLiteral(change.after)};`
     )
   ];
 }

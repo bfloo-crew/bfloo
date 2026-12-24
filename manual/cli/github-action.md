@@ -17,7 +17,9 @@ Save it as a workflow file, for example `.github/workflows/bfloo.yml`:
 ```yaml
 name: Bfloo
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the base changed
 
 permissions:
   contents: read
@@ -38,6 +40,10 @@ jobs:
           migrate: npx prisma migrate deploy
           install: npm ci
 ```
+
+A review is made against the base the pull request has when it runs. GitHub sends `edited`, which
+the `types:` line lists, when a pull request is pointed at another base, so the review is made again
+against the new one and the check never keeps a result for the old base.
 
 The Action has two `with:` values here. `migrate` is the command that runs your migrations.
 `install` runs first, once at the base and once at the head, to install what the migrations need.
@@ -223,6 +229,11 @@ On each run, in your job:
 
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
+
+In the job's log, no line the Bfloo CLI prints is a workflow command, whatever a table or a column
+is called: a line that would start with `::`, or hold `##[`, is written with its first colon or
+bracket as its code (`\u003a`, `\u005b`), so the runner shows it and does not act on it. Outside
+GitHub Actions the text is written as it is.
 
 If the Action cannot start the review, the step fails with the reason listed. A repository with
 [no `bfloo/config.yaml`](review.md#a-review-needs-a-config), or with one that
@@ -444,7 +455,13 @@ ALTER TABLE public.users DROP COLUMN nickname;
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text, whole (GitHub takes at most 1 MiB from a step: past that
+push edits the one comment. It edits a comment only when the account its token writes as wrote it:
+with the default token that is `github-actions[bot]`, and with a `github-token` of an app or a user,
+that account. A comment with the same first line from anyone else is left alone, and the Action
+posts its own. It edits the comment only while the commit it reviewed (`head`) is still the pull
+request's head: a run for an older commit that ends after a newer one leaves the newer comment, and
+says so in its log. When the Action cannot read the account its token writes as, or the pull
+request's head, it posts nothing and warns in the log. The job summary holds the same text, whole (GitHub takes at most 1 MiB from a step: past that
 the summary is cut the same way, each cut list ending `and 12 more` with no link): a comment that
 is too long for GitHub is cut from its end, each list it cuts ending with the number it leaves out and a link to
 the run's job summary, where the rest is
@@ -642,7 +659,7 @@ head branch.
 | `engine-image`      | none                           | An image the Action starts as the throwaway database (see below)                                            |
 | `engine-version`    | none (the config's, else 16)   | The PostgreSQL major to replay on, 15 to 18 (`--engine-version`)                                            |
 | `database`          | none                           | The database this run checks, by its name in the config (`--db`)                                            |
-| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`                                           |
+| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`; only its own account's comment is edited |
 
 With `engine-image` left out, the Action starts no database: the Bfloo CLI starts its own, from
 the config's [`image`](config.md#databases) of the databases the review replays (which must

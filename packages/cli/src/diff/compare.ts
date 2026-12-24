@@ -3,7 +3,7 @@
 // from one database, and by what each database names what they hold where they came from two
 
 import { byBytes } from '../snapshot/order.ts';
-import type { Snapshot, SnapshotClone, SnapshotParent, SnapshotTable } from '../snapshot/types.ts';
+import type { Snapshot, SnapshotParent, SnapshotTable } from '../snapshot/types.ts';
 import { diffColumns } from './columns.ts';
 import { diffConstraints } from './constraints.ts';
 import { pairDomainsMadeAgain, retypedIds } from './domains-made-again.ts';
@@ -143,12 +143,40 @@ function partitionChanges(
 // change still tells the difference
 function withoutClones<T extends { oid: number; name: string }>(
   entries: T[],
-  clones: SnapshotClone[],
+  clones: T[],
   same: boolean
 ): T[] {
-  const keyOf = (entry: SnapshotClone) => (same ? entry.oid : entry.name);
+  const keyOf = (entry: T) => (same ? entry.oid : entry.name);
   const keys = new Set(clones.map(keyOf));
   return entries.filter((entry) => !keys.has(keyOf(entry)));
+}
+
+// The entries of a table's constraints or indexes in the two snapshots that a comparison goes
+// through, as the parent's change tells the rest. Within one database, a partition that left its
+// parent keeps its copies as its own (the same oids), so each copy it had is an earlier entry
+// whatever the later snapshot holds of it: kept, altered or dropped, as any other; a copy that is
+// still a clone in the later snapshot is told by the parent, as for any partition. Otherwise, a
+// table's clones are left out of both sides (`withoutClones`)
+function entriesToCompare<T extends { oid: number; name: string }>(
+  tables: { before: { own: T[]; clones: T[] }; after: { own: T[]; clones: T[] } },
+  same: boolean,
+  detached: boolean
+): { before: T[]; after: T[] } {
+  const { before, after } = tables;
+  if (!same || !detached) {
+    const clones = [...before.clones, ...after.clones];
+    return {
+      before: withoutClones(before.own, clones, same),
+      after: withoutClones(after.own, clones, same)
+    };
+  }
+  // An own entry that is a clone in the later snapshot is told by the parent's change, and so is
+  // a copy that still is one
+  const stillClones = new Set(after.clones.map((clone) => clone.oid));
+  return {
+    before: [...before.own, ...before.clones].filter((entry) => !stillClones.has(entry.oid)),
+    after: after.own
+  };
 }
 
 // The columns of tables kept in both snapshots of one database whose stored type, type modifier or
@@ -285,14 +313,32 @@ function keptChanges(
   if ('problem' in parent) return parent;
   changes.push(...parent.changes);
 
-  // 5. The constraints and indexes without the clones of either snapshot, which the change of
-  // parent tells
-  const clonedConstraints = [...before.clonedConstraints, ...after.clonedConstraints];
-  const clonedIndexes = [...before.clonedIndexes, ...after.clonedIndexes];
-  const constraintsBefore = withoutClones(before.constraints, clonedConstraints, same);
-  const constraintsAfter = withoutClones(after.constraints, clonedConstraints, same);
-  const indexesBefore = withoutClones(before.indexes, clonedIndexes, same);
-  const indexesAfter = withoutClones(after.indexes, clonedIndexes, same);
+  // 5. The constraints and indexes to compare: without the clones of either snapshot, which the
+  // change of parent tells, but with the copies a partition had of its parent's when it left that
+  // parent, which are its own from then on
+  const detached =
+    before.partitionOf !== null &&
+    (after.partitionOf === null || !sameParent(before.partitionOf, after.partitionOf, same));
+  const constraintsOf = entriesToCompare(
+    {
+      before: { own: before.constraints, clones: before.clonedConstraints },
+      after: { own: after.constraints, clones: after.clonedConstraints }
+    },
+    same,
+    detached
+  );
+  const indexesOf = entriesToCompare(
+    {
+      before: { own: before.indexes, clones: before.clonedIndexes },
+      after: { own: after.indexes, clones: after.clonedIndexes }
+    },
+    same,
+    detached
+  );
+  const constraintsBefore = constraintsOf.before;
+  const constraintsAfter = constraintsOf.after;
+  const indexesBefore = indexesOf.before;
+  const indexesAfter = indexesOf.after;
 
   // 6. Its columns, then its constraints, then its indexes, the problem of a part a side could not
   // read being the first in that order. The constraints come before the indexes as the indexes

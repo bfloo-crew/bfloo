@@ -1,7 +1,10 @@
 // The manual's workflow examples held to the repository's own workflows: an action in a `yaml` block
 // is pinned to the commit and version the workflows pin it to, so an example can be pasted as it is
-// and never goes stale. The pages and the workflows are read by the caller, so a spec can hand these
-// functions ones that are wrong
+// and never goes stale; and a review workflow runs again when its pull request's base changes. The
+// pages and the workflows are read by the caller, so a spec can hand these functions ones that are
+// wrong
+
+import { listOf, recordOf } from './workflow-parts.ts';
 
 // The repository's own Action, which the examples name by a release's tag
 const OWN_ACTION = 'bfloo-crew/bfloo';
@@ -34,27 +37,33 @@ function linesOf(text: string): Line[] {
   return text.split('\n').map((line, index) => ({ number: index + 1, text: line }));
 }
 
-// The lines inside a page's `yaml` and `yml` code blocks, without their fences
-function yamlLines(page: string): Line[] {
-  const lines: Line[] = [];
+// A page's `yaml` and `yml` code blocks, each as its lines without the fences
+function yamlBlocks(page: string): Line[][] {
+  const blocks: Line[][] = [];
   let fence: string | undefined;
-  let isYaml = false;
+  let current: Line[] | undefined;
   for (const line of linesOf(page)) {
     const [, marker, language = ''] = /^[ \t]*(`{3,}|~{3,})[ \t]*(\S*)/.exec(line.text) ?? [];
 
     // 1. Inside a block: it ends at a bare fence of the same character, at least as long
     if (fence !== undefined) {
       if (marker?.startsWith(fence) === true && language === '') fence = undefined;
-      else if (isYaml) lines.push(line);
+      else current?.push(line);
       continue;
     }
 
     // 2. Outside: a fence opens a block, with its language after it
     if (marker === undefined) continue;
     fence = marker;
-    isYaml = /^ya?ml$/i.test(language);
+    current = /^ya?ml$/i.test(language) ? [] : undefined;
+    if (current !== undefined) blocks.push(current);
   }
-  return lines;
+  return blocks;
+}
+
+// The lines inside a page's `yaml` and `yml` code blocks, without their fences
+function yamlLines(page: string): Line[] {
+  return yamlBlocks(page).flat();
 }
 
 // The `uses:` lines among some lines of YAML, in order. One with no `@`, such as a local action's
@@ -67,6 +76,40 @@ function usesLines(lines: Line[]): UsesLine[] {
     const isPin = commit !== undefined && version !== undefined;
     return [{ action, reference: isPin ? `${commit} # ${version}` : after.trim(), number }];
   });
+}
+
+// The pull request events a review workflow must list: the three GitHub runs by default, and
+// `edited`, which GitHub sends when a pull request's base branch changes, so a review made against
+// one base is made again against the next
+const REVIEW_EVENTS = ['opened', 'synchronize', 'reopened', 'edited'];
+
+// What a `yaml` block says about when its workflow runs, when it is a workflow that uses the own
+// Action: the line of its `on:` key and whether it lists the events a review needs. A block that
+// is no workflow, or does not use the Action, or does not parse, says nothing
+function reviewTrigger(lines: Line[]): { number: number; listsEvents: boolean } | undefined {
+  // 1. A block that uses the own Action, with an `on:` key
+  const text = lines.map((line) => line.text).join('\n');
+  const onLine = lines.find((line) => /^[ \t]*on:/.test(line.text));
+  if (onLine === undefined || !usesLines(lines).some(({ action }) => action === OWN_ACTION)) {
+    return undefined;
+  }
+
+  // 2. Its `pull_request` trigger and the types it lists; the short forms list none
+  let parsed: unknown;
+  try {
+    parsed = Bun.YAML.parse(text);
+  } catch {
+    return undefined;
+  }
+  const on = recordOf(parsed).on;
+  const runsOnPullRequests =
+    on === 'pull_request' || listOf(on).includes('pull_request') || 'pull_request' in recordOf(on);
+  if (!runsOnPullRequests) return undefined;
+  const types = listOf(recordOf(recordOf(on).pull_request).types);
+  return {
+    number: onLine.number,
+    listsEvents: REVIEW_EVENTS.every((event) => types.includes(event))
+  };
 }
 
 /**
@@ -84,7 +127,9 @@ export function exampleActions(page: string): string[] {
 /**
  * What is wrong with the workflow examples of the manual's pages. In a `yaml` block, the
  * repository's own Action must be named by a release's tag, and every other action must have the
- * pin the repository's workflows give it: the commit's hash and the version comment.
+ * pin the repository's workflows give it: the commit's hash and the version comment. A workflow
+ * that runs the Action on pull requests lists the types `opened`, `synchronize`, `reopened` and
+ * `edited`, the last being what GitHub sends when a pull request's base changes.
  *
  * @param pages - The pages' Markdown, by path.
  * @param workflows - The texts of the repository's workflows and of its `action.yml`, by path.
@@ -127,6 +172,17 @@ export function workflowExampleProblems(
           `${path}:${number} has not the pin of the repository's workflows: write "uses: ${action}@${pin}"`
         );
       }
+    }
+  }
+
+  // 3. Each review workflow of a page, run again when the pull request's base changes
+  for (const [path, page] of pages) {
+    for (const block of yamlBlocks(page)) {
+      const trigger = reviewTrigger(block);
+      if (trigger === undefined || trigger.listsEvents) continue;
+      problems.push(
+        `${path}:${trigger.number} triggers the review without \`types: [${REVIEW_EVENTS.join(', ')}]\` under \`pull_request:\`: a pull request pointed at another base is checked again only on \`edited\``
+      );
     }
   }
   return problems;

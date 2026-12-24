@@ -45,6 +45,9 @@ The review replays on PostgreSQL 16 unless you say another major, from 15 to 18,
 
 `--comment`, `--summary` and `--record` must name three different files. An empty text counts as
 left out for every option except `--time-limit`, `--db` and `--engine-version`, which refuse it.
+Each file is created or replaced, never through a symbolic link: a file in the folder you run in,
+or in a folder below it, that is a link is refused with its next step, and so is a link elsewhere
+that leads to a file. A device or a pipe you name, such as `/dev/stdout`, is written.
 
 `--head-branch`, `--base-branch` and `--repository-url` only change the comment's compared line
 and the links of its last dropdown ([the pull request comment](#the-pull-request-comment)); the
@@ -456,7 +459,9 @@ could not run still writes the comment, `--comment` and `--summary`, and no reco
   ([when the comment is too long](#when-the-comment-is-too-long)). The two files are the same text
   when the comment is short enough.
 - `--record` writes the review record as JSON, the same document `--json` prints, formatted with
-  two spaces. It holds the PostgreSQL version the migrations were replayed on, as
+  two spaces. A character a terminal or an editor would act on or show out of order (DEL, a C1
+  control, a right-to-left override, the line and paragraph separators) is written as its `\u`
+  escape, as `--json` writes it, and JSON reads it back as the same text. It holds the PostgreSQL version the migrations were replayed on, as
   `engine_version` (`16.16`), so a record says which server judged the change, and whether the
   repository has git submodules the replay did not check out, as `submodules` (`true` or `false`).
   Its `run` says how the review was made: where the PostgreSQL major came from, the image the
@@ -489,6 +494,14 @@ Under it:
   ([an example](#which-schemas-it-compares)); the pull request comment lists it as not found, in a
   part of its own. It is outside the counts and leaves the verdict as it is. A schema the pull
   request creates is in the head's database, so it is not marked.
+- A row `⚠ taken off (1)` under the schemas not compared, when the pull request takes a schema off
+  the config's `schemas` list: the config as the merge base holds it is read too, and each schema
+  its list for the database has that the list the review read lacks is named, with
+  `(by this pull request, in bfloo/config.yaml)` after it. The review did not look at that schema,
+  so a migration that changes it makes no finding; the row is there so the shorter list is seen.
+  The comment's closed line `What was checked` says `this pull request took 1 off the list` and its
+  list has a part of its own. Nothing else changes: it is no danger and the exit code is as it
+  was. A merge base with no config, or one that can't be read, has nothing to tell.
 - The merged migrations the head removed or edited, when there are any: a warning with the first 10
   files, how many more there are, and what to do in their place. A pass then says so in its first
   line, in yellow
@@ -858,7 +871,12 @@ bfloo/accepted-dangers.yaml`, holds a block of YAML of every entry, as the file 
     Bfloo CLI never sees those). Each statement is under a `-- Danger 1` line that names its item,
     with the numbers the groups draw (`Warning 2`, `Added 3`); an item whose statements the order
     separates (a type is made again before and dropped after a column that uses it) has its line
-    again. A statement of a change no item shows has no place here.
+    again. A statement of a change no item shows has no place here. A character in the block that
+    the page would show as nothing, or that reorders the text (a zero-width space, a right-to-left
+    override), and a line break inside a name, is written as its code (`\u202e`), so the block shows
+    what a statement holds. A value is written as a literal that reads the same whatever the
+    server's `standard_conforming_strings` is: an enum label or a storage option's value that holds
+    a backslash is an escape string (`E'a\\b'`).
   - **The references not checked**, when the change adds any: [the next heading](#the-references-not-checked-dropdown).
   - **What was checked**, always. Its closed line says how many of the database's schemas the
     review compared and on which PostgreSQL, the schemas really compared out of the schemas
