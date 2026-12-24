@@ -170,6 +170,17 @@ describe('gitRoot', () => {
 
     expect(gitRoot(folder, gitEnvironment())).toMatchObject({ found: 'unreadable' });
   });
+
+  test("never takes a folder of the repository's files for a repository, however it is laid out", () => {
+    const repo = repoWith({
+      'app/HEAD': 'ref: refs/heads/main\n',
+      'app/config': '[core]\n\tbare = false\n\tworktree = .\n',
+      'app/objects/keep': '',
+      'app/refs/keep': ''
+    });
+
+    expect(gitRoot(join(repo, 'app'), gitEnvironment())).toMatchObject({ found: 'unreadable' });
+  });
 });
 
 describe('mergeBaseOf', () => {
@@ -266,6 +277,16 @@ describe('storesToken', () => {
 
     expect(storesToken(repo, gitEnvironment())).toBe(false);
     expect(storesToken(tempFolder(), gitEnvironment())).toBe(false);
+  });
+
+  test("says no for a header in the person's own settings, which no checkout stored", () => {
+    const repo = createRepo();
+    const home = tempFolder();
+    git(repo, 'config', '--file', join(home, '.gitconfig'), 'http.extraheader', 'X-Made-Up: ci');
+
+    expect(
+      storesToken(repo, { ...gitEnvironment(), GIT_CONFIG_GLOBAL: join(home, '.gitconfig') })
+    ).toBe(false);
   });
 });
 

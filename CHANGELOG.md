@@ -41,7 +41,8 @@ has none. The reports are shorter, and say more of what they leave out.
   or allow it with `allow_unverified_tls: true`.
 - **Give the gate a job of its own.** The manual's deploy workflow has two jobs now: `gate`, which
   holds only the address of a role that can only read, and `deploy`, which starts after it on another
-  machine and holds what deploys. A workflow with one job still works. The gate warns when the
+  machine and holds what deploys. A deploy run again without its gate, as GitHub's "Re-run failed
+  jobs" does, stops at its first step. A workflow with one job still works. The gate warns when the
   checkout it runs in stores a git token
   ([the workflow](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#a-gate-in-a-github-workflow)).
 - **Add `edited` to the review workflow's `pull_request` types,** so the review runs again when a
@@ -157,6 +158,7 @@ has none. The reports are shorter, and say more of what they leave out.
   over another column (one renamed away, another given its name), the same of a column dropped and
   added again, a key or an index a partition had from its parent and that the migration drops,
   renames or alters after detaching it, and a table of yours that only inherits from an extension's.
+  The first two say that a column it uses is another one of the same name.
 - A column replaced by a `NOT NULL` one that nothing fills raises `not-null-added` beside the drop.
 - `bfloo review` tells an accepted-danger entry that was there before the pull request by what it
   names, not by its line. An entry the base branch has removed since the pull request branched off
@@ -166,7 +168,7 @@ has none. The reports are shorter, and say more of what they leave out.
   review and in the comment. The JSON record's `schemas` has a new field for it, `removed`. The
   outcome is as before.
 - `bfloo init`, `--comment`, `--summary` and `--record` write nothing through a symbolic link: a link
-  in the folder is refused with its next step. A device or a pipe, such as `/dev/stdout`, is written
+  in the repository is refused with its next step. A device or a pipe, such as `/dev/stdout`, is written
   as before.
 - A `bfloo/config.yaml` found in a folder above the one you run in is used only when it belongs to
   you or to root. Otherwise the command stops and says whose it is.
@@ -216,8 +218,8 @@ has none. The reports are shorter, and say more of what they leave out.
 - In GitHub Actions, no line the Bfloo CLI prints can be read as a workflow command, whatever a table
   or a column is called.
 - An invisible or bidirectional character, or a line break, in a name is written as its code in the
-  comment's SQL block, in the `--record` file and in the accepted-danger entry the report suggests,
-  which still names the same object when it is pasted.
+  comment's SQL block, in the `--record` file and in the accepted-danger entry the report suggests.
+  A statement or an entry you paste still names the same object.
 - The SQL block reads the same whether a server has `standard_conforming_strings` on or off, and
   quotes every value of an index option (`fillfactor = '70'`).
 - A server that never answers the end of a connection no longer holds a command up: the connection
@@ -227,6 +229,8 @@ has none. The reports are shorter, and say more of what they leave out.
 
 - It updates only a comment its own token's account wrote, and leaves one with the same first line
   from anyone else alone.
+- It posts a comment when a pull request takes a schema off the config's `schemas` list, though
+  nothing else changed.
 - A run for an older commit that ends after a newer one's leaves the comment to the newer run.
 
 ### The manual

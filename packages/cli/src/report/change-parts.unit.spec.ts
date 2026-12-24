@@ -851,7 +851,7 @@ describe('changeParts, from the words of a change', () => {
 
     test.each([
       ['references', 'the table or column it points at is another one of the same name'],
-      ['columns', 'a column it covers is another one of the same name'],
+      ['columns', 'a column it uses is another one of the same name'],
       ['onUpdate', 'its ON UPDATE action changes'],
       ['onDelete', 'its ON DELETE action changes'],
       ['match', 'its match type changes'],
@@ -865,7 +865,7 @@ describe('changeParts, from the words of a change', () => {
 
     test('tells more than one stored cause in the order a constraint is written', () => {
       expect(told(samePrinted(['references', 'columns']))).toBe(
-        'unique constraint changes: a column it covers is another one of the same name; the table or column it points at is another one of the same name'
+        'unique constraint changes: a column it uses is another one of the same name; the table or column it points at is another one of the same name'
       );
     });
 
@@ -1105,6 +1105,9 @@ describe('changeParts, from the words of a change', () => {
       expect(changed({}, { valid: false }, ['valid'])).toBe('index changes: it becomes INVALID');
       expect(changed({}, { options: ['fillfactor=70'] }, ['options'])).toBe(
         'index changes: its stored form changes'
+      );
+      expect(changed({}, { columns: [3] }, ['columns'])).toBe(
+        'index changes: a column it uses is another one of the same name'
       );
       expect(
         changed(

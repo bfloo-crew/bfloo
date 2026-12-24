@@ -2,7 +2,7 @@
 // request
 
 import type { IndexFinding, IndexFindingCode } from '../findings/types.ts';
-import { STORED_CHANGE } from './constraint-words.ts';
+import { storedIndexCause } from './constraint-words.ts';
 import { fact } from './finding-facts.ts';
 import { CODE_MARKS, type Marks } from './finding-marks.ts';
 import { inlineCode } from './inline-code.ts';
@@ -28,7 +28,7 @@ export function builtEffect(table: string, afterStop = false): string {
 
 /**
  * What an index replaced says after its name: the definition before and after, or, where those
- * print the same (a column made again under its name), that only its stored form changes; then
+ * print the same, the cause (`storedIndexCause`: a column is another one of the same name); then
  * what it does: a unique one fails on rows that share a value, one that stops being unique no
  * longer refuses them, any other waits for writes while it is built. A record from before
  * `uniqueBefore` was a fact holds none, and is told as if the old index was not unique. It follows
@@ -52,7 +52,7 @@ export function replacedRest(
   const after = fact(finding, 'after');
   const told =
     before === after
-      ? `, because ${STORED_CHANGE}`
+      ? `, because ${storedIndexCause(fact(finding, 'fields').split(','))}`
       : ` from ${marks.definition(before)} to ${marks.definition(after)}`;
 
   // 3. What it does to the rows and the table

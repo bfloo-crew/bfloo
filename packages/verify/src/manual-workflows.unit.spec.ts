@@ -1,7 +1,8 @@
 // The workflow-example checks on pages that are right and pages that are wrong, so each rule is
 // seen failing: another pin, a missing version, a placeholder, an action no workflow pins, the
-// repository's own Action without a release's tag, two pins of one action in the workflows, and a
-// review workflow that does not run again when its pull request's base changes
+// repository's own Action without a release's tag, two pins of one action in the workflows, a
+// review workflow that does not run again when its pull request's base changes, a gate that can do
+// more than read, and a deploy that takes a gate of an earlier attempt
 
 import { describe, expect, test } from 'bun:test';
 
@@ -111,6 +112,55 @@ describe('workflowExampleProblems', () => {
     );
 
     expect(problemsOf(review + deploy)).toEqual([]);
+  });
+
+  // A gate and a deploy after it, as the manual writes them, with the parts a case leaves out or
+  // writes otherwise
+  const gated = (parts: { permissions?: string; attempt?: string; first?: string } = {}) =>
+    block(
+      [
+        'jobs:',
+        '  gate:',
+        `    permissions: ${parts.permissions ?? '{ contents: read }'}`,
+        `    outputs: { attempt: "${parts.attempt ?? '${{ github.run_attempt }}'}" }`,
+        '    steps:',
+        '      - run: bfloo gate --env production',
+        '  deploy:',
+        '    needs: gate',
+        '    steps:',
+        parts.first ??
+          '      - { run: test "$GATE_ATTEMPT" = "$GITHUB_RUN_ATTEMPT", env: { GATE_ATTEMPT: "${{ needs.gate.outputs.attempt }}" } }',
+        '      - run: ./deploy.sh'
+      ].join('\n')
+    );
+
+  test('accepts a gate that can only read, and a deploy that checks its attempt first', () => {
+    expect(problemsOf(gated())).toEqual([]);
+  });
+
+  test.each(['write-all', '{}', '{ contents: write }', '{ contents: read, id-token: write }'])(
+    'names a gate whose job has the permissions %s',
+    (permissions) => {
+      expect(problemsOf(gated({ permissions }))).toEqual([
+        'page.md:3 runs the gate: write `permissions:` with `contents: read` alone on the job itself'
+      ]);
+    }
+  );
+
+  test.each([
+    { name: 'no check first', parts: { first: '      - run: git fetch' } },
+    {
+      name: 'a check of something else than the gate',
+      parts: {
+        first:
+          '      - { run: test "$GATE_ATTEMPT" = "$GITHUB_RUN_ATTEMPT", env: { GATE_ATTEMPT: "1" } }'
+      }
+    },
+    { name: 'a gate that gives another attempt', parts: { attempt: '1' } }
+  ])('names a deploy with $name', ({ parts }) => {
+    expect(problemsOf(gated(parts))).toEqual([
+      "page.md:8 deploys on the word of a gate that may be of an earlier attempt: give each gate's job the output `attempt: ${{ github.run_attempt }}`, and compare it with GITHUB_RUN_ATTEMPT in the first step"
+    ]);
   });
 
   test('names a second pin of one action in the workflows', () => {

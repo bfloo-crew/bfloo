@@ -27,7 +27,8 @@ const SETUP = `CREATE SCHEMA app;
   CREATE EXTENSION citext SCHEMA app;
   CREATE TABLE app.t (
     m app.mood, ms app.mood[], d app."Dom T", p app.pair, n int, num numeric, s text, ci app.citext,
-    c char(3), b bit(3), vb varbit(4), j jsonb, x xml, ts timestamptz, iv interval, "odd (n;" int
+    c char(3), b bit(3), vb varbit(4), j jsonb, x xml, ts timestamptz, iv interval, "odd (n;" int,
+    operator text
   );`;
 
 // Checks of the kinds projects write, on every major the CLI knows
@@ -36,6 +37,9 @@ const CHECKS = [
   "m IN ('a', 'b')",
   "ms <> '{a}'",
   "ARRAY[m]::app.mood[] <> '{}'",
+  's::app.mood[] IS NOT NULL',
+  's::app."Dom T"[] IS NOT NULL',
+  "operator IN ('=', '<') AND operator::text <> '' AND n OPERATOR(app.###) 1 > 0",
   "d <> 'x'",
   's::app."Dom T" <> \'x\'',
   "(p).y = 'a' AND (p).x > 0",
@@ -64,6 +68,8 @@ const CHECKS = [
   "n = ANY ('{1,2}'::int[]) AND n <> ALL (ARRAY[3, 4])",
   "s IS DISTINCT FROM 'a' AND nullif(s, '') IS NOT NULL",
   "trim(both 'x' from s) <> '' AND position('a' in s) > 0",
+  "trim(both (s || 'x') from s) <> '' AND num_nonnulls(VARIADIC s::text[]) = 1",
+  "xmlserialize(content s::xml AS text) <> '' AND xmlparse(document (s || 'x')) IS NOT NULL",
   "overlay(s placing 'x' from 1 for 2) <> '' AND substring(s from 1 for 2) <> ''",
   's IS NORMALIZED AND normalize(s, NFC) = s',
   '(ts, ts) OVERLAPS (ts, ts)',
@@ -90,6 +96,7 @@ const NEWER_CHECKS: readonly (readonly [major: number, check: string])[] = [
   [17, "json_exists(j, '$.k')"],
   [17, "json_value(j, '$.k' RETURNING numeric(10,2)) > 1"],
   [17, "json_value(j, '$.k' RETURNING app.\"Dom T\" DEFAULT 'x' ON EMPTY) <> 'y'"],
+  [17, "json_value(j, '$.k' RETURNING int DEFAULT (1 + 2) ON EMPTY) > 0"],
   [17, "json_query(j, '$.k' RETURNING jsonb) IS NOT NULL"],
   [17, 'json_scalar(n) IS NOT NULL AND json(s) IS NOT NULL'],
   [17, "json_serialize(j RETURNING varchar(20)) <> ''"]

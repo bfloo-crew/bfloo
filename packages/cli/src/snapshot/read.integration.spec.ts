@@ -197,6 +197,7 @@ function constraint(
   columnNames: string[],
   rest: Partial<SnapshotConstraint> = {}
 ) {
+  const backed = ['primary-key', 'unique', 'exclusion'].includes(kind);
   return {
     oid: expect.any(Number),
     name,
@@ -211,9 +212,8 @@ function constraint(
     references: null,
     checkStored: null,
     noInherit: false,
-    backingIndexOid: ['primary-key', 'unique', 'exclusion'].includes(kind)
-      ? expect.any(Number)
-      : null,
+    backingIndexOid: backed ? expect.any(Number) : null,
+    backingStored: backed ? { includes: [], expressions: null, predicate: null } : null,
     ...rest
   } satisfies SnapshotConstraint;
 }
@@ -997,7 +997,14 @@ describePostgres(
               'exclusion',
               'EXCLUDE USING gist (int4range(a, b) WITH &&)',
               [0],
-              ['int4range(a, b)']
+              ['int4range(a, b)'],
+              {
+                backingStored: {
+                  includes: [],
+                  expressions: expect.stringContaining('"varattno":1'),
+                  predicate: null
+                }
+              }
             )
           ]);
         });

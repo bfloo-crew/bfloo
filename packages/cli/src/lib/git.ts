@@ -11,7 +11,8 @@
 // it is a home of `node:child_process`
 
 import { spawnSync } from 'node:child_process';
-import { basename, isAbsolute } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, isAbsolute, join } from 'node:path';
 
 import { errorCode } from '@bfloo/error-code';
 
@@ -23,6 +24,11 @@ const OUTSIDE = 'not a git repository (or any of the parent directories)';
 // The variables that point git at a repository other than the folder's own: set by git for a hook
 // it runs, they would make it answer of that repository
 const ELSEWHERE = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']);
+
+// No bare repository is taken for the folder's own in git's search: a commit can hold a folder laid
+// out as one, with settings that name programs to run, while it can never hold a `.git`. One git's
+// environment names is not searched for. Known to git from 2.38 on (as of 2026-12-24)
+const NO_BARE = ['-c', 'safe.bareRepository=explicit'] as const;
 
 // What a branch's full ref starts with, which `symbolic-ref` prints and a short name leaves off
 const BRANCH_REF_PREFIX = 'refs/heads/';
@@ -196,8 +202,12 @@ export function gitRoot(
   }
 
   // 2. The root, losing only the line break git ends it with, as a folder's name may end with a
-  // space
-  return { found: 'root', root: top.stdout.replace(/\n$/, '') };
+  // space. It holds a `.git`, or it is no repository a clone made: a git before 2.38 knows nothing
+  // of `NO_BARE` and takes a folder of the repository's own files for one
+  const root = top.stdout.replace(/\n$/, '');
+  return existsSync(join(root, '.git'))
+    ? { found: 'root', root }
+    : { found: 'unreadable', message: `${root} is laid out as a bare repository` };
 }
 
 /**
@@ -607,12 +617,11 @@ const STORED_HEADER = String.raw`^http\.(.*\.)?extraheader$`;
  * Tells whether a repository's git settings hold a header sent with its requests (as of
  * 2026-12-24), which is how `actions/checkout` stores the job's token: written in the repository's
  * own settings, or in a file they include. git is asked for the settings' names alone, so no
- * token is read here.
+ * token is read here, and not for the person's own settings, which no checkout wrote.
  *
  * @param folder - A folder of the repository, which exists.
  * @param env - The environment git runs with: the person's own.
- * @returns `true` when such a setting is there, in the repository's settings or the person's;
- * `false` when none is, and when git can't answer.
+ * @returns `true` when such a setting is there; `false` when none is, and when git can't answer.
  * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
  */
 export function storesToken(
@@ -622,7 +631,7 @@ export function storesToken(
   // Status 0 is a name found, 1 is none
   const asked = runGit(
     folder,
-    ['config', '--includes', '--name-only', '--get-regexp', STORED_HEADER],
+    ['config', '--local', '--includes', '--name-only', '--get-regexp', STORED_HEADER],
     env
   );
   return asked !== undefined && asked.status === 0;
@@ -686,7 +695,8 @@ export function differsFromCommit(
 /**
  * Runs git in a folder, in English, as the person has it installed: the one found on their `PATH`
  * at the first call (`programPath`), with their environment less the variables that would send it
- * to another repository, and with no limit on what it prints.
+ * to another repository, and with no limit on what it prints. A folder of the repository's own files
+ * laid out as a bare repository is refused, never taken for one (`NO_BARE`).
  *
  * @param folder - The folder to run in, which exists.
  * @param args - git's arguments.
@@ -709,7 +719,7 @@ export function runGit(
     return undefined;
   }
   const own = Object.entries(env).filter(([name]) => !ELSEWHERE.has(name));
-  const run = spawnSync(git, args, {
+  const run = spawnSync(git, [...NO_BARE, ...args], {
     cwd: folder,
     env: { ...Object.fromEntries(own), LC_ALL: 'C' },
     encoding: 'utf8',

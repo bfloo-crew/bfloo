@@ -108,10 +108,17 @@ export type ReferenceRecord = Omit<
  * | `columnNames`            | no      | Read beside `columns`; written as `columns`                            |
  * | `checkStored`            | no      | The check's stored tree                                                |
  * | `backingIndexOid`        | no      | The oid of the index that backs it                                     |
+ * | `backingStored`          | no      | The other columns that index reads, by number and stored tree          |
  */
 export type ConstraintRecord = Omit<
   SnapshotConstraint,
-  'oid' | 'columns' | 'columnNames' | 'references' | 'checkStored' | 'backingIndexOid'
+  | 'oid'
+  | 'columns'
+  | 'columnNames'
+  | 'references'
+  | 'checkStored'
+  | 'backingIndexOid'
+  | 'backingStored'
 > & {
   /** The covered columns' names, in the key's order; an exclusion's expression as printed. */
   columns: string[];

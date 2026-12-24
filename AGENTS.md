@@ -195,7 +195,8 @@ notes are made from).
   yet, run as written (`packages/verify`, `migrate-guard-docs.integration.spec.ts`), the link of
   the error for that case against the page's headings
   (`pipeline/first-migrations-docs.unit.spec.ts`), and every action in an example's `yaml`
-  against the pin the repository's workflows give it (`packages/verify`,
+  against the pin the repository's workflows give it, with every example's gate in a job that can
+  only read and its deploy refusing a gate of an earlier attempt (`packages/verify`,
   `manual-workflows.integration.spec.ts`), and each quick start against the others' headings, the
   config and the options the CLI reads, the tool's command in `migrate-command.md`, the Action's
   inputs, the workflow and deploy job of `github-action.md` and `gate.md`, the tag and the secret

@@ -163,6 +163,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     notRunOutcome({
       refused: ending,
       options,
+      root,
       cwd,
       folder: folderInRepository(root, project) ?? '',
       commits: { base: mergeBase, head: commits.headCommit }
@@ -330,7 +331,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const written: WrittenFiles = {};
   const failures: RunProblem[] = [];
   for (const { kind, path, text } of wanted) {
-    const failed = writeOutput(cwd, path, text);
+    const failed = writeOutput({ root, cwd }, path, text);
     if (failed === undefined) {
       written[kind] = path;
     } else {

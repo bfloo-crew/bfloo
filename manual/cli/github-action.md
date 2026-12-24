@@ -258,8 +258,8 @@ A migration file is a `.sql` file, or a file in a folder whose name has `migrat`
 golang-migrate, goose, Knex, Flyway, Liquibase, Alembic, Ecto, Supabase and Sqitch. One that was
 added, changed, removed or moved between the two commits the review replayed counts. When git cannot
 say whether one was, the Action comments. A new
-[reference into a schema not compared](how-it-works.md#references-into-schemas-not-compared) is
-something to show too.
+[reference into a schema not compared](how-it-works.md#references-into-schemas-not-compared), a
+schema the config lists that is not there and one taken off its list are something to show too.
 
 With no comment, the check is still there and green, and the job summary has the whole text. A
 comment an earlier push left is always updated, so a pull request never keeps a result that is no

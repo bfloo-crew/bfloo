@@ -1425,13 +1425,14 @@ export function operatorSignature(operator: string): string {
  * | --------- | ------------------------------------------- | -------------------------------------------------- |
  * | function  | `schema.name(argument types)`               | every function of its schema and name, all kinds   |
  * | operator  | `schema.name(left type,right type)`         | every operator of its schema and name              |
- * | type      | `schema.name`                               | null                                               |
+ * | type      | `schema.name`, an array's `schema.name[]`   | null                                               |
  * | collation | `schema.name`                               | null                                               |
  *
- * The schema is the one the object lives in, also for an object an extension owns. A type is
- * printed by `format_type`, which writes one outside `pg_catalog` with its schema under the path
- * the snapshot pins: the caller runs it under that path (`PINNED_SEARCH_PATH`), never the
- * display path, so the signatures read as the printed keys do.
+ * The schema is the one the object lives in, also for an object an extension owns. An argument's
+ * type is printed by `format_type`, which writes one outside `pg_catalog` with its schema under the
+ * path the snapshot pins: the caller runs it under that path (`PINNED_SEARCH_PATH`), never the
+ * display path, so the signatures read as the printed keys do. An array type has a name of its own
+ * (`_mood`) that no print shows, so its signature is the way a print writes it: `public.mood[]`.
  */
 export const PRINTED_REFERENCES = `SELECT 'function' AS catalog, p.oid, pn.nspname::pg_catalog.text AS schema,
   p.proname::pg_catalog.text AS name, ${functionSignature('p')} AS signature,
@@ -1449,10 +1450,13 @@ FROM pg_catalog.pg_operator o
 JOIN pg_catalog.pg_namespace pn ON pn.oid = o.oprnamespace
 WHERE o.oid = ANY($2::pg_catalog.oid[])
 UNION ALL
-SELECT 'type', t.oid, pn.nspname::pg_catalog.text, t.typname::pg_catalog.text,
-  ${qualifiedName('t.typname')}, NULL
+SELECT 'type', t.oid, tn.nspname::pg_catalog.text, t.typname::pg_catalog.text,
+  ${qualifiedName('w.typname')} || CASE WHEN w.oid = t.oid THEN '' ELSE '[]' END, NULL
 FROM pg_catalog.pg_type t
-JOIN pg_catalog.pg_namespace pn ON pn.oid = t.typnamespace
+JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
+LEFT JOIN pg_catalog.pg_type e ON e.oid = t.typelem AND e.typarray = t.oid
+JOIN pg_catalog.pg_type w ON w.oid = COALESCE(e.oid, t.oid)
+JOIN pg_catalog.pg_namespace pn ON pn.oid = w.typnamespace
 WHERE t.oid = ANY($3::pg_catalog.oid[])
 UNION ALL
 SELECT 'collation', k.oid, pn.nspname::pg_catalog.text, k.collname::pg_catalog.text,

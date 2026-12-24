@@ -1,7 +1,7 @@
-// The words for a constraint's kind and for why its stored form differs, which a change's parts
-// and a finding's sentence both use
+// The words for a constraint's kind and for why its stored form or an index's differs, which a
+// change's parts and a finding's sentence both use
 
-import type { ConstraintField } from '../diff/types.ts';
+import type { ConstraintField, IndexField } from '../diff/types.ts';
 import type { ConstraintKind } from '../snapshot/types.ts';
 
 // A constraint kind as a noun, in a person's words: the snapshot's `primary-key` is a primary key
@@ -13,11 +13,23 @@ const CONSTRAINT_NOUNS = new Map<ConstraintKind, string>([
   ['exclusion', 'Exclusion constraint']
 ]);
 
+// The cause of a constraint or an index printing the same over other columns: a column was renamed
+// away, or dropped, and another one has its name
+const OTHER_COLUMN = 'a column it uses is another one of the same name';
+
+// The fields of an index that hold the columns it uses, as numbers or in a stored expression
+const INDEX_COLUMN_FIELDS: readonly IndexField[] = [
+  'columns',
+  'includes',
+  'expressions',
+  'predicate'
+];
+
 // The cause of a constraint's stored field differing while its printed definition is the same, in
 // the order a constraint is written: a table or column made again under its name moves the oids
 // and attnums the stored form holds, and the other fields name their own change
 const STORED_CAUSES = new Map<ConstraintField, string>([
-  ['columns', 'a column it covers is another one of the same name'],
+  ['columns', OTHER_COLUMN],
   ['references', 'the table or column it points at is another one of the same name'],
   ['onUpdate', 'its ON UPDATE action changes'],
   ['onDelete', 'its ON DELETE action changes'],
@@ -79,4 +91,16 @@ export function storedCauses(fields: readonly string[]): string[] {
   const causes: string[] = [];
   for (const [field, cause] of STORED_CAUSES) if (fields.includes(field)) causes.push(cause);
   return causes;
+}
+
+/**
+ * Names why an index's stored form differs while its printed definition is the same (as of
+ * 2026-12-24).
+ *
+ * @param fields - The index's changed fields, as `diff` or a record writes them.
+ * @returns That a column it uses is another one, when a field that holds its columns differs; else
+ * {@link STORED_CHANGE}.
+ */
+export function storedIndexCause(fields: readonly string[]): string {
+  return INDEX_COLUMN_FIELDS.some((field) => fields.includes(field)) ? OTHER_COLUMN : STORED_CHANGE;
 }

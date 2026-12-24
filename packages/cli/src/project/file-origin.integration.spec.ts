@@ -72,6 +72,21 @@ describe('fileOrigin', () => {
     expect(originOf(repo, 'other/.env.local')).toBe('yours');
   });
 
+  test('gives a tracked file to the project in a folder laid out as a repository', () => {
+    const repo = createRepo();
+    const folder = join(repo, 'settings');
+    mkdirSync(join(folder, 'objects'), { recursive: true });
+    mkdirSync(join(folder, 'refs'));
+    writeFileSync(join(folder, 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(join(folder, 'config'), '[core]\n\tbare = false\n\tworktree = .\n');
+    writeFileSync(join(folder, '.env'), 'A=1\n');
+    git(repo, 'add', '.');
+
+    // From the repository's root, and with the project in that very folder
+    expect(originOf(repo, 'settings/.env')).toBe('project');
+    expect(originOf(folder, '.env')).toBe('project');
+  });
+
   test("can't say outside a repository, without git, or of a file that isn't there", () => {
     const folder = tempFolder();
     writeFileSync(join(folder, '.env'), 'A=1\n');

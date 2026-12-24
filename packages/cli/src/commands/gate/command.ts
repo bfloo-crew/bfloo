@@ -363,7 +363,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const failures: RunProblem[] = [];
   let written: string | undefined;
   if (options.record !== undefined) {
-    const failed = writeOutput(cwd, options.record, escapedJson(recordText(record)));
+    const failed = writeOutput({ root, cwd }, options.record, escapedJson(recordText(record)));
     if (failed === undefined) {
       written = options.record;
     } else {

@@ -80,6 +80,8 @@ const PRINTS = [
   "(name COLLATE public.ci) > 'a'::text",
   '(a OPERATOR(public.###) 1)',
   '(a OPERATOR(pg_catalog.=) b)',
+  "operator = '='::text AND (operator)::text <> ''::text",
+  "TRIM(BOTH (a || 'x'::text) FROM a) <> ''::text",
   'NOT (a IS NULL)',
   '(a IS DISTINCT FROM b)',
   "((a)::text ~~ 'x%'::text)",

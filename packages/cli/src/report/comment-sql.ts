@@ -2,12 +2,13 @@
 // an order that runs, as one `sql` block in a closed dropdown, each statement under a comment that
 // names the item it belongs to (`-- Danger 1`), so a reader can match a statement to the item above
 
+import { sqlOnOneLine } from '../lib/sql-on-one-line.ts';
 import { isSqlComment } from '../review/sql-script.ts';
 import type { RecordChange, ScriptLine } from '../review/types.ts';
 import { foldLines } from './comment-fold.ts';
 import { changeKey, type CommentItems } from './comment-items.ts';
 import { COMMENT_GROUPS, JOB_SUMMARY_WORDS, SQL_NOTE_LINES } from './constants.ts';
-import { codeFence } from './markdown-words.ts';
+import { codeFence, isUnseen } from './markdown-words.ts';
 import { wordFor } from './plural.ts';
 
 /** One line of the script and the item it is listed under. */
@@ -93,6 +94,36 @@ export function sqlUnitCount(statements: readonly SqlStatement[]): number {
   return sqlUnits(statements).length;
 }
 
+// A string or a quoted name of a statement, the characters the block can't show written by their
+// codes in the way SQL reads back: a string as an escape string (`E'a\u200db'`), a name as
+// `U&"a\200db"`. One that holds none is as it was
+function seenQuoted(text: string, escapes: boolean): string {
+  // 1. Every character of it can be shown
+  if (![...text].some(isUnseen)) return text;
+
+  // 2. How this kind of text names a character: four digits, or more above the first plane
+  const isName = text.startsWith('"');
+  const codeOf = (char: string): string => {
+    const code = (char.codePointAt(0) ?? 0).toString(16);
+    if (isName)
+      return code.length > 4 ? `\\+${code.padStart(6, '0')}` : `\\${code.padStart(4, '0')}`;
+    return code.length > 4 ? `\\U${code.padStart(8, '0')}` : `\\u${code.padStart(4, '0')}`;
+  };
+
+  // 3. Its characters, a backslash of an escape string with the one it escapes; any other backslash
+  // is doubled, as it starts a code now
+  const parts = text.match(escapes ? /\\[\s\S]|[\s\S]/gu : /[\s\S]/gu) ?? [];
+  const written = parts.map((part) => {
+    const last = [...part].at(-1) ?? '';
+    if (isUnseen(last)) return codeOf(last);
+    return part === '\\' ? '\\\\' : part;
+  });
+
+  // 4. The prefix that makes it one read with codes; an escape string has its own already
+  const prefix = isName ? 'U&' : escapes ? '' : 'E';
+  return `${prefix}${written.join('')}`;
+}
+
 /**
  * Draws the Equivalent SQL: a closed dropdown holding one `sql` block. Its first lines are a SQL
  * comment saying the Bfloo CLI wrote the script from the difference between the two schemas, in
@@ -103,6 +134,9 @@ export function sqlUnitCount(statements: readonly SqlStatement[]): number {
  * shows one without the other. A script cut to its first units ends with `-- and 3 more
  * statements, in this run's job summary` (a code block holds no link), or, in the job summary's
  * own text, `-- and 3 more statements`; only statements are counted, never a comment line.
+ *
+ * A statement is on one line (`sqlOnOneLine`), and a character of a string or a name the block can't
+ * show is written by its code as SQL reads it, so a copied statement makes what the change holds.
  *
  * @param statements - The script's statements with their items (`sqlStatements`).
  * @param shown - How many units to show (`sqlUnitCount`); the rest are counted.
@@ -128,7 +162,9 @@ export function sqlFold(
       body.push('', `-- ${statement.label}`);
       label = statement.label;
     }
-    body.push(statement.sql);
+    // A comment line holds words, whose apostrophes open no string
+    const { sql } = statement;
+    body.push(isSqlComment(sql) ? sql : sqlOnOneLine(sql, seenQuoted));
   }
 
   // 3. What was cut, the statements counted

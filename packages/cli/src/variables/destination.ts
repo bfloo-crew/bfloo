@@ -132,8 +132,9 @@ function readFrom(
   return value === undefined ? undefined : { variable: part.env, ...value };
 }
 
-// The host and where it is named: the config, or a variable of a file, with what git says of the
-// file, as that is why it isn't taken for the person's
+// The host and where it is named: the config, which holds it in plain sight, or a variable of a
+// file, by its name and never its value, with what git says of the file, as that is why it isn't
+// taken for the person's
 function hostWords(
   written: string | { env: string },
   host: ({ variable: string } & Found) | undefined,
@@ -143,7 +144,7 @@ function hostWords(
     return say`${typeof written === 'string' ? written : ''}, from ${asPath(CONFIG_FILE)}`;
   }
   const why = origin === 'project' ? 'which git tracks' : "a file git can't say is yours";
-  return say`${host.value}, from ${asVariable(host.variable)} in ${sourceWords(host.source)}, ${why}`;
+  return say`${asVariable(host.variable)}, from ${sourceWords(host.source)}, ${why}`;
 }
 
 // A place a value was found: the shell, or the file and its line where known

@@ -1187,7 +1187,7 @@ describe('Comment on the pull request', () => {
     changes: [],
     findings: [],
     references: [{ kind: 'foreign_key', added: false }],
-    schemas: { not_found: [] },
+    schemas: { not_found: [], removed: [] },
     run: { submodules_moved: [], migration_files_changed: false }
   };
 
@@ -1215,7 +1215,14 @@ describe('Comment on the pull request', () => {
       }
     ],
     ['the record lacks the references', { ...QUIET_RECORD, references: undefined }],
-    ['a listed schema was not found', { ...QUIET_RECORD, schemas: { not_found: ['drizzle'] } }],
+    [
+      'a listed schema was not found',
+      { ...QUIET_RECORD, schemas: { ...QUIET_RECORD.schemas, not_found: ['drizzle'] } }
+    ],
+    [
+      'a schema was taken off the list',
+      { ...QUIET_RECORD, schemas: { ...QUIET_RECORD.schemas, removed: ['billing'] } }
+    ],
     [
       'a submodule moved',
       { ...QUIET_RECORD, run: { ...QUIET_RECORD.run, submodules_moved: ['vendor/x'] } }

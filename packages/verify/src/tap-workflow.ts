@@ -178,7 +178,7 @@ function credentialProblems(parsed: unknown): string[] {
 // The push job: no checkout and no action but the download and the App's token, so no code of
 // this repository runs beside the key; the template check before the token; the token's inputs
 // exactly; each step that writes is a final release's (main) or a candidate's (rehearsal); and
-// no two runs of the job overlap, none cancelled
+// no two runs of the job overlap, none cancelled once it has started
 function pushProblems(parsed: unknown): string[] {
   const push = jobsOf(parsed).find(([id]) => id === PUSH)?.[1];
   if (push === undefined) return [];
@@ -237,8 +237,8 @@ function pushProblems(parsed: unknown): string[] {
   // 4. The run's own token, which this job has no use for: it writes with the App's alone
   if (RUN_TOKEN.test(JSON.stringify(push))) problems.push(`job ${PUSH} gives the run's token`);
 
-  // 5. One run of the job at a time, none cancelled: a write of a final release reads the tap's
-  // formula before it writes its own, and a run that was cancelled would be a release left out
+  // 5. One run of the job at a time, none cancelled once it has started: a write of a final release
+  // reads the tap's formula before it writes its own, and a run cut there would leave it half done
   const concurrency = recordOf(push.concurrency);
   if (
     !isString(concurrency.group) ||

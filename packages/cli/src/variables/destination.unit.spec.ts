@@ -115,7 +115,7 @@ describe('strayValues, values that would go astray', () => {
     expect(said(READ, { DB_HOST: '.env', DB_PASSWORD: 'shell' })).toEqual({
       problem: "DB_PASSWORD would go to a host that only the project's files name",
       fields: [
-        'host: db.example.com, from DB_HOST in .env:3, which git tracks',
+        'host: DB_HOST, from .env:3, which git tracks',
         'password: DB_PASSWORD, from the shell'
       ],
       next: 'if that host is yours, set DB_HOST in the shell beside DB_PASSWORD'
@@ -126,7 +126,7 @@ describe('strayValues, values that would go astray', () => {
     expect(said(READ, { DB_HOST: '.env.nogit', DB_PASSWORD: '.env.nogit2' })).toMatchObject({
       problem: "DB_PASSWORD would go to a host that bfloo can't tell is yours",
       fields: [
-        "host: db.example.com, from DB_HOST in .env.nogit:3, a file git can't say is yours",
+        "host: DB_HOST, from .env.nogit:3, a file git can't say is yours",
         'password: DB_PASSWORD, from .env.nogit2:3'
       ]
     });

@@ -127,7 +127,9 @@ the release writes; `migrate-guard-docs.integration.spec.ts` runs the guard
 the migrate command page shows for a base with no migrations yet, read from the page in both of
 its forms; `manual-workflows.integration.spec.ts` holds every action
 in a page's `yaml` blocks to the pin the repository's workflows give it (`manual-workflows.ts`,
-`manual-workflows.unit.spec.ts`), so a bump of a pin is followed in the pages in the same change;
+`manual-workflows.unit.spec.ts`), so a bump of a pin is followed in the pages in the same change,
+and every example that runs `bfloo gate` to a job that can only read, with a deploy after it whose
+first step, run as written, refuses a gate of an earlier attempt (as of 2026-12-24);
 `quick-start.integration.spec.ts` holds each `quick-start-<tool>.md` to the others' headings, to
 the config and the options the CLI reads, to the tool's command in `migrate-command.md`, to the
 Action's inputs, to the workflow and the deploy job that `github-action.md` and `gate.md` show, to
@@ -1465,12 +1467,12 @@ this list: a change that adds, moves or removes a file updates it.
   without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
   the finding's facts are read by `finding-facts.ts`),
-  `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
-  which both a change's parts and a finding's sentence tell), `shown-definition.ts` (a definition
-  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence, or as plain text
-  for the tree), `finding-marks.ts` (`Marks`, how the words of a finding or a change show what a
-  team wrote, and `CODE_MARKS`, every name in a code span, for the sentence and the comment; the
-  terminal's plain text is `report/plain-marks.ts`'s), `gate-record.ts`
+  `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form or an
+  index's differs, which both a change's parts and a finding's sentence tell),
+  `shown-definition.ts` (a definition or a partition bound, cut to `DEFINITION_MAX_CHARS` for a
+  finding's sentence, or as plain text for the tree), `finding-marks.ts` (`Marks`, how the words of
+  a finding or a change show what a team wrote, and `CODE_MARKS`, every name in a code span, for the
+  sentence and the comment; the terminal's plain text is `report/plain-marks.ts`'s), `gate-record.ts`
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
   danger findings the file accepts and those `--accept-danger` lets through, each saying which, and
   its own outcome, `blocked` or `passed`, and, as of 2026-12-10, each finding's `rows`
@@ -1803,7 +1805,7 @@ keeps to the areas, but is free of the modules column.
 | `lib/sql-keywords.ts`    | nothing                                                                                                                                                           |                                                                                                                                  |
 | `lib/sql-on-one-line.ts` | nothing                                                                                                                                                           |                                                                                                                                  |
 | `lib/programs.ts`        | nothing                                                                                                                                                           | `@bfloo/error-code`, `node:fs`, `node:path`                                                                                      |
-| `lib/git.ts`             | lib/programs.ts                                                                                                                                                   | `@bfloo/error-code`, `node:child_process`, `node:path`                                                                           |
+| `lib/git.ts`             | lib/programs.ts                                                                                                                                                   | `@bfloo/error-code`, `node:child_process`, `node:fs`, `node:path`                                                                |
 | `lib/command.ts`         | nothing                                                                                                                                                           | `node:child_process`, `node:process`                                                                                             |
 | `lib/docker.ts`          | lib/programs.ts                                                                                                                                                   | `node:child_process`                                                                                                             |
 | `lib/process.ts`         | nothing                                                                                                                                                           | `node:process`                                                                                                                   |

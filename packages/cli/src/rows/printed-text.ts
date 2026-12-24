@@ -42,12 +42,12 @@ const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
 // reads as that syntax, a function of the catalog's own or a node of its own (`COALESCE(a, b)`,
 // `EXTRACT(epoch FROM t)`, `x IN (1, 2)`). A word outside it is a function called by name
 const SYNTAX_BEFORE_PARENTHESIS = new Set(
-  `all and any asymmetric at between case coalesce collation current_time current_timestamp
-  distinct else escape extract for from greatest ilike in is json json_array json_exists
-  json_object json_query json_scalar json_serialize json_value least leading like localtime
-  localtimestamp normalize not nullif or overlaps overlay passing placing position row similar
-  some substring symmetric then to trailing trim when xmlattributes xmlconcat xmlelement xmlexists
-  xmlforest xmlparse xmlpi xmlroot xmlserialize zone`.split(/\s+/)
+  `all and any asymmetric at between both case coalesce collation content current_time
+  current_timestamp default distinct document else escape extract for from greatest ilike in is json
+  json_array json_exists json_object json_query json_scalar json_serialize json_value least leading
+  like localtime localtimestamp normalize not nullif or overlaps overlay passing placing position
+  row similar some substring symmetric then to trailing trim variadic when xmlattributes xmlconcat
+  xmlelement xmlexists xmlforest xmlparse xmlpi xmlroot xmlserialize zone`.split(/\s+/)
 );
 
 // The words that go on a type's name (`character varying`, `double precision`, `timestamp(3) with
@@ -345,7 +345,8 @@ function namesOnlyKnown(tokens: readonly Token[], known: Known): boolean {
     let after: number | undefined = at + 1;
     if (isSymbol(token, '::') || WORDS_BEFORE_TYPE.has(word)) {
       after = typeAt(tokens, at + 1, known.type);
-    } else if (word === 'operator') {
+    } else if (word === 'operator' && isSymbol(tokens[at + 1], '(')) {
+      // The word alone is a column by that name, which PostgreSQL prints without quotes
       after = operatorAt(tokens, at + 1, known.operator);
     } else if (word === 'collate') {
       const { parts, next } = nameAt(tokens, at + 1);

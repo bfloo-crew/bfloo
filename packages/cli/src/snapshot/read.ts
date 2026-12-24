@@ -122,6 +122,23 @@ function groupByTable<Row extends { table_oid: number }>(rows: readonly Row[]): 
   return groups;
 }
 
+// The stored expressions of a constraint's row, each read once: its check's, then those and the
+// condition of the index that backs it
+function constraintExpressions(
+  row: ConstraintRow,
+  reader: TreeReader
+): [
+  check: StoredExpression | null,
+  backingExpressions: StoredExpression | null,
+  backingPredicate: StoredExpression | null
+] {
+  return [
+    readExpression(row.check_tree, reader),
+    readExpression(row.backing_expressions_tree, reader),
+    readExpression(row.backing_predicate_tree, reader)
+  ];
+}
+
 // What a table keeps of its columns, constraints and indexes, from their rows: the entities, and
 // the stored trees of each read once, so the form `review` compares and the tree for a
 // comparison across two databases come from one parse
@@ -149,13 +166,8 @@ function contentsOf(
   // 2. The constraints, each with its check's tree, its lists of operators and the trees of the
   // expressions and the condition of the index that backs it
   const constraints = constraintRows.map((row) => {
-    const check = readExpression(row.check_tree, reader);
-    const backingExpressions = readExpression(row.backing_expressions_tree, reader);
-    const backingPredicate = readExpression(row.backing_predicate_tree, reader);
-    return {
-      constraint: constraintOf(row, check),
-      trees: constraintTreesOf(row, check, backingExpressions, backingPredicate)
-    };
+    const stored = constraintExpressions(row, reader);
+    return { constraint: constraintOf(row, ...stored), trees: constraintTreesOf(row, ...stored) };
   });
 
   // 3. The indexes, each with the trees of its expressions and its condition
@@ -205,7 +217,7 @@ function clonedConstraintsOf(
   rows: readonly ConstraintRow[],
   reader: TreeReader
 ): SnapshotConstraint[] {
-  return rows.map((row) => constraintOf(row, readExpression(row.check_tree, reader)));
+  return rows.map((row) => constraintOf(row, ...constraintExpressions(row, reader)));
 }
 
 // The clones of one table's indexes as the snapshot holds them, as `clonedConstraintsOf` holds

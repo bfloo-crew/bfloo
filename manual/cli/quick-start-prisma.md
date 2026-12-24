@@ -203,10 +203,12 @@ holds. Do them before the workflow reaches `main`: without them, the gate fails 
    ```
 
 3. **Add the two jobs.** If you have no deploy workflow, save this as `.github/workflows/deploy.yml`.
-   If you have one, do not add a second: add the job `gate` to it as it stands here, give the job
-   that runs your migrations `needs: gate` and the permission `contents: write`, and put the step
-   Move the tag last in it. Each job has a machine of its own, so the commands the gate runs never
-   sit beside what deploys ([why](gate.md#a-gate-in-a-github-workflow)):
+   If you have one, do not add a second: add the job `gate` to it as it stands here, and give the job
+   that runs your migrations `needs: gate`, the permission `contents: write`, the step Refuse a gate
+   of an earlier attempt first and the step Move the tag last. Move any secret in the workflow's own
+   `env:` to the job that needs it, as every job gets those. Each job has a machine of its own, so
+   the commands the gate runs never sit beside what deploys
+   ([why](gate.md#a-gate-in-a-github-workflow)):
 
    ```yaml
    name: Deploy
@@ -223,8 +225,12 @@ holds. Do them before the workflow reaches `main`: without them, the gate fails 
    jobs:
      gate:
        runs-on: ubuntu-24.04
+       permissions:
+         contents: read # and nothing else, whatever the workflow gives
        env:
          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
+       outputs:
+         attempt: ${{ github.run_attempt }} # which the job deploy checks
        steps:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
            with:
@@ -247,6 +253,15 @@ holds. Do them before the workflow reaches `main`: without them, the gate fails 
        permissions:
          contents: write # to move the tag
        steps:
+         - name: Refuse a gate of an earlier attempt
+           run: |
+             if [ "$GATE_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+               echo '::error::The gate did not run in this attempt. Choose "Re-run all jobs", so it does.'
+               exit 1
+             fi
+           env:
+             GATE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
+
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
          - name: Deploy

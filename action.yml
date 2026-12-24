@@ -527,14 +527,15 @@ runs:
         # request that changes nothing the review compares gets none (the check and the job
         # summary are there all the same), and the output `skipped` tells the last step. Nothing
         # to say means the review ran (exit code 0) and its record reads exactly: passed, no
-        # change, no finding, no new reference into a schema not compared, no listed schema
-        # missing, no submodule moved and no migration file touched. `jq -e` is true only when each
+        # change, no finding, no new reference into a schema not compared, no listed schema missing
+        # or taken off, no submodule moved and no migration file touched. `jq -e` is true only when each
         # field is there with that value, so a record that is missing, unreadable, cut or of
         # another form never counts
         if [ -z "$existing" ] && [ "${EXIT_CODE:-}" = 0 ] && [ -n "$RECORD_FILE" ] && [ -s "$RECORD_FILE" ] \
           && jq -e '.outcome == "passed" and .changes == [] and .findings == []
             and all(.references[]; .added == false)
-            and .schemas.not_found == [] and .run.submodules_moved == []
+            and .schemas.not_found == [] and .schemas.removed == []
+            and .run.submodules_moved == []
             and .run.migration_files_changed == false' "$RECORD_FILE" > /dev/null 2>&1; then
           echo "The review has nothing to say, so no comment is posted. The review is in the job summary."
           echo "skipped=true" >> "$GITHUB_OUTPUT"

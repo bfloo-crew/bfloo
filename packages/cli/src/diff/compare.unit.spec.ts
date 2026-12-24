@@ -181,6 +181,7 @@ function constraint(
     checkStored: null,
     noInherit: false,
     backingIndexOid: null,
+    backingStored: null,
     ...rest
   };
 }

@@ -27,6 +27,7 @@ function reviewed(
   entries: AcceptedDanger[],
   options: {
     earlier?: number[];
+    withdrawn?: number[];
     exists?: boolean;
     database?: string;
     schemas?: string[];
@@ -39,6 +40,9 @@ function reviewed(
       entries,
       earlier: entries
         .filter(({ line }) => (options.earlier ?? []).includes(line))
+        .map(dangerSignature),
+      withdrawn: entries
+        .filter(({ line }) => (options.withdrawn ?? []).includes(line))
         .map(dangerSignature),
       path,
       shown: path,
@@ -198,6 +202,22 @@ describe('afterDangersLines', () => {
     expect(lines.find((line) => line.startsWith('**Next:**'))).toContain(
       'fix the danger, or accept it'
     );
+    expect(fenced(lines)).toEqual([
+      '  # Danger 2',
+      '  - code: table-dropped',
+      '    schema: public',
+      '    table: users',
+      '    reason: <why it is safe>'
+    ]);
+  });
+
+  test('copies no entry for a danger the base branch removed the entry of, and the others’ all the same', () => {
+    const { lines } = reviewed(
+      [DANGERS['column-dropped'], DANGERS['table-dropped']],
+      [dropping('Unused.')],
+      { withdrawn: [entryFor('column-dropped').line] }
+    );
+
     expect(fenced(lines)).toEqual([
       '  # Danger 2',
       '  - code: table-dropped',

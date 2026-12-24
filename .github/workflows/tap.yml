@@ -243,9 +243,10 @@ jobs:
     # The environment holds the App's key and the tag policy; the job's own token can do nothing,
     # and it checks out nothing and runs no code of this repository
     environment: tap
-    # One run of this job at a time, whatever release it is for and never cancelled, so the
-    # write of a final release reads the tap's formula and writes its own with no other run's
-    # write between the two
+    # One run of this job at a time, whatever release it is for, so the write of a final release
+    # reads the tap's formula and writes its own with no other run's write between the two. A run
+    # that has started is never cancelled; one that still waits is, when a third comes, as GitHub
+    # keeps one waiting run of a group: that release's `Tap` jobs are then run again by hand
     concurrency:
       group: tap-push
       cancel-in-progress: false

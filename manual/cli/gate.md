@@ -82,8 +82,13 @@ machine, only after the gate passed, and only that job holds what deploys.
   of the role your migrations run as.
 - `persist-credentials: false` keeps the checkout from storing the job's token in the folder's git
   settings, where your commands could read it. The job `deploy` leaves it out, as it pushes the tag.
+- The job `gate` states its own `permissions`, so it can only read the repository in a workflow that
+  gives its jobs more. Keep secrets out of the workflow's own `env:`, which every job gets.
 - `concurrency` runs one deploy at a time, so no other deploy changes the database between a gate and
-  the deploy it let through.
+  the deploy it let through, in one attempt of a run.
+- The job `deploy` first checks that the gate ran in the same attempt. GitHub's "Re-run failed jobs"
+  starts a failed deploy again without the gate, on the word of one made before the failure, so that
+  step stops it. "Re-run all jobs" makes the gate again first.
 - It installs the Bfloo CLI with the install script of a pinned release, taken from that release
   (see [Install a given version](install.md#install-a-given-version)), so a later release does not
   change a deploy you did not touch.
@@ -111,8 +116,12 @@ concurrency: deploy-production # one deploy at a time
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read # and nothing else, whatever the workflow gives
     env:
       PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
+    outputs:
+      attempt: ${{ github.run_attempt }} # which the job deploy checks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +144,15 @@ jobs:
     permissions:
       contents: write # to move the tag
     steps:
+      - name: Refuse a gate of an earlier attempt
+        run: |
+          if [ "$GATE_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo '::error::The gate did not run in this attempt. Choose "Re-run all jobs", so it does.'
+            exit 1
+          fi
+        env:
+          GATE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Deploy
@@ -902,10 +920,13 @@ concurrency: deploy-production # one deploy at a time
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read # and nothing else, whatever the workflow gives
     env:
       PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
     outputs:
       verdict: ${{ steps.gate.outputs.verdict }}
+      attempt: ${{ github.run_attempt }} # which the job deploy checks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -940,8 +961,12 @@ jobs:
     if: needs.gate.outputs.verdict == 'danger'
     environment: production-danger # a required reviewer approves this job before it runs
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     env:
       PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }}
+    outputs:
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -967,6 +992,15 @@ jobs:
     permissions:
       contents: write # to move the tag
     steps:
+      - name: Refuse a gate of an earlier attempt
+        run: |
+          if [ "$GATE_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo '::error::The gate did not run in this attempt. Choose "Re-run all jobs", so it does.'
+            exit 1
+          fi
+        env: # of the gate that let the deploy through: the second one, when it ran
+          GATE_ATTEMPT: ${{ needs.gate-accepting-danger.outputs.attempt || needs.gate.outputs.attempt }}
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Deploy
@@ -1018,8 +1052,12 @@ concurrency: deploy-production # the same name as in the workflow that runs on a
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read # and nothing else, whatever the workflow gives
     env:
       PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_READONLY_DATABASE_URL }} # a role that only reads
+    outputs:
+      attempt: ${{ github.run_attempt }} # which the job deploy checks
     steps:
       - name: Check who started it, and for which commit
         env:
@@ -1060,6 +1098,15 @@ jobs:
     permissions:
       contents: write # to move the tag
     steps:
+      - name: Refuse a gate of an earlier attempt # and so a re-run by another person
+        run: |
+          if [ "$GATE_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo '::error::The gate did not run in this attempt. Choose "Re-run all jobs", so it does.'
+            exit 1
+          fi
+        env:
+          GATE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Deploy

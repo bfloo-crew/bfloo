@@ -491,16 +491,16 @@ export interface ConstraintMadeAgain {
 }
 
 /**
- * The fields of a constraint that can differ: its covered `columns`, the foreign key's
- * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
- * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `enforced`, `validated`, a
- * check's stored form (`check`), and `definition`, which stands for any difference in what the
- * constraint refers to across two databases (the other stored fields are told by name there, not
- * one by one), and in one database for a constraint made again whose stored fields show no
- * difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
- * and validated, enforced and NOT VALID, or NOT ENFORCED (never validated): `enforced` names a
- * move into or out of NOT ENFORCED, and `validated` only a move between the two enforced states,
- * so one change never lists both.
+ * The fields of a constraint that can differ: its `columns` (those it covers, and those its index
+ * carries or reads in an expression or a condition), the foreign key's `references` (the table and
+ * its columns), `onUpdate`, `onDelete` (with the columns of `ON DELETE SET NULL (...)`) and
+ * `match`, `deferrable`, `deferred`, `enforced`, `validated`, a check's stored form (`check`), and
+ * `definition`, which stands for any difference in what the constraint refers to across two
+ * databases (the other stored fields are told by name there, not one by one), and in one database
+ * for a constraint made again whose stored fields show no difference (NULLS NOT DISTINCT). A
+ * constraint is in one of three states, enforced and validated, enforced and NOT VALID, or NOT
+ * ENFORCED (never validated): `enforced` names a move into or out of NOT ENFORCED, and `validated`
+ * only a move between the two enforced states, so one change never lists both.
  */
 export type ConstraintField =
   | 'columns'

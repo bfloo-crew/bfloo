@@ -153,7 +153,8 @@ and error handlers that match on the constraint's name. Check those by hand.
 > again under a new name is told as `index-removed` and `index-added`. An index made again under
 > its own name with the same definition, over the same columns, has no finding. When the same text
 > now covers other columns (a column renamed away and another given its name), a constraint is told
-> as `constraint-replaced` and an index as `index-replaced`, each naming the columns that changed.
+> as `constraint-replaced` and an index as `index-replaced`, each saying that a column it uses is
+> another one of the same name.
 
 A constraint or an index that PostgreSQL drops together with a column or table dropped in the same
 pull request has no finding of its own, and neither has a foreign key that points at a dropped

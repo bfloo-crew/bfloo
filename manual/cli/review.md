@@ -45,8 +45,8 @@ The review replays on PostgreSQL 16 unless you say another major, from 15 to 18,
 
 `--comment`, `--summary` and `--record` must name three different files. An empty text counts as
 left out for every option except `--time-limit`, `--db` and `--engine-version`, which refuse it.
-Each file is created or replaced, never through a symbolic link: a file in the folder you run in,
-or in a folder below it, that is a link is refused with its next step, and so is a link elsewhere
+Each file is created or replaced, never through a symbolic link: a path that is a link in your
+repository, or goes through one there, is refused with its next step, and so is a link elsewhere
 that leads to a file. A device or a pipe you name, such as `/dev/stdout`, is written.
 
 `--head-branch`, `--base-branch` and `--repository-url` only change the comment's compared line
@@ -871,12 +871,14 @@ bfloo/accepted-dangers.yaml`, holds a block of YAML of every entry, as the file 
     Bfloo CLI never sees those). Each statement is under a `-- Danger 1` line that names its item,
     with the numbers the groups draw (`Warning 2`, `Added 3`); an item whose statements the order
     separates (a type is made again before and dropped after a column that uses it) has its line
-    again. A statement of a change no item shows has no place here. A character in the block that
-    the page would show as nothing, or that reorders the text (a zero-width space, a right-to-left
-    override), and a line break inside a name, is written as its code (`\u202e`), so the block shows
-    what a statement holds. A value is written as a literal that reads the same whatever the
-    server's `standard_conforming_strings` is: an enum label or a storage option's value that holds
-    a backslash is an escape string (`E'a\\b'`).
+    again. A statement of a change no item shows has no place here. Each statement is on one line.
+    A character that the page would show as nothing, or that reorders the text (a zero-width space,
+    a right-to-left override), and a line break inside a string or a quoted name, is written as its
+    code in PostgreSQL's own form, `E'a\u202eb'` for a string and `U&"a\202eb"` for a name, so the
+    block shows what a statement holds and still means the same when it is pasted. A value is
+    written as a literal that reads the same whatever the server's `standard_conforming_strings`
+    is: an enum label or a storage option's value that holds a backslash is an escape string
+    (`E'a\\b'`).
   - **The references not checked**, when the change adds any: [the next heading](#the-references-not-checked-dropdown).
   - **What was checked**, always. Its closed line says how many of the database's schemas the
     review compared and on which PostgreSQL, the schemas really compared out of the schemas

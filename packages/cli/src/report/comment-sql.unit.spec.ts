@@ -272,6 +272,45 @@ describe('sqlFold', () => {
     expect(lines.slice(-6, -3)).toEqual(['', '-- and 2 more statements', '```']);
   });
 
+  // The lines of the block between its note and its closing fence, for one statement
+  const shownAs = (sql: string): string[] => sqlFold([statement('Danger 1', sql)], 1).slice(8, -4);
+
+  test('puts a statement PostgreSQL printed over several lines on one', () => {
+    expect(
+      shownAs('ALTER TABLE a ADD b integer DEFAULT \nCASE\n    WHEN true THEN 1\n    ELSE 2\nEND;')
+    ).toEqual(['ALTER TABLE a ADD b integer DEFAULT CASE WHEN true THEN 1 ELSE 2 END;']);
+  });
+
+  // Each as SQL reads it back: the same value, the same name
+  test.each([
+    ['a line break in a string', "SELECT 'a\nb';", String.raw`SELECT E'a\u000ab';`],
+    ['a joiner in a string', "SELECT 'a\u200db';", String.raw`SELECT E'a\u200db';`],
+    ['a tag above the first plane', "SELECT 'a\u{e0041}';", String.raw`SELECT E'a\U000e0041';`],
+    ['a backslash beside one', "SELECT 'a\\\u200db''c';", String.raw`SELECT E'a\\\u200db''c';`],
+    ['an escape string', "SELECT E'a\\\\\u200db';", String.raw`SELECT E'a\\\u200db';`],
+    ['a character it escapes', "SELECT E'a\\\nb';", String.raw`SELECT E'a\u000ab';`],
+    ['a line break in a name', 'DROP TABLE "a\nb";', String.raw`DROP TABLE U&"a\000ab";`],
+    ['a tag in a name', 'DROP TABLE "a\u{e0041}";', String.raw`DROP TABLE U&"a\+0e0041";`],
+    ['a backslash in a name', 'DROP TABLE "\\\u200d";', String.raw`DROP TABLE U&"\\\200d";`]
+  ])('writes what the block cannot show by a code SQL reads: %s', (_, sql, shown) => {
+    expect(shownAs(sql)).toEqual([shown]);
+  });
+
+  test('leaves a string and a name the block can show as they are', () => {
+    const sql = `ALTER TABLE "é a" ALTER b SET DEFAULT 'it''s \\ 🙂';`;
+
+    expect(shownAs(sql)).toEqual([sql]);
+  });
+
+  test('takes no apostrophe of a comment line for a string', () => {
+    const lines = sqlFold(
+      [statement('Danger 1', "-- it isn't  made in place"), statement('Danger 1', 'A;')],
+      1
+    );
+
+    expect(lines).toContain("-- it isn't  made in place");
+  });
+
   test('fences the block longer than any run of backticks in a statement', () => {
     const lines = sqlFold([statement('Danger 1', 'CREATE TABLE "a```b" (id integer);')], 1);
 

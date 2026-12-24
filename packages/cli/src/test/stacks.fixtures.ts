@@ -475,7 +475,8 @@ export function wholeForeignKey(key: {
     },
     checkStored: null,
     noInherit: false,
-    backingIndexOid: null
+    backingIndexOid: null,
+    backingStored: null
   };
 }
 
@@ -543,6 +544,7 @@ export function wholeConstraint(constraint: {
   checkStored?: unknown;
   noInherit?: boolean;
   backingIndexOid?: unknown;
+  backingStored?: unknown;
 }) {
   return {
     oid: OID,
@@ -558,6 +560,9 @@ export function wholeConstraint(constraint: {
     references: null,
     checkStored: constraint.checkStored ?? null,
     noInherit: constraint.noInherit ?? false,
-    backingIndexOid: constraint.backingIndexOid ?? (constraint.kind === 'check' ? null : OID)
+    backingIndexOid: constraint.backingIndexOid ?? (constraint.kind === 'check' ? null : OID),
+    backingStored:
+      constraint.backingStored ??
+      (constraint.kind === 'check' ? null : { includes: [], expressions: null, predicate: null })
   };
 }

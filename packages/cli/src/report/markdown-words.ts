@@ -104,6 +104,17 @@ function shownLine(line: string): string {
 }
 
 /**
+ * Tells whether a code block writes a character as its code (`codeFence`), because the page would
+ * show it as nothing or let it reorder the text.
+ *
+ * @param char - One character.
+ * @returns Whether it is written as its code.
+ */
+export function isUnseen(char: string): boolean {
+  return shownLine(char) !== char;
+}
+
+/**
  * Writes lines as a fenced code block, the fence longer than any run of backticks in the lines so
  * nothing inside can end it. A character the block would show as nothing, or that reorders the text
  * (a zero-width space, a right-to-left override) and a line break inside a line is written as its

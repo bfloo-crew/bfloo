@@ -330,6 +330,7 @@ function constraintOf(
     checkStored: kind === 'check' ? 'x' : null,
     noInherit: false,
     backingIndexOid: null,
+    backingStored: null,
     ...rest
   };
 }

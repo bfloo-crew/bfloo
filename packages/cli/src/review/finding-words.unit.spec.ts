@@ -1188,7 +1188,7 @@ describe('findingSentence', () => {
       );
 
       expect(findingSentence(finding)).toBe(
-        'Check constraint `c` on `users` changes, because a column it covers is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule.'
+        'Check constraint `c` on `users` changes, because a column it uses is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule.'
       );
     });
 
@@ -1300,21 +1300,32 @@ describe('findingSentence', () => {
       );
     });
 
-    test('tells an equal printed form as a change of its stored form', () => {
-      const finding = foundIndex('index-replaced', 'note', {
-        before: 'CREATE INDEX i ON public.users USING btree (a)',
-        after: 'CREATE INDEX i ON public.users USING btree (a)',
-        unique: false,
-        uniqueBefore: false,
-        fields: 'columns'
-      });
+    test.each(['columns', 'includes', 'expressions', 'predicate', 'expressions,valid'])(
+      'tells an equal printed form as over another column of the same name: %s',
+      (fields) => {
+        const finding = foundIndex('index-replaced', 'note', {
+          before: 'CREATE INDEX i ON public.users USING btree (a)',
+          after: 'CREATE INDEX i ON public.users USING btree (a)',
+          unique: false,
+          uniqueBefore: false,
+          fields
+        });
 
-      expect(findingSentence(finding)).toBe(
-        'Index `i` on `users` changes, because its stored form changes: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
-      );
+        expect(findingSentence(finding)).toBe(
+          'Index `i` on `users` changes, because a column it uses is another one of the same name: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
+        );
+      }
+    );
+
+    test('tells an equal printed form with no column changed as a change of its stored form', () => {
+      const printed = 'CREATE INDEX i ON public.users USING btree (a)';
+      const facts = { before: printed, after: printed, unique: false, uniqueBefore: false };
+      const finding = foundIndex('index-replaced', 'note', { ...facts, fields: 'definition' });
+
+      expect(findingSentence(finding)).toContain('because its stored form changes');
     });
 
-    test('tells a unique index with an equal printed form as its stored form and the rule', () => {
+    test('tells a unique index with an equal printed form as its cause and the rule', () => {
       const printed = 'CREATE UNIQUE INDEX i ON public.users USING btree (a)';
       const finding = foundIndex('index-replaced', 'warning', {
         before: printed,
@@ -1325,7 +1336,7 @@ describe('findingSentence', () => {
       });
 
       expect(findingSentence(finding)).toBe(
-        'Unique index `i` on `users` changes, because its stored form changes: the migration fails if two rows share a value under the new one.'
+        'Unique index `i` on `users` changes, because a column it uses is another one of the same name: the migration fails if two rows share a value under the new one.'
       );
     });
 

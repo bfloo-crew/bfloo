@@ -789,7 +789,8 @@ describe('missingIds', () => {
       },
       checkStored: null,
       noInherit: false,
-      backingIndexOid: null
+      backingIndexOid: null,
+      backingStored: null
     };
     const trees: StoredTrees = {
       ...NO_TREES,

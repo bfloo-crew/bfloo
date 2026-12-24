@@ -1,13 +1,14 @@
 // Whose a file the config lists is: one that came with the project, or one of the person's own.
-// git is asked, as a file it tracks came with the repository; the file is told by its identity on
-// disk, so neither a link nor another spelling of its name changes the answer
+// git is asked, as a file it tracks came with the repository, but only of a repository no commit
+// can bring; the file is told by its identity on disk, so neither a link nor another spelling of
+// its name changes the answer
 
-import { type BigIntStats, lstatSync, realpathSync, statSync } from 'node:fs';
+import { type BigIntStats, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { errorCode } from '@bfloo/error-code';
 
-import { gitRoot, trackedPaths } from '../lib/git.ts';
+import { trackedPaths } from '../lib/git.ts';
 import { projectPath } from './find.ts';
 
 /**
@@ -52,23 +53,37 @@ export function fileOrigin(
   }
 
   // 2. The repository it is in, and the files that one tracks
-  const holder = gitRoot(dirname(real), env);
-  const tracked = holder.found === 'root' ? trackedPaths(holder.root, env) : undefined;
-  if (holder.found !== 'root' || tracked === undefined) {
+  const holder = repositoryAbove(dirname(real));
+  const tracked = holder === undefined ? undefined : trackedPaths(holder, env);
+  if (holder === undefined || tracked === undefined) {
     return 'unknown';
   }
 
   // 3. Not one of them: it was made here
-  if (!tracked.some((name) => isFile(join(holder.root, name), file))) {
+  if (!tracked.some((name) => isFile(join(holder, name), file))) {
     return 'yours';
   }
 
   // 4. One of them: the project's when its repository is the project's own
-  const own = gitRoot(root, env);
-  return own.found === 'root' && own.root === holder.root ? 'project' : 'unknown';
+  const own = repositoryAbove(realpathSync(root));
+  return own !== undefined && isFile(own, statSync(holder, { bigint: true }))
+    ? 'project'
+    : 'unknown';
 }
 
-// Whether a tracked path is this very file: the same place on the same disk, as two names may
+// The root of the repository a folder is in: the nearest folder, itself or one above it, that holds
+// a `.git`. No commit can hold that name, so nothing in a repository's files can stand for a
+// repository of its own. git's own search takes more: a folder laid out as a bare repository, which
+// a commit can hold (as of 2026-12-24)
+function repositoryAbove(folder: string): string | undefined {
+  if (existsSync(join(folder, '.git'))) {
+    return folder;
+  }
+  const above = dirname(folder);
+  return above === folder ? undefined : repositoryAbove(above);
+}
+
+// Whether a path is this very file or folder: the same place on the same disk, as two names may
 // differ in case or in how a letter is encoded and still open one file. A link is itself, not
 // what it leads to
 function isFile(path: string, file: BigIntStats): boolean {

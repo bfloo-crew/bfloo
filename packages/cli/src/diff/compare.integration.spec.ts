@@ -1038,6 +1038,47 @@ describePostgres(
           ]);
         });
 
+        // Each drops the constraint, renames `b` away, gives `c` its name and writes the same text
+        // again, which now reads another column
+        test.each([
+          ['an INCLUDE column', 'UNIQUE (a) INCLUDE (b)'],
+          ['a condition', 'EXCLUDE (a WITH =) WHERE (b > 0)'],
+          ['an expression', 'EXCLUDE ((b + 1) WITH =)']
+        ])(
+          'reports one change of the columns when %s of a constraint made again is another column of the same name',
+          async (_, rule) => {
+            const { connection, sql } = await freshDatabase();
+            await sql.query(`CREATE TABLE t (a int, b int, c int, CONSTRAINT u ${rule})`);
+
+            const changes = await migrate(
+              sql,
+              connection,
+              `ALTER TABLE t DROP CONSTRAINT u; ALTER TABLE t RENAME b TO d;
+               ALTER TABLE t RENAME c TO b; ALTER TABLE t ADD CONSTRAINT u ${rule}`
+            );
+
+            expect(changes.filter(({ type }) => type !== 'column-renamed')).toMatchObject([
+              { type: 'constraint-changed', fields: ['columns'] }
+            ]);
+          }
+        );
+
+        test('reports a constraint made again after a column it uses was renamed as over the same columns', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query('CREATE TABLE t (a int, b int, CONSTRAINT u UNIQUE (a) INCLUDE (b))');
+
+          const changes = await migrate(
+            sql,
+            connection,
+            `ALTER TABLE t DROP CONSTRAINT u; ALTER TABLE t RENAME b TO d;
+             ALTER TABLE t ADD CONSTRAINT u UNIQUE (a) INCLUDE (d)`
+          );
+
+          expect(changes.filter(({ type }) => type !== 'column-renamed')).toMatchObject([
+            { type: 'constraint-changed', fields: ['definition'] }
+          ]);
+        });
+
         // NULLS NOT DISTINCT is in the printed definition only, so the definition is the field
         test('reports one change of the definition when a unique key is made again NULLS NOT DISTINCT', async () => {
           const { connection, sql } = await freshDatabase();

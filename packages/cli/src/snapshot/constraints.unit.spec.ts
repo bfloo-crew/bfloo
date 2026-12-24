@@ -60,9 +60,9 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
   };
 }
 
-// The constraint of a row whose check, if it is one, was read with no tree
+// The constraint of a row whose expressions, if it has some, were read with no tree
 function constraintWithoutTree(constraintRow: ConstraintRow) {
-  return constraintOf(constraintRow, null);
+  return constraintOf(constraintRow, null, null, null);
 }
 
 // The check `a > 5` over the first column as a snapshot reads it from the text PostgreSQL 16
@@ -283,7 +283,9 @@ describe('constraintOf', () => {
         no_inherit: true,
         backing_index_oid: null
       }),
-      check
+      check,
+      null,
+      null
     );
 
     expect(read).toEqual({
@@ -300,8 +302,22 @@ describe('constraintOf', () => {
       references: null,
       checkStored: check.review,
       noInherit: true,
-      backingIndexOid: null
+      backingIndexOid: null,
+      backingStored: null
     });
+  });
+
+  test('carries what the index behind a key stores of the other columns, numbers though pg gave strings', () => {
+    const stored = checkExpression();
+    const typedAsString = Object.assign(row({ contype: 'x' }), { backing_includes: ['3', '2'] });
+
+    expect([
+      constraintOf(typedAsString, null, stored, stored).backingStored,
+      constraintWithoutTree(row()).backingStored
+    ]).toEqual([
+      { includes: [3, 2], expressions: stored.review, predicate: stored.review },
+      { includes: [], expressions: null, predicate: null }
+    ]);
   });
 
   test('carries whether the constraint is enforced beside whether it is validated', () => {

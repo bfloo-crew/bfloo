@@ -16,23 +16,29 @@ const WRITE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC;
 const OWN_STREAM = /^\/(?:dev\/(?:stdout|stderr|fd\/\d+)|proc\/self\/fd\/\d+)$/;
 
 /**
- * Writes a file, creating or replacing it, but never through a symbolic link a folder of the run
- * holds: a link there, in the file's name or in a folder on its way, could lead anywhere, so it is
- * refused. Outside the run's folder, a link as the path's last part is written only where it leads
- * to a device or a pipe, never to a file; a stream bfloo was started with (`/dev/stdout`) is
- * written wherever the person's shell sent it.
+ * Writes a file, creating or replacing it, but never through a symbolic link of the repository's:
+ * a link there, in the file's name or in a folder on its way, came with its files and could lead
+ * anywhere, so it is refused. Outside the repository, a link as the path's last part is written
+ * only where it leads to a device or a pipe, never to a file; a stream bfloo was started with
+ * (`/dev/stdout`) is written wherever the person's shell sent it.
  *
- * @param cwd - The folder the run is in, that a relative path is taken from.
+ * @param run - Where the run is.
+ * @param run.root - The repository's root.
+ * @param run.cwd - The folder the run is in, that a relative path is taken from.
  * @param path - The path as the person gave it.
  * @param text - What the file holds.
  * @returns Why it could not be written, as a problem that stands on its own (`standalone`: the
  * run was made, only the file could not be written) and names the path; `undefined` when it was.
  * @throws {unknown} What isn't the disk's state: a bug.
  */
-export function writeOutput(cwd: string, path: string, text: string): RunProblem | undefined {
+export function writeOutput(
+  run: { root: string; cwd: string },
+  path: string,
+  text: string
+): RunProblem | undefined {
   try {
     // 1. The file, opened; a link that must not be followed is refused
-    const file = openToWrite(cwd, resolve(cwd, path));
+    const file = openToWrite(run, resolve(run.cwd, path));
     if (file === undefined) {
       return {
         what: say`could not write ${asPath(path)}`,
@@ -64,18 +70,19 @@ export function writeOutput(cwd: string, path: string, text: string): RunProblem
 
 // The file at the path asked, open to be written, or `undefined` where a link stands that must not
 // be followed. Throws what the disk says of a path that can't be opened
-function openToWrite(cwd: string, target: string): number | undefined {
+function openToWrite(run: { root: string; cwd: string }, target: string): number | undefined {
   // 1. A stream bfloo was started with, wherever it goes
   if (OWN_STREAM.test(target)) return openSync(target, WRITE_FLAGS);
 
-  // 2. No link on the way below the run's folder, and none as the last part. The system is asked
-  // not to follow one either, where it can be, so one made since the look is refused too
-  if (linkBelow(cwd, target)) return undefined;
+  // 2. No link on the way below the repository's root, or below the run's folder where that is
+  // elsewhere, and none as the last part. The system is asked not to follow one either, where it
+  // can be, so one made since the look is refused too
+  if (linkBelow(run.root, target) || linkBelow(run.cwd, target)) return undefined;
   if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
     return openSync(target, WRITE_FLAGS | (constants.O_NOFOLLOW ?? 0), 0o666);
   }
 
-  // 3. A link outside that folder: opened with nothing made or emptied, and kept only when what
+  // 3. A link outside both: opened with nothing made or emptied, and kept only when what
   // was opened is no file
   const opened = openSync(target, constants.O_WRONLY);
   if (!fstatSync(opened).isFile()) return opened;
@@ -83,17 +90,17 @@ function openToWrite(cwd: string, target: string): number | undefined {
   return undefined;
 }
 
-// Whether a part of the path below the run's folder is a link, as far as the path exists; never for
-// a path outside that folder
-function linkBelow(cwd: string, target: string): boolean {
+// Whether a part of the path below a folder is a link, as far as the path exists; never for a path
+// outside that folder
+function linkBelow(folder: string, target: string): boolean {
   // 1. The parts below the folder
-  const below = relative(cwd, target);
+  const below = relative(folder, target);
   if (below === '' || below === '..' || below.startsWith(`..${sep}`) || isAbsolute(below)) {
     return false;
   }
 
   // 2. Each looked at in turn, from the folder down
-  let part = cwd;
+  let part = folder;
   for (const name of below.split(sep)) {
     part = join(part, name);
     const found = lstatSync(part, { throwIfNoEntry: false });

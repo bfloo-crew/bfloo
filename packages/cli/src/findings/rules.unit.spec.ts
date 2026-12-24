@@ -96,6 +96,7 @@ function constraintWith(
     checkStored: null,
     noInherit: false,
     backingIndexOid: null,
+    backingStored: null,
     ...parts
   };
 }

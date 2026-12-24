@@ -217,7 +217,8 @@ describe('bfloo ping, without a server', () => {
         DB_PASSWORD: 'the-password'
       });
 
-      expect(stdout).toContain('host       db.invalid, from DB_HOST in .env:1, which git tracks');
+      expect(stdout).toContain('host       DB_HOST, from .env:1, which git tracks');
+      expect(stdout).not.toContain('db.invalid');
     });
 
     // `0.0.0.0` is not one of this machine's names (`LOCAL_HOSTS`), and nothing listens on its

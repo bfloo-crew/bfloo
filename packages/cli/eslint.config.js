@@ -281,11 +281,13 @@ export default [
       // The files `bfloo review` and `bfloo gate` write (--comment, --summary, --record) are the commands' own,
       // written through `pipeline`, which also reads a `.git` file that may point nowhere
       // (`pipeline/repository.ts`, as of 2026-11-22). `lib/process.ts` reads the two files of
-      // Linux that say the place a process's id belongs to (as of 2026-12-23), and
-      // `lib/programs.ts` looks for a program on the PATH (as of 2026-12-24)
+      // Linux that say the place a process's id belongs to (as of 2026-12-23),
+      // `lib/programs.ts` looks for a program on the PATH, and `lib/git.ts` for the `.git` of the
+      // repository git found (both as of 2026-12-24)
       'node:fs': [
         'project',
         'variables',
+        'lib/git.ts',
         'lib/process.ts',
         'lib/programs.ts',
         'lib/worktree.ts',
