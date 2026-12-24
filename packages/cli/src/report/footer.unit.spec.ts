@@ -11,6 +11,7 @@ import { asCommand, asPath, asVariable, say } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
 import type { RecordReference } from '../review/types.ts';
+import { NOT_CHECKED_LINE } from '../test/manual.fixtures.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
 import { type FooterNotes, reportFooter as footerOf } from './footer.ts';
 import { gateReferencesLines, reviewReferencesLines } from './references-lines.ts';
@@ -38,10 +39,10 @@ const VERSION = '16.11';
 const REPLAYED = 'Replayed on PostgreSQL 16.11.';
 
 // The two lines of what was checked and what was not, which every footer ends its facts with
-const SCOPE = [
-  'Checked: tables, columns, constraints, indexes and enum types.',
-  'Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
-];
+const SCOPE = ['Checked: tables, columns, constraints, indexes and enum types.', NOT_CHECKED_LINE];
+
+// The words of the second line before its link, which the footer dims
+const NOT_CHECKED_WORDS = 'Not checked: functions, triggers, views, grants and 25 other kinds:';
 
 // The warning of a repository with git submodules, as the terminal's footer says it
 const WARNING =
@@ -86,6 +87,19 @@ describe('reportFooter', () => {
 
   test('says no word of submodules for a repository with none', () => {
     expect(plainFooter()).not.toContain('submodules');
+  });
+
+  test('warns of a checkout that stores a token above the version, after the submodules', () => {
+    const lines = render(reportFooter([], [], VERSION, true, [], { tokenStored: true }), 0).split(
+      '\n'
+    );
+
+    expect(lines.slice(0, 4)).toEqual([
+      WARNING,
+      '⚠ this checkout stores a git token, which your commands can read; its checkout step leaves it out with persist-credentials: false',
+      REPLAYED,
+      ''
+    ]);
   });
 
   test('puts the warning above the tables left out and the files written too', () => {
@@ -258,12 +272,41 @@ describe('reportFooter', () => {
     ]);
   });
 
-  test('shows the lines dim, with no other look', () => {
-    expect(render(reportFooter([], [], VERSION, false, []), 16)).toBe(
-      [`\x1b[2m${REPLAYED}\x1b[22m`, '', ...SCOPE.map((line) => `\x1b[2m${line}\x1b[22m`), ''].join(
-        '\n'
-      )
+  test('shows the lines dim, with no other look but the link’s', () => {
+    const lines = render(reportFooter([], [], VERSION, false, []), 16).split('\n');
+
+    expect(lines.slice(0, 3)).toEqual([
+      `\x1b[2m${REPLAYED}\x1b[22m`,
+      '',
+      `\x1b[2m${SCOPE[0]}\x1b[22m`
+    ]);
+    expect(lines[3]).toStartWith(`\x1b[2m${NOT_CHECKED_WORDS}\x1b[22m\x1b[2m \x1b[22m`);
+    expect(lines[3]).not.toContain('\x1b[2mhttps');
+  });
+
+  test('ends the not checked line with the link to the manual’s section, nothing after it', () => {
+    const lines = render(reportFooter([], [], VERSION, false, []), 0).split('\n');
+
+    expect(lines[3]).toBe(
+      'Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/how-it-works.md#not-checked'
     );
+  });
+
+  test('links the section of the version that made the record', () => {
+    const lines = render(footerOf([], [], VERSION, false, [], '0.2.0', {}), 0).split('\n');
+
+    expect(lines[3]).toEndWith(
+      ' https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked'
+    );
+  });
+
+  test('moves the link whole to the next line where it does not fit, with no stop after it', () => {
+    const lines = render(reportFooter([], [], VERSION, false, []), 0, 100).split('\n');
+
+    expect(lines.slice(3, 5)).toEqual([
+      NOT_CHECKED_WORDS,
+      'https://github.com/bfloo-crew/bfloo/blob/main/manual/cli/how-it-works.md#not-checked'
+    ]);
   });
 
   test('tells each table left out in short words, in one group', () => {

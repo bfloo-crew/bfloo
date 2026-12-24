@@ -181,4 +181,17 @@ describe('runStep', () => {
 
     expect(problem).toMatchObject({ output: 'pw ***' });
   });
+
+  test('blanks the secrets and the password of an address out of the command line a problem gives', async () => {
+    const context = contextWith({ secrets: ['hunter2'] });
+
+    const problem = await problemOf(
+      'echo hunter2 postgres://app:s3cret-pw@db.example.com/app; exit 1',
+      context
+    );
+
+    expect(problem).toMatchObject({
+      command: 'echo *** postgres://app:***@db.example.com/app; exit 1'
+    });
+  });
 });

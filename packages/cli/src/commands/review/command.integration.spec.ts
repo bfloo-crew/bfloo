@@ -31,7 +31,7 @@ import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { SOUND } from '../../test/config.fixtures.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
-import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
+import { FINDINGS_DOCS, NOT_CHECKED_LINE } from '../../test/manual.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import {
@@ -82,10 +82,10 @@ function comparedOf(head: string, base: string): string {
 const FOOTER_LINES = [
   `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
   '',
-  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
+  "  Not compared: schema_migrations (a migration tool's own table)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+  `  ${NOT_CHECKED_LINE}`
 ];
 
 // The Schemas block of a review of a project that lists `public` and whose databases hold no other
@@ -416,9 +416,10 @@ describePostgres("the run's server", () => {
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         },
-        schemas: { compared: ['public'], not_compared: [], not_found: [] },
+        schemas: { compared: ['public'], not_compared: [], not_found: [], removed: [] },
         references: [],
         changes: written.changes,
         findings: [],
@@ -547,9 +548,10 @@ describePostgres("the run's server", () => {
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         },
-        schemas: { compared: ['public'], not_compared: [], not_found: [] },
+        schemas: { compared: ['public'], not_compared: [], not_found: [], removed: [] },
         references: [],
         changes: printed.changes,
         findings: printed.findings,
@@ -711,6 +713,26 @@ describePostgres("the run's server", () => {
       );
       expect(readFileSync(summary, 'utf8')).toBe(readFileSync(comment, 'utf8'));
       expect(readFileSync(summary, 'utf8')).toContain('<summary>Equivalent SQL</summary>');
+    });
+
+    test('says the record holds the cut list when it writes the record, and names --record when not (as of 2026-12-23)', async () => {
+      const { connection } = await freshDatabase();
+      const other = await freshDatabase();
+      const record = join(tempFolder(), 'record.json');
+      // A migration making 22 tables, two more than the list shows
+      const tables = Array.from(
+        { length: 22 },
+        (_, number) => `CREATE TABLE t${String(number).padStart(2, '0')} (id integer PRIMARY KEY);`
+      ).join('\n');
+      const repo = changingWith(tables);
+
+      const written = await review(argsOf('--record', record), repo, shellOf(connection));
+      const unwritten = await review(argsOf(), repo, shellOf(other.connection));
+
+      expect(written.stdout).toContain('  and 2 more changes: the record holds them all\n');
+      expect(written.stdout).not.toContain('writes them all');
+      expect(unwritten.stdout).toContain('  and 2 more changes: --record <file> writes them all\n');
+      expect(JSON.parse(readFileSync(record, 'utf8')).changes).toHaveLength(22);
     });
 
     test('cuts the comment to the limit but not the summary, and links the cut lists to --run-url', async () => {
@@ -1678,7 +1700,8 @@ describePostgres(
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         });
       });
 
@@ -1730,7 +1753,8 @@ describePostgres(
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         });
       });
 
@@ -2389,7 +2413,7 @@ describePostgres("the run's server", () => {
           "  --base <ref>          the pull request's base, a branch or a commit",
           '  --migrate <command>   the command that runs your migrations',
           '',
-          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          "✗ --time-limit must be a whole number of minutes from 1 to 35791, not '1.5'",
           '',
           '  Next: bfloo review --help lists every option.',
           ''
@@ -2398,7 +2422,7 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test.each(['0', '35792', ''])('refuses the time limit %p', async (limit) => {
+    test.each(['0', '35792', '', '-5'])('refuses the time limit %p', async (limit) => {
       const { connection } = await freshDatabase();
 
       const outcome = await refused(
@@ -2411,7 +2435,7 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: [
-          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          `✗ --time-limit must be a whole number of minutes from 1 to 35791, not '${limit}'`,
           '',
           '  Next: bfloo review --help lists every option.',
           ''
@@ -4648,7 +4672,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'unused', 'vault'],
-        not_found: []
+        not_found: [],
+        removed: []
       });
     });
 
@@ -4668,7 +4693,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['app', 'public'],
         not_compared: [],
-        not_found: []
+        not_found: [],
+        removed: []
       });
       expect(JSON.parse(outcome.stdout).changes).toMatchObject([
         { type: 'table-added', table: { namespace: 'app', name: 'posts' } }
@@ -4845,7 +4871,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+          `  ${NOT_CHECKED_LINE}`
         ),
         stderr: ''
       });
@@ -4914,7 +4940,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+          `  ${NOT_CHECKED_LINE}`
         ),
         stderr: ''
       });
@@ -5125,7 +5151,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['Billing', 'a"b', 'my.schema x'],
         not_compared: ['public'],
-        not_found: []
+        not_found: [],
+        removed: []
       });
     });
 
@@ -5150,7 +5177,8 @@ describePostgres("the run's server", () => {
       expect(JSON.parse(outcome.stdout).schemas).toEqual({
         compared: ['public'],
         not_compared: [],
-        not_found: ['pubic']
+        not_found: ['pubic'],
+        removed: []
       });
     });
 
@@ -5314,7 +5342,8 @@ describePostgres(
       expect(record.schemas).toEqual({
         compared: ['public'],
         not_compared: ['auth', 'extensions'],
-        not_found: []
+        not_found: [],
+        removed: []
       });
       expect(record.references).toEqual(PLATFORM_REFERENCES);
     });

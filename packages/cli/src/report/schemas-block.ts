@@ -11,7 +11,12 @@ import type { Line, Span } from '../output/types.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { listedOf } from '../review/schemas.ts';
 import type { RecordSchemas } from '../review/types.ts';
-import { comparedLabel, inNoDatabaseLabel, notComparedLabel } from './scope-words.ts';
+import {
+  comparedLabel,
+  inNoDatabaseLabel,
+  notComparedLabel,
+  takenOffLabel
+} from './scope-words.ts';
 
 // The heading over the rows
 const HEADING = 'Schemas';
@@ -49,14 +54,32 @@ function notComparedValue(names: readonly string[]): Line {
   );
 }
 
+// The schemas a pull request took off the config's list, in the base's order, each a name kept
+// whole with the dot before it, then what says who took them off and where
+function takenOffValue(names: readonly string[]): Line {
+  const listed = names.flatMap((name, index) => [
+    ...(index === 0 ? [] : [' ', asTogether(`${SEPARATOR} `)]),
+    name
+  ]);
+  return [
+    ...listed,
+    ' '.repeat(COLUMN_GAP),
+    asDim('(by this pull request, in '),
+    asPath(CONFIG_FILE),
+    asDim(')')
+  ];
+}
+
 /**
  * The Schemas block of a report: the heading `Schemas`, then a row for the schemas compared
  * (`✓ compared (2)`, the names in the config's order, those in no database last, and
  * `(bfloo/config.yaml)` after them) and a row for the ones not compared (`– not compared (8)`,
  * dim, in byte order). Names are joined by ` · `; a list that does not fit is wrapped whole, each
  * continuation line starting with its dot under the first name, never cut to "and N more". The
- * two labels share one width, so the names start in one column. A row with no schema is left
- * out. A listed schema that none of the databases has (`notFound`) is marked on its row
+ * labels share one width, so the names start in one column. A review whose pull request took
+ * schemas off the config's list has a third row, `⚠ taken off (1)`, the names in the base's order
+ * and `(by this pull request, in bfloo/config.yaml)` after them (as of 2026-12-24): a notice, no
+ * danger. A row with no schema is left out. A listed schema that none of the databases has (`notFound`) is marked on its row
  * (`pubic ⚠ in no database`); its line under the block is `schemaTypoLines`'s.
  *
  * @param schemas - The schemas the run compared and did not ({@link RecordSchemas}).
@@ -70,9 +93,13 @@ export function schemasLines(schemas: RecordSchemas): Line[] {
   const hasOthers = schemas.notCompared.length > 0;
   const comparedWords = comparedLabel(listed.length);
   const othersWords = notComparedLabel(schemas.notCompared.length);
+  const takenOff = schemas.removed ?? [];
+  const hasTakenOff = takenOff.length > 0;
+  const takenOffWords = takenOffLabel(takenOff.length);
   const widest = Math.max(
     hasCompared ? comparedWords.length : 0,
-    hasOthers ? othersWords.length : 0
+    hasOthers ? othersWords.length : 0,
+    hasTakenOff ? takenOffWords.length : 0
   );
   const width = ROW_INDENT + MARK_SLOT_WIDTH + widest + COLUMN_GAP;
 
@@ -93,6 +120,15 @@ export function schemasLines(schemas: RecordSchemas): Line[] {
         [' '.repeat(ROW_INDENT), mark('skip'), asDim(` ${othersWords}`)],
         width,
         notComparedValue(schemas.notCompared)
+      )
+    );
+  }
+  if (hasTakenOff) {
+    rows.push(
+      columnLine(
+        [' '.repeat(ROW_INDENT), mark('warn'), ` ${takenOffWords}`],
+        width,
+        takenOffValue(takenOff)
       )
     );
   }

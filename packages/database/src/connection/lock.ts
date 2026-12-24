@@ -3,9 +3,11 @@
 // through a direct address and through a transaction pooler (run through PgBouncer in transaction
 // mode, as of 2026-11-28)
 
+import { closeConnection } from './close.ts';
 import {
   HOLD_CHECK_LIMIT_MILLIS,
   IDLE_TRANSACTION_SETTINGS,
+  PINNED_SEARCH_PATH,
   RELEASE_LIMIT_MILLIS
 } from './constants.ts';
 import { explain, type Failure } from './explain.ts';
@@ -200,14 +202,16 @@ export async function takeLock(
   const names = IDLE_TRANSACTION_SETTINGS.map((name) => `'${name}'`).join(', ');
   let locked: boolean | undefined;
   try {
-    // The transaction (read committed whatever the server defaults to), the idle limits the
-    // server has (off for this transaction alone; `current_setting` gives null for one it lacks)
-    // and the lock (tried for, never waited for). The limits are named, not read from
+    // The transaction (read committed whatever the server defaults to), its search path (so each
+    // function here, and in the question whether the lock is held, is PostgreSQL's own), the idle
+    // limits the server has (off for this transaction alone; `current_setting` gives null for one
+    // it lacks) and the lock (tried for, never waited for). The limits are named, not read from
     // `pg_settings`: the transaction's limit counts the server's own work from the moment the
     // query arrives, and a new session reading that view takes more than twice as long to reach
     // the `set_config` (PostgreSQL 17, measured on 2026-12-01)
     const answer: unknown = await client.query(
       `BEGIN ISOLATION LEVEL READ COMMITTED;
+       SET LOCAL search_path = ${PINNED_SEARCH_PATH};
        SELECT set_config(name, '0', true) FROM unnest(ARRAY[${names}]) AS name
          WHERE current_setting(name, true) IS NOT NULL;
        SELECT pg_try_advisory_xact_lock((${key})::bigint) AS locked`
@@ -215,14 +219,14 @@ export async function takeLock(
     locked = lockedOf(answer);
   } catch (error) {
     released = true;
-    await client.end().catch(() => {});
+    await closeConnection(client);
     return { problem: explain(error, settings, 'reading') };
   }
 
   // 6. A lock held by another is told, the connection ended; so is an answer that is no answer
   if (locked !== true) {
     released = true;
-    await client.end().catch(() => {});
+    await closeConnection(client);
     return locked === false
       ? { taken: true }
       : {
@@ -277,16 +281,11 @@ export async function takeLock(
           unanswering = !(await answered);
         }
 
-        // 2. The connection ended, waited for only when it answers; one that does not is asked to
-        // end and its socket destroyed, as `pg` waits for the peer to close the socket, and a link
-        // that drops everything could keep the process alive until TCP keep-alive heard it (a
-        // relay that went silent did not show it on 2026-11-28: the process ended without it)
-        if (unanswering) {
-          void client.end().catch(() => {});
-          client.connection.stream.destroy();
-        } else {
-          await client.end().catch(() => {});
-        }
+        // 2. The connection ended, by the limit every close has; one known to answer nothing is
+        // asked to end and its socket destroyed at once, as a link that drops everything could keep
+        // the process alive until TCP keep-alive heard it (a relay that went silent did not show it
+        // on 2026-11-28: the process ended without it)
+        await closeConnection(client, unanswering ? 0 : undefined);
       }
     }
   };

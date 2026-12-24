@@ -235,6 +235,25 @@ export interface SnapshotConstraint {
    * one database.
    */
   backingIndexOid: number | null;
+  /**
+   * What that index stores of the table's columns beside `columns` (as of 2026-12-24); `null`
+   * exactly where `backingIndexOid` is.
+   */
+  backingStored: BackingStored | null;
+}
+
+/**
+ * What the index behind a primary key, a unique or an exclusion constraint stores of the table's
+ * columns beside the ones the constraint covers (as of 2026-12-24), as {@link SnapshotIndex} holds
+ * it of an index of its own. Compares only within one database.
+ */
+export interface BackingStored {
+  /** The attnums of the columns it carries in `INCLUDE`, in order; empty for none. */
+  includes: number[];
+  /** An exclusion constraint's expressions as PostgreSQL stores them; `null` for none. */
+  expressions: string | null;
+  /** An exclusion constraint's `WHERE` condition as PostgreSQL stores it; `null` for none. */
+  predicate: string | null;
 }
 
 /**
@@ -322,23 +341,6 @@ export interface SnapshotParent {
    * cover another range differ here.
    */
   bound: string;
-}
-
-/**
- * A copy PostgreSQL keeps on a table for another table's constraint or index (as of 2026-11-13):
- * a partition's copy of its parent's primary key, unique key, foreign key or index, or the
- * foreign key a referencing table gets for each partition of the table it points at. Only what
- * tells it apart is read; no definition is printed for a clone.
- */
-export interface SnapshotClone {
-  /**
-   * The clone's `oid`. It stays when the clone becomes the table's own, as a partition is
-   * detached, and when the table's own becomes a clone, as one is attached. Compares only within
-   * one database.
-   */
-  oid: number;
-  /** The clone's name. */
-  name: string;
 }
 
 /**
@@ -440,7 +442,8 @@ export type PrintedIds = Record<PrintedCatalog, Set<number>>;
  *
  * A `signature` is quoted as PostgreSQL quotes it (`quote_ident`, `format_type`): a function is
  * `public."normalize"(text)`, an operator `public.###(integer,integer)`, `NONE` standing for the
- * side a prefix operator lacks, a type `public.email_t` and a collation `pg_catalog."default"`.
+ * side a prefix operator lacks, a type `public.email_t`, an array type `public.email_t[]`, whose own
+ * name is `_email_t`, and a collation `pg_catalog."default"`.
  * `candidates` are sorted in byte order and hold every kind of function (`prokind`: a plain
  * function, an aggregate, a window function and a procedure), as PostgreSQL weighs each of them
  * when it resolves a call by its name and arguments, before it refuses all but a plain function;
@@ -795,17 +798,20 @@ export interface SnapshotTable {
   indexes: SnapshotIndex[];
   /**
    * The constraints PostgreSQL keeps on this table as copies of another's (`conparentid` set, of
-   * the kinds `constraints` holds), ordered by name in byte order; none of them is in
-   * `constraints`. A comparison uses them to tell a copy that became the table's own, or the other
-   * way, from a constraint added or removed.
+   * the kinds `constraints` holds), ordered by name in byte order, each read whole as an own
+   * constraint is (as of 2026-12-24); none of them is in `constraints`. A comparison uses them to
+   * tell a copy that became the table's own, or the other way, from a constraint added or removed,
+   * and a copy of a partition that was detached and then dropped or altered from one that was
+   * never there.
    */
-  clonedConstraints: SnapshotClone[];
+  clonedConstraints: SnapshotConstraint[];
   /**
    * The indexes PostgreSQL keeps on this table as copies of another's (`relispartition`) that no
-   * primary key, unique or exclusion constraint backs, ordered by name in byte order; none of them
-   * is in `indexes`. A backing index is told by its constraint, also when that is a clone.
+   * primary key, unique or exclusion constraint backs, ordered by name in byte order, each read
+   * whole as an own index is (as of 2026-12-24); none of them is in `indexes`. A backing index is
+   * told by its constraint, also when that is a clone.
    */
-  clonedIndexes: SnapshotClone[];
+  clonedIndexes: SnapshotIndex[];
   /**
    * The stored trees and the ids a comparison across two databases reads (as of 2026-12-10);
    * never shown to a person and never in the JSON record.

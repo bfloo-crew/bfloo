@@ -7,6 +7,7 @@ import type { SnapshotIndex } from '../snapshot/types.ts';
 import { sameIndexAcross } from './index-across.ts';
 import { sameNumbers } from './numbers.ts';
 import type { AcrossTables } from './same-across.ts';
+import { sameColumnsRead } from './stored-columns.ts';
 import { sameStrings } from './strings.ts';
 import type { Across, AcrossProblem, Change, Difference, IndexField, TableName } from './types.ts';
 
@@ -53,16 +54,22 @@ function fieldsChangedAcross(
 }
 
 // Whether an index removed and added again under its name is the same one: the same printed
-// definition, method, uniqueness and validity. Known limit (as of 2026-11-13): an index made again
-// around a rename of its table or of a column it covers prints another definition and is told as
-// changed, as the snapshot does not hold each column's order, operator class and collation, which
-// would decide it.
+// definition, method, uniqueness and validity, over the same stored columns (the key's, the INCLUDE
+// list's, and those its expressions and condition read), as a printed definition names columns and
+// two columns can have the same name one after the other. Known limit (as of 2026-11-13): an index
+// made again around a rename of its table or of a column it covers prints another definition and
+// is told as changed, as the snapshot does not hold each column's order, operator class and
+// collation, which would decide it.
 function sameMadeAgain(before: SnapshotIndex, after: SnapshotIndex): boolean {
   return (
     before.definition === after.definition &&
     before.method === after.method &&
     before.unique === after.unique &&
-    before.valid === after.valid
+    before.valid === after.valid &&
+    sameNumbers(before.columns, after.columns) &&
+    sameNumbers(before.includes, after.includes) &&
+    sameColumnsRead(before.expressionsStored, after.expressionsStored) &&
+    sameColumnsRead(before.predicateStored, after.predicateStored)
   );
 }
 
@@ -98,7 +105,8 @@ function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex
  * validity. An index on one side only is added or removed whatever it holds, and nothing of it is
  * read. In one database, a removal and an addition of the same name are one index made again with
  * a new oid (ALTER COLUMN ... TYPE does): both are dropped if the printed definition, method,
- * uniqueness and validity are equal, else replaced by one `index-changed` that holds the index as
+ * uniqueness, validity and stored columns are equal, else replaced by one `index-changed` that
+ * holds the index as
  * it was and as it is, with an oid each. A kept index's change holds both of one oid, and across
  * two databases one from each.
  * @param adopted - The oids of the indexes that back the table's constraints in the later

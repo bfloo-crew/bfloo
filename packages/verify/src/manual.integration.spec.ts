@@ -40,6 +40,7 @@ const EXPECTED_PAGES = [
   'ping',
   'review',
   'gate',
+  'gate-rows',
   'config',
   'github-action',
   'findings',

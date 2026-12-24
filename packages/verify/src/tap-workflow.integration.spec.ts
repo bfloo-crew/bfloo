@@ -2,11 +2,12 @@
 // template check run for real: the step's script is taken from the parsed file and run with bash
 // on formulas made here, so what the rules cannot see (what the script accepts and refuses) is
 // held as well. The script is written for bash 3.2, the Mac's, and bash 5, CI's. Also the formula
-// job's check, for a candidate, of its final release's formula. The rules' examples are in
-// tap-workflow.unit.spec.ts
+// job's check, for a candidate, of its final release's formula, and the push job's write of a
+// final release's formula, run over stand-ins for `gh` and `base64`: never over the formula of a
+// newer release. The rules' examples are in tap-workflow.unit.spec.ts
 
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { runProcess, tempFolder } from '@bfloo/test-harness';
@@ -360,5 +361,148 @@ describe("the formula job's check of a final release's formula", () => {
 
     expect(at).toBe(names.indexOf('Check the formula with Homebrew') + 1);
     expect(names[at + 1]).toBe('Keep the formula for the push job');
+  });
+});
+
+describe("the push job's write of a final release's formula", () => {
+  // The step that writes the tap's main, by its name
+  const step = stepNamed('push', "Write the formula to the tap's main, for a final release");
+
+  // What one run of the step did: how it ended, what it said and the calls it made to `gh`
+  interface WriteRun {
+    exitCode: number | null;
+    stdout: string;
+    calls: string;
+  }
+
+  // The formula of `v0.1.0` for another release: its addresses name that release's tag
+  function formulaOf(tag: string): string {
+    return FORMULA.replaceAll('/v0.1.0/', `/${tag}/`);
+  }
+
+  // The hash git gives a file's content, which the tap's tree gives for the file it holds
+  function blobOf(path: string): string {
+    return Bun.spawnSync(['git', 'hash-object', path]).stdout.toString().trim();
+  }
+
+  // Runs the step for a version, with a stand-in for `gh` that answers as the tap would: `held` is
+  // the formula now on the tap's main (none when the tap has none), and every call is logged. A
+  // stand-in for `base64` stands in for GNU's `-w 0`, which the Mac's does not take
+  async function write(version: string, held: string | undefined): Promise<WriteRun> {
+    // 1. The folder: the formula to write, the formula held, and the stand-ins first on the PATH
+    const folder = tempFolder();
+    const bin = join(folder, 'bin');
+    mkdirSync(join(folder, 'formula'), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(join(folder, 'formula', 'bfloo.rb'), formulaOf(`v${version}`));
+    const heldFile = join(folder, 'held.rb');
+    writeFileSync(heldFile, held ?? '');
+    const calls = join(folder, 'calls');
+    writeFileSync(calls, '');
+    const gh = join(bin, 'gh');
+    writeFileSync(
+      gh,
+      [
+        '#!/bin/bash',
+        'echo "gh $*" >> "$STUB_CALLS"',
+        'case "$*" in',
+        '  *git/trees/main*) if [ -n "$STUB_HELD_SHA" ]; then echo "$STUB_HELD_SHA"; fi ;;',
+        '  *"contents/Formula/bfloo.rb?ref=main"*) cat "$STUB_HELD" ;;',
+        '  *matching-refs*) echo 0 ;;',
+        '  *"-X PUT"*) echo "https://github.com/bfloo-crew/homebrew-tap/commit/abc" ;;',
+        'esac'
+      ].join('\n')
+    );
+    const base64 = join(bin, 'base64');
+    writeFileSync(base64, '#!/bin/bash\n/usr/bin/base64 | tr -d "\\n"\n');
+    chmodSync(gh, 0o755);
+    chmodSync(base64, 0o755);
+    const script = join(folder, 'write.sh');
+    writeFileSync(script, String(step.run));
+
+    // 2. The run, with the variables the step reads
+    const run = await runProcess(['bash', script], {
+      cwd: folder,
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        VERSION: version,
+        RUNNER_TEMP: folder,
+        GH_TOKEN: 'token',
+        STUB_CALLS: calls,
+        STUB_HELD: heldFile,
+        STUB_HELD_SHA: held === undefined ? '' : blobOf(heldFile)
+      }
+    });
+    return { exitCode: run.exitCode, stdout: run.stdout, calls: readFileSync(calls, 'utf8') };
+  }
+
+  test('writes the formula when the tap has none', async () => {
+    const run = await write('0.2.0', undefined);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('-X PUT repos/bfloo-crew/homebrew-tap/contents/Formula/bfloo.rb');
+    expect(run.calls).not.toContain(' -f sha=');
+  });
+
+  test.each([
+    ['an older release', '0.1.0', '0.2.0'],
+    ['an older patch', '0.2.3', '0.2.10'],
+    ['an older minor, by its number and not its text', '0.9.0', '0.10.0'],
+    ['an older major', '9.9.9', '10.0.0']
+  ])('writes over the formula of %s', async (_, held, version) => {
+    const run = await write(version, formulaOf(`v${held}`));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('-X PUT');
+  });
+
+  test('writes over a formula of the same release that differs, as the re-run of a job may', async () => {
+    const run = await write('0.2.0', formulaOf('v0.2.0').replace('aaaa', 'cccc'));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('-X PUT');
+  });
+
+  test('writes nothing when the tap holds this very formula already', async () => {
+    const run = await write('0.2.0', formulaOf('v0.2.0'));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('already holds this formula');
+    expect(run.calls).not.toContain('-X PUT');
+  });
+
+  test.each([
+    ['a newer patch', '0.2.1', '0.2.0'],
+    ['a newer minor, by its number and not its text', '0.10.0', '0.9.0'],
+    ['a newer major', '1.0.0', '0.99.99']
+  ])('stops, and writes nothing, over the formula of %s', async (_, held, version) => {
+    const run = await write(version, formulaOf(`v${held}`));
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe(
+      `::error::The tap's main holds the formula of v${held}, newer than v${version}: nothing was written. Re-run only the newest release's Homebrew tap job.\n`
+    );
+    expect(run.calls).not.toContain('-X PUT');
+  });
+
+  test.each([
+    ['names no release', 'class Bfloo < Formula\nend\n'],
+    ['names a candidate', formulaOf('v0.3.0-rc.1')],
+    ['names two releases', `${formulaOf('v0.1.0')}${formulaOf('v0.1.1')}`]
+  ])("stops, and writes nothing, when the tap's formula %s", async (_, held) => {
+    const run = await write('0.2.0', held);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toBe(
+      "::error::The formula on the tap's main does not name one release, so it can't be compared with v0.2.0: nothing was written. Look at Formula/bfloo.rb in the tap, and put back the formula of the newest release.\n"
+    );
+    expect(run.calls).not.toContain('-X PUT');
+  });
+
+  test('is one job at a time, so two runs never compare and write over each other', () => {
+    expect(recordOf(jobNamed('push').concurrency)).toEqual({
+      group: 'tap-push',
+      'cancel-in-progress': false
+    });
   });
 });

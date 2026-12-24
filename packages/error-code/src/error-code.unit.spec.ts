@@ -39,7 +39,8 @@ describe('reason', () => {
     ['ENOSPC', 'the disk is full'],
     ['EROFS', 'the disk is read-only'],
     ['EEXIST', 'something is there already'],
-    ['ENOENT', 'nothing is at that path']
+    ['ENOENT', 'nothing is at that path'],
+    ['EBADF', 'no such stream is open']
   ])('says %s in words', (code, words) => {
     expect(reason(code)).toBe(words);
   });

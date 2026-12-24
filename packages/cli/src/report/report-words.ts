@@ -19,7 +19,9 @@ export function leftOutName(item: SnapshotLeftOut): string {
 
 /**
  * Why a table was left out, in short words, for the terminal's footer: `Drizzle's own table`,
- * `created by the extension postgis`, `the Bfloo CLI's own table`.
+ * `created by the extension postgis`, `the Bfloo CLI's own table`. A name that several tools share
+ * is told as `a migration tool's own table` and names none of them (as of 2026-12-23): the
+ * terminal's line stays short, and the JSON record keeps the names (`SnapshotLeftOut.tool`).
  *
  * @param item - The table a snapshot left out, with why.
  * @returns The reason, without a stop and without a code span.
@@ -31,16 +33,10 @@ export function leftOutReason(item: SnapshotLeftOut): string {
     case 'extension':
       return `created by the extension ${item.extension}`;
     case 'bookkeeping':
-      // `tool` is one string, naming every tool that shares the table's name: several are told as
-      // the ones it may be (`Rails, dbmate or Ecto`), as bfloo cannot tell which of them wrote it
+      // `tool` is one string, naming every tool that shares the table's name: several are told
+      // without a name, as bfloo cannot tell which of them wrote it
       return /, | and /.test(item.tool)
-        ? `a migration tool's own table: ${toolsWithOr(item.tool)}`
+        ? "a migration tool's own table"
         : `${item.tool}'s own table`;
   }
-}
-
-// The tools that share a bookkeeping table's name, listed as the ones it may be: the last joined
-// with `or`, as bfloo cannot tell which of them wrote it
-function toolsWithOr(tool: string): string {
-  return tool.replace(/ and ([^,]*)$/, ' or $1');
 }

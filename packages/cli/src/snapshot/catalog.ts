@@ -4,9 +4,11 @@
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
 // and partitioned tables in the schemas given. The list is the query's first parameter (`$1`, an
 // array of text), matched by exact name: no LIKE and no case folding, so a name with a quote, a dot
-// or a space matches itself and nothing else. A query that uses it takes that parameter
-const COVERED = `c.relkind IN ('r', 'p')
-  AND n.nspname = ANY($1::text[])`;
+// or a space matches itself and nothing else. A query that uses it takes that parameter. Every
+// operator and type is written with `pg_catalog`, so it means the same under the display path
+// (`DISPLAY_PATH`), which lists schemas a team writes to
+const COVERED = `c.relkind OPERATOR(pg_catalog.=) ANY (ARRAY['r', 'p']::pg_catalog."char"[])
+  AND n.nspname OPERATOR(pg_catalog.=) ANY($1::pg_catalog.text[])`;
 
 /** One schema as {@link SCHEMAS} answers. */
 export interface SchemaRow {
@@ -80,9 +82,10 @@ export interface TableRow {
  * below but {@link SCHEMAS}), in the order a snapshot lists them: byte order, as no locale decides
  * it.
  * Each carries the extension that created it, found in one pass by the dependency PostgreSQL
- * records for it (`deptype` `e`), or else the nearest ancestor's through `pg_inherits`: a
- * partition added to an extension's table after the extension was installed has no dependency of
- * its own (as of 2026-11-12). A partition (`relispartition`) carries its one parent, the
+ * records for it (`deptype` `e`), or else the nearest ancestor's through the partitions' links in
+ * `pg_inherits`: a partition added to an extension's table after the extension was installed has
+ * no dependency of its own (as of 2026-11-12). A table that only `INHERITS` from an extension's
+ * table is no partition, so it is the team's own and carries none. A partition (`relispartition`) carries its one parent, the
  * partitioned table `pg_inherits` names, unless its `DETACH PARTITION ... CONCURRENTLY` is half
  * done (`inhdetachpending`): queries on the parent already skip it, so it counts as detached
  * (as of 2026-11-13), and its bounds as `pg_get_expr` prints them and as the stored tree's text
@@ -97,7 +100,9 @@ export const TABLES = `SELECT c.oid, n.nspname AS namespace, c.relname AS name, 
   (WITH RECURSIVE line(oid, depth) AS (
       SELECT c.oid, 0
       UNION
-      SELECT i.inhparent, line.depth + 1 FROM pg_inherits i JOIN line ON i.inhrelid = line.oid
+      SELECT i.inhparent, line.depth + 1 FROM line
+      JOIN pg_class lc ON lc.oid = line.oid AND lc.relispartition
+      JOIN pg_inherits i ON i.inhrelid = line.oid
     )
     SELECT e.extname FROM line
     JOIN pg_depend d ON d.classid = 'pg_class'::regclass AND d.objid = line.oid
@@ -459,11 +464,17 @@ function indexedNames(index: string, key: boolean): string {
 }
 
 // The constraints a snapshot reads, as the `WHERE` of a query over `pg_constraint k` and its table
-// `c` in `n`: those of the covered tables of the five kinds kept, and no clone of a parent's
-// (`conparentid`)
-const READ_CONSTRAINTS = `WHERE ${COVERED}
-  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-  AND k.conparentid = 0`;
+// `c` in `n`: those of the covered tables of the five kinds kept, and either no clone of a
+// parent's (`conparentid` unset) or only the clones (`clones` true). Written with `pg_catalog`
+// operators and types, as `COVERED` is
+function readConstraints(clones: boolean): string {
+  return `WHERE ${COVERED}
+  AND k.contype OPERATOR(pg_catalog.=) ANY (ARRAY['p', 'u', 'f', 'c', 'x']::pg_catalog."char"[])
+  AND k.conparentid OPERATOR(pg_catalog.${clones ? '<>' : '='}) 0::pg_catalog.oid`;
+}
+
+// The `WHERE` of the constraints a table has of its own
+const READ_CONSTRAINTS = readConstraints(false);
 
 /**
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
@@ -485,12 +496,27 @@ const READ_CONSTRAINTS = `WHERE ${COVERED}
  * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
  * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or
  * foreign key, and the foreign key a referencing table gets for each partition of the table it
- * points at. So adding a partition adds no constraint. {@link CLONES} reads their oids and names
- * apart. What a partition or an `INHERITS` child receives without a clone, such as a check
- * (`conislocal` false), is included: a partition is a table of its own. The caller pins
+ * points at. So adding a partition adds no constraint. {@link CLONED_CONSTRAINTS} reads those the
+ * same way, apart. What a partition or an `INHERITS` child receives without a clone, such as a
+ * check (`conislocal` false), is included: a partition is a table of its own. The caller pins
  * `search_path`, as for {@link COLUMNS}.
  */
-export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS name, k.contype,
+export const CONSTRAINTS = constraintsQuery(READ_CONSTRAINTS);
+
+/**
+ * Every clone PostgreSQL keeps on a covered table for another table's constraint (`conparentid`
+ * set, of the kinds {@link CONSTRAINTS} reads), as that query reads a constraint, by table and
+ * then name in byte order (as of 2026-12-24): a partition's copy of its parent's primary key,
+ * unique key or foreign key, and the foreign key a referencing table gets for each partition of
+ * the table it points at. Read whole, so a copy that becomes the table's own as a partition is
+ * detached is told from an addition or a removal, and a change or a removal of it after the
+ * detach is told as one of any constraint. The caller pins `search_path`, as for {@link COLUMNS}.
+ */
+export const CLONED_CONSTRAINTS = constraintsQuery(readConstraints(true));
+
+// The query of {@link CONSTRAINTS}, over the constraints the `WHERE` given picks
+function constraintsQuery(where: string): string {
+  return `SELECT k.conrelid AS table_oid, k.oid, k.conname AS name, k.contype,
   pg_get_constraintdef(k.oid) AS definition, k.conkey AS columns,
   k.condeferrable AS deferrable, k.condeferred AS deferred, k.convalidated AS validated,
   ${ENFORCED} AS enforced, k.confrelid AS ref_oid, fn.nspname AS ref_namespace, fc.relname AS ref_name,
@@ -539,8 +565,9 @@ LEFT JOIN pg_namespace fn ON fn.oid = fc.relnamespace
 LEFT JOIN pg_index bi ON bi.indexrelid = k.conindid AND k.contype IN ('p', 'u', 'x')
 LEFT JOIN pg_class bc ON bc.oid = bi.indexrelid
 LEFT JOIN pg_am bam ON bam.oid = bc.relam
-${READ_CONSTRAINTS}
+${where}
 ORDER BY k.conrelid, k.conname COLLATE "C"`;
+}
 
 /** One index as {@link INDEXES} answers. */
 export interface IndexRow {
@@ -612,18 +639,25 @@ const INDEX_ATTNUMS = `string_to_array(i.indkey::text, ' ')::int2[]`;
 // `ic`, its access method `am` and its table `c` in `n`: those of the covered tables that no
 // primary key, unique or exclusion constraint backs (`pg_constraint.conindid`; a foreign key's is
 // the referenced table's unique index, which stays) and that are no partition's copy of its
-// parent's (`relispartition`)
-const READ_INDEXES = `FROM pg_index i
-JOIN pg_class ic ON ic.oid = i.indexrelid
-JOIN pg_am am ON am.oid = ic.relam
-JOIN pg_class c ON c.oid = i.indrelid
-JOIN pg_namespace n ON n.oid = c.relnamespace
+// parent's (`relispartition`), or, with `clones` true, only those that are such a copy. Written with
+// `pg_catalog` tables, operators and types, as `COVERED` is
+function readIndexes(clones: boolean): string {
+  return `FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class ic ON ic.oid OPERATOR(pg_catalog.=) i.indexrelid
+JOIN pg_catalog.pg_am am ON am.oid OPERATOR(pg_catalog.=) ic.relam
+JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) i.indrelid
+JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
 WHERE ${COVERED}
-  AND NOT ic.relispartition
+  AND ${clones ? '' : 'NOT '}ic.relispartition
   AND NOT EXISTS (
-    SELECT 1 FROM pg_constraint k
-    WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
+    SELECT 1 FROM pg_catalog.pg_constraint k
+    WHERE k.conindid OPERATOR(pg_catalog.=) i.indexrelid
+      AND k.contype OPERATOR(pg_catalog.=) ANY (ARRAY['p', 'u', 'x']::pg_catalog."char"[])
   )`;
+}
+
+// The `FROM` and `WHERE` of the indexes a table has of its own
+const READ_INDEXES = readIndexes(false);
 
 /**
  * Every index of every covered table that no constraint backs, by table and then name in byte
@@ -638,10 +672,25 @@ WHERE ${COVERED}
  * the referenced table's unique index, which stays. The copy of a partitioned table's index on
  * each partition (`relispartition`, also in `pg_inherits`) is left out, so the index is read once,
  * on the table that declares it, and adding a partition adds no index (as of 2026-11-12);
- * {@link CLONES} reads those copies' oids and names apart. The caller pins `search_path`, as for
- * {@link COLUMNS}.
+ * {@link CLONED_INDEXES} reads those copies the same way, apart. The caller pins `search_path`, as
+ * for {@link COLUMNS}.
  */
-export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS name,
+export const INDEXES = indexesQuery(READ_INDEXES);
+
+/**
+ * Every copy of a parent's index that PostgreSQL keeps on a covered partition (`relispartition`)
+ * and that no primary key, unique or exclusion constraint backs, as {@link INDEXES} reads an
+ * index, by table and then name in byte order (as of 2026-12-24). A backing index is told by its
+ * constraint, a clone's too ({@link CLONED_CONSTRAINTS}). Read whole, so a copy that becomes the
+ * table's own as a partition is detached is told from an addition or a removal, and a change or a
+ * removal of it after the detach is told as one of any index. The caller pins `search_path`, as
+ * for {@link COLUMNS}.
+ */
+export const CLONED_INDEXES = indexesQuery(readIndexes(true));
+
+// The query of {@link INDEXES}, over the indexes the `FROM` and `WHERE` given pick
+function indexesQuery(from: string): string {
+  return `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS name,
   pg_get_indexdef(i.indexrelid) AS definition, am.amname AS method, i.indisunique AS is_unique,
   (${INDEX_ATTNUMS})[1:i.indnkeyatts] AS columns,
   (${INDEX_ATTNUMS})[i.indnkeyatts + 1:i.indnatts] AS includes,
@@ -655,8 +704,9 @@ export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS na
   (SELECT array_agg(o ORDER BY o COLLATE "C") FROM unnest(ic.reloptions) AS o) AS options,
   ${printedKeys('i')} AS printed_keys,
   pg_get_expr(i.indpred, i.indrelid, true) AS printed_predicate
-${READ_INDEXES}
+${from}
 ORDER BY i.indrelid, ic.relname COLLATE "C"`;
+}
 
 /**
  * Sets the `search_path` of the display print (as of 2026-12-11): `pg_catalog`, then the schemas
@@ -715,85 +765,43 @@ export interface DisplayRow {
  * {@link INDEXES} read (both are selected by one fragment each), a partitioned table's key
  * (`pg_get_partkeydef`) and a partition's bounds (`pg_get_expr` of `relpartbound`, the partition
  * counted only while its `DETACH PARTITION ... CONCURRENTLY` is not half done). One statement
- * whatever the number of tables.
+ * whatever the number of tables. It runs under a path that lists schemas a team writes to, so
+ * every table, function, operator and type in it is written with `pg_catalog`, and what runs is
+ * PostgreSQL's own and nothing else (as of 2026-12-23).
  */
 export const DISPLAY = `SELECT table_oid, kind, name, text FROM (
   SELECT a.attrelid AS table_oid,
-    CASE WHEN a.attgenerated = '' THEN 'default' ELSE 'generated' END AS kind,
-    a.attname::text AS name, pg_get_expr(d.adbin, d.adrelid) AS text
-  FROM pg_attribute a
-  JOIN pg_class c ON c.oid = a.attrelid
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-  WHERE ${COVERED} AND a.attnum > 0 AND NOT a.attisdropped
+    CASE WHEN a.attgenerated OPERATOR(pg_catalog.=) ''::pg_catalog."char"
+      THEN 'default' ELSE 'generated' END AS kind,
+    a.attname::pg_catalog.text AS name, pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS text
+  FROM pg_catalog.pg_attribute a
+  JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) a.attrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+  JOIN pg_catalog.pg_attrdef d ON d.adrelid OPERATOR(pg_catalog.=) a.attrelid
+    AND d.adnum OPERATOR(pg_catalog.=) a.attnum
+  WHERE ${COVERED} AND a.attnum OPERATOR(pg_catalog.>) 0::pg_catalog.int2 AND NOT a.attisdropped
   UNION ALL
-  SELECT k.conrelid, 'constraint', k.conname::text, pg_get_constraintdef(k.oid)
-  FROM pg_constraint k
-  JOIN pg_class c ON c.oid = k.conrelid
-  JOIN pg_namespace n ON n.oid = c.relnamespace
+  SELECT k.conrelid, 'constraint', k.conname::pg_catalog.text, pg_catalog.pg_get_constraintdef(k.oid)
+  FROM pg_catalog.pg_constraint k
+  JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) k.conrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
   ${READ_CONSTRAINTS}
   UNION ALL
-  SELECT i.indrelid, 'index', ic.relname::text, pg_get_indexdef(i.indexrelid)
+  SELECT i.indrelid, 'index', ic.relname::pg_catalog.text, pg_catalog.pg_get_indexdef(i.indexrelid)
   ${READ_INDEXES}
   UNION ALL
-  SELECT c.oid, 'key', '', pg_get_partkeydef(c.oid)
-  FROM pg_class c
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE ${COVERED} AND c.relkind = 'p'
+  SELECT c.oid, 'key', '', pg_catalog.pg_get_partkeydef(c.oid)
+  FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+  WHERE ${COVERED} AND c.relkind OPERATOR(pg_catalog.=) 'p'::pg_catalog."char"
   UNION ALL
-  SELECT c.oid, 'bound', '', pg_get_expr(c.relpartbound, c.oid)
-  FROM pg_class c
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  JOIN pg_inherits pi ON pi.inhrelid = c.oid AND NOT pi.inhdetachpending
+  SELECT c.oid, 'bound', '', pg_catalog.pg_get_expr(c.relpartbound, c.oid)
+  FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+  JOIN pg_catalog.pg_inherits pi ON pi.inhrelid OPERATOR(pg_catalog.=) c.oid
+    AND NOT pi.inhdetachpending
   WHERE ${COVERED} AND c.relispartition
 ) AS printed`;
-
-/** One clone as {@link CLONES} answers. */
-export interface CloneRow {
-  /** The `oid` of the clone's table, a number to pg. */
-  table_oid: number;
-  /** What the clone is a copy of: `constraint` or `index`. */
-  kind: string;
-  /** The clone's `oid`, a number to pg. */
-  oid: number;
-  /** The clone's name. */
-  name: string;
-}
-
-/**
- * Every clone PostgreSQL keeps on a covered table for another table's constraint or index, by
- * table and then name in byte order: a constraint with `conparentid` set (of the kinds
- * {@link CONSTRAINTS} reads: a partition's copy of its parent's primary key, unique key or
- * foreign key, and the foreign key a referencing table gets for each partition of the table it
- * points at), and an index with `relispartition` that no primary key, unique or exclusion
- * constraint backs, the same test as {@link INDEXES} (a backing index is told by its constraint,
- * a clone's too). Only the oid and the name are read: no definition is printed for a clone, which
- * a person did not write. {@link CONSTRAINTS} and {@link INDEXES} leave these out, so a copy that
- * becomes a table's own, or the other way, as a partition is detached or attached, can be told
- * from an addition or a removal (as of 2026-11-13).
- */
-export const CLONES = `SELECT table_oid, kind, oid, name FROM (
-  SELECT k.conrelid AS table_oid, 'constraint' AS kind, k.oid, k.conname AS name
-  FROM pg_constraint k
-  JOIN pg_class c ON c.oid = k.conrelid
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE ${COVERED}
-    AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-    AND k.conparentid <> 0
-  UNION ALL
-  SELECT i.indrelid, 'index', ic.oid, ic.relname
-  FROM pg_index i
-  JOIN pg_class ic ON ic.oid = i.indexrelid
-  JOIN pg_class c ON c.oid = i.indrelid
-  JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE ${COVERED}
-    AND ic.relispartition
-    AND NOT EXISTS (
-      SELECT 1 FROM pg_constraint k
-      WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
-    )
-) AS clones
-ORDER BY table_oid, name COLLATE "C"`;
 
 /** One label of an enum type as {@link ENUMS} answers; a type with no label has one row. */
 export interface EnumRow {
@@ -1417,13 +1425,14 @@ export function operatorSignature(operator: string): string {
  * | --------- | ------------------------------------------- | -------------------------------------------------- |
  * | function  | `schema.name(argument types)`               | every function of its schema and name, all kinds   |
  * | operator  | `schema.name(left type,right type)`         | every operator of its schema and name              |
- * | type      | `schema.name`                               | null                                               |
+ * | type      | `schema.name`, an array's `schema.name[]`   | null                                               |
  * | collation | `schema.name`                               | null                                               |
  *
- * The schema is the one the object lives in, also for an object an extension owns. A type is
- * printed by `format_type`, which writes one outside `pg_catalog` with its schema under the path
- * the snapshot pins: the caller runs it under that path (`PINNED_SEARCH_PATH`), never the
- * display path, so the signatures read as the printed keys do.
+ * The schema is the one the object lives in, also for an object an extension owns. An argument's
+ * type is printed by `format_type`, which writes one outside `pg_catalog` with its schema under the
+ * path the snapshot pins: the caller runs it under that path (`PINNED_SEARCH_PATH`), never the
+ * display path, so the signatures read as the printed keys do. An array type has a name of its own
+ * (`_mood`) that no print shows, so its signature is the way a print writes it: `public.mood[]`.
  */
 export const PRINTED_REFERENCES = `SELECT 'function' AS catalog, p.oid, pn.nspname::pg_catalog.text AS schema,
   p.proname::pg_catalog.text AS name, ${functionSignature('p')} AS signature,
@@ -1441,10 +1450,13 @@ FROM pg_catalog.pg_operator o
 JOIN pg_catalog.pg_namespace pn ON pn.oid = o.oprnamespace
 WHERE o.oid = ANY($2::pg_catalog.oid[])
 UNION ALL
-SELECT 'type', t.oid, pn.nspname::pg_catalog.text, t.typname::pg_catalog.text,
-  ${qualifiedName('t.typname')}, NULL
+SELECT 'type', t.oid, tn.nspname::pg_catalog.text, t.typname::pg_catalog.text,
+  ${qualifiedName('w.typname')} || CASE WHEN w.oid = t.oid THEN '' ELSE '[]' END, NULL
 FROM pg_catalog.pg_type t
-JOIN pg_catalog.pg_namespace pn ON pn.oid = t.typnamespace
+JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
+LEFT JOIN pg_catalog.pg_type e ON e.oid = t.typelem AND e.typarray = t.oid
+JOIN pg_catalog.pg_type w ON w.oid = COALESCE(e.oid, t.oid)
+JOIN pg_catalog.pg_namespace pn ON pn.oid = w.typnamespace
 WHERE t.oid = ANY($3::pg_catalog.oid[])
 UNION ALL
 SELECT 'collation', k.oid, pn.nspname::pg_catalog.text, k.collname::pg_catalog.text,

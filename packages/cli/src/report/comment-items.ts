@@ -90,6 +90,7 @@ function notesOf(record: ReviewRecord, accepting: Accepting): Map<RecordFinding,
     file: accepting.file,
     nearMisses: accepting.nearMisses,
     skipped: accepting.skipped,
+    removed: accepting.removed,
     marks: CODE_MARKS,
     withoutPartitionNote: true
   });

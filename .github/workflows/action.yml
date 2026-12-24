@@ -45,6 +45,20 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Action finds its earlier comment by comparing the login GraphQL gives the token's
+      # account with the one REST gives a comment's author, `github-actions[bot]` for a job's own
+      # token. No run here posts a comment, so GitHub itself is asked that the two are written
+      # alike (as of 2026-12-24)
+      - name: GitHub names the token's account as the comment step compares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          login="$(gh api graphql -f query='{ viewer { login } }' | jq -r '.data.viewer.login')"
+          author="$(gh api 'users/github-actions[bot]' | jq -r '.login')"
+          echo "The token's account: $login. A comment's author: $author."
+          test "$login" = "$author"
+
       # The project the Action reviews: refs `base` and `head`, and migrations/*.sql applied in
       # name order by the repository's own test migrator (it reads DATABASE_URL)
       - name: Build the fixture repository

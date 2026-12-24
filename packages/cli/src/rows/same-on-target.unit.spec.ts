@@ -41,6 +41,7 @@ function row(finding: number, parts: Record<string, unknown> = {}): Record<strin
     collation: 'pg_catalog."default"',
     object_found: null,
     same_candidates: null,
+    is_volatile: null,
     ...parts
   };
 }
@@ -63,6 +64,7 @@ function referenceRow(
     collation: null,
     object_found: true,
     same_candidates: true,
+    is_volatile: false,
     ...parts
   };
 }
@@ -126,10 +128,11 @@ const CUSTOM = duplicates(0, tableOf('codes'), [
 ]);
 
 describe('sameOnTargetSql', () => {
-  test('pins the search path for the read alone, so a type outside pg_catalog is printed with its schema', () => {
+  test('is one query that sets no path of its own, so a type outside pg_catalog is printed with its schema', () => {
     const sql = sameOnTargetSql([duplicates(0, tableOf('orders'), ['number'])]);
 
-    expect(sql.split('\n')[0]).toBe('SET LOCAL search_path = pg_catalog, pg_temp;');
+    expect(sql).not.toContain('SET LOCAL');
+    expect(sql.startsWith('WITH asked')).toBe(true);
     expect(sql).toContain('format_type(cls.opcintype, -1) END AS input_type');
   });
 
@@ -194,7 +197,7 @@ describe('sameOnTargetSql', () => {
     expect(sql).toContain('c.collencoding IN (-1, (SELECT encoding FROM pg_database');
   });
 
-  test('is one statement besides the one that pins the path, with every name a literal', () => {
+  test('is one statement, with every name a literal', () => {
     const odd: PrintedReference = {
       ...NORMALIZE,
       name: "x'; DROP TABLE t; --",
@@ -204,7 +207,7 @@ describe('sameOnTargetSql', () => {
 
     const sql = sameOnTargetSql([normalizing(odd)]);
 
-    expect(sql.split(';\n')).toHaveLength(2);
+    expect(sql.split(';\n')).toHaveLength(1);
     expect(sql).toContain(String.raw`E'x''; DROP TABLE t; --'`);
   });
 
@@ -393,6 +396,32 @@ describe('sameOnTargetOf', () => {
     expect(shown(same.get(0))).toMatchObject({ problem: 'production has another public.###' });
   });
 
+  test('says not_same, naming the function, for one that is volatile and PostgreSQL’s or an extension’s', () => {
+    const same = sameOnTargetOf(
+      [normalizing(NORMALIZE)],
+      [row(0), referenceRow(0, 0, { is_volatile: true })],
+      'production'
+    );
+
+    expect(shown(same.get(0))).toEqual({
+      found: 'differs',
+      reason: 'not_same',
+      problem: 'public.normalize(text) is volatile, which a count would run on every row'
+    });
+  });
+
+  test('says a missing or another function before it says a volatile one, for one object', () => {
+    const same = sameOnTargetOf(
+      [normalizing(NORMALIZE)],
+      [row(0), referenceRow(0, 0, { same_candidates: false, is_volatile: true })],
+      'production'
+    );
+
+    expect(shown(same.get(0))).toMatchObject({
+      problem: 'production has another public.normalize'
+    });
+  });
+
   test('says a missing function before it says another, for one object', () => {
     const same = sameOnTargetOf(
       [normalizing(NORMALIZE)],
@@ -435,12 +464,11 @@ describe('sameOnTargetOf', () => {
     expect(shown(same.get(0))).toMatchObject({ found: 'failed' });
   });
 
-  test('drops a reference row whose flags are not booleans', () => {
-    const same = sameOnTargetOf(
-      [normalizing(NORMALIZE)],
-      [row(0), referenceRow(0, 0, { same_candidates: null })],
-      'p'
-    );
+  test.each([
+    ['same_candidates', { same_candidates: null }],
+    ['is_volatile', { is_volatile: null }]
+  ])('drops a reference row whose %s is not a boolean', (_, flags) => {
+    const same = sameOnTargetOf([normalizing(NORMALIZE)], [row(0), referenceRow(0, 0, flags)], 'p');
 
     expect(shown(same.get(0))).toMatchObject({ found: 'failed' });
   });

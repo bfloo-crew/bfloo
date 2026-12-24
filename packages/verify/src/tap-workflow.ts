@@ -4,9 +4,9 @@
 // release workflow calls it, passing the App's key and no other secret, the credential and the
 // environment it lives in reach one job, that
 // job runs no code of this repository and checks the formula before its token exists, the token
-// can write the tap's contents alone, and a release candidate never writes the branch users
-// install from. The rules are pure, judging a parsed file; its unit and integration specs hold them
-// to examples and to the real file
+// can write the tap's contents alone, a release candidate never writes the branch users
+// install from, and two runs of that job never overlap. The rules are pure, judging a parsed file;
+// its unit and integration specs hold them to examples and to the real file
 
 import {
   isRecord,
@@ -177,7 +177,8 @@ function credentialProblems(parsed: unknown): string[] {
 
 // The push job: no checkout and no action but the download and the App's token, so no code of
 // this repository runs beside the key; the template check before the token; the token's inputs
-// exactly; and each step that writes is a final release's (main) or a candidate's (rehearsal)
+// exactly; each step that writes is a final release's (main) or a candidate's (rehearsal); and
+// no two runs of the job overlap, none cancelled once it has started
 function pushProblems(parsed: unknown): string[] {
   const push = jobsOf(parsed).find(([id]) => id === PUSH)?.[1];
   if (push === undefined) return [];
@@ -235,6 +236,19 @@ function pushProblems(parsed: unknown): string[] {
 
   // 4. The run's own token, which this job has no use for: it writes with the App's alone
   if (RUN_TOKEN.test(JSON.stringify(push))) problems.push(`job ${PUSH} gives the run's token`);
+
+  // 5. One run of the job at a time, none cancelled once it has started: a write of a final release
+  // reads the tap's formula before it writes its own, and a run cut there would leave it half done
+  const concurrency = recordOf(push.concurrency);
+  if (
+    !isString(concurrency.group) ||
+    concurrency.group === '' ||
+    concurrency['cancel-in-progress'] !== false
+  ) {
+    problems.push(
+      `job ${PUSH} must run one at a time and never cancel a run: \`concurrency\` with a \`group\` and \`cancel-in-progress: false\``
+    );
+  }
   return problems;
 }
 

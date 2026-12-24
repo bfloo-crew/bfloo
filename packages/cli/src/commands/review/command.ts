@@ -4,13 +4,14 @@
 // and the checked options (`optionsOf`)
 
 import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
-import { json } from '../../output/json.ts';
+import { escapedJson, json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { judge, noneListedRefusal, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal, refused } from '../../pipeline/refusal.ts';
+import { removedSchemas } from '../../pipeline/removed-schemas.ts';
 import {
   branchPointOf,
   commitsOf,
@@ -162,6 +163,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     notRunOutcome({
       refused: ending,
       options,
+      root,
       cwd,
       folder: folderInRepository(root, project) ?? '',
       commits: { base: mergeBase, head: commits.headCommit }
@@ -184,6 +186,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     project,
     commit: commits.headCommit,
     base: mergeBase,
+    tip: commits.startCommit,
     shell,
     format,
     command: 'review',
@@ -222,10 +225,17 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // run in which no listed schema is in either made nothing to compare: the migrations ran, and a
   // name is misspelt or a schema is never made, so the run could not be made (exit 4), said after
   // the checklist and in the comment too
-  const compared = schemasOf(schemas, [
-    replayed.before.snapshot.schemas,
-    replayed.after.snapshot.schemas
-  ]);
+  const compared = {
+    ...schemasOf(schemas, [replayed.before.snapshot.schemas, replayed.after.snapshot.schemas]),
+    removed: removedSchemas({
+      root,
+      project,
+      base: mergeBase,
+      ...(options.database === undefined ? {} : { database: options.database }),
+      schemas,
+      shell
+    })
+  };
   const noneListed = noneListedRefusal({
     listed: schemas,
     compared: compared.compared,
@@ -315,13 +325,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     wanted.push({
       kind: 'record',
       path: options.record,
-      text: recordText(record)
+      text: escapedJson(recordText(record))
     });
   }
   const written: WrittenFiles = {};
   const failures: RunProblem[] = [];
   for (const { kind, path, text } of wanted) {
-    const failed = writeOutput(cwd, path, text);
+    const failed = writeOutput({ root, cwd }, path, text);
     if (failed === undefined) {
       written[kind] = path;
     } else {

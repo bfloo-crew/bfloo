@@ -1,15 +1,19 @@
-// The facts a report ends with, dim: the warning of a repository with git submodules, which
-// PostgreSQL it ran on and where its major came from, the references not checked, the tables left
-// out, what was checked and what was not, the files written and a gate's note
+// The facts a report ends with, dim: the warnings of a repository with git submodules and of a
+// checkout that stores a token, which PostgreSQL it ran on and where its major came from, the
+// references not checked, the tables left out, what was checked and what was not, the files
+// written and a gate's note
 
 import { asPath, say, type Words } from '@bfloo/words';
 
+import { MANUAL_PAGES } from '../manual/constants.ts';
+import { manualPage } from '../manual/page.ts';
 import { footerLines } from '../output/footer.ts';
+import { urlLink } from '../output/links.ts';
 import { mark } from '../output/spans.ts';
 import type { Line } from '../output/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { imageNotUsedLine } from './config-notes.ts';
-import { SHOWN_LEFT_OUT } from './constants.ts';
+import { MANUAL_NOT_CHECKED_ANCHOR, SHOWN_LEFT_OUT } from './constants.ts';
 import { leftOutName, leftOutReason } from './report-words.ts';
 import {
   checkedWords,
@@ -17,6 +21,7 @@ import {
   notCheckedWords,
   replayedWords,
   rowsNotReadWords,
+  storedTokenWords,
   submodulesWords
 } from './scope-words.ts';
 
@@ -65,6 +70,11 @@ export interface FooterNotes {
    * line. The record holds nothing of it, as a finding's `rows` is `null` either way.
    */
   rowsNotRead?: true;
+  /**
+   * Set when the checkout a gate runs in stores a git token (`storesToken`, as of 2026-12-24): the
+   * footer warns of it above the rest; left out: no line.
+   */
+  tokenStored?: true;
 }
 
 // The note of a gate that read no rows: a note mark and its words, which the footer dims but for
@@ -73,23 +83,37 @@ function rowsNotReadLine(): Line {
   return [mark('note'), ' ', ...rowsNotReadWords()];
 }
 
+// The line of what was not checked (as of 2026-12-23): the short words, then the link to the
+// section of the manual that lists every kind, at the version that made the record, a space
+// between, so the link moves whole to the next line where it does not fit and no stop touches it
+function notCheckedLine(version: string): Line {
+  return [
+    ...notCheckedWords(),
+    ' ',
+    urlLink(manualPage(version, MANUAL_PAGES.howItWorks, MANUAL_NOT_CHECKED_ANCHOR))
+  ];
+}
+
 /**
  * The footer of a report, in groups with a blank line between two and no title over any (as of
  * 2026-11-28), in this order, each left out when it has nothing to say:
  *
  * 1. the warning of a repository with git submodules (`⚠ this repository has git submodules; …`,
- *    once and above the rest), then the line that says which PostgreSQL the replay ran on, with
- *    where the major came from when it is not the default;
+ *    once and above the rest), the warning of a checkout that stores a token
+ *    (`⚠ this checkout stores a git token, …`, as of 2026-12-24), then the line that says which
+ *    PostgreSQL the replay ran on, with where the major came from when it is not the default;
  * 2. the references not checked, which the command drew (`gateReferencesLines`,
  *    `reviewReferencesLines`): a dim heading and the trees under it, outside the dim;
  * 3. a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest counted);
- * 4. the two lines that say what was checked and what was not;
+ * 4. the two lines that say what was checked and what was not, the second short, naming four kinds
+ *    and counting the rest, and ending with the link to the manual's list of them all
+ *    (`notCheckedLine`, as of 2026-12-23);
  * 5. a line for each file written, then the note of a gate that read no rows (`rowsNotRead`, as of
  *    2026-12-10), then the lines the command ends the footer with, then the note of an image the
  *    run did not use.
  *
- * All is dim but the marks of the warnings and the note, the option the rows note names, and the
- * references' trees.
+ * All is dim but the marks of the warnings and the note, the option the rows note names, the links
+ * and the references' trees.
  *
  * @param leftOut - The tables a record left out, with why.
  * @param files - What was written, as `Wrote the record to <path>.` lines.
@@ -98,7 +122,7 @@ function rowsNotReadLine(): Line {
  * @param references - The references not checked, already drawn, a heading line and its trees:
  * the lines `gateReferencesLines` or `reviewReferencesLines` drew; none for none.
  * @param version - The version of bfloo that made the record, whose manual the note of an unused
- * image links to (`ReviewRecord.bflooVersion`).
+ * image and the line of what was not checked link to (`ReviewRecord.bflooVersion`).
  * @param notes - What the command adds ({@link FooterNotes}); left out: none.
  * @returns The lines: always the version's and the two of what was checked, as a report that was
  * made says them whatever its verdict, and the other groups when there is anything for them.
@@ -112,10 +136,14 @@ export function reportFooter(
   version: string,
   notes: FooterNotes = {}
 ): Line[] {
-  // 1. The warning of submodules, then which PostgreSQL it ran on: they hold for the whole report
-  const warnings: Line[] = submodules ? [[mark('warn'), ' ', ...submodulesWords()]] : [];
+  // 1. The warnings of submodules and of a stored token, then which PostgreSQL it ran on: they hold
+  // for the whole report
+  const warnings = [
+    ...(submodules ? [submodulesWords()] : []),
+    ...(notes.tokenStored === true ? [storedTokenWords()] : [])
+  ];
   const replayed = footerLines([
-    ...warnings,
+    ...warnings.map((words): Line => [mark('warn'), ' ', ...words]),
     replayedWords(engineVersion, notes.source, notes.image, notes.encoding)
   ]);
 
@@ -128,7 +156,7 @@ export function reportFooter(
 
   // 3. What was checked and what was not, then the files written, the note of rows not read, what
   // the command ends the footer with and last the note of an image the run did not use
-  const scope = [checkedWords(), notCheckedWords()];
+  const scope = [checkedWords(), notCheckedLine(version)];
   const ending = [
     ...files,
     ...(notes.rowsNotRead === true ? [rowsNotReadLine()] : []),

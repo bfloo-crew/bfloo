@@ -45,6 +45,10 @@ The review replays on PostgreSQL 16 unless you say another major, from 15 to 18,
 
 `--comment`, `--summary` and `--record` must name three different files. An empty text counts as
 left out for every option except `--time-limit`, `--db` and `--engine-version`, which refuse it.
+Each file is created or replaced, never through a symbolic link: a path that is a link in your
+repository, or goes through one there, is refused with its next step, and so is a link elsewhere
+that leads to a file. A device or a pipe you name is written. With `/dev/stdout`, the file's text
+comes before the report, in the same output.
 
 `--head-branch`, `--base-branch` and `--repository-url` only change the comment's compared line
 and the links of its last dropdown ([the pull request comment](#the-pull-request-comment)); the
@@ -207,8 +211,9 @@ also draws a warning box under its compared line that names it, and the record l
 **A merged migration that is removed or edited gets a warning.** A database that ran it skips it from
 then on, so the replay sees no change. The review names each such file under its first line and in a
 warning box of the comment, and lists them in the record as `run.migrations_removed` and
-`run.migrations_edited`. The outcome and the exit code stay the same
-([which files count](how-it-works.md#a-merged-migration-removed-or-edited)).
+`run.migrations_edited`. The outcome and the exit code stay the same. A migration that is only
+renamed or moved, with its content unchanged, gets no warning, as long as the new place is still a
+migration file ([which files count](how-it-works.md#a-merged-migration-removed-or-edited)).
 
 ### Which PostgreSQL major it replays on
 
@@ -382,7 +387,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The pull request comment says it twice. Under its compared line, a warning box (`> [!WARNING]`),
@@ -455,12 +460,15 @@ could not run still writes the comment, `--comment` and `--summary`, and no reco
   ([when the comment is too long](#when-the-comment-is-too-long)). The two files are the same text
   when the comment is short enough.
 - `--record` writes the review record as JSON, the same document `--json` prints, formatted with
-  two spaces. It holds the PostgreSQL version the migrations were replayed on, as
+  two spaces. A character a terminal or an editor would act on or show out of order (DEL, a C1
+  control, a right-to-left override, the line and paragraph separators) is written as its `\u`
+  escape, as `--json` writes it, and JSON reads it back as the same text. It holds the PostgreSQL version the migrations were replayed on, as
   `engine_version` (`16.16`), so a record says which server judged the change, and whether the
   repository has git submodules the replay did not check out, as `submodules` (`true` or `false`).
   Its `run` says how the review was made: where the PostgreSQL major came from, the image the
   throwaway was started from with the digest Docker reported for it, whether the database was
-  started or given, which submodules moved, and which merged migrations were removed or edited
+  started or given, which submodules moved, which merged migrations were removed or edited, and
+  whether the base was taken as an empty database, as `base_taken_as_empty`
   ([JSON output](json.md#how-the-run-was-made)).
 
 ### What the text shows
@@ -470,6 +478,11 @@ Under it:
 
 - The two sides compared, `base ──▶ head`, each as a name and a short commit hash, and where the
   head branched off.
+- When the base has no migrations yet and its commands failed there, a note under those lines, after
+  a blank line: `• main has no migrations yet: compared with an empty database`
+  ([why](migrate-command.md#when-the-base-has-no-migrations-yet)). The comment has a `> [!NOTE]`
+  box with the same news, before its warnings, and the checklist's step reads
+  `main has no migrations yet: an empty database`.
 - The `Schemas` block: a row of the schemas compared (`✓ compared (2)`), the ones a database has in the config's
   order, then the ones no database has,
   with `(bfloo/config.yaml)` after them, and a dim row of the schemas not compared
@@ -482,6 +495,14 @@ Under it:
   ([an example](#which-schemas-it-compares)); the pull request comment lists it as not found, in a
   part of its own. It is outside the counts and leaves the verdict as it is. A schema the pull
   request creates is in the head's database, so it is not marked.
+- A row `⚠ taken off (1)` under the schemas not compared, when the pull request takes a schema off
+  the config's `schemas` list: the config as the merge base holds it is read too, and each schema
+  its list for the database has that the list the review read lacks is named, with
+  `(by this pull request, in bfloo/config.yaml)` after it. The review did not look at that schema,
+  so a migration that changes it makes no finding; the row is there so the shorter list is seen.
+  The comment's closed line `What was checked` says `this pull request took 1 off the list` and its
+  list has a part of its own. Nothing else changes: it is no danger and the exit code is as it
+  was. A merge base with no config, or one that can't be read, has nothing to tell.
 - The merged migrations the head removed or edited, when there are any: a warning with the first 10
   files, how many more there are, and what to do in their place. A pass then says so in its first
   line, in yellow
@@ -492,9 +513,12 @@ Under it:
 - The findings as a tree by table, the tables holding a danger first, and within a table the
   gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
   the table itself), what happens to it, and its code in dim text. The first 20 findings are
-  listed and the rest are counted (`and 5 more findings in the record`); the record holds all of
-  them. With no findings, the changes are listed instead, each with a sign: `+` added, `-` removed,
-  `~` changed.
+  listed and the rest are counted (`and 5 more findings: --record <file> writes them all`, or
+  `and 5 more findings: the record holds them all` when the run writes the record); the record holds
+  all of them. With no findings, the changes are listed instead, each with a sign: `+` added, `-`
+  removed, `~` changed. The count of changes takes in the plain ones that no finding is about, such
+  as a column added with a default. With findings, those are counted and not listed; the pull
+  request comment, `--json` and `--record` have them.
 - After a failed review, `Next:` and the step to take. When there are findings, a line points to
   [Findings](findings.md), which tells what each code means and the safe way to write the step.
 - The footer, in groups a blank line apart, with no title over any, in this order:
@@ -507,10 +531,11 @@ Under it:
   - the [references not checked](#references-not-checked);
   - the tables left out (`Not compared`), the first 20 listed and the rest counted;
   - what the review checked and what it did not (`Checked:` and `Not checked:`, the same in every
-    review);
+    review). The second names four kinds, counts the others and ends with the link to
+    [the list of them all](how-it-works.md#not-checked);
   - the files written.
 
-  All of it is dim but the references' tree.
+  All of it is dim but the references' tree and the link.
 
 On a terminal, the steps that ran are shown as a checklist on stderr while the command works, and
 the colours mark what a word is: paths, commands, names. In a pipe, or with `NO_COLOR` set, the
@@ -847,7 +872,14 @@ bfloo/accepted-dangers.yaml`, holds a block of YAML of every entry, as the file 
     Bfloo CLI never sees those). Each statement is under a `-- Danger 1` line that names its item,
     with the numbers the groups draw (`Warning 2`, `Added 3`); an item whose statements the order
     separates (a type is made again before and dropped after a column that uses it) has its line
-    again. A statement of a change no item shows has no place here.
+    again. A statement of a change no item shows has no place here. Each statement is on one line.
+    A character that the page would show as nothing, or that reorders the text (a zero-width space,
+    a right-to-left override), and a line break inside a string or a quoted name, is written as its
+    code in PostgreSQL's own form, `E'a\u202eb'` for a string and `U&"a\202eb"` for a name, so the
+    block shows what a statement holds and still means the same when it is pasted. A value is
+    written as a literal that reads the same whatever the server's `standard_conforming_strings`
+    is: an enum label or a storage option's value that holds a backslash is an escape string
+    (`E'a\\b'`).
   - **The references not checked**, when the change adds any: [the next heading](#the-references-not-checked-dropdown).
   - **What was checked**, always. Its closed line says how many of the database's schemas the
     review compared and on which PostgreSQL, the schemas really compared out of the schemas
@@ -1110,14 +1142,15 @@ that drops one column, formatted here for reading:
     "major_from": "default",
     "image": {
       "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "from": "pinned"
     },
     "database": "started",
     "submodules_moved": [],
     "migration_files_changed": true,
     "migrations_removed": [],
-    "migrations_edited": []
+    "migrations_edited": [],
+    "base_taken_as_empty": false
   },
   "schemas": {
     "compared": ["public"],
@@ -1226,7 +1259,7 @@ that drops one column, formatted here for reading:
 | `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`), `submodules_moved`, the git submodules whose commit moved, `migration_files_changed`, whether a migration file changed, and `migrations_removed` and `migrations_edited`, the merged migrations the head removed or edited ([JSON output](json.md#how-the-run-was-made)).                                                                                                                                                                                          |
+| `run`            | How the run was made: `major_from` (`default`, `config`, `option` or `database`), the `image` the throwaway was started from (`name`, `digest`, `from`; `null` for a database given), `database` (`started` or `given`), `submodules_moved`, the git submodules whose commit moved, `migration_files_changed`, whether a migration file changed, `migrations_removed` and `migrations_edited`, the merged migrations the head removed or edited, and `base_taken_as_empty`, whether the base was compared as an empty database ([JSON output](json.md#how-the-run-was-made)).                                                                                                               |
 | `schemas`        | The schemas the run compared and did not: `compared`, the config's listed schemas that the base's or the head's database has; `not_compared`, every other schema they have; `not_found`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `references`     | The references into schemas not compared: the head's, each with its `target`, `from`, `kind` and, in a review, `added` ([JSON output](json.md#the-references-into-schemas-not-compared)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `changes`        | Every change between the two structures, each with a `type`, what it is about and the `sql` that makes it ([JSON output](json.md#the-sql-of-a-change)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -1279,10 +1312,10 @@ dangers:
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 
   Wrote the comment to comment.md.
   Wrote the record to record.json.
@@ -1331,10 +1364,10 @@ dangers:
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The line ends with the head's name and its short hash. The file is not in the commit, so the review
@@ -1376,10 +1409,10 @@ bfloo review · passed · 1 danger accepted
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The exit code is `0`. The head's id differs from the sample above because the file is part of the
@@ -1411,10 +1444,10 @@ bfloo review · passed · 1 danger accepted earlier
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The exit code is `0`, and the record has `"new": false` in that finding's `entry`.
@@ -1438,10 +1471,10 @@ bfloo review · passed · no changes found in what was checked
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The exit code is `0`. A pass speaks only for what was checked: a migration that changes a view, a
@@ -1467,10 +1500,10 @@ bfloo review · passed · no destructive or risky steps found in what was checke
 
   Replayed on PostgreSQL 16.16.
 
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Not compared: schema_migrations (a migration tool's own table)
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 ### Use a database you started yourself
@@ -1511,8 +1544,13 @@ bfloo review --base main --migrate 'bun run scripts/nope.ts'
   Next: run the command in a clean checkout of main to see why.
 ```
 
-If the pull request adds the project's first migrations, the base has none to run: see
-[When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
+A pull request that adds the project's first migrations is another case. The base has none to run,
+and a command that fails there for that reason, having made no table in the schemas compared, no
+enum type and none of the schemas the config lists, does not stop the review. The review compares
+the head with an empty database
+([When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)). A
+command that fails there after it made one of those still ends as above, and so does one that fails
+at the head, whose next step then says the base's command failed too.
 
 On a terminal, the checklist of the steps that ran comes first, and a blank line sets the error
 apart from it. The exit code is `4`. The error names the command, the commit (its short hash and the name you gave
@@ -1655,8 +1693,17 @@ phrase, as the server or the network gave it, with the host and port and never a
 password. Three things end here: the address can't be reached (`refused the connection`, or
 `didn't answer in time`); the server refuses a setting the lock needs for its transaction, with
 the words it gave (for example, a role that may not call `set_config`); or a pooler refuses the
-transaction, as PgBouncer in statement mode does (the example). The exit code is `4`, and with
-`--json` the problem has the kind `no_database`.
+transaction, as PgBouncer in statement mode does (the example). When the connection has advice of
+its own, `Next:` says it first and then the choice to leave `BFLOO_REPLAY_DATABASE_URL` unset, as
+for a refused connection:
+
+```text
+  Next: start PostgreSQL there, or check the host and port, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker.
+```
+
+For a database that does not exist the advice is `create it, or check the database's name`. With no
+advice of its own, `Next:` is as in the example. The exit code is `4`, and with `--json` the problem
+has the kind `no_database`.
 
 ### The throwaway database could not be read
 
@@ -1678,8 +1725,12 @@ that a pooler may have no server connection free, and `Next:` gives the two ways
 two or more server connections for the database, or the database's direct address. It is a
 guess, as the Bfloo CLI cannot see the pooler's pool: a database that is simply slow to answer
 says the same. A read that fails for another reason (a refused connection, a wrong password)
-keeps its own words and the `Next:` that says to check the address in `BFLOO_REPLAY_DATABASE_URL`
-or leave it unset, and so does a database the Bfloo CLI started itself, which takes no lock. A lock
+keeps its own words, and its `Next:` is the connection's own advice first, as for the lock above,
+or else the one that says to check the address in `BFLOO_REPLAY_DATABASE_URL` or leave it unset.
+A read that was connected and then ran past its time limit is not a host that did not answer. It
+is said as `127.0.0.1:55440 answered, but a read did not finish in time`, with the advice to look in
+`pg_stat_activity` and `pg_locks` for another session's lock or a busy server, or to check the
+network, then run it again. A database the Bfloo CLI started itself takes no lock. A lock
 that was lost while the read waited is said as [lost](#the-throwaway-databases-lock-was-lost)
 instead. The
 exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
@@ -1799,16 +1850,17 @@ bfloo review --base main --migrate x --time-limit 0 --comment a --record a
 ```
 
 ```text
-✗ --time-limit must be a whole number of minutes from 1 to 35791
+✗ --time-limit must be a whole number of minutes from 1 to 35791, not '0'
 
 ✗ --comment and --record name the same file: the second would replace the first
 
   Next: bfloo review --help lists every option.
 ```
 
-The exit code is `2`. With `--json`, a wrong option, a wrong value or a missing required option is a
-problems document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code is the
-same.
+The error says the value it got, between single quotes, an empty one as `''`. A number with a minus
+sign, such as `-1`, is a value too, and gets the same error. The exit code is `2`. With `--json`, a
+wrong option, a wrong value or a missing required option is a problems document on stdout
+(`invalid_option`, [JSON output](json.md)), and the exit code is the same.
 
 ### A Supabase project
 
@@ -1907,7 +1959,7 @@ bfloo review · passed · no destructive or risky steps found in what was checke
        └─ public.profiles.handle   column type
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 The pull request comment says the same, below the rule under its groups, in two dropdowns, each

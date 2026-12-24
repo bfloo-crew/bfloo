@@ -18,7 +18,6 @@ import {
   CLOSE_PINNED_READ,
   COUNT_COLUMN,
   OPEN_PINNED_READ,
-  PIN_SEARCH_PATH,
   QUERY_ROW_LIMIT,
   TABLE_ROWS_COLUMN
 } from './constants.ts';
@@ -185,9 +184,9 @@ function valueTest(column: string): string {
  * A question about a narrower type (as of 2026-12-20) adds the rows its value does not fit
  * (`failsTest`, in `q<finding>`) and, where the pair can change a value without failing on it, the
  * rows it would change (`changesTest`, in `q<finding>_changed`, named by `changedColumn`). Its
- * tests call functions and operators, so a scan that holds one starts with the pinned search path
- * (`PIN_SEARCH_PATH`), which finds them in `pg_catalog` whatever the role's own path says; any
- * other scan is the one statement above, as it was.
+ * tests call functions and operators, which the read finds in `pg_catalog` whatever the role's own
+ * path says: every read of a server runs under the pinned path (`readOnly`), so the statement
+ * holds none of its own.
  *
  * @param table - The table to scan, by the names the target has.
  * @param questions - The questions about that table, in the order their answers are wanted; each
@@ -223,10 +222,8 @@ export function tableScanSql(
     }
   }
 
-  // 2. The scan, under the pinned path when a test calls a function or an operator
-  const pinned = questions.some(({ counted }) => counted === 'not_fitting');
-  const scan = `SELECT ${columns.join(', ')} FROM ${fromOf(table, only)}`;
-  return pinned ? `${PIN_SEARCH_PATH}\n${scan}` : scan;
+  // 2. The scan
+  return `SELECT ${columns.join(', ')} FROM ${fromOf(table, only)}`;
 }
 
 // What follows `FROM`: the table, qualified and quoted, with `ONLY` before it for the rows the table
@@ -276,8 +273,8 @@ function nullTests(question: GroupedQuestion, distinct: boolean): string[] {
 
 /**
  * Writes the one statement that counts the duplicates of a unique key in its table (as of
- * 2026-12-11): the search path pinned for the read's transaction (`PIN_SEARCH_PATH`), so a print
- * resolves as it did in the replay; then the table grouped by the key's places, each as its index
+ * 2026-12-11): read under the search path every read of a server runs under (`readOnly`), so a
+ * print resolves as it did in the replay; the table grouped by the key's places, each as its index
  * compares it (cast to its operator class's input type and under its collation; an expression as
  * `(<print>)`), and by whether the row's key holds a NULL, unless the key counts NULLs as equal;
  * then one row of three counts over the groups:
@@ -332,7 +329,6 @@ export function duplicateScanSql(question: GroupedQuestion): string {
     ...(question.nullsNotDistinct ? [] : ['NOT null_key'])
   ].join(' AND ');
   return (
-    `${PIN_SEARCH_PATH}\n` +
     `SELECT coalesce(sum(n), 0) AS ${TABLE_ROWS_COLUMN},` +
     ` count(*) FILTER (WHERE ${shared}) AS "values",` +
     ` coalesce(sum(n) FILTER (WHERE ${shared}), 0) AS count` +
@@ -341,9 +337,9 @@ export function duplicateScanSql(question: GroupedQuestion): string {
 }
 
 /**
- * Writes the one statement that counts the rows that break a check (as of 2026-12-12): the search
- * path pinned for the read's transaction (`PIN_SEARCH_PATH`), so the print resolves as it did in
- * the replay, then one row of two counts over the table, read under the check's alias:
+ * Writes the one statement that counts the rows that break a check (as of 2026-12-12): read under
+ * the search path every read of a server runs under (`readOnly`), so the print resolves as it did
+ * in the replay, one row of two counts over the table, read under the check's alias:
  *
  * | Column       | Holds                                                  |
  * | ------------ | ------------------------------------------------------ |
@@ -375,7 +371,6 @@ export function checkScanSql(
   check: { expression: string; alias: string }
 ): string {
   return (
-    `${PIN_SEARCH_PATH}\n` +
     `SELECT count(*) AS ${TABLE_ROWS_COLUMN},` +
     ` count(*) FILTER (WHERE (${check.expression}) IS FALSE) AS ${COUNT_COLUMN}` +
     ` FROM ${fromOf(table, only)} AS ${quoteIdent(check.alias)}`
@@ -454,8 +449,7 @@ function orphanTest(question: ReadyForeignKeyQuestion): string {
 
 /**
  * Writes the one statement that counts the rows of a table whose foreign key matches no row of the
- * table it points at (as of 2026-12-12): the search path pinned for the read's transaction
- * (`PIN_SEARCH_PATH`), then one row of two counts over the key's table, read as `f`:
+ * table it points at (as of 2026-12-12): one row of two counts over the key's table, read as `f`:
  *
  * | Column       | Holds                                                                  |
  * | ------------ | ---------------------------------------------------------------------- |
@@ -485,7 +479,6 @@ function orphanTest(question: ReadyForeignKeyQuestion): string {
  */
 export function orphanScanSql(question: ReadyForeignKeyQuestion): string {
   return (
-    `${PIN_SEARCH_PATH}\n` +
     `SELECT count(*) AS ${TABLE_ROWS_COLUMN},` +
     ` count(*) FILTER (WHERE ${orphanTest(question)}) AS ${COUNT_COLUMN}` +
     ` FROM ${fromOf(question.table, question.referencingOnly)} AS f`

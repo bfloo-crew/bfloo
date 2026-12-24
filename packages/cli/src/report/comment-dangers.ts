@@ -64,16 +64,18 @@ function entryBlocks(entries: readonly string[]): string[][] {
 
 // The entries to copy, each as its lines under a `# Danger N` comment with the number of its danger
 // in the Dangers group, in the order of the numbers. The entries are in the findings' order, one
-// for each danger no entry accepts that the file can name (`entryLines`), so each is paired with
-// its finding by that order
+// for each danger no entry accepts that the file can name (`entryLines`), but for those an entry
+// the base branch has removed names, so each is paired with its finding by that order
 function numberedEntries(
   record: ReviewRecord,
   accepting: Accepting,
   dangers: readonly CommentItem[]
 ): string[][] {
   // 1. The dangers that have an entry, in the findings' order, and the entries as blocks
+  const removed = new Set(accepting.removed.map(({ at }) => at));
   const named = record.findings.filter(
-    (finding) => finding.accepted === null && dangerKeysOf(finding) !== undefined
+    (finding, at) =>
+      finding.accepted === null && dangerKeysOf(finding) !== undefined && !removed.has(at)
   );
   const blocks = entryBlocks(accepting.entries);
   if (blocks.length !== named.length) {

@@ -35,7 +35,7 @@ export function addedEffect(finding: ConstraintFinding, marks: Marks = CODE_MARK
   const table = marks.table(finding.table);
   switch (fact(finding, 'kind')) {
     case 'primary-key':
-      return `the migration fails if a row holds NULL or two rows share a value. Reads and writes of ${table} wait while its index is built (if not built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).`;
+      return `the migration fails if a row holds NULL or two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of ${table} wait until its index is built. If the columns were not already NOT NULL, reads and writes also wait while the table is scanned for NULLs.`;
     case 'unique':
       return `the migration fails if two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of ${table} wait until its index is built.`;
     case 'foreign-key':
@@ -78,9 +78,18 @@ function madeAgain(finding: ConstraintFinding): string {
 }
 
 /**
+ * What a constraint made again under one name says of what it cannot know: the two schemas cannot
+ * show whether the migration dropped and added it, or PostgreSQL made it again by itself, so the
+ * wait that follows is a condition (as of 2026-12-23). It comes after "made again, the same rule."
+ * in the sentence of `constraint-made-again` and in its row in the tree.
+ */
+export const MADE_AGAIN_UNKNOWN =
+  'The two schemas cannot show whether the migration dropped and added it.';
+
+/**
  * What waits while a constraint made again under one name is checked or built again, by kind, as a
- * condition ("If the migration dropped and added it"). It follows that condition in the sentence of
- * `constraint-made-again` and in its row in the tree.
+ * condition ("If it did", after `MADE_AGAIN_UNKNOWN`). It follows that condition in the sentence
+ * of `constraint-made-again` and in its row in the tree.
  *
  * @param finding - A `constraint-made-again` finding whose name did not change.
  * @param marks - How a table is shown.
@@ -101,7 +110,7 @@ export function madeAgainWait(finding: ConstraintFinding, marks: Marks = CODE_MA
 
 // The sentence of a constraint made again under one name: what is known, then the wait
 function madeAgainUnderOneName(finding: ConstraintFinding): string {
-  const first = `${subject(finding)} is made again, the same rule. If the migration dropped and added it,`;
+  const first = `${subject(finding)} is made again, the same rule. ${MADE_AGAIN_UNKNOWN} If it did,`;
   return `${first} ${madeAgainWait(finding)}`;
 }
 

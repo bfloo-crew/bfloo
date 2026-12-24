@@ -91,6 +91,21 @@ function outputLines(output: ToolOutput): Line[] {
 }
 
 /**
+ * Draws labelled fields in two columns: the labels dim and padded to the longest, each value
+ * carrying on under itself where it wraps.
+ *
+ * @param fields - The fields, in order.
+ * @param indent - The columns before each label; 0 where what draws the lines indents them.
+ * @returns A line for each field.
+ */
+export function fieldLines(fields: readonly ErrorField[], indent: number): Line[] {
+  const labelWidth = Math.max(0, ...fields.map(({ label }) => displayWidth(printableLine(label))));
+  return fields.map(({ label, value }) =>
+    columnLine([' '.repeat(indent), asDim(label)], indent + labelWidth + COLUMN_GAP, value)
+  );
+}
+
+/**
  * Draws an error: a `✗` and what happened, in bold; then its fields, a tool's output and the next
  * step, each after a blank line and indented under the sentence, left out where there is none:
  *
@@ -119,19 +134,9 @@ export function errorBlock({
   // 1. The first line: the mark, and the sentence in bold, carrying on under itself
   const first = hung([mark('fail'), ' '], bolded(summary));
 
-  // 2. The fields in two columns, every label padded to the longest
-  const labelWidth = Math.max(0, ...fields.map(({ label }) => displayWidth(printableLine(label))));
-  const fieldLines = fields.map(({ label, value }) =>
-    columnLine(
-      [' '.repeat(ERROR_INDENT), asDim(label)],
-      ERROR_INDENT + labelWidth + COLUMN_GAP,
-      value
-    )
-  );
-
-  // 3. Each part that is there, a blank line before it
+  // 2. Each part that is there, a blank line before it
   const parts: Line[][] = [
-    ...(fieldLines.length === 0 ? [] : [fieldLines]),
+    ...(fields.length === 0 ? [] : [fieldLines(fields, ERROR_INDENT)]),
     ...(output === undefined || output.lines.length === 0 ? [] : [outputLines(output)]),
     ...(fix.length === 0 ? [] : [fixLines(fix).map((line) => indented(line, ERROR_INDENT))]),
     ...(next === undefined && see === undefined

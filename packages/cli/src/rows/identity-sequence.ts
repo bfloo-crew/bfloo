@@ -15,7 +15,6 @@ import { asName, say, type Words } from '@bfloo/words';
 import type { TableName } from '../diff/types.ts';
 import type { Narrowing } from '../findings/type-changes.ts';
 import { escapedLiteral, qualified } from '../lib/sql-names.ts';
-import { PIN_SEARCH_PATH } from './constants.ts';
 import type { NotCounted, Unanswered } from './not-counted.ts';
 import { nameOfTable } from './table-name.ts';
 import type { NotFittingQuestion, RowQuestion, SequenceRange } from './types.ts';
@@ -98,8 +97,8 @@ export function sequenceSetting(value: string, narrowing: Narrowing | null): 'lo
 /**
  * Writes the one query that finds the sequence of each question's identity column and says whether
  * the role may read it (as of 2026-12-20). It asks the catalog and nothing else, so it takes no
- * lock on a table; the search path is pinned to `pg_catalog, pg_temp` for its transaction
- * (`PIN_SEARCH_PATH`), every name in it is written with its schema and each name it is given as an
+ * lock on a table; it runs under the search path every read of a server runs under (`readOnly`),
+ * every name in it is written with its schema and each name it is given as an
  * escape string literal, no other value being in it.
  *
  * It finds the table by the schema and name the target has, its column by name, and the sequence
@@ -117,7 +116,7 @@ export function sequenceSetting(value: string, narrowing: Narrowing | null): 'lo
  * | `can_read`           | Whether the role may use its schema and `SELECT` the sequence         |
  *
  * @param questions - What is asked, at least one.
- * @returns The statements, the last without a closing `;`.
+ * @returns The statement, without a closing `;`.
  * @throws {Error} When there is no question: a bug of the caller, which has nothing to ask.
  */
 export function identitySequencesSql(questions: readonly NotFittingQuestion[]): string {
@@ -135,8 +134,7 @@ export function identitySequencesSql(questions: readonly NotFittingQuestion[]): 
 
   // 3. The sequence each column owns as an identity, and what the role may do with it: it may use
   // the schema and select the sequence
-  return `${PIN_SEARCH_PATH}
-SELECT
+  return `SELECT
   asked.finding,
   s.nspname AS sequence_namespace,
   s.relname AS sequence_name,

@@ -15,6 +15,7 @@ import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { schemaTypoLines } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
+import { emptyBaseLines } from '../../report/empty-base.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
@@ -39,8 +40,9 @@ export interface WrittenFiles {
 // What the review lists under its counts: the findings by table, the first ones and how many more
 // there are; with no findings, the changes the same way; with neither, nothing. A danger the file
 // accepts says so and where (an earlier entry's with a note), and one it nearly names has a note
-// under its row
-function listing(record: ReviewRecord, accepting: Accepting): Line[] {
+// under its row. When the run writes the record, the line for the rest says it holds them
+// (as of 2026-12-23)
+function listing(record: ReviewRecord, accepting: Accepting, recorded: boolean): Line[] {
   const findings = record.findings.length > 0;
   return findings
     ? listed(
@@ -48,12 +50,14 @@ function listing(record: ReviewRecord, accepting: Accepting): Line[] {
           via: 'review',
           file: accepting.file,
           nearMisses: accepting.nearMisses,
-          skipped: accepting.skipped
+          skipped: accepting.skipped,
+          removed: accepting.removed
         }),
         SHOWN_FINDINGS,
-        'finding'
+        'finding',
+        recorded
       )
-    : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change');
+    : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change', recorded);
 }
 
 // What to do and where each finding is told: on a failed review the next step, the entries to
@@ -119,6 +123,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *
  * - the direction: the base's name and the merge base's commit, an arrow, the head's name and
  *   commit, and a dim line saying the head branched off the base;
+ * - when the base has no migrations yet and was taken as an empty database, a note line
+ *   (`emptyBaseLines`, as of 2026-12-23): `• main has no migrations yet: compared with an empty
+ *   database`, outside the counts;
  * - the Schemas block (`schemasLines`, as of 2026-11-28): the schemas compared, in the config's
  *   order, and the ones not compared, dim, in byte order, each list whole; a listed schema that is
  *   in no database is marked on its row and has a line of its own under the block
@@ -128,7 +135,9 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  * - the counts: the changes and each severity, a zero dim;
  * - the findings as a tree by table, the tables holding a danger first, then a warning, then only
  *   notes, and within a table the gravest first (the first {@link SHOWN_FINDINGS}, the rest
- *   counted); with no findings, the changes as a tree by table, each with a sign;
+ *   counted: `and 2 more findings: --record <file> writes them all`, or, when the run writes the
+ *   record, `and 2 more findings: the record holds them all`, as of 2026-12-23); with no findings,
+ *   the changes as a tree by table, each with a sign, cut and counted the same way;
  * - a danger the project's file accepts ends its row with `(accepted, <file>:<line>)`, or
  *   `(accepted earlier, <file>:<line>)` with a note under its row when the base's file already
  *   held the entry (as of 2026-11-23), and one it nearly names has a note under its row saying
@@ -153,7 +162,8 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   as a tree for each schema they point into outside the dim, and how many more are
  *   unchanged); the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted); what was
  *   checked and what was not (`checkedWords` and `notCheckedWords`: the words of the snapshot's two
- *   lists, as of 2026-12-04); and where the files were written.
+ *   lists, as of 2026-12-04; the second names four kinds, counts the other 25 and ends with the
+ *   link to the manual's list of them all, as of 2026-12-23); and where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of, and so is one of a merged migration removed or edited, whose sentence ends with how
@@ -191,11 +201,12 @@ export function renderReview(
       kind: 'change',
       note: branchNote(headName, record.base.ref)
     }),
+    emptyBaseLines(record.run, base.name),
     schemasLines(record.schemas),
     schemaTypoLines(record.schemas.notFound, record.bflooVersion),
     mergedMigrationsLines(record.run, base.name, 'review'),
     [recordCounts(record)],
-    listing(record, accepting),
+    listing(record, accepting, written.record !== undefined),
     uncommittedNote(accepting, 'review', headName, record.head.commit),
     advice(record, accepting),
     footer(record, written, notes)

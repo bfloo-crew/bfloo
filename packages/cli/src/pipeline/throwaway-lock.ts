@@ -1,14 +1,33 @@
 // What a run says about the lock on the throwaway database it was given (as of 2026-11-23): that
 // another run holds it (two runs replaying on one database would see each other's tables, so the
 // second is refused before it reads or runs anything), that it could not be taken, and that it was
-// lost during the run
+// lost during the run; and what to do about a given database that can't be reached or read, which
+// `replay-problem.ts` says too (as of 2026-12-23)
 
 import type { Failure } from '@bfloo/database/connection/explain';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
-import { asKey, asVariable, say } from '@bfloo/words';
+import { asKey, asVariable, say, type Words } from '@bfloo/words';
 
 import { DATABASE_VARIABLE } from './constants.ts';
 import type { RunProblem } from './types.ts';
+
+/**
+ * Says what to do about a throwaway database, given in `BFLOO_REPLAY_DATABASE_URL`, that can't be
+ * reached or read (as of 2026-12-23): the connection's own next step first when it has one
+ * (`Failure.next`: a certificate to name, a database to create, a limit to raise), which knows
+ * which part of the address is wrong, and always the choice of leaving the variable unset, so that
+ * the Bfloo CLI starts a database with Docker. Without a next step of its own, it says to check
+ * the address.
+ *
+ * @param next - The connection's own next step, a lowercase phrase with no full stop; left out
+ * when it has none.
+ * @returns The sentence, ending with a full stop.
+ */
+export function givenDatabaseNext(next?: Words): Words {
+  return next === undefined
+    ? say`check the address in ${asVariable(DATABASE_VARIABLE)}, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.`
+    : say`${next}, or leave ${asVariable(DATABASE_VARIABLE)} unset for bfloo to start a throwaway PostgreSQL with Docker.`;
+}
 
 /**
  * Says that the lock on the throwaway database could not be taken, as a problem of the run (as of
@@ -18,14 +37,15 @@ import type { RunProblem } from './types.ts';
  * are the failure's own, as the address's version read said them before.
  *
  * @param failure - Why the take failed, in words (`takeLock`'s problem).
- * @returns The problem: `the throwaway database could not be locked`, why, and to check the
- * address or leave it unset; it ends the run as `no_database`.
+ * @returns The problem: `the throwaway database could not be locked`, why, and what to do
+ * (`givenDatabaseNext`, which says the failure's own next step first when it has one, as of
+ * 2026-12-23); it ends the run as `no_database`.
  */
 export function lockFailedProblem(failure: Failure): RunProblem {
   return {
     what: say`the throwaway database could not be locked`,
     fields: [{ label: 'why', value: failure.what }],
-    next: say`check the address in ${asVariable(DATABASE_VARIABLE)}, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.`
+    next: givenDatabaseNext(failure.next)
   };
 }
 

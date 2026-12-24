@@ -7,7 +7,8 @@
 // `submodulesAt`: the submodules a commit's tree holds (as of 2026-11-30); and `filesAt`: the paths
 // of every file a commit's tree holds (as of 2026-12-04); and `changedPaths`: the paths that differ
 // between two commits (as of 2026-12-04); and `changedFiles`: the files that do, with the hash of
-// what each side holds (as of 2026-12-23)
+// what each side holds (as of 2026-12-23); and `trackedPaths`: which files a repository tracks; and
+// `storesToken`: whether a checkout keeps a token to push with (both as of 2026-12-24)
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,6 +28,7 @@ import {
   isShallow,
   mergeBaseOf,
   showFile,
+  storesToken,
   submodulesAt
 } from './git.ts';
 
@@ -168,6 +170,17 @@ describe('gitRoot', () => {
 
     expect(gitRoot(folder, gitEnvironment())).toMatchObject({ found: 'unreadable' });
   });
+
+  test("never takes a folder of the repository's files for a repository, however it is laid out", () => {
+    const repo = repoWith({
+      'app/HEAD': 'ref: refs/heads/main\n',
+      'app/config': '[core]\n\tbare = false\n\tworktree = .\n',
+      'app/objects/keep': '',
+      'app/refs/keep': ''
+    });
+
+    expect(gitRoot(join(repo, 'app'), gitEnvironment())).toMatchObject({ found: 'unreadable' });
+  });
 });
 
 describe('mergeBaseOf', () => {
@@ -234,6 +247,46 @@ describe('isShallow', () => {
 
   test('says a folder outside any repository is not shallow', () => {
     expect(isShallow(tempFolder(), gitEnvironment())).toBe(false);
+  });
+});
+
+// The two ways `actions/checkout` has stored the job's token (as of 2026-12-24)
+describe('storesToken', () => {
+  // The name of the setting for GitHub's addresses, with a value that is no token
+  const HEADER = ['http.https://github.com/.extraheader', 'AUTHORIZATION: made-up'] as const;
+
+  test("finds a header in the repository's own settings", () => {
+    const repo = createRepo();
+    git(repo, 'config', ...HEADER);
+
+    expect(storesToken(repo, gitEnvironment())).toBe(true);
+  });
+
+  test("finds one in a file the repository's settings include", () => {
+    const repo = createRepo();
+    const included = join(tempFolder(), 'credentials.config');
+    git(repo, 'config', '--file', included, ...HEADER);
+    git(repo, 'config', `includeIf.gitdir:${repo}/.git.path`, included);
+
+    expect(storesToken(repo, gitEnvironment())).toBe(true);
+  });
+
+  test('says no for a repository with none, and for a folder outside any', () => {
+    const repo = createRepo();
+    git(repo, 'config', 'http.https://github.com/.sslVerify', 'true');
+
+    expect(storesToken(repo, gitEnvironment())).toBe(false);
+    expect(storesToken(tempFolder(), gitEnvironment())).toBe(false);
+  });
+
+  test("says no for a header in the person's own settings, which no checkout stored", () => {
+    const repo = createRepo();
+    const home = tempFolder();
+    git(repo, 'config', '--file', join(home, '.gitconfig'), 'http.extraheader', 'X-Made-Up: ci');
+
+    expect(
+      storesToken(repo, { ...gitEnvironment(), GIT_CONFIG_GLOBAL: join(home, '.gitconfig') })
+    ).toBe(false);
   });
 });
 

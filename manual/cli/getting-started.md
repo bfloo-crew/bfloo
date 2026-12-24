@@ -243,7 +243,7 @@ dangers:
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
@@ -284,7 +284,9 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
   --comment comment.md --record record.json
 ```
 
-If this is your project's first pull request with migrations, the base has none to run yet: see
+If this is your project's first pull request with migrations, the base has none to run yet. The
+Bfloo CLI takes it as an empty database and says so in a line under the first ones, with nothing for
+you to write: see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
 
 `comment.md` is what the GitHub Action posts on the pull request:
@@ -429,14 +431,15 @@ the schemas, the tables left out, what was and was not checked, and how the revi
     "major_from": "default",
     "image": {
       "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "from": "pinned"
     },
     "database": "started",
     "submodules_moved": [],
     "migration_files_changed": true,
     "migrations_removed": [],
-    "migrations_edited": []
+    "migrations_edited": [],
+    "base_taken_as_empty": false
   },
   "schemas": {
     "compared": ["public"],
@@ -587,6 +590,9 @@ bfloo gate · blocked · 1 danger is not accepted
   users
   └─ ✗ nickname   dropped: its data is lost  column-dropped
 
+  Rows in local
+    ✓ users.nickname   no row holds a value (0 rows): dropping the column loses nothing
+
   Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
 
   ──────────────────────────────
@@ -605,14 +611,17 @@ dangers:
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 It exits with code `1`: the deploy is blocked. `✓ no drift in what was checked` says the
 tables, columns, constraints, indexes and enum types of the database are what `main` makes. The last
-lines of the report list what the gate does not check, such as functions and triggers. The deploy is
-blocked only by the danger finding. The next step has the same lines as the review's, for a pull
-request, and the way at deploy.
+lines of the report name some of what the gate does not check, such as functions and triggers, and
+link to the whole list ([what it does not check](how-it-works.md#not-checked)). The deploy is
+blocked only by the danger finding. `Rows in local` is what the gate counted in the database itself:
+the table is empty here, so the drop would lose nothing, but a count never lifts a block
+([the rows it counts](gate.md#rows-it-counts-in-the-target)). The next step has the same lines as
+the review's, for a pull request, and the way at deploy.
 
 If you have decided the column's data is not needed, a person lets the deploy through with
 `--accept-danger`:
@@ -637,12 +646,15 @@ bfloo gate · passed · 1 danger accepted
   users
   └─ ✗ nickname   dropped: its data is lost (accepted, --accept-danger)  column-dropped
 
+  Rows in local
+    ✓ users.nickname   no row holds a value (0 rows): dropping the column loses nothing
+
   What each finding means: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.16.
 
   Checked: tables, columns, constraints, indexes and enum types.
-  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+  Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 It exits with code `0`: the deploy may go on.

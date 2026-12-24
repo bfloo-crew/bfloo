@@ -4,7 +4,7 @@
 import { asKey, asName, asPath, type Words } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE, TYPE_AFTER_KEY, TYPE_BEFORE_KEY } from '../acceptance/constants.ts';
-import type { NearMiss, SkippedMatch } from '../acceptance/match.ts';
+import type { NearMiss, RemovedMatch, SkippedMatch } from '../acceptance/match.ts';
 import type { Change } from '../diff/types.ts';
 import type { FindingSeverity } from '../findings/types.ts';
 import type { Line, MarkName } from '../output/types.ts';
@@ -22,6 +22,7 @@ import {
   deployedNameWords,
   earlierNoteWords,
   nearMissWords,
+  removedWords,
   skippedWords
 } from './review-words.ts';
 
@@ -89,6 +90,12 @@ export interface FindingRows {
    * left out: none.
    */
   skipped?: readonly SkippedMatch[];
+  /**
+   * The dangers no entry accepts that an entry the base branch has removed names, by the finding's
+   * place as `nearMisses` are (as of 2026-12-24): the row of each has a note under it saying the
+   * entry accepts nothing now; left out: none.
+   */
+  removed?: readonly RemovedMatch[];
   /**
    * How the names inside each row's words are shown; left out: as plain text, for the terminal
    * (the comment passes its code spans).
@@ -187,6 +194,7 @@ export function findingEntries(
     nearMisses = [],
     deployed,
     skipped = [],
+    removed = [],
     marks = PLAIN_MARKS,
     withoutPartitionNote = false
   }: FindingRows = {}
@@ -201,10 +209,12 @@ export function findingEntries(
     const told = via === undefined || way === null ? undefined : { way, via };
     const miss = way === null ? nearMisses.find((near) => near.at === at) : undefined;
     const skip = way === null ? skipped.find((one) => one.at === at) : undefined;
+    const gone = way === null ? removed.find((one) => one.at === at) : undefined;
     const partitions = withoutPartitionNote ? undefined : partitionNote(finding);
     const notes = [
       ...(partitions === undefined ? [] : [partitions]),
       ...(told === undefined ? [] : acceptedNote(told.way, told.via)),
+      ...(gone === undefined ? [] : [removedWords(`${where}:${gone.entry.line}`)]),
       ...(skip === undefined ? [] : [skippedNote(skip, where)]),
       ...(miss === undefined ? [] : [nearMissNote(miss, where, gate)])
     ];

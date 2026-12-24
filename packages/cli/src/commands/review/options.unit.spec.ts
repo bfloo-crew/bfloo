@@ -47,8 +47,10 @@ const TWO_NEEDED = 'bfloo review needs 2 more options.';
 // The same, when only `--base` is left out
 const ONE_NEEDED = 'bfloo review needs 1 more option.';
 
-// The problem a time limit of this text is refused with
-const LIMIT_PROBLEM = ['--time-limit must be a whole number of minutes from 1 to 35791'];
+// The problem a time limit of this text is refused with, the text echoed as it was typed
+function limitProblem(typed: string): string[] {
+  return [`--time-limit must be a whole number of minutes from 1 to 35791, not '${typed}'`];
+}
 
 describe('optionsOf', () => {
   test('takes the least a call needs, with the head and the time limit at their defaults', () => {
@@ -92,7 +94,7 @@ describe('optionsOf', () => {
       TWO_NEEDED,
       BASE_NEEDED,
       MIGRATE_NEEDED,
-      ...LIMIT_PROBLEM
+      ...limitProblem('x')
     ]);
   });
 
@@ -144,7 +146,7 @@ describe('optionsOf', () => {
     '1e3',
     'ten'
   ])('refuses the time limit %p', (limit) => {
-    expect(checked({ ...NEEDED, 'time-limit': limit })).toEqual(LIMIT_PROBLEM);
+    expect(checked({ ...NEEDED, 'time-limit': limit })).toEqual(limitProblem(limit));
   });
 
   test.each(['main', 'analytics', 'my-db_2'])('takes the database %p as the name it is', (name) => {
@@ -187,7 +189,7 @@ describe('optionsOf', () => {
       TWO_NEEDED,
       BASE_NEEDED,
       MIGRATE_NEEDED,
-      ...LIMIT_PROBLEM,
+      ...limitProblem('x'),
       "--db 'Main' isn't a name bfloo takes"
     ]);
   });
@@ -228,7 +230,7 @@ describe('optionsOf', () => {
 
   test('says a bad major beside the other problems of the call, in the order of the call', () => {
     expect(checked({ ...NEEDED, 'time-limit': '0', 'engine-version': '19', db: 'Main' })).toEqual([
-      ...LIMIT_PROBLEM,
+      ...limitProblem('0'),
       "--engine-version must be a PostgreSQL major from 15 to 18, not '19'",
       "--db 'Main' isn't a name bfloo takes"
     ]);

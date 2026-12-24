@@ -5,8 +5,8 @@
 // wherever it appears, the settings that end an idle transaction, how long a held lock's check
 // waits, how long its release waits, the largest time limit PostgreSQL takes, how long a watched
 // read's client waits beyond the server's limit, how long its watcher's own queries may take, and
-// how long closing its session waits for a connection to end, and how often the server checks that
-// the client of a watched read is still there
+// how long closing its session waits for a connection to end, how often the server checks that
+// the client of a watched read is still there, and the search path every read of a server runs under
 
 import type { Names } from './settings.ts';
 
@@ -129,3 +129,13 @@ export const CLOSE_LIMIT_MILLIS = 5000;
  * (Linux, the BSDs, macOS; not Windows), which a watched session asks once when it opens.
  */
 export const CLIENT_CHECK_INTERVAL_MILLIS = 1000;
+
+/**
+ * The search path every read of a server runs under (as of 2026-12-23): PostgreSQL's own catalog,
+ * then the session's temporary schema, last. A name in a read then means what PostgreSQL's own
+ * catalog says, whatever path the role, the database or the server sets, and a function, an
+ * operator or a type another role made in a schema it can write to is never found in place of a
+ * built-in one. `readOnly` sets it for each read's transaction alone (`SET LOCAL`); a program that
+ * writes the same path into a text a person copies uses this value, never a copy of it.
+ */
+export const PINNED_SEARCH_PATH = 'pg_catalog, pg_temp';

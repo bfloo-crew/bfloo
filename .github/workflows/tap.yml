@@ -11,11 +11,12 @@
 # `gate` installs and tests it from a local tap on Linux x64 and on both kinds of Mac; `push`
 # holds the tap's credential and nothing else: it checks the formula's every line against a fixed
 # template, mints a token of the GitHub App "Bfloo release tap" that can write only the tap's
-# contents, and writes the file through GitHub's API; `confirm` installs from the tap itself, as a
-# user does, and uninstalls. The App's key is a secret of the environment `tap`, which only `push`
-# runs in. The caller must still name it, as GitHub gives a called workflow an environment's secret
-# only when its caller passes that secret: unpassed, it reads as an empty string, with no error
-# (as of 2026-12-08).
+# contents, and writes the file through GitHub's API, a final release's never over the formula of a
+# newer release and never at the same time as another run's; `confirm` installs from the tap
+# itself, as a user does, and uninstalls. The App's key is a secret of the environment `tap`, which
+# only `push` runs in. The caller must still name it, as GitHub gives a called workflow an
+# environment's secret only when its caller passes that secret: unpassed, it reads as an empty
+# string, with no error (as of 2026-12-08).
 name: Tap
 
 on:
@@ -242,6 +243,13 @@ jobs:
     # The environment holds the App's key and the tag policy; the job's own token can do nothing,
     # and it checks out nothing and runs no code of this repository
     environment: tap
+    # One run of this job at a time, whatever release it is for, so the write of a final release
+    # reads the tap's formula and writes its own with no other run's write between the two. A run
+    # that has started is never cancelled; one that still waits is, when a third comes, as GitHub
+    # keeps one waiting run of a group: that release's `Tap` jobs are then run again by hand
+    concurrency:
+      group: tap-push
+      cancel-in-progress: false
     permissions: {}
     env:
       TAG: ${{ github.ref_name }}
@@ -358,7 +366,10 @@ jobs:
           permission-contents: write
 
       # A final release: the formula on `main`, committed only when it changes, so a re-run makes no
-      # empty commit; then the rehearsal branch a candidate left, which no one needs any more
+      # empty commit, and never over the formula of a newer release, so a re-run of an older
+      # release's job cannot roll the tap back (the release the tap holds is read from its
+      # addresses, a final release's formula having no version line); then the rehearsal branch a
+      # candidate left, which no one needs any more
       - name: Write the formula to the tap's main, for a final release
         if: ${{ inputs.prerelease == 'false' }}
         env:
@@ -371,6 +382,24 @@ jobs:
           if [ "$current" = "$(git hash-object "$file")" ]; then
             echo "The tap's main already holds this formula."
           else
+            # 1. The release the tap's formula names: one tag in its addresses, or nothing is
+            # compared and nothing is written
+            if [ -n "$current" ]; then
+              held=$(gh api "$api/contents/Formula/bfloo.rb?ref=main" -H 'Accept: application/vnd.github.raw+json' \
+                | { grep -oE 'releases/download/v[0-9]+\.[0-9]+\.[0-9]+/' || true; } | sort -u \
+                | sed -e 's|^releases/download/v||' -e 's|/$||')
+              if ! [[ "$held" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::The formula on the tap's main does not name one release, so it can't be compared with v$VERSION: nothing was written. Look at Formula/bfloo.rb in the tap, and put back the formula of the newest release."
+                exit 1
+              fi
+              # 2. Not over a newer release: the three numbers compared one by one (the last of the
+              # two in that order is the newer), the same release written again
+              newest=$(printf '%s\n%s\n' "$held" "$VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+              if [ "$held" != "$VERSION" ] && [ "$newest" = "$held" ]; then
+                echo "::error::The tap's main holds the formula of v$held, newer than v$VERSION: nothing was written. Re-run only the newest release's Homebrew tap job."
+                exit 1
+              fi
+            fi
             args=(-f message="bfloo $VERSION" -f branch=main -f content="$(base64 -w 0 < "$file")")
             if [ -n "$current" ]; then args+=(-f sha="$current"); fi
             gh api -X PUT "$api/contents/Formula/bfloo.rb" "${args[@]}" --jq '.commit.html_url'

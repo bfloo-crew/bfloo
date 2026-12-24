@@ -71,7 +71,7 @@ function notText(key: EntryField, value: unknown): { message: Words; fix?: strin
  * The one text that says which danger an entry accepts: its code, its database (none is its own
  * value) and the keys its code takes, in order. Two entries with the same signature accept the
  * same danger, whatever their reasons or lines: it tells a danger written twice in one file
- * (`acceptedDangers`) and an entry the base's file already holds (`earlierLines`).
+ * (`acceptedDangers`) and an entry the base's file already holds (`earlierSignatures`).
  *
  * @param danger - An entry, or what names a danger completely.
  * @returns The signature, as text.

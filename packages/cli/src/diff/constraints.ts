@@ -7,6 +7,7 @@ import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { sameConstraintAcross } from './constraint-across.ts';
 import { sameNumbers, sameNumberSet } from './numbers.ts';
 import type { AcrossTables } from './same-across.ts';
+import { sameColumnsRead } from './stored-columns.ts';
 import type {
   Across,
   AcrossProblem,
@@ -69,16 +70,34 @@ function flagsChanged(before: SnapshotConstraint, after: SnapshotConstraint): Co
   return fields;
 }
 
+// Whether a constraint is over the same columns in its two snapshots of one database: those it
+// covers, and those the index behind it reads beside them (its INCLUDE list, an exclusion's
+// expressions and condition)
+function sameColumns(before: SnapshotConstraint, after: SnapshotConstraint): boolean {
+  // 1. The covered columns, stored for every kind
+  if (!sameNumbers(before.columns, after.columns)) return false;
+
+  // 2. The index's others; a constraint with no index has none
+  const old = before.backingStored;
+  const now = after.backingStored;
+  if (old === null || now === null) return old === now;
+  return (
+    sameNumbers(old.includes, now.includes) &&
+    sameColumnsRead(old.expressions, now.expressions) &&
+    sameColumnsRead(old.predicate, now.predicate)
+  );
+}
+
 // The fields of a constraint that differ between its two snapshots of one database; empty when
 // none does. They are told by what PostgreSQL stores, so a definition reprinted because a column it
-// uses was renamed is no change: the covered columns, the reference and a check's stored
-// expression, then the flags
+// uses was renamed is no change: the columns, the reference and a check's stored expression, then
+// the flags
 function fieldsChangedWithin(
   before: SnapshotConstraint,
   after: SnapshotConstraint
 ): ConstraintField[] {
   const fields: ConstraintField[] = [];
-  if (!sameNumbers(before.columns, after.columns)) fields.push('columns');
+  if (!sameColumns(before, after)) fields.push('columns');
   fields.push(...referenceFieldsChanged(before, after));
   if (before.checkStored !== after.checkStored) fields.push('check');
   fields.push(...flagsChanged(before, after));
@@ -102,14 +121,14 @@ function fieldsChangedAcross(
 }
 
 // Whether a constraint removed and added again under its name, of one kind, is the same one: equal
-// flags and NO INHERIT, then by kind. A foreign key by its stored columns and reference; a check by
+// flags, NO INHERIT and stored columns, then by kind. A foreign key by its reference; a check by
 // its printed or its stored form (either equal: a type's oid moving changes only the stored one, a
 // retyped column's rebuilt check only the printed one); any other kind by its printed definition.
 // Known limits (as of 2026-11-13): (1) a primary key, unique or exclusion constraint's index
 // storage options and tablespace are in neither form, so one made again with other ones is no
 // change; (2) one of those made again around a rename of a column it covers prints another
-// definition and is told as changed, as the snapshot does not hold what would decide it (INCLUDE,
-// NULLS NOT DISTINCT, an exclusion's operators); (3) a key made again from an index with another
+// definition and is told as changed, as the snapshot does not hold what would decide it (NULLS NOT
+// DISTINCT, an exclusion's operators); (3) a key made again from an index with another
 // operator class or collation prints the same definition and counts as the same rule.
 function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): boolean {
   // The flags and NO INHERIT, stored for every kind (false but for a check)
@@ -123,13 +142,12 @@ function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): b
     return false;
   }
 
+  // The columns, as stored: a printed form names columns, and two columns can have the same name one
+  // after the other
+  if (!sameColumns(before, after)) return false;
+
   // The rest, by kind
-  if (before.kind === 'foreign-key') {
-    return (
-      sameNumbers(before.columns, after.columns) &&
-      referenceFieldsChanged(before, after).length === 0
-    );
-  }
+  if (before.kind === 'foreign-key') return referenceFieldsChanged(before, after).length === 0;
   if (before.kind === 'check') {
     return before.definition === after.definition || before.checkStored === after.checkStored;
   }
@@ -247,7 +265,7 @@ function pairUnderTwoNames(
  * holds, and nothing of it is read.
  * In one database, a removal and an addition of the same name and kind are one constraint made
  * again with a new oid (a drop and an add does, and so does ALTER COLUMN ... TYPE): if it is the
- * same rule (equal flags and NO INHERIT; a foreign key by its stored columns and reference, a check
+ * same rule (equal flags, NO INHERIT and stored columns; a foreign key by its reference, a check
  * by its printed or its stored form, any other kind by its printed definition) it is one
  * `constraint-made-again`, but nothing when PostgreSQL made it again for a retyped column
  * (`retyped`); else it is one `constraint-changed` that holds the constraint as it was and as it
@@ -255,7 +273,8 @@ function pairUnderTwoNames(
  * differs. A kept constraint's change holds both of one oid; across two databases, one from each. A
  * removal and an addition of one name but two kinds stay. Of the removals and additions left, one
  * of each of one kind that are the same rule under two names are one `constraint-made-again` at the
- * later name, as Django does to a foreign key whose table was renamed, whatever the columns did.
+ * later name, as Django does to a foreign key whose table was renamed, whatever the columns are
+ * called.
  * Each removal pairs with at most one addition and the other way round; with several candidates,
  * the first in name order (byte order) on each side. Two that are not the same rule stay a removal
  * and an addition.

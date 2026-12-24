@@ -1,6 +1,7 @@
 // Test only: the manual as the specs read it, the address of the findings page as this build links
 // it, which the specs of the reports, the records and the commands expect in a development build's
-// text, and the anchors of a page's headings, which `manual/links-docs.unit.spec.ts` and
+// text, the footer's `Not checked:` line with its link (as of 2026-12-23), and the anchors of a
+// page's headings, which `manual/links-docs.unit.spec.ts` and
 // `pipeline/first-migrations-docs.unit.spec.ts` hold the CLI's links to (as of 2026-12-07)
 
 import { readFileSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { join } from 'node:path';
 
 import { MANUAL_PAGES } from '../manual/constants.ts';
 import { manualPage } from '../manual/page.ts';
+import { MANUAL_NOT_CHECKED_ANCHOR } from '../report/constants.ts';
 import { VERSION } from '../version/version.ts';
 
 /**
@@ -15,6 +17,23 @@ import { VERSION } from '../version/version.ts';
  * address a development build's text and records link a finding's section from.
  */
 export const FINDINGS_DOCS = manualPage(VERSION, MANUAL_PAGES.findings);
+
+/**
+ * The section of the how-it-works page that lists what is not checked, at the ref of the version
+ * the specs run as, `0.0.0-dev` (as of 2026-12-23): the address the terminal's footer ends its
+ * `Not checked:` line with.
+ */
+export const NOT_CHECKED_DOCS = manualPage(
+  VERSION,
+  MANUAL_PAGES.howItWorks,
+  MANUAL_NOT_CHECKED_ANCHOR
+);
+
+/**
+ * The footer's `Not checked:` line as a development build says it (as of 2026-12-23): four kinds
+ * named, the other 25 counted, and the link to the section that lists them all.
+ */
+export const NOT_CHECKED_LINE = `Not checked: functions, triggers, views, grants and 25 other kinds: ${NOT_CHECKED_DOCS}`;
 
 /** The manual's folder in the repository, `manual/cli`, as a path on disk. */
 export const MANUAL_DIR = join(import.meta.dirname, '../../../../manual/cli');

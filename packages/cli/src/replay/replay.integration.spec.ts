@@ -422,6 +422,368 @@ describePostgres("the run's server", () => {
       expect(leftBehind(repo, where)).toEqual([]);
     });
 
+    describe('a base the caller says has no migrations yet', () => {
+      // A repository whose base holds no migration folder, which the test migrator can't find, and
+      // whose head holds a first migration
+      const firstMigration = () =>
+        repoWith({ 'README.md': 'a new project' }, { 'migrations/001.sql': USERS });
+
+      test('takes the base as an empty database when its migrate command fails with an exit code, and replays the head on it', async () => {
+        const { connection } = await freshDatabase();
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+        const told: string[] = [];
+        let asked = 0;
+
+        const replayed = runsOf(
+          await replayMigrations(
+            inputFor(connection, repo, where, {
+              firstMigrations: () => {
+                asked += 1;
+                return true;
+              },
+              onStart: (at) => told.push(at),
+              onBaseEmpty: () => told.push('empty')
+            })
+          )
+        );
+
+        // The base's snapshot is the empty database's, as the failed command left it, and the head
+        // made its table on the same database
+        expect(replayed.baseTakenAsEmpty).toBe(true);
+        expect(replayed.before.snapshot.tables).toEqual([]);
+        expect(replayed.after.snapshot.tables.map((table) => table.name)).toEqual(['users']);
+        expect(
+          diffSnapshots(replayed.before.snapshot, replayed.after.snapshot, { sameDatabase: true })
+        ).toEqual([
+          {
+            type: 'table-added',
+            table: { namespace: 'public', name: 'users' },
+            tableKind: 'table'
+          }
+        ]);
+
+        // The failed command's own end is kept, and the caller was told before the head began
+        expect(replayed.before.exit).toBe(1);
+        expect(replayed.before.output).toContain('migrations');
+        expect(replayed.after.output).toBe('applied 001.sql\n');
+        expect(told).toEqual(['base', 'empty', 'head']);
+        expect(asked).toBe(1);
+        expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('takes the base as an empty database when its install command fails with an exit code', async () => {
+        const { connection } = await freshDatabase();
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+        // Fails where there is no migration file yet, as `npm ci` fails with no lock file
+        const install = `${RECORD}; echo no lock file >&2; test -d migrations || exit 3`;
+
+        const replayed = runsOf(
+          await replayMigrations(
+            inputFor(connection, repo, where, { install, firstMigrations: () => true })
+          )
+        );
+
+        // The base ran its install command alone, and the head ran both
+        expect(replayed.baseTakenAsEmpty).toBe(true);
+        expect(replayed.before).toMatchObject({ exit: 3, output: 'no lock file' });
+        expect(replayed.before.snapshot.tables).toEqual([]);
+        expect(replayed.after.snapshot.tables.map((table) => table.name)).toEqual(['users']);
+        expect(ranIn(where)).toHaveLength(3);
+      });
+
+      test('takes the base as empty when the database held an enum type before and the command made none', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('a')");
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+
+        const replayed = runsOf(
+          await replayMigrations(inputFor(connection, repo, where, { firstMigrations: () => true }))
+        );
+
+        expect(replayed.baseTakenAsEmpty).toBe(true);
+        expect(replayed.before.snapshot.enums.map(({ name }) => name)).toEqual(['mood']);
+      });
+
+      test('does not take it as empty when the failed command made a table, and says the failure', async () => {
+        const { connection } = await freshDatabase();
+        // The first migration is applied and the second fails, so a table stays behind
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS, 'migrations/002.sql': 'CREATE TABLE oops (' },
+          { 'migrations/003.sql': 'SELECT 1;' }
+        );
+        const where = join(tempFolder(), 'where');
+        const told: string[] = [];
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            firstMigrations: () => true,
+            onStart: (at) => told.push(at),
+            onBaseEmpty: () => told.push('empty')
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({
+          found: 'command',
+          step: 'migrate',
+          at: 'base',
+          ended: { found: 'exit', code: 1 }
+        });
+        expect(told).toEqual(['base']);
+        expect(ranIn(where)).toHaveLength(1);
+        expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('does not take it as empty when the failed command made an enum type the database did not hold', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql': "CREATE TYPE mood AS ENUM ('a');",
+            'migrations/002.sql': 'CREATE TABLE oops ('
+          },
+          {}
+        );
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { firstMigrations: () => true })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'base' });
+      });
+
+      test('does not take it as empty when the failed command made a schema the config lists, though no table', async () => {
+        const { connection } = await freshDatabase();
+        // The base's command makes the listed schema and then fails; the head makes a table in
+        // `public`, which is not listed, so a run that took the base as empty would pass
+        const repo = repoWith(
+          { 'migrations/001.sql': 'CREATE SCHEMA app;' },
+          { 'migrations/002.sql': USERS }
+        );
+        const where = join(tempFolder(), 'where');
+        const command = `${MIGRATE}; test -f migrations/002.sql || exit 3`;
+        const told: string[] = [];
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            command,
+            schemas: ['app'],
+            firstMigrations: () => true,
+            onStart: (at) => told.push(at),
+            onBaseEmpty: () => told.push('empty')
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({
+          found: 'command',
+          at: 'base',
+          ended: { found: 'exit', code: 3 }
+        });
+        expect(told).toEqual(['base']);
+        expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('takes it as empty when the failed command made a schema the config does not list', async () => {
+        const { connection } = await freshDatabase();
+        // A tool's own schema (as drizzle makes one) is not one the comparison would see
+        const repo = repoWith(
+          { 'migrations/001.sql': 'CREATE SCHEMA tool;' },
+          { 'migrations/002.sql': USERS }
+        );
+        const where = join(tempFolder(), 'where');
+        const command = `${MIGRATE}; test -f migrations/002.sql || exit 3`;
+
+        const replayed = runsOf(
+          await replayMigrations(
+            inputFor(connection, repo, where, { command, firstMigrations: () => true })
+          )
+        );
+
+        expect(replayed.baseTakenAsEmpty).toBe(true);
+        expect(replayed.before.exit).toBe(3);
+      });
+
+      test('does not take it as empty when the caller says the base holds a migration file', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith({ 'migrations/001.sql': 'CREATE TABLE oops (' }, {});
+        const where = join(tempFolder(), 'where');
+        const told: string[] = [];
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            firstMigrations: () => false,
+            onBaseEmpty: () => told.push('empty')
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'base' });
+        expect(told).toEqual([]);
+      });
+
+      test('does not take it as empty when no caller asked for it', async () => {
+        const { connection } = await freshDatabase();
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(inputFor(connection, repo, where));
+
+        expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'base' });
+      });
+
+      test('never asks the caller when the base passes, nor when the head fails', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS },
+          { 'migrations/002.sql': 'ALTER TABLE nowhere ADD COLUMN x integer;' }
+        );
+        const where = join(tempFolder(), 'where');
+        let asked = 0;
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            firstMigrations: () => {
+              asked += 1;
+              return true;
+            }
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'head' });
+        expect(asked).toBe(0);
+      });
+
+      test('never asks the caller when the command ran past its time limit', async () => {
+        const { connection } = await freshDatabase();
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+        let asked = 0;
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            command: 'sleep 60',
+            timeLimit: 1000,
+            firstMigrations: () => {
+              asked += 1;
+              return true;
+            }
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ ended: { found: 'timed_out' } });
+        expect(asked).toBe(0);
+      });
+
+      test('never asks the caller when a signal ended the command', async () => {
+        const { connection } = await freshDatabase();
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+        let asked = 0;
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            command: 'kill -9 $$',
+            firstMigrations: () => {
+              asked += 1;
+              return true;
+            }
+          })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ ended: { found: 'signal', signal: 'SIGKILL' } });
+        expect(asked).toBe(0);
+      });
+
+      test('stops, asking nothing and reading nothing, when the caller stopped the run while the base’s command failed', async () => {
+        const { connection } = await freshDatabase();
+        const repo = firstMigration();
+        const where = join(tempFolder(), 'where');
+        const flag = join(tempFolder(), 'flag');
+        const told: string[] = [];
+        let asked = 0;
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, {
+            command: `touch "${flag}"; ${MIGRATE}`,
+            stop: () => existsSync(flag),
+            firstMigrations: () => {
+              asked += 1;
+              return true;
+            },
+            onStart: (at) => told.push(at)
+          })
+        );
+
+        // The run ended as stopped, as at any other step's edge, and went no further
+        expect(dataOf(replayed)).toEqual({ found: 'stopped' });
+        expect(told).toEqual(['base']);
+        expect(asked).toBe(0);
+      });
+
+      test('says the head’s own failure when the head fails too, the base having been taken as empty', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'README.md': 'a new project' },
+          { 'migrations/001.sql': 'CREATE TABLE oops (' }
+        );
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { firstMigrations: () => true })
+        );
+
+        // It carries the base's failed step and exit code (the migrator found no folder: exit 1)
+        expect(dataOf(replayed)).toMatchObject({
+          found: 'command',
+          step: 'migrate',
+          at: 'head',
+          ref: 'main',
+          ended: { found: 'exit', code: 1 },
+          baseTakenAsEmpty: { step: 'migrate', code: 1 }
+        });
+        expect(problemOf(replayed)).toContain('failed 001.sql: 42601');
+        expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('says the base’s install command failed, when it was the install that failed and the head’s migrate command fails', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'README.md': 'a new project' },
+          { 'migrations/001.sql': 'CREATE TABLE oops (' }
+        );
+        const where = join(tempFolder(), 'where');
+        const install = `${RECORD}; test -d migrations || exit 3`;
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { install, firstMigrations: () => true })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({
+          found: 'command',
+          step: 'migrate',
+          at: 'head',
+          baseTakenAsEmpty: { step: 'install', code: 3 }
+        });
+      });
+
+      test('leaves the base out of a head problem when the base ran well', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS },
+          { 'migrations/002.sql': 'CREATE TABLE oops (' }
+        );
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(
+          inputFor(connection, repo, where, { firstMigrations: () => true })
+        );
+
+        expect(dataOf(replayed)).toMatchObject({ found: 'command', at: 'head' });
+        expect('baseTakenAsEmpty' in dataOf(replayed)).toBe(false);
+      });
+    });
+
     test('stops a command past its time limit and says so', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith({ 'migrations/001.sql': USERS }, {});
@@ -727,8 +1089,10 @@ describePostgres(
         );
         const where = join(tempFolder(), 'where');
 
-        const { before, after } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+        const replayed = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+        const { before, after } = replayed;
 
+        expect(replayed.baseTakenAsEmpty).toBe(false);
         expect(before.exit).toBe(0);
         expect(before.output).toBe('applied 001.sql\n');
         expect(after.output).toBe('applied 002.sql\n');

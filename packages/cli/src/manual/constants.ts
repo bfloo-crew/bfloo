@@ -13,12 +13,14 @@ export const MANUAL_PATH = 'manual/cli';
 /**
  * Every page of the manual the CLI links to, by what it is, with its file name (as of 2026-12-07):
  * `index` the page that opens the manual, `config` every config option, `findings` what each
- * finding means, `acceptedDangers` how to accept a danger and `migrateCommand` the migrate command
- * a run needs. Each command's own page is its name and `.md` (`review.md`), made by the help.
+ * finding means, `acceptedDangers` how to accept a danger, `migrateCommand` the migrate command
+ * a run needs and `howItWorks` what a run reads and what it does not (as of 2026-12-23). Each
+ * command's own page is its name and `.md` (`review.md`), made by the help.
  */
 export const MANUAL_PAGES = {
   index: 'README.md',
   config: 'config.md',
+  howItWorks: 'how-it-works.md',
   findings: 'findings.md',
   acceptedDangers: 'accepted-dangers.md',
   migrateCommand: 'migrate-command.md'

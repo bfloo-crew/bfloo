@@ -349,7 +349,8 @@ const MIGRATION_BY_IDS = [
       references: null,
       checkStored: BASE_PRICE_CHECK_STORED,
       noInherit: false,
-      backingIndexOid: null
+      backingIndexOid: null,
+      backingStored: null
     }
   },
   {
@@ -742,7 +743,8 @@ const MIGRATION_BY_NAME = [
       references: null,
       checkStored: BASE_PRICE_CHECK_STORED,
       noInherit: false,
-      backingIndexOid: null
+      backingIndexOid: null,
+      backingStored: null
     }
   },
   {

@@ -126,8 +126,10 @@ describePostgres("the run's server", () => {
       expect(kind).toBe('no_database');
       expect(plain(problem.what)).toBe('the throwaway database could not be locked');
       expect(fieldsOf(problem)).toEqual([`why: ${connection.host}:${port} refused the connection`]);
+      // The connection's own next step first (as of 2026-12-23), then the choice of leaving the
+      // variable unset
       expect(plain(problem.next)).toBe(
-        'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
+        'start PostgreSQL there, or check the host and port, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker.'
       );
       expect(existsSync(slow.started)).toBe(false);
     });
@@ -384,6 +386,30 @@ describePostgres("the run's server", () => {
       expect(fieldsOf(problem)).toEqual(['why: 127.0.0.1:6432 refused the connection']);
       expect(plain(problem.next)).toBe(
         'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
+      );
+    });
+
+    test('says the connection’s own next step first, then the choice of leaving the variable unset (as of 2026-12-23)', async () => {
+      const { connection } = await freshDatabase();
+      const missing: ServerReader = async () => ({
+        problem: {
+          what: ['127.0.0.1:5432 answered with an error: database "app" does not exist'],
+          next: ["create it, or check the database's name"]
+        }
+      });
+
+      const { problem } = problemOf(
+        await replayOn(
+          twoCommits(),
+          givenOf(connection),
+          { migrate: slowCommand().command },
+          undefined,
+          missing
+        )
+      );
+
+      expect(plain(problem.next)).toBe(
+        "create it, or check the database's name, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker."
       );
     });
   });

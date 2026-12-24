@@ -108,10 +108,17 @@ export type ReferenceRecord = Omit<
  * | `columnNames`            | no      | Read beside `columns`; written as `columns`                            |
  * | `checkStored`            | no      | The check's stored tree                                                |
  * | `backingIndexOid`        | no      | The oid of the index that backs it                                     |
+ * | `backingStored`          | no      | The other columns that index reads, by number and stored tree          |
  */
 export type ConstraintRecord = Omit<
   SnapshotConstraint,
-  'oid' | 'columns' | 'columnNames' | 'references' | 'checkStored' | 'backingIndexOid'
+  | 'oid'
+  | 'columns'
+  | 'columnNames'
+  | 'references'
+  | 'checkStored'
+  | 'backingIndexOid'
+  | 'backingStored'
 > & {
   /** The covered columns' names, in the key's order; an exclusion's expression as printed. */
   columns: string[];
@@ -258,7 +265,7 @@ export interface AcceptedEntry {
   reason: string;
   /**
    * Whether the entry is new: `true` when the base's file holds no entry with the same code,
-   * database and keys (`earlierLines`); `false` for an earlier entry, which was accepted before
+   * database and keys (`earlierSignatures`); `false` for an earlier entry, which was accepted before
    * this pull request, or before the commit deployed, and still accepts (as of 2026-11-23).
    */
   new: boolean;
@@ -349,6 +356,13 @@ export interface RecordSchemas {
    * `inNoDatabase` before 2026-11-30).
    */
   notFound: string[];
+  /**
+   * The schemas the config at the merge base listed for the run's database that the config the run
+   * read no longer does: this pull request took them off the list, so the review did not look at
+   * them (as of 2026-12-24). In the base's order; empty when it took none, when the merge base has
+   * no config or one that can't be read; left out by the gate, which has no merge base.
+   */
+  removed?: string[];
 }
 
 /**
@@ -411,6 +425,15 @@ export interface RecordRun {
   migrationsRemoved: string[];
   /** The paths of the migrations the base holds and the head edited, as those removed are listed. */
   migrationsEdited: string[];
+  /**
+   * Whether the base was taken as an empty database (as of 2026-12-23): its install or migrate
+   * command ended with an exit code, the base holds no migration file and the head holds some (a
+   * project's first migrations), and the command had made no table in the schemas compared, no
+   * enum type, and none of the schemas the config lists. The
+   * base's snapshot is then the empty database's, not the result of any migration. `false` when
+   * the base's command passed.
+   */
+  baseTakenAsEmpty: boolean;
 }
 
 /**

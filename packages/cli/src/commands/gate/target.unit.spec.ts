@@ -68,8 +68,8 @@ function textOf(problem: RunProblem): string {
 function pingProblemOf(address: string): string {
   const made = connectionSettings(
     ONE.environments.production.connections.main,
-    new Map([['DATABASE_URL', address]]),
-    '/work'
+    new Map([['DATABASE_URL', { value: address, source: { from: 'shell' } }]]),
+    { root: '/work', files: ['.env'], originOf: () => 'unknown' }
   );
   if (!('problem' in made)) throw new Error('Expected ping to refuse the address.');
   return plain(made.problem);
@@ -170,6 +170,38 @@ describe('targetSettingsOf', () => {
       `production could not be reached\ndatabase: main\nwhy: ${asPingSaysIt}\nnext: add it to the connection main in the config, if you accept a connection that checks nothing on the server.`
     );
     expect(said).not.toContain('secret@');
+  });
+
+  test('refuses a password from the shell for a host the config writes, with where both come from', () => {
+    const config = {
+      ...ONE,
+      environments: {
+        production: {
+          connections: {
+            main: {
+              host: 'db.example.com',
+              name: 'prod',
+              user: 'app',
+              password: { env: 'DB_PASSWORD' }
+            }
+          }
+        }
+      }
+    };
+
+    const said = problemOf(
+      targetSettingsOf(config, tempFolder(), 'production', { DB_PASSWORD: 'hunter2secret' })
+    );
+
+    expect(said).toBe(
+      [
+        "DB_PASSWORD would go to a host that only the project's files name",
+        'database: main',
+        'host: db.example.com, from bfloo/config.yaml',
+        'password: DB_PASSWORD, from the shell',
+        'next: if that host is yours, set DB_HOST in the shell beside DB_PASSWORD, and write host in the config as { env: DB_HOST }.'
+      ].join('\n')
+    );
   });
 
   // The text to write is shown as text to copy, behind the edge as `bfloo ping` shows it, not

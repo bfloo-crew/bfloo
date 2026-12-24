@@ -44,6 +44,20 @@ export function literal(text: string): string {
 }
 
 /**
+ * Writes a value in a statement meant for a person to run as a string literal that reads the same
+ * whatever the server's `standard_conforming_strings`: a plain literal ({@link literal}) for text
+ * with no backslash, which both settings read alike, and an escape string
+ * ({@link escapedLiteral}) for text with one, so a backslash and a quote next to it never end the
+ * literal early (as of 2026-12-24).
+ *
+ * @param text - Any text, such as an enum label or a storage option's value.
+ * @returns The literal, ready to put in a statement.
+ */
+export function portableLiteral(text: string): string {
+  return text.includes('\\') ? escapedLiteral(text) : literal(text);
+}
+
+/**
  * Writes a name as a string literal the server reads the same whatever its
  * `standard_conforming_strings`: an escape string (`E'…'`), each backslash and each single quote
  * inside doubled. A plain literal would read a backslash in a name as an escape where that setting

@@ -225,7 +225,8 @@ describe('releaseNotes', () => {
   test('makes the page of a release candidate, with its line first', () => {
     expect(releaseNotes(tagOf('v0.2.0-rc.3'), 'The notes.')).toBe(
       [
-        'This is release candidate 3 of 0.2.0. It is installed only by naming it: `--version v0.2.0-rc.3`.',
+        'This is release candidate 3 of 0.2.0. It is installed only by naming it: `--version v0.2.0-rc.3`. ' +
+          'Where its manual names `v0.2.0`, read `v0.2.0-rc.3`, because the commands on those pages name a release that is not out yet.',
         '',
         'The notes.',
         '',
@@ -248,6 +249,48 @@ describe('releaseNotes', () => {
 
     expect(notes).toContain(`/releases/download/${text}/install.sh | sh -s -- --version ${text}`);
     expect(notes).toContain(`/blob/${text}/manual/cli/install.md)`);
+  });
+
+  // The changelog's links to this repository's files, at the base version's tag and at another's
+  const LINKS = [
+    '- [a page](https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/gate.md#a-heading)',
+    '- [a folder](https://github.com/bfloo-crew/bfloo/tree/v0.2.0/manual/cli)',
+    '- [an older page](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/versioning.md)',
+    '- [the tag itself](https://github.com/bfloo-crew/bfloo/releases/tag/v0.2.0)',
+    '- [another repository](https://github.com/bfloo-crew/other/blob/v0.2.0/README.md)',
+    '- [a candidate](https://github.com/bfloo-crew/bfloo/blob/v0.2.0-rc.1/README.md)',
+    'The text `blob/v0.2.0/` and v0.2.0 in words stay.'
+  ].join('\n');
+
+  test("moves this repository's addresses at the base tag to a candidate's own tag", () => {
+    const notes = releaseNotes(tagOf('v0.2.0-rc.2'), LINKS);
+
+    expect(notes).toContain(
+      '- [a page](https://github.com/bfloo-crew/bfloo/blob/v0.2.0-rc.2/manual/cli/gate.md#a-heading)\n' +
+        '- [a folder](https://github.com/bfloo-crew/bfloo/tree/v0.2.0-rc.2/manual/cli)\n'
+    );
+  });
+
+  test('leaves every other address and text of the section as it is for a candidate', () => {
+    const notes = releaseNotes(tagOf('v0.2.0-rc.2'), LINKS);
+
+    expect(notes).toContain(
+      '- [an older page](https://github.com/bfloo-crew/bfloo/blob/v0.1.0/manual/cli/versioning.md)\n' +
+        '- [the tag itself](https://github.com/bfloo-crew/bfloo/releases/tag/v0.2.0)\n' +
+        '- [another repository](https://github.com/bfloo-crew/other/blob/v0.2.0/README.md)\n' +
+        '- [a candidate](https://github.com/bfloo-crew/bfloo/blob/v0.2.0-rc.1/README.md)\n' +
+        'The text `blob/v0.2.0/` and v0.2.0 in words stay.\n'
+    );
+  });
+
+  test('keeps the section of a final release byte for byte, its addresses too', () => {
+    expect(releaseNotes(tagOf('v0.2.0'), LINKS)).toStartWith(`${LINKS}\n\n## Install\n`);
+  });
+
+  test('does not read the dots of the base version as any character', () => {
+    const section = '[x](https://github.com/bfloo-crew/bfloo/blob/v0x2y0/README.md)';
+
+    expect(releaseNotes(tagOf('v0.2.0-rc.1'), section)).toContain(`\n\n${section}\n\n## Install\n`);
   });
 
   test('says nothing of a candidate for a final release', () => {

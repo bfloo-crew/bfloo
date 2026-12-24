@@ -28,7 +28,8 @@ const REASONS = new Map([
   ['ENOSPC', 'the disk is full'],
   ['EROFS', 'the disk is read-only'],
   ['EEXIST', 'something is there already'],
-  ['ENOENT', 'nothing is at that path']
+  ['ENOENT', 'nothing is at that path'],
+  ['EBADF', 'no such stream is open']
 ]);
 
 /**
@@ -45,6 +46,7 @@ const REASONS = new Map([
  * | `EROFS`   | `the disk is read-only`                     |
  * | `EEXIST`  | `something is there already`                |
  * | `ENOENT`  | `nothing is at that path`                   |
+ * | `EBADF`   | `no such stream is open`                    |
  *
  * @param code - The system's error code, such as `EACCES`.
  * @returns The reason in words, or the code itself for one without words here.

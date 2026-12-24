@@ -104,7 +104,8 @@ not something it read from your database ([The schemas](#the-schemas)).
 ### What it writes
 
 - `bfloo/config.yaml` in the project's folder, created with its `bfloo/` folder when needed. It is
-  written whole or not at all, and it never replaces a config that exists.
+  written whole or not at all, and it never replaces a config that exists. A `bfloo` that is a
+  symbolic link is refused: nothing is written through it.
 - `.gitignore` in the project's folder, only when the project is in a git repository. It adds one
   line for each `.env` file the config lists, unless git already keeps the file out of every
   clone, or tracks it. A missing `.gitignore` is made. `--no-gitignore` skips this step.

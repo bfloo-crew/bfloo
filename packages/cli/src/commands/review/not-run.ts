@@ -20,6 +20,7 @@ import type { ReviewOptions } from './options.ts';
  * @param input.refused - The run's ending and the problem it could not be made for.
  * @param input.options - The checked options: the two files, and the branches' names, the
  * repository's address and the database the comment's compared line shows.
+ * @param input.root - The repository's root.
  * @param input.cwd - The folder the run is in, that a relative path is taken from.
  * @param input.folder - The project's folder from the repository's root, which the compared line
  * shows too; empty for the root.
@@ -33,6 +34,7 @@ export function notRunOutcome(input: {
     ReviewOptions,
     'comment' | 'summary' | 'headBranch' | 'baseBranch' | 'repositoryUrl' | 'database'
   >;
+  root: string;
   cwd: string;
   folder: string;
   commits: { base: string; head: string };
@@ -55,7 +57,7 @@ export function notRunOutcome(input: {
     { database: options.database ?? null, folder: input.folder }
   );
   const unwritten = files.flatMap((path) => {
-    const failed = writeOutput(input.cwd, path, text);
+    const failed = writeOutput(input, path, text);
     return failed === undefined ? [] : [failed];
   });
 

@@ -6,7 +6,8 @@ Here from a red comment on a pull request?
   leave them as they are if they are fine for your project.
 - Fix the danger (its section below says what it means and, where there is one, the safe way), or
   accept it with an entry in `bfloo/accepted-dangers.yaml`, in the same pull request
-  ([Accepted dangers](accepted-dangers.md)).
+  ([Accepted dangers](accepted-dangers.md)). An entry nothing needs any more is removed by hand
+  ([old entries](accepted-dangers.md#old-entries)).
 - Push. The check runs again and updates its comment.
 
 ## All findings
@@ -150,7 +151,10 @@ and error handlers that match on the constraint's name. Check those by hand.
 > **Note:** A constraint dropped and added again under another name, with the same rule, is not
 > told as one removed and one added: it is `constraint-made-again`. An index dropped and created
 > again under a new name is told as `index-removed` and `index-added`. An index made again under
-> its own name with the same definition has no finding.
+> its own name with the same definition, over the same columns, has no finding. When the same text
+> now covers other columns (a column renamed away and another given its name), a constraint is told
+> as `constraint-replaced` and an index as `index-replaced`, each saying that a column it uses is
+> another one of the same name.
 
 A constraint or an index that PostgreSQL drops together with a column or table dropped in the same
 pull request has no finding of its own, and neither has a foreign key that points at a dropped
@@ -291,6 +295,11 @@ as what a read of it gives changes and code that reads it may break. Safe way fo
 the new column under another name, move the code over, and drop the old column in a later deploy.
 A stored generated column that is dropped and added again holds data, so it is a danger.
 
+When the new column is NOT NULL and nothing fills it (no default, no identity), the migration
+also fails on any table that has rows, whatever the old column was. The review then raises
+[`not-null-added`](#not-null-added) for the column as well, beside this finding, so a virtual
+column's replacement is a danger too and each step is accepted on its own.
+
 `bfloo gate` counts the rows that hold a value in the old column, on the target, beside this
 finding: the values the drop loses
 ([Rows it counts in the target](gate.md#rows-it-counts-in-the-target)). A virtual generated column
@@ -327,7 +336,10 @@ statements. So a migration that fills the column itself gets the same finding: a
 `SET NOT NULL`, or a default that is dropped again, as Django writes it. So does a column whose type
 is a domain with a default, which PostgreSQL fills from the domain: the Bfloo CLI does not read a
 domain's default. If the column is filled, accept the finding with an entry in
-`bfloo/accepted-dangers.yaml` (see [Accepted dangers](accepted-dangers.md)).
+`bfloo/accepted-dangers.yaml` (see [Accepted dangers](accepted-dangers.md)). The gate then counts,
+before the migration runs, the rows of the target that still hold NULL
+([rows it counts in the target](gate.md#rows-it-counts-in-the-target)), so an accepted entry is
+looked at against real rows at the deploy.
 
 **A column that already exists.** The migration fails if any row holds NULL in the column, and
 `SET NOT NULL` scans the table under ACCESS EXCLUSIVE, so reads and writes wait. Safe way: fill the
@@ -558,6 +570,12 @@ on the partitioned parent (and, in its second transaction, ACCESS EXCLUSIVE on t
 it cannot run in a transaction block and is not allowed when the parent has a default partition.
 See [Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction).
 
+The primary key, unique keys, foreign keys and indexes the partition had as copies of its parent's
+become its own when it is detached, with the same ids. When the same change drops or alters one of
+them, that is told as it is for any other table (`constraint-removed`, `index-removed`, and so on).
+What PostgreSQL itself removes with the detach, such as the copy another table's foreign key had
+for this partition, is not told.
+
 ### `partition-attached`
 
 - Severity: warning
@@ -613,6 +631,11 @@ holds the label. Safe way: move every row off the label first, then replace the 
 new type, run `ALTER TABLE t ALTER COLUMN c TYPE new_type USING c::text::new_type`, then drop the
 old type.
 
+That `ALTER COLUMN ... TYPE` rewrites each table that has a column of the old type, under a full
+lock (ACCESS EXCLUSIVE): reads and writes of the table wait until its copy ends. On a large table,
+write the step as [`type-changed`](#type-changed) says for a rewrite, or run it while the table is
+small or idle.
+
 `bfloo gate` counts the rows that still hold the label, in every column the migration converts
 ([rows it counts in the target](gate.md#rows-it-counts-in-the-target)).
 
@@ -640,9 +663,9 @@ The migration fails if a row breaks the new rule, and PostgreSQL checks every ro
 measured on PostgreSQL 16). The wait depends on the kind:
 
 - Primary key: fails if a row holds NULL or two rows share a value. ADD PRIMARY KEY takes ACCESS
-  EXCLUSIVE, so reads and writes of the table wait while its index is built, unless the index was
-  built CONCURRENTLY first and the key is added from it, and while the table is scanned for NULLs,
-  unless the columns were already NOT NULL.
+  EXCLUSIVE. If the key was not added from an index built CONCURRENTLY, reads and writes of the
+  table wait until its index is built. If the columns were not already NOT NULL, they also wait
+  while the table is scanned for NULLs.
 - Unique constraint: fails if two rows share a value. Reads and writes wait while its index is
   built, unless the key is added from an index built CONCURRENTLY.
 - Foreign key: fails if a row points at no row of the referenced table. ADD FOREIGN KEY takes
@@ -866,8 +889,10 @@ dropped and added again under another name. PostgreSQL does not rebuild a constr
 so the wait of `constraint-added` applies, unless the foreign key or check was added NOT VALID and
 validated after, or the key was added from a CONCURRENTLY index.
 
-It is a note when the name is the same, as the Bfloo CLI cannot tell from the two snapshots
-whether the migration dropped and added the constraint, so it says the wait as a condition.
+It is a note when the name is the same. The two schemas cannot show whether the migration dropped
+and added the constraint: a snapshot holds what a constraint is, not the statements that made it. So the finding says the wait as a condition: if it did, reads
+and writes of the table wait while its index is built again. For a foreign key or a check, the wait
+is while its rows are checked again.
 
 There is no finding for a foreign key or a check that is NOT VALID or NOT ENFORCED, as it checks no
 row already there, nor for a constraint made again by PostgreSQL for a column whose type changed:

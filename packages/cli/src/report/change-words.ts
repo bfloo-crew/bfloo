@@ -10,7 +10,7 @@ import type {
   IndexChanged,
   IndexField
 } from '../diff/types.ts';
-import { STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
+import { STORED_CHANGE, storedCauses, storedIndexCause } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
 import type { GeneratedKind, SnapshotColumn, TableKind } from '../snapshot/types.ts';
 
@@ -92,7 +92,7 @@ export function constraintChangeTold(change: ConstraintChanged, marks: Marks): s
  *
  * @param change - The change.
  * @param marks - How a definition is shown: in a code span, or as text.
- * @returns The parts joined by semicolons, or that its stored form changes.
+ * @returns The parts joined by semicolons, or the cause of the stored form's difference.
  */
 export function indexChangeTold(change: IndexChanged, marks: Marks): string {
   const { before, after } = change;
@@ -102,7 +102,7 @@ export function indexChangeTold(change: IndexChanged, marks: Marks): string {
   if (change.fields.includes('valid')) {
     parts.push(after.valid ? 'it becomes valid' : 'it becomes INVALID');
   }
-  return parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+  return parts.length > 0 ? parts.join('; ') : storedIndexCause(change.fields);
 }
 
 /**

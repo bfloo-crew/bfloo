@@ -35,7 +35,11 @@ order. For each database:
    `env_files`, then the project's: the order [`env`](env.md) shows). If one does not, the
    database is "not set up here", and the Bfloo CLI does not try to connect.
 2. The connection's settings are checked before anything is sent: an address that cannot be read,
-   a port that is not a port, a weak TLS mode (see [TLS](#tls)).
+   a port that is not a port, a weak TLS mode (see [TLS](#tls)). A variable that holds no address
+   at all fails on its row, and `Next:` names the variable and shows what an address looks like:
+   `check DATABASE_URL: an address looks like postgres://user:password@localhost:5432/database`.
+   A value from your shell, or from a `.env` file git doesn't track, is not sent to a host that only
+   the project's files name ([where a variable's value may go](config.md#where-a-variables-value-may-go)).
 3. It connects, and runs one read-only transaction.
 4. It checks the server runs PostgreSQL 15 to 18 (see
    [Supported PostgreSQL versions](#supported-postgresql-versions)).
@@ -77,9 +81,12 @@ that runs one of the four passes.
 ### Time limits
 
 Connecting gets ten seconds, and so does each query (the transaction's start, the time limit, the
-`SELECT` and the rollback each have their own ten). A database that does not answer in time fails
-with `<host>:<port> didn't answer in time`, and `Next:` says to check the host, the port and the
-network. No option changes the limits.
+`SELECT` and the rollback each have their own ten). A database that gives no connection within the
+limit fails with `<host>:<port> didn't answer in time`, and `Next:` says to check the host, the port
+and the network. A database that connects, but whose read runs past the limit, fails with
+`<host>:<port> answered, but a read did not finish in time`, and `Next:` says to look in
+`pg_stat_activity` and `pg_locks` for another session's lock or a busy server, or to check the
+network, then run it again. No option changes the limits.
 
 ### TLS
 
@@ -89,9 +96,11 @@ Those three get no TLS (`disable`). Any other name counts as another machine, `1
 `0.0.0.0`, `host.docker.internal` and a Compose service name included.
 
 - `allow` and `prefer`, which may connect without encryption, are refused.
-- `require` and `disable` leave another machine's server unchecked. The Bfloo CLI refuses them
-  before connecting, unless the connection has `allow_unverified_tls: true`. The report then
-  shows the database as reached like any other, and its line says the config allows it.
+- `require` and `disable` leave another machine's server unchecked, and so does `verify-ca` with
+  no `ca_file` (or `sslrootcert`): without the file, any certificate a public authority signed is
+  taken. The Bfloo CLI refuses them before connecting, unless the connection has
+  `allow_unverified_tls: true`. The report then shows the database as reached like any other, and
+  its line says the config allows it.
 - A server that does not speak TLS, reached with the default for another machine, fails with a
   message that says how to turn TLS on, or how to allow no TLS.
 - A certificate that is not signed by a trusted authority, is not for the name, has expired or has
@@ -109,14 +118,14 @@ machine`: the server's version, the host and port from the config and the databa
 says it, the role as the server says it (`(superuser)` when it is one), and how the session is
 encrypted:
 
-| Words                                                 | Means                                                               |
-| ----------------------------------------------------- | ------------------------------------------------------------------- |
-| `no TLS, this machine`                                | No TLS, to this machine.                                            |
-| `TLS 1.3, server verified`                            | The certificate and the name were checked.                          |
-| `TLS 1.3, signer verified, name not checked`          | `verify-ca`.                                                        |
-| `TLS 1.3, server not verified, this machine`          | `require`, to this machine.                                         |
-| `TLS 1.3, server not verified, allowed in the config` | `require`, to another machine, allowed with `allow_unverified_tls`. |
-| `no TLS, allowed in the config`                       | `disable`, to another machine, allowed with `allow_unverified_tls`. |
+| Words                                                 | Means                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `no TLS, this machine`                                | No TLS, to this machine.                                                                              |
+| `TLS 1.3, server verified`                            | The certificate and the name were checked.                                                            |
+| `TLS 1.3, signer verified, name not checked`          | `verify-ca`, with the CA's file, or to this machine.                                                  |
+| `TLS 1.3, server not verified, this machine`          | `require`, to this machine.                                                                           |
+| `TLS 1.3, server not verified, allowed in the config` | `require`, or `verify-ca` with no CA's file, to another machine, allowed with `allow_unverified_tls`. |
+| `no TLS, allowed in the config`                       | `disable`, to another machine, allowed with `allow_unverified_tls`.                                   |
 
 `TLS (version not reported)` stands in for the version when the server gives none, as behind a
 connection pooler.
@@ -131,15 +140,34 @@ take, behind `Next:`: what the failure itself says to do (`start PostgreSQL ther
 and port`), or, for a refused password, the variable to check (`check DB_PASSWORD with bfloo env
 --env local`, or the variable of the whole address for a connection written as a `url`), or, when
 there is nothing more to say, where the variables come from (`bfloo env --env <name>`). A fix to
-write in the config is shown as `Fix:` and the lines to copy. The text names variables, never their
-values. In `--json`, the same failure is one sentence in `problem.message`.
+write in the config is shown as `Fix:` and the lines to copy. A value that would go to a host only
+the project's files name has a line for the host and for each such value, with where it comes from,
+above its `Next:`. The text names variables, never their values. In `--json`, the same failure is one
+sentence in `problem.message`.
 
 A database whose variables have no value is `– not set up here: ...`; with `--env`, it is `✗`.
 
 The first line counts them, as in `bfloo ping · reached · the database reached`, `bfloo ping ·
 reached · all 3 databases reached` or `bfloo ping · 1 failed · 1 of 2 databases reached`. A count
-of databases not set up follows, as in `; 1 not set up here`. It is `bfloo ping · nothing checked ·
-no environment is set up here` when no database could be tried.
+of databases not set up follows, as in `; 1 not set up here`.
+
+When no database could be tried, because every variable is missing, the first line says so and the
+report ends with a next step. This is the report for one database, with the exit code `1`:
+
+```text
+bfloo ping · nothing checked · no database could be tried: its variables are not set
+
+  production
+  └─ – main   not set up here: PRODUCTION_DATABASE_URL isn't set
+
+  Next: bfloo env shows where each variable is looked for
+```
+
+With more than one database, the line reads `their variables are not set`. The next step comes only
+when nothing was checked: a run that reached some database and left others not set up has none. The
+first line says `no environment is set up here` only when nothing was checked and no database is
+missing its variables. With `--env`, the row is `✗`, and its next step is
+`bfloo env --env <name> shows where it's looked for`.
 
 Without a terminal, or in CI, no spinner is drawn. On a terminal outside CI, the Bfloo CLI shows a
 spinner on stderr while it connects, and erases it for the report on stdout.
@@ -147,7 +175,7 @@ spinner on stderr while it connects, and erases it for the report on stdout.
 ## Environment variables
 
 Every variable the config names with `{ env: NAME }` is read, from your shell first. Nothing else
-changes a connection.
+changes a connection. `PATH` is where `git` is looked for, to ask whether it tracks a `.env` file.
 
 | Variable                                            | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -237,7 +265,7 @@ When the config cannot be used, or `--env` or `--db` names nothing, it prints `{
 | `tls.version`                    | string or null   | The TLS version of the session, `null` when the server reports none.                |
 | `tls.allowed_unverified`         | boolean          | `true` when another machine's server is left unchecked, and the config allowed it.  |
 | `problem.kind`                   | string           | `settings`, `weak_tls`, `connection` or `unsupported_version`.                      |
-| `problem.message`                | string           | What went wrong, as one sentence: the failure and, after a colon, what to do.       |
+| `problem.message`                | string           | What went wrong and what to do, as a sentence or two.                               |
 | `problem.fix`                    | array of strings | What to write to fix it, when there is a fix, such as `allow_unverified_tls: true`. |
 | `variables`                      | array of strings | The variables with no value. Only with `not_set_up`.                                |
 

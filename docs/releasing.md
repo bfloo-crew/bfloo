@@ -18,7 +18,8 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    may deploy to it). The `release` environment is the one the `publish` job runs in. `tap` is the
    one the Homebrew tap's `push` job runs in, and holds the tap's credential (item 5). Add the
    maintainer as the required reviewer of `release`, so each publish waits for a click; `tap`
-   needs none, as it runs only after a publish that was approved.
+   needs none, as it runs only after a publish that was approved, and a re-run of an older
+   release's job stops before it writes, because the tap's formula already names a newer release.
 3. **The repository variable `IMMUTABLE_ON`.** A published immutable release can never be changed
    or have its tag reused, which is what makes a release trustworthy, and a release cannot be
    un-announced once it is out. The workflow refuses a final release unless this variable is
@@ -58,6 +59,11 @@ set up in GitHub, once, by the maintainer. Do not push a release tag before all 
    `kept-surface.integration.spec.ts` fails without it. The line goes in the new version's section,
    never in a published one. Its links to the manual are whole addresses at the release's tag
    (`.../blob/v0.2.0/manual/cli/gate.md`), as a release's page does not resolve a relative one.
+   A candidate's page moves this repository's `/blob/v0.2.0/` and `/tree/v0.2.0/` addresses to the
+   candidate's own tag (`.../blob/v0.2.0-rc.1/manual/cli/gate.md`), since `v0.2.0` is no tag until
+   the final release, and its first line tells the reader that where the manual names `v0.2.0`,
+   the candidate's tag is meant (as of 2026-12-23). The final release's page keeps the section as
+   it is.
 2. In the same pull request, move the manual to the release's version: every `uses:` line, install
    command, link and sample output in `manual/` that names an earlier release. The new addresses
    open only once the final release is out.
@@ -244,9 +250,11 @@ policy, the App's one permission on one repository, and the tap's ruleset.
   in its changelog section saying what was wrong.
 - **A `Homebrew tap` job.** The release is public by then and stays as it is. When the cause is
   outside the code (a runner, a download, Homebrew), re-run the failed jobs from the run's page: a
-  final release's push writes only when the formula changes, and a candidate's remakes `rehearsal`. When the formula on the tap's `main` is wrong, the
+  final release's push writes only when the formula changes and never over the formula of a newer
+  release (it stops and says so), and a candidate's remakes `rehearsal`. When the formula on the tap's `main` is wrong, the
   answer is a revert commit in the tap, made by the maintainer, never a new tag; the next release
-  writes the formula again.
+  writes the formula again. A revert commit must leave a formula of one release's addresses: the
+  push job reads the release from them, and stops on a formula that names none or several.
 
 ## Things that end, and what the checksum is for
 

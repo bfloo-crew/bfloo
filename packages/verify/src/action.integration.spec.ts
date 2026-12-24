@@ -148,13 +148,32 @@ beforeEach(() => {
   // 3. openssl: a random value that shows how long it was asked to be
   stub(bin, 'openssl', 'echo "pw-$3"');
 
-  // 4. gh: logs its call; a write succeeds, or is refused; a read is refused, or answers with the
-  // pages given
+  // 4. gh: logs its call; the account the token writes as is the Action's own bot unless
+  // STUB_VIEWER names another, or `denied`; the pull request's head is the step's own HEAD unless
+  // STUB_PR_HEAD says another, or STUB_PULL is `denied`; a write succeeds, or is refused; a read
+  // is refused, or answers with the pages given, each comment written by the Action's own bot
+  // unless it has a `user` of its own
   stub(
     bin,
     'gh',
     [
       'echo "gh $*" >> "$STUB_LOG"',
+      'case "$*" in',
+      '  *graphql*)',
+      '    if [ "${STUB_VIEWER:-}" = denied ]; then',
+      '      echo "HTTP 403: Resource not accessible by integration" >&2',
+      '      exit 1',
+      '    fi',
+      '    printf \'{"data":{"viewer":{"login":"%s"}}}\' "${STUB_VIEWER:-github-actions[bot]}"',
+      '    exit 0 ;;',
+      '  */pulls/*)',
+      '    if [ "${STUB_PULL:-}" = denied ]; then',
+      '      echo "HTTP 403: Resource not accessible by integration" >&2',
+      '      exit 1',
+      '    fi',
+      '    printf \'{"head":{"sha":"%s"}}\' "${STUB_PR_HEAD:-$HEAD}"',
+      '    exit 0 ;;',
+      'esac',
       'case "$*" in *--method*)',
       '  if [ "${STUB_POST:-}" = denied ]; then',
       '    echo "HTTP 403: Resource not accessible by integration" >&2',
@@ -166,7 +185,7 @@ beforeEach(() => {
       '  echo "HTTP 403: Resource not accessible by integration" >&2',
       '  exit 1',
       'fi',
-      'printf "%s" "${STUB_PAGES:-[]}"'
+      'printf "%s" "${STUB_PAGES:-[]}" | jq -c \'[.[] | if has("user") then . else .user = {login: "github-actions[bot]"} end]\''
     ].join('\n')
   );
 
@@ -236,6 +255,13 @@ const NOT_RUN_BANNER =
 
 // The repository the Action is released from, as `github.action_repository` gives it
 const REPOSITORY = 'bfloo-crew/bfloo';
+
+// The pull request's head commit a run reviewed, which the comment steps compare with the head the
+// pull request has when they write
+const HEAD_COMMIT = '1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c';
+
+// The commit of a pull request pushed to again, after a run began
+const NEWER_COMMIT = '9a8b7c6d5e4f30219a8b7c6d5e4f30219a8b7c6d';
 
 // A commit the Action is used at by its full hash
 const COMMIT = '7552a1c25c14965e9e03a73a0c60079dc0d826a3';
@@ -1146,6 +1172,7 @@ describe('Comment on the pull request', () => {
       REPOSITORY: 'o/r',
       HEAD_REPOSITORY: 'o/r',
       PULL_NUMBER: '7',
+      HEAD: HEAD_COMMIT,
       MARKER,
       RECORD_FILE: '',
       EXIT_CODE: '0',
@@ -1160,7 +1187,7 @@ describe('Comment on the pull request', () => {
     changes: [],
     findings: [],
     references: [{ kind: 'foreign_key', added: false }],
-    schemas: { not_found: [] },
+    schemas: { not_found: [], removed: [] },
     run: { submodules_moved: [], migration_files_changed: false }
   };
 
@@ -1188,7 +1215,14 @@ describe('Comment on the pull request', () => {
       }
     ],
     ['the record lacks the references', { ...QUIET_RECORD, references: undefined }],
-    ['a listed schema was not found', { ...QUIET_RECORD, schemas: { not_found: ['drizzle'] } }],
+    [
+      'a listed schema was not found',
+      { ...QUIET_RECORD, schemas: { ...QUIET_RECORD.schemas, not_found: ['drizzle'] } }
+    ],
+    [
+      'a schema was taken off the list',
+      { ...QUIET_RECORD, schemas: { ...QUIET_RECORD.schemas, removed: ['billing'] } }
+    ],
     [
       'a submodule moved',
       { ...QUIET_RECORD, run: { ...QUIET_RECORD.run, submodules_moved: ['vendor/x'] } }
@@ -1427,6 +1461,90 @@ describe('Comment on the pull request', () => {
     expect(none.outputs).toBe('');
   });
 
+  // A comment with the marker line, by an account
+  function markedBy(id: number, login: string): Record<string, unknown> {
+    return { id, body: `${MARKER}\nold`, user: { login } };
+  }
+
+  test('asks which account its token writes as, and takes its own comment alone for an earlier one', () => {
+    const pages = JSON.stringify([markedBy(4, 'someone'), markedBy(9, 'github-actions[bot]')]);
+
+    const run = runStep(step, commentEnv({ STUB_PAGES: pages }));
+
+    expect(run.calls).toContain('gh api graphql');
+    expect(run.calls).toContain('--method PATCH repos/o/r/issues/comments/9 --input');
+    expect(run.calls).not.toContain('comments/4');
+  });
+
+  test('posts a comment of its own when the only comment with its marker is another account’s', () => {
+    const pages = JSON.stringify([markedBy(4, 'someone')]);
+
+    const run = runStep(step, commentEnv({ STUB_PAGES: pages }));
+
+    expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
+    expect(run.calls).not.toContain('PATCH');
+    expect(run.outputs).toBe('posted=true\n');
+  });
+
+  test('takes a comment of a custom token’s account for its own, and not the Action’s bot’s', () => {
+    const pages = JSON.stringify([
+      markedBy(4, 'github-actions[bot]'),
+      markedBy(9, 'bfloo-app[bot]')
+    ]);
+
+    const run = runStep(step, commentEnv({ STUB_PAGES: pages, STUB_VIEWER: 'bfloo-app[bot]' }));
+
+    expect(run.calls).toContain('--method PATCH repos/o/r/issues/comments/9 --input');
+  });
+
+  test('passes over a comment whose account is gone', () => {
+    const pages = JSON.stringify([{ id: 4, body: `${MARKER}\nold`, user: null }]);
+
+    const run = runStep(step, commentEnv({ STUB_PAGES: pages }));
+
+    expect(run.calls).toContain('--method POST');
+    expect(run.calls).not.toContain('PATCH');
+  });
+
+  test('only warns, and writes nothing, when it can not tell which account its token writes as', () => {
+    const run = runStep(step, commentEnv({ STUB_VIEWER: 'denied', STUB_PAGES: '[]' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain(
+      '::warning::The Bfloo CLI could not tell which account its token writes as'
+    );
+    expect(run.calls).not.toContain('--method');
+    expect(run.outputs).toBe('');
+  });
+
+  test('leaves the comment to a newer run when the pull request has moved on, and says so', () => {
+    const pages = JSON.stringify([markedBy(9, 'github-actions[bot]')]);
+
+    const run = runStep(step, commentEnv({ STUB_PAGES: pages, STUB_PR_HEAD: NEWER_COMMIT }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain(
+      `The pull request's head is now ${NEWER_COMMIT}, not ${HEAD_COMMIT} that this run reviewed`
+    );
+    expect(run.stdout).toContain('job summary');
+    expect(run.calls).toContain(`gh api repos/o/r/pulls/7`);
+    expect(run.calls).not.toContain('--method');
+    expect(run.outputs).toBe('superseded=true\n');
+  });
+
+  test('only warns, and writes nothing, when it can not read the pull request’s head', () => {
+    const run = runStep(step, commentEnv({ STUB_PULL: 'denied', STUB_PAGES: '[]' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain("::warning::The Bfloo CLI could not read the pull request's head");
+    expect(run.calls).not.toContain('--method');
+    expect(run.outputs).toBe('');
+  });
+
+  test('reads the head it reviewed through env:', () => {
+    expect(step.env).toMatchObject({ HEAD: '${{ inputs.head }}' });
+  });
+
   test('has an id, which the last step reads its output by', () => {
     expect(readFileSync(join(ROOT, 'action.yml'), 'utf8')).toContain(
       '- name: Comment on the pull request\n      id: comment\n'
@@ -1443,6 +1561,7 @@ describe('Replace a stale comment', () => {
       GH_TOKEN: 'token',
       POSTED: '',
       SKIPPED: '',
+      SUPERSEDED: '',
       COMMENT_FILE: '',
       BUN_VERSION_OUTCOME: 'success',
       SETUP_BUN_OUTCOME: 'success',
@@ -1451,6 +1570,7 @@ describe('Replace a stale comment', () => {
       REVIEW_OUTCOME: 'skipped',
       REPOSITORY: 'o/r',
       PULL_NUMBER: '7',
+      HEAD: HEAD_COMMIT,
       RUN_URL: 'https://github.com/o/r/actions/runs/42',
       BANNER: NOT_RUN_BANNER,
       MARKER,
@@ -1571,6 +1691,72 @@ describe('Replace a stale comment', () => {
 
     expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
     expect(run.calls).not.toContain('PATCH');
+  });
+
+  test('replaces the comment of its own account, and posts afresh when only another’s has the marker', () => {
+    const own = runStep(
+      step,
+      staleEnv({
+        STUB_PAGES: JSON.stringify([
+          { id: 4, body: `${MARKER}\nold`, user: { login: 'someone' } },
+          { id: 9, body: `${MARKER}\nold`, user: { login: 'github-actions[bot]' } }
+        ])
+      })
+    );
+    const other = runStep(
+      step,
+      staleEnv({
+        STUB_PAGES: JSON.stringify([{ id: 4, body: `${MARKER}\nold`, user: { login: 'someone' } }])
+      })
+    );
+
+    expect(own.calls).toContain('--method PATCH repos/o/r/issues/comments/9 --input');
+    expect(own.calls).not.toContain('comments/4');
+    expect(other.calls).toContain('--method POST repos/o/r/issues/7/comments --input');
+    expect(other.calls).not.toContain('PATCH');
+  });
+
+  test('only warns, and writes nothing, when it can not tell which account its token writes as', () => {
+    const run = runStep(step, staleEnv({ STUB_VIEWER: 'denied', STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain(
+      '::warning::The Bfloo CLI could not tell which account its token writes as'
+    );
+    expect(run.calls).not.toContain('--method');
+  });
+
+  test('leaves the comment to a newer run when the pull request has moved on, and says so', () => {
+    const run = runStep(step, staleEnv({ STUB_PAGES: EARLIER, STUB_PR_HEAD: NEWER_COMMIT }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain(
+      `The pull request's head is now ${NEWER_COMMIT}, not ${HEAD_COMMIT} that this run reviewed`
+    );
+    expect(run.calls).not.toContain('--method');
+  });
+
+  test('only warns, and writes nothing, when it can not read the pull request’s head', () => {
+    const run = runStep(step, staleEnv({ STUB_PULL: 'denied', STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain("::warning::The Bfloo CLI could not read the pull request's head");
+    expect(run.calls).not.toContain('--method');
+  });
+
+  test('says the comment step left its comment to a newer run, and replaces nothing', () => {
+    const run = runStep(step, staleEnv({ SUPERSEDED: 'true', STUB_PAGES: EARLIER }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('A newer run of this pull request has its own comment');
+    expect(run.calls).toBe('');
+  });
+
+  test('reads the head it reviewed, and whether a newer run took over, through env:', () => {
+    expect(step.env).toMatchObject({
+      HEAD: '${{ inputs.head }}',
+      SUPERSEDED: '${{ steps.comment.outputs.superseded }}'
+    });
   });
 
   test.each([

@@ -136,7 +136,8 @@ should treat a `kind` it doesn't know as a problem, not as a crash: more kinds m
 ## The review record
 
 [`bfloo review --json`](review.md#json-output) prints the review record. `--record <file>` writes
-the same document to a file, indented by two spaces. This is the record of a pull request that
+the same document to a file, indented by two spaces, a character that a terminal or an editor would
+act on or show out of order written as its `\u` escape, as `--json` writes it. This is the record of a pull request that
 drops a column, from a real run (written over several lines here):
 
 ```json
@@ -158,14 +159,15 @@ drops a column, from a real run (written over several lines here):
     "major_from": "default",
     "image": {
       "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "digest": "sha256:0d1f7fbd1b84ba24b2d7ad9a9b2c0ac1a8bd1d12ac2d30b4d4a1e27a70f1c3c9",
+      "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "from": "pinned"
     },
     "database": "started",
     "submodules_moved": [],
     "migration_files_changed": true,
     "migrations_removed": [],
-    "migrations_edited": []
+    "migrations_edited": [],
+    "base_taken_as_empty": false
   },
   "schemas": {
     "compared": ["public"],
@@ -323,6 +325,7 @@ server it was replayed on. Every field is always there, in a review's record and
 | `migration_files_changed` | boolean         | `true` when a migration file was added, changed, removed or moved between the base and the head, and `true` when git cannot say; `false` only when git says that none was                                     |
 | `migrations_removed`      | list of strings | The paths of the migrations the base has and the head removed, in byte order; empty when none                                                                                                                 |
 | `migrations_edited`       | list of strings | The paths of the migrations the base has and the head edited, in byte order; empty when none                                                                                                                  |
+| `base_taken_as_empty`     | boolean         | `true` when the base had no migrations yet, so the run compared with an empty database in its place ([below](#a-base-with-no-migrations-yet)); `false` otherwise. For a gate, the base is the deployed commit |
 
 A database that was given has no `image`: nothing was started. Its `major_from` is `database` unless
 the option or the config named a major, which the database must then run. A gate's major always
@@ -350,6 +353,25 @@ and one that moved with its content unchanged is not
 skips it from then on, so `changes` and `outcome` say nothing of it. When git cannot say, both are
 empty.
 
+#### A base with no migrations yet
+
+`base_taken_as_empty` is `true` when the run took the base as an empty database, because the base
+had no migrations yet. That is so when all of these hold:
+
+- The base commit holds no migration file, and the head holds at least one.
+- The install or migrate command failed at the base commit with an exit code. A time limit or a
+  signal stops the run instead.
+- The failed command made no table in the schemas compared, no enum type, and none of the schemas
+  the config lists.
+
+The run then goes on, with an empty database in the base's place. The text says so under the two
+lines that name the commits (`main has no migrations yet: compared with an empty database`), and the
+pull request comment of a review has a note. The verdict, the counts and the exit code are those
+of any run. If the head's command fails too, the run stops with the head's own error. A command
+that does not fail at the base, as one with [a guard](migrate-command.md#the-guard) does not, leaves
+the field `false`. For a gate, the base is the deployed commit
+([First deploy](gate.md#first-deploy)).
+
 #### The image of a run
 
 When the Bfloo CLI started the throwaway database, `image` says what from:
@@ -365,11 +387,12 @@ When the Bfloo CLI started the throwaway database, `image` says what from:
 `schemas` says which schemas the run compared and which it did not, each as a list of names (never
 an object keyed by a name, so a schema called anything is one more item):
 
-| Field          | Type            | Holds                                                                                                                                                                      |
-| -------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compared`     | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked that some database the run read has, in the file's order                     |
-| `not_compared` | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                            |
-| `not_found`    | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one |
+| Field          | Type            | Holds                                                                                                                                                                                                                                                    |
+| -------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compared`     | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked that some database the run read has, in the file's order                                                                                                   |
+| `not_compared` | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                                                                                                          |
+| `not_found`    | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one                                                                               |
+| `removed`      | list of strings | A review's only: the schemas the file at the merge base lists for the database the run checked that the file the review read no longer does, in the base's order. Empty when the pull request took none off, or when the merge base has no readable file |
 
 The file's list is `compared` and `not_found` together. The databases the run read are, for a
 review, the replay's database at the base and at the head, and for a gate, the one at the deployed
@@ -896,10 +919,40 @@ commit given to `--deployed`, as you gave it, not a merge base. `changes` and `f
 of the deployed commit's migrations to the head's. `drift` is written in the same change kinds,
 from the deployed commit's structure to the target's: a `column-added` in it is a column that
 exists only on the target. In a gate `database` is the name of the target's database in the
-config, and a finding's `accepted` says whether the file accepted it (`by` `file`) or
-`--accept-danger` let it through (`by` `flag`), as [described above](#accepted-dangers). Its
-`references` are those of the replayed head, each with `added` `null`
-([above](#the-references-into-schemas-not-compared)).
+config, which an entry's `database` in the project's file is matched to. A finding's `accepted`
+says whether the file accepted it (`by` `file`) or `--accept-danger` let it through (`by` `flag`),
+as [described above](#accepted-dangers), and `counts.accepted` counts both. Its `references` are
+those of the replayed head, each with `added` `null`
+([above](#the-references-into-schemas-not-compared)). The target's left-out tables are in
+`left_out` with the others, and `run.major_from` is always `database`, as the target decides the
+major.
+
+The `run` of a gate has the fields of [a review's](#how-the-run-was-made). This is the `run` of a
+first deploy, where the deployed commit had no migrations yet and the gate took it as an empty
+database ([First deploy](gate.md#first-deploy)):
+
+```json
+{
+  "major_from": "database",
+  "image": {
+    "name": "postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "from": "pinned"
+  },
+  "database": "started",
+  "submodules_moved": [],
+  "migration_files_changed": true,
+  "migrations_removed": [],
+  "migrations_edited": [],
+  "base_taken_as_empty": true
+}
+```
+
+A gate whose counts say the migration fails still has `outcome` `passed` and exit code `0`: the
+gate counts before the migration runs, and cannot see whether the migration changes those rows
+first. To stop a deploy on the rows a gate counted, run the `jq` command of
+[Rows it counts in the target](gate.md#rows-it-counts-in-the-target) on the record. It reads each
+finding's `rows` ([below](#a-findings-rows)).
 
 ### A finding's rows
 
@@ -907,8 +960,9 @@ Every finding of a gate's record has `rows`: what the gate counted for it on the
 when it counted nothing for it. It is `null` for a finding of a kind the gate does not count, for
 every finding when `--no-rows` is given, and for a finding about a table or column the deployed
 commit's database lacks. A review record's findings have no `rows` at all, as a review never
-connects to a database. [What the gate counts, and how](gate.md#rows-it-counts-in-the-target) is on
-its page. The fields of a `rows` that is not `null`:
+connects to a database. [What the gate counts](gate.md#rows-it-counts-in-the-target) is on its page,
+and [how each count is made](gate-rows.md) on the page of the rows. The fields of a `rows` that is
+not `null`:
 
 | Field            | Type           | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -968,7 +1022,7 @@ code are as they would be without the count.
 | `no_watch`               | no second connection could be opened to watch the counts, so none was made                                                                                                                                                                                                                                               |
 | `new_column`             | a column the unique key, its expression or its condition, the check or the foreign key (of either table) reads is new in this change, so the target has no value of it                                                                                                                                                   |
 | `renamed`                | a column the key's expression or condition, or the check's expression, reads is renamed in this change, so the print names it as the target does not                                                                                                                                                                     |
-| `not_same`               | a key, check or foreign key column has another type or generation expression after this change (or, in a table the gate does not compare, another type on the target than the replay's), or a class, collation, function, operator or type the key, check or foreign key uses is unnamed, missing or other on the target |
+| `not_same`               | a key, check or foreign key column has another type or generation expression after this change (or, in a table the gate does not compare, another type on the target than the replay's), or a class, collation, function, operator or type it uses is unnamed, missing or other on the target, or is one a count refuses |
 | `operator_class`         | the key's operator class has an equality of its own, which the count cannot follow, or a foreign key is over a period (PostgreSQL 18), which matches by covering ranges                                                                                                                                                  |
 | `foreign_partition`      | the key's table is partitioned and has a foreign partition, at any depth, so PostgreSQL cannot make a unique key or a foreign key on it                                                                                                                                                                                  |
 | `partition_not_compared` | a partition of the table the change drops is in a schema the gate does not compare, so its fate cannot be seen                                                                                                                                                                                                           |

@@ -36,7 +36,7 @@ import { render } from '../../output/terminal.ts';
 import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
-import { FINDINGS_DOCS } from '../../test/manual.fixtures.ts';
+import { FINDINGS_DOCS, NOT_CHECKED_LINE } from '../../test/manual.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { VERSION } from '../../version/version.ts';
@@ -58,10 +58,10 @@ const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
 const FOOTER_LINES = [
   `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
   '',
-  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
+  "  Not compared: schema_migrations (a migration tool's own table)",
   '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
-  '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+  `  ${NOT_CHECKED_LINE}`
 ];
 
 // The Schemas block of a gate on a project that lists `public` and whose databases hold no other
@@ -406,7 +406,8 @@ describePostgres("the run's server", () => {
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -461,6 +462,26 @@ describePostgres("the run's server", () => {
 
     // The target's database sets a time zone and a date style the throwaway's does not; its
     // timestamptz default is printed otherwise unless the read pins them, and would read as drift
+    test('says the record holds a cut list when it writes the record, and names --record when not (as of 2026-12-23)', async () => {
+      // A migration making 22 tables, two more than the list shows
+      const tables = Array.from(
+        { length: 22 },
+        (_, number) => `CREATE TABLE t${String(number).padStart(2, '0')} (id integer PRIMARY KEY);`
+      ).join('\n');
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': tables }
+      );
+      const record = join(tempFolder(), 'record.json');
+
+      const written = await gate(argsOf('--record', record), repo, shell);
+      const unwritten = await gate(argsOf(), repo, (await withEmptyThrowaway(shell)).shell);
+
+      expect(written.stdout).toContain('  and 2 more changes: the record holds them all\n');
+      expect(written.stdout).not.toContain('writes them all');
+      expect(unwritten.stdout).toContain('  and 2 more changes: --record <file> writes them all\n');
+    });
+
     test('passes a target equal to the base though its database prints dates otherwise', async () => {
       const { repo, shell, target } = await deploy(
         {
@@ -537,7 +558,9 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toContain(
         `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift in what was checked\n`
       );
-      expect(outcome.stdout).toContain('\n  Not checked: views, functions, triggers, ');
+      expect(outcome.stdout).toContain(
+        '\n  Not checked: functions, triggers, views, grants and 25 other kinds: '
+      );
     });
 
     test('passes a rollback to a commit that lacks a deployed migration, warning of what the database keeps (as of 2026-12-23)', async () => {
@@ -708,6 +731,7 @@ describePostgres("the run's server", () => {
           '  Rows in production',
           '    ✓ users.email   no row holds a value (0 rows): dropping the column loses nothing',
           '',
+          '  • A danger blocks even when its count is 0: rows can change before the migration runs',
           '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.',
           '',
           RULE,
@@ -825,7 +849,8 @@ describePostgres("the run's server", () => {
           submodules_moved: [],
           migration_files_changed: true,
           migrations_removed: [],
-          migrations_edited: []
+          migrations_edited: [],
+          base_taken_as_empty: false
         },
         schemas: { compared: ['public'], not_compared: [], not_found: [] },
         references: [],
@@ -932,9 +957,32 @@ describePostgres("the run's server", () => {
         '--env is needed: the environment in the config whose database is the target.',
         '--deployed is needed: the commit deployed to the target now.',
         '--migrate is needed: the command that runs your migrations.',
-        '--time-limit must be a whole number of minutes from 1 to 35791.'
+        "--time-limit must be a whole number of minutes from 1 to 35791, not 'x'."
       ]);
     });
+
+    // A negative number is the option's value, said as out of range with the value echoed, not
+    // as a value left out (as of 2026-12-23)
+    test.each([
+      {
+        option: '--time-limit',
+        said: "--time-limit must be a whole number of minutes from 1 to 35791, not '-5'."
+      },
+      {
+        option: '--rows-time-limit',
+        said: "--rows-time-limit must be a whole number of seconds from 1 to 3600, not '-5'."
+      }
+    ])(
+      'says a negative number given to $option is out of range, echoing it, ending with 2',
+      async ({ option, said }) => {
+        const outcome = await gate(['--json', option, '-5'], tempFolder(), {});
+
+        expect(outcome.exitCode).toBe(2);
+        expect(
+          JSON.parse(outcome.stdout).problems.map((problem: { message: string }) => problem.message)
+        ).toContain(said);
+      }
+    );
 
     test('says there is no project where there is no config, ending with 4', async () => {
       const outcome = await gate(argsOf(), tempFolder(), {});
@@ -1535,11 +1583,13 @@ describePostgres("the run's server", () => {
       expect(seen).not.toHaveProperty('DATABASE_URL');
     });
 
-    test('runs bfloo’s own docker with the whole shell, a variable that is not listed included', async () => {
+    test('runs bfloo’s own docker with the shell, a variable that is not listed included, less the target’s', async () => {
       // No address for the throwaway, so bfloo starts one with the fake docker, which writes what
       // it sees and fails to start it
       const { repo, shell } = await addingATable();
-      const docker = fakeDocker(`echo "$DEPLOY_SECRET" > "$(dirname "$0")/seen"\nexit 1`);
+      const docker = fakeDocker(
+        'echo "$DEPLOY_SECRET$PRODUCTION_DATABASE_URL" > "$(dirname "$0")/seen"\nexit 1'
+      );
       const { BFLOO_REPLAY_DATABASE_URL: _given, ...others } = shell;
 
       const outcome = await gate(argsOf(), repo, {
@@ -1550,6 +1600,59 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(readFileSync(join(docker.folder, 'seen'), 'utf8').trim()).toBe('docker-sees-this');
+    });
+
+    // A `git` at the path given that writes what it was given to `seen`, then runs the real one
+    function writeRecordingGit(path: string, seen: string): void {
+      const real = Bun.which('git', { PATH: gitEnvironment().PATH ?? '' }) ?? 'git';
+      writeFileSync(path, `#!/bin/sh\nenv >> '${seen}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    }
+
+    test('runs bfloo’s own git without the variables the target is reached by', async () => {
+      const { repo, shell } = await addingATable();
+      const folder = tempFolder();
+      const seen = join(folder, 'seen');
+      writeRecordingGit(join(folder, 'git'), seen);
+
+      const outcome = await gate(argsOf(), repo, {
+        ...shell,
+        PATH: `${folder}:${gitEnvironment().PATH}`,
+        DEPLOY_SECRET: 'git-sees-this'
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(readFileSync(seen, 'utf8')).toContain('git-sees-this');
+      expect(readFileSync(seen, 'utf8')).not.toContain('PRODUCTION_DATABASE_URL');
+    });
+
+    test('keeps to the git it found before a command ran, whatever the commands put on the PATH', async () => {
+      const { repo, shell } = await addingATable();
+      const folder = tempFolder();
+      const seen = join(tempFolder(), 'seen');
+      const script = join(tempFolder(), 'git');
+      writeRecordingGit(script, seen);
+
+      const outcome = await gate(argsWith(`cp "${script}" "${folder}/git" && ${MIGRATE}`), repo, {
+        ...shell,
+        PATH: `${folder}:${gitEnvironment().PATH}`
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(existsSync(join(folder, 'git'))).toBe(true);
+      expect(existsSync(seen)).toBe(false);
+    });
+
+    test('warns once of a checkout that stores a git token, never printing it', async () => {
+      const { repo, shell } = await addingATable();
+      git(repo, 'config', 'http.https://github.com/.extraheader', 'AUTHORIZATION: made-up');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        `\n  ⚠ this checkout stores a git token, which your commands can read; its checkout step leaves it out with persist-credentials: false\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`
+      );
+      expect(outcome.stdout).not.toContain('made-up');
     });
 
     test('refuses a variable the target is reached by in --pass-env, with 2, before the target is checked', async () => {
@@ -3684,7 +3787,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toContain(
-        `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main ${shortOf(repo, 'main')})\n\n  Next: fix the danger`
+        `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main ${shortOf(repo, 'main')})\n\n  • A danger blocks even when its count is 0: rows can change before the migration runs\n  Next: fix the danger`
       );
     });
 
@@ -4057,7 +4160,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+          `  ${NOT_CHECKED_LINE}`
         ),
         stderr: ''
       });
@@ -4089,7 +4192,7 @@ describePostgres("the run's server", () => {
           `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
           '',
           '  Checked: tables, columns, constraints, indexes and enum types.',
-          '  Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.'
+          `  ${NOT_CHECKED_LINE}`
         ),
         stderr: ''
       });
@@ -4458,12 +4561,12 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY nick::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE nick IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY nick::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
       expect(text.stdout).toMatch(
-        /✗ users_nick_key +1 value is held by 2 rows: the migration fails unless it changes them first/
+        /✗ users_nick_key +1 value is held by 2 of 6 rows: the migration fails unless it changes them first/
       );
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });
@@ -4490,12 +4593,12 @@ describePostgres("the run's server", () => {
           values: 1,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.users WHERE ((lower(email))::text COLLATE pg_catalog."default") IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
       expect(text.stdout).toMatch(
-        /✗ users_email_key +1 value is held by 2 rows: the migration fails unless it changes them first/
+        /✗ users_email_key +1 value is held by 2 of 6 rows: the migration fails unless it changes them first/
       );
       expect([json.exitCode, text.exitCode]).toEqual([uncounted.exitCode, uncounted.exitCode]);
     });
@@ -4522,7 +4625,7 @@ describePostgres("the run's server", () => {
           values: null,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4564,7 +4667,7 @@ describePostgres("the run's server", () => {
           values: null,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.users AS users WHERE (id < 5) IS FALSE LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4602,7 +4705,7 @@ describePostgres("the run's server", () => {
           values: null,
           name_in_target: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT f.* FROM ONLY public.users AS f WHERE f.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.teams AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.id::integer) LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT f.* FROM ONLY public.users AS f WHERE f.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.teams AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.id::integer) LIMIT 100;\nCOMMIT;',
           not_counted: null
         }
       ]);
@@ -4839,7 +4942,7 @@ describePostgres("the run's server", () => {
         /✗ mood\.happy +2 of 3 rows hold it \(people\.m 2\): the migration fails unless they change first/
       );
       expect(accepted.stdout).toStartWith(
-        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows in production first (1 count)'
       );
     });
 
@@ -4951,12 +5054,62 @@ describePostgres("the run's server", () => {
         /✗ users\.id +no row holds a value integer cannot hold \(2 rows\), but its sequence is at 3,000,000,000: the migration fails unless the sequence is set lower first/
       );
       expect(accepted.stdout).toStartWith(
-        'bfloo gate · passed · 1 danger accepted · the migration fails on rows in production (1 count)'
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes a sequence in production first (1 count)'
       );
       expect(accepted.stdout).toContain(
-        'Next: set the sequence lower, or make the migration do it first. The gate does not block on rows in this version.'
+        'Next: if your migration sets the sequence lower first, there is nothing to do. If not, set the sequence lower, or make the migration do it. The gate counts before the migration runs, and does not block on rows in this version.'
       );
       expect(json.exitCode).toBe(text.exitCode);
+    });
+
+    test('names rows and a sequence when a row and the sequence both fail the migration (as of 2026-12-23)', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' }
+      );
+      await target.sql.query(
+        "INSERT INTO users (id, note) OVERRIDING SYSTEM VALUE VALUES (3000000000, 'a')"
+      );
+      await target.sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+      const accepted = await gate(argsOf('--accept-danger'), repo, shell);
+
+      expect(accepted.stdout).toStartWith(
+        'bfloo gate · passed · 1 danger accepted · the migration fails unless it changes rows and a sequence in production first (1 count)'
+      );
+    });
+
+    test('notes that a blocked danger counted at 0 still blocks, and does not when the sequence fails (as of 2026-12-23)', async () => {
+      const files = { 'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN id TYPE integer;' };
+      const clean = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        files
+      );
+      const sequenced = await deploy(
+        {
+          'migrations/001.sql':
+            'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY, note text);'
+        },
+        files
+      );
+      await clean.target.sql.query("INSERT INTO users (note) VALUES ('a')");
+      await sequenced.target.sql.query("SELECT setval('users_id_seq', 3000000000)");
+
+      const zero = await gate(argsOf(), clean.repo, clean.shell);
+      const fails = await gate(argsOf(), sequenced.repo, sequenced.shell);
+
+      expect(zero.exitCode).toBe(1);
+      expect(zero.stdout).toContain(
+        '\n  • A danger blocks even when its count is 0: rows can change before the migration runs\n  Next: fix the danger'
+      );
+      expect(fails.stdout).not.toContain('A danger blocks even when its count is 0');
+      expect(fails.stdout).toContain('Accepting lets the gate pass');
     });
 
     test.each([
@@ -4998,7 +5151,7 @@ describePostgres("the run's server", () => {
         { counted: 'not_fitting', count: 0, sequence_value: null }
       ]);
       expect(text.stdout).not.toContain('its sequence');
-      expect(text.stdout).not.toContain('the migration fails on rows');
+      expect(text.stdout).not.toContain('the migration fails unless it changes');
     });
 
     test('gives every question drift, counting nothing, when the target has drifted', async () => {

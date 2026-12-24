@@ -56,6 +56,7 @@ import type { PrintedReference } from '../snapshot/types.ts';
 import { countRows } from './count.ts';
 import {
   changeWhileCounting,
+  changingBeforeScan,
   checking,
   duplicates,
   equalityOf,
@@ -1233,6 +1234,24 @@ describePostgres(
           { found: 'events_first' }
         ]);
       });
+
+      test('gives no number for a table a view replaced since the gate looked, running none of its code', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE audit_log (id int);
+          CREATE FUNCTION called() RETURNS int LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'the function ran'; END $$`);
+
+        const counted = await countAs(connection, [lostTable(0, tableOf('audit_log'), [])], {
+          open: changingBeforeScan(() =>
+            sql.query('DROP TABLE audit_log; CREATE VIEW audit_log AS SELECT called() AS id')
+          )
+        });
+
+        expect(reasonsOf(counted)).toEqual([[0, 'failed']]);
+        expect(counted.said.get(0)).toContain(
+          'access to non-system view "audit_log" is restricted'
+        );
+      });
     });
 
     describe('countRows, what the role may read', () => {
@@ -1592,7 +1611,7 @@ describePostgres(
           values: 2,
           nameInTarget: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text COLLATE pg_catalog."default") AS bfloo_shared FROM ONLY public.codes WHERE code IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY code::text COLLATE pg_catalog."default" LIMIT 100;\nCOMMIT;',
           notCounted: null
         });
       });
@@ -2139,8 +2158,51 @@ describePostgres(
         expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, notCounted: null });
         expect(rows.map(({ n }) => n)).toEqual([1, 2]);
         expect(rowsOf(counted, 0).query).toStartWith(
-          'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;'
+          'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;'
         );
+      });
+
+      test('says not_same, naming the function, for a print that calls a volatile function of PostgreSQL’s own, and counts nothing', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('a', 1), ('a', 2)");
+        const clock: PrintedReference = {
+          catalog: 'function',
+          schema: 'pg_catalog',
+          name: 'clock_timestamp',
+          signature: 'pg_catalog.clock_timestamp()',
+          candidates: ['pg_catalog.clock_timestamp()']
+        };
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('(email || clock_timestamp()::text)')],
+          { references: [clock], reads: ['email'] }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(reasonsOf(counted)).toEqual([[0, 'not_same']]);
+        expect(counted.said.get(0)).toBe(
+          'pg_catalog.clock_timestamp() is volatile, which a count would run on every row'
+        );
+      });
+
+      test('counts with a function of the target’s own that the replay has the same even when it is volatile', async () => {
+        const { connection, sql } = await freshDatabase();
+        await peopleWith(sql, "('A@x', 1), ('a@x', 2)");
+        await sql.query(
+          "CREATE FUNCTION normalize_email(text) RETURNS text LANGUAGE sql AS 'SELECT lower($1)'"
+        );
+        const question = duplicates(
+          0,
+          tableOf('people'),
+          [keyExpression('public.normalize_email(email)')],
+          { references: [NORMALIZE_EMAIL], reads: ['email'] }
+        );
+
+        const counted = await countAs(connection, [question]);
+
+        expect(rowsOf(counted, 0)).toMatchObject({ count: 2, values: 1, notCounted: null });
       });
     });
 
@@ -2291,7 +2353,7 @@ describePostgres(
           values: null,
           nameInTarget: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;',
           notCounted: null
         });
         expect(listedRows.map(({ stock }) => stock)).toEqual([2, 3, null]);
@@ -2782,7 +2844,7 @@ describePostgres(
           values: null,
           nameInTarget: null,
           query:
-            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT f.* FROM ONLY public.orders AS f WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.customer_id::integer) LIMIT 100;\nCOMMIT;',
+            'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT f.* FROM ONLY public.orders AS f WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::integer OPERATOR(pg_catalog.=) f.customer_id::integer) LIMIT 100;\nCOMMIT;',
           notCounted: null
         });
         expect(counted.referenced).toEqual(

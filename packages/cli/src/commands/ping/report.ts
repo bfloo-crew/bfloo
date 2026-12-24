@@ -7,9 +7,19 @@ import type { ServerFacts } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
 import type { TlsSettings } from '@bfloo/database/connection/tls';
 import { displayWidth, type Label, padTo } from '@bfloo/terminal';
-import { asCommand, asVariable, joinedWords, plain, say, type Words } from '@bfloo/words';
+import {
+  asCommand,
+  asVariable,
+  joinedWords,
+  plain,
+  say,
+  sentence,
+  startingSentence,
+  type Words
+} from '@bfloo/words';
 
 import { COLUMN_GAP } from '../../output/constants.ts';
+import { fieldLines } from '../../output/error-block.ts';
 import { fixLines } from '../../output/fix.ts';
 import { nextStep } from '../../output/next-step.ts';
 import { tree, type TreeNode } from '../../output/tree.ts';
@@ -17,6 +27,7 @@ import type { Line, MarkName, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
 import { assembled } from '../../report/assemble.ts';
 import { wordFor } from '../../report/plural.ts';
+import type { ValueField } from '../../variables/destination.ts';
 
 /** How a database was reached, as `bfloo ping` shows it: never the password. */
 export interface Reached {
@@ -86,8 +97,14 @@ export type Checked =
        */
       message: Words;
       /**
+       * Where the host and each value come from, for a value that would go to a host only the
+       * project's files name (as of 2026-12-24): a line each under the row.
+       */
+      fields?: readonly ValueField[];
+      /**
        * What to do, a lowercase phrase with no full stop, shown as the row's `Next:` (for a
-       * connection that failed: the failure's own, or one this report's command made of it);
+       * connection that failed: the failure's own, or one this report's command made of it; for
+       * a value that is no address at all: what an address looks like, as of 2026-12-23);
        * left out: the report says where to look next, by the kind.
        */
       next?: Words;
@@ -201,7 +218,8 @@ export function outcomeOf(
  *
  * - the verdict line: `bfloo ping`, a label (`N failed` in red; `nothing checked` in red;
  *   `reached`, in green), and a sentence: how many of the databases checked were reached, and
- *   how many aren't set up here ({@link verdictSentence});
+ *   how many aren't set up here; when nothing was checked, that no database could be tried as
+ *   its variables are not set, or that no environment is set up (`verdictSentence`);
  * - under it, one tree: each environment a root, each database under it with its mark, its name
  *   and what it came to:
  *   - `✓` reachable: the server's version, where it is, the role (a superuser said so), then its
@@ -210,10 +228,13 @@ export function outcomeOf(
  *     2026-11-22 that row is `✓` like any other reached database); a line below when the address
  *     asks for channel binding, which pg can't insist on;
  *   - `✗` failed: why, as a short phrase; below it the text that puts it right (`Fix:` and each
- *     line behind an edge, never wrapped), or what to do (`next`), or, for a connection that
- *     failed with neither, where to look next;
+ *     line behind an edge, never wrapped), or what to do (`next`), after a line for the host and
+ *     each value with where it comes from when a value would go astray (`fields`), or, for a
+ *     connection that failed with neither, where to look next;
  *   - `–` not set up here: the variables with no value; `✗` when `--env` named the environment, as
- *     it fails then, with where `bfloo env` shows they're looked for.
+ *     it fails then, with where `bfloo env` shows they're looked for;
+ * - below the tree, when nothing was checked for want of variables, one `Next:` line: `bfloo env`
+ *   shows where each variable is looked for (as of 2026-12-23).
  *
  * @param environments - Each environment checked, in order.
  * @param strict - Whether `--env` named the environment, so a database not set up fails.
@@ -229,7 +250,13 @@ export function renderPing(environments: readonly CheckedEnvironment[], strict: 
     name,
     children: connections.map((checked) => rowOf(checked, name, strict))
   }));
-  return assembled(verdict, [tree(nodes, 'depth')]);
+  // 3. Where to look when nothing could be tried for want of variables: the one next step there
+  // is, `bfloo env`, which every row of a database not set up would otherwise repeat
+  const unset =
+    outcome.checked === 0 && outcome.notSetUp > 0
+      ? [nextStep(say`${asCommand('bfloo env')} shows where each variable is looked for`)]
+      : [];
+  return assembled(verdict, [tree(nodes, 'depth'), unset]);
 }
 
 // The verdict's label: how many failed, or that nothing was checked, in red; else that the
@@ -241,11 +268,15 @@ function verdictLabel({ checked, failed }: PingOutcome): Label {
 }
 
 // The verdict's sentence: how many of the databases checked were reached, and how many aren't set
-// up here; or that no environment is
+// up here; or, when nothing was checked, why: the variables of the databases are not set, or no
+// environment is (as of 2026-12-23)
 function verdictSentence({ checked, failed, notSetUp }: PingOutcome): string {
-  // 1. Nothing checked
+  // 1. Nothing checked: for want of variables when some database is not set up, else for want of
+  // a database
   if (checked === 0) {
-    return 'no environment is set up here';
+    return notSetUp > 0
+      ? `no database could be tried: ${notSetUp === 1 ? 'its' : 'their'} variables are not set`
+      : 'no environment is set up here';
   }
 
   // 2. How many were reached of those checked: the one, all of them, or some
@@ -309,8 +340,9 @@ function rowOf(checked: Checked, environment: string, strict: boolean): TreeNode
 }
 
 // The lines under a failure: the text that puts it right, `Fix:` and each line behind an edge,
-// never wrapped, as it is copied; with none, what to do, if the failure says; with neither, where
-// to look next for a failed connection; nothing for another failure
+// never wrapped, as it is copied; with none, where its values come from and what to do, if the
+// failure says; with neither, where to look next for a failed connection; nothing for another
+// failure
 function failureLines(
   checked: Extract<Checked, { status: 'failed' }>,
   environment: string
@@ -320,7 +352,7 @@ function failureLines(
     return fixLines(fix);
   }
   if (checked.next !== undefined) {
-    return [nextStep(checked.next)];
+    return [...fieldLines(checked.fields ?? [], 0), nextStep(checked.next)];
   }
   return checked.kind === 'connection'
     ? [
@@ -366,13 +398,15 @@ function tlsWords(reached: Reached, version: string | null): string {
   }
 
   // 2. Encrypted: the version the server reports, if it reports one, then how far the server is
-  // checked
+  // checked; `verify-ca` with no authority's file to another machine is not checked, and allowed
   const tls = version === null ? 'TLS (version not reported)' : version.replace(/^TLSv/, 'TLS ');
   switch (reached.tls.mode) {
     case 'verify-full':
       return `${tls}, server verified`;
     case 'verify-ca':
-      return `${tls}, signer verified, name not checked`;
+      return reached.unverified
+        ? `${tls}, server not verified, allowed in the config`
+        : `${tls}, signer verified, name not checked`;
     default:
       return reached.unverified
         ? `${tls}, server not verified, allowed in the config`
@@ -422,7 +456,10 @@ export interface JsonPingProblem {
   kind: FailureKind;
   /**
    * Why, as a sentence: for a connection that failed, its phrase and what to do after a colon,
-   * with a capital and a full stop (`failureSentence`).
+   * with a capital and a full stop (`failureSentence`); for a value that is no address at all, its
+   * sentence and then what to check, as a sentence of its own (as of 2026-12-23); for a value that
+   * would go to a host only the project's files name, so too, with where the host and each value
+   * come from after a colon (as of 2026-12-24).
    */
   message: string;
   /** The text that puts it right, a line each; left out when there is none. */
@@ -526,11 +563,23 @@ function connectionJson(checked: Checked): JsonConnection {
 
   // 2. Failed: what refused it, why as a sentence, and its fix when it has one
   if (checked.status === 'failed') {
-    const { database, kind, message, next, fix } = checked;
+    const { database, kind, message, fields = [], next, fix } = checked;
+    // A connection's phrase and next make one sentence; a sentence already (a problem of the
+    // settings) gets its next as a sentence after it (as of 2026-12-23), the field that holds the
+    // next step being this one, as `--json` has no other. Where values come from is said in it too,
+    // after a colon
+    const places = fields.flatMap(({ label, value }, at) => [
+      at === 0 ? ': ' : '; ',
+      `${label} `,
+      ...value
+    ]);
+    const why = fields.length === 0 ? message : sentence([message, places, '.']);
     const said =
       kind === 'connection'
         ? failureSentence({ what: message, ...(next === undefined ? {} : { next }) })
-        : message;
+        : next === undefined
+          ? why
+          : sentence([why, ' ', startingSentence(next), '.']);
     return {
       database,
       status: 'failed',

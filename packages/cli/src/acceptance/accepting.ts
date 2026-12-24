@@ -7,7 +7,8 @@ import type { Finding } from '../findings/types.ts';
 import type { FileAcceptance, MatchKind } from '../review/types.ts';
 import { ACCEPTED_DANGERS_FILE } from './constants.ts';
 import { entryLines } from './entry-text.ts';
-import { matchDangers, type NearMiss, type SkippedMatch } from './match.ts';
+import { matchDangers, type NearMiss, type RemovedMatch, type SkippedMatch } from './match.ts';
+import { dangerSignature } from './rules.ts';
 import type { AcceptedDanger } from './types.ts';
 
 /** What a report tells of the accepted dangers, besides what each finding's `accepted` holds. */
@@ -31,6 +32,12 @@ export interface Accepting {
    */
   skipped: readonly SkippedMatch[];
   /**
+   * The dangers nothing accepts that an entry the base branch has removed since the head branched
+   * off names, with that entry: it accepts nothing, and the row says so (as of 2026-12-24). No
+   * entry is to be pasted for them.
+   */
+  removed: readonly RemovedMatch[];
+  /**
    * Whether the head commit holds no file of accepted dangers, so the next step says to create it
    * and the entries to paste are the whole new file, `dangers:` first (as of 2026-11-24).
    */
@@ -48,6 +55,7 @@ export const NO_ACCEPTING: Accepting = {
   entries: [],
   nearMisses: [],
   skipped: [],
+  removed: [],
   newFile: false,
   uncommitted: false
 };
@@ -83,7 +91,8 @@ export interface Acceptance {
 export function acceptingOf(input: {
   file: {
     entries: readonly AcceptedDanger[];
-    earlier: readonly number[];
+    earlier: readonly string[];
+    withdrawn?: readonly string[];
     exists?: boolean;
     uncommitted?: boolean;
     path: string;
@@ -94,12 +103,34 @@ export function acceptingOf(input: {
   entryDatabase?: string;
   matching?: MatchKind;
 }): Acceptance {
-  // 1. Which dangers the entries accept, and which they nearly name
+  // 1. Which dangers the entries accept, and which they nearly name; an entry the base branch has
+  // removed accepts nothing
   const { file, findings } = input;
-  const matched = matchDangers(findings, file.entries, input.database, input.matching);
+  const withdrawn = file.withdrawn ?? [];
+  const isWithdrawn = (entry: AcceptedDanger): boolean =>
+    withdrawn.includes(dangerSignature(entry));
+  const matched = matchDangers(
+    findings,
+    file.entries.filter((entry) => !isWithdrawn(entry)),
+    input.database,
+    input.matching
+  );
 
-  // 2. Each accepted danger with where its entry is, why it is safe and whether the entry is new:
-  // it is not when the base's file already held it
+  // 2. The dangers nothing accepts, and those among them that a removed entry names, which the
+  // texts say so, and for which no entry is to be pasted: the file holds one already
+  const unaccepted = findings.filter(
+    (finding) => !matched.accepted.some((match) => match.finding === finding)
+  );
+  const removed = matchDangers(
+    unaccepted,
+    file.entries.filter(isWithdrawn),
+    input.database,
+    input.matching
+  ).accepted.map(({ finding, entry }) => ({ finding, at: findings.indexOf(finding), entry }));
+  const toPaste = unaccepted.filter((finding) => !removed.some((one) => one.finding === finding));
+
+  // 3. Each accepted danger with where its entry is, why it is safe and whether the entry is new:
+  // it is not when the base's file already held what it names
   const accepted = matched.accepted.map(({ finding, entry, match }) => {
     // The entry's own `from` is told for a match by the final type, where it may differ
     const from = match === 'final_type' ? entry.keys.from : undefined;
@@ -110,23 +141,21 @@ export function acceptingOf(input: {
         path: file.path,
         line: entry.line,
         reason: entry.reason,
-        new: !file.earlier.includes(entry.line),
+        new: !file.earlier.includes(dangerSignature(entry)),
         ...(from === undefined ? {} : { from })
       }
     };
   });
 
-  // 3. The entries to paste for the dangers no entry accepts
-  const unaccepted = findings.filter(
-    (finding) => !matched.accepted.some((match) => match.finding === finding)
-  );
+  // 4. The entries to paste for the dangers no entry accepts
   return {
     accepted,
     accepting: {
       file: file.shown,
-      entries: entryLines(unaccepted, input.entryDatabase),
+      entries: entryLines(toPaste, input.entryDatabase),
       nearMisses: matched.nearMisses,
       skipped: matched.skipped,
+      removed,
       newFile: file.exists === false,
       uncommitted: file.uncommitted ?? false
     }

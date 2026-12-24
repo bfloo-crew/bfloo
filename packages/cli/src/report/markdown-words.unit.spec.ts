@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { asCommand, asName, asPath, asVariable, say } from '@bfloo/words';
 
+import { yamlScalar } from '../lib/yaml/write.ts';
 import { codeFence, markdownText, markdownWords } from './markdown-words.ts';
 
 describe('markdownWords', () => {
@@ -107,5 +108,49 @@ describe('codeFence', () => {
 
   test('is an empty block for no lines', () => {
     expect(codeFence([], 'yaml')).toEqual(['```yaml', '```']);
+  });
+
+  test('writes a bidirectional or control character as its code, as the JSON output does', () => {
+    expect(codeFence(['DROP TABLE "a\u202eb";', 'x\u0085y\x7fz'], 'sql')).toEqual([
+      '```sql',
+      'DROP TABLE "a\\u202eb";',
+      'x\\u0085y\\u007fz',
+      '```'
+    ]);
+  });
+
+  test('writes a line break inside a line as a code, so it cannot start a line of its own', () => {
+    expect(codeFence(['ALTER TABLE "a\nb";'], 'sql')).toEqual([
+      '```sql',
+      'ALTER TABLE "a\\u000ab";',
+      '```'
+    ]);
+  });
+
+  // The entry a comment offers to copy into the accepted dangers
+  test.each(['a\u200bb', 'a\u202eb', 'a\u00adb', 'a\u2028b', 'a\u0085b', 'a\u{e0041}b'])(
+    'shows a name written by yamlScalar as it is, so a copied entry names the same thing: %j',
+    (name) => {
+      const line = `table: ${yamlScalar(name)}`;
+
+      expect(codeFence([line], 'yaml')).toEqual(['```yaml', line, '```']);
+    }
+  );
+
+  test('writes an invisible formatting character and a line separator as its code', () => {
+    expect(codeFence(['a\u200bb\u2028c\u2029d\u{e0001}e'], 'sql')).toEqual([
+      '```sql',
+      'a\\u200bb\\u2028c\\u2029d\\u{e0001}e',
+      '```'
+    ]);
+  });
+
+  test('leaves a tab, and text in any script or an emoji, as it is', () => {
+    expect(codeFence(['a\tb', 'テーブル "é" 🙂'], 'sql')).toEqual([
+      '```sql',
+      'a\tb',
+      'テーブル "é" 🙂',
+      '```'
+    ]);
   });
 });

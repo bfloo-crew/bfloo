@@ -679,6 +679,32 @@ describe('commentOf', () => {
       );
     });
 
+    test('says once, in a note under the compared line and before the warnings, that the base has no migrations yet (as of 2026-12-23)', () => {
+      const record = recordOf({
+        schemas: { compared: ['public'], notCompared: [], notFound: ['pubic'] },
+        run: { ...STARTED_RUN, baseTakenAsEmpty: true },
+        findings: [FINDINGS['column-dropped']]
+      });
+      const comment = commentOf(record, undefined, {}, { baseBranch: 'main' });
+      const lines = comment.split('\n');
+      const note = lines.indexOf('> [!NOTE]');
+
+      expect(lines[note - 2]).toContain('Compared');
+      expect(lines.slice(note, note + 4)).toEqual([
+        '> [!NOTE]',
+        '> `main` has no migrations yet, so this pull request was compared with an empty database.',
+        '',
+        '> [!WARNING]'
+      ]);
+      expect(comment.split('has no migrations yet').length - 1).toBe(1);
+    });
+
+    test('has no note when the base was not taken as an empty database', () => {
+      expect(commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }))).not.toContain(
+        '[!NOTE]'
+      );
+    });
+
     test('has no table of counts, no heading with the verdict and no direction line', () => {
       const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
 

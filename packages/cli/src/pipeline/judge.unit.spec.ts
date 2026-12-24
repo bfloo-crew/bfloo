@@ -94,6 +94,7 @@ const DROPPED: ReplayedOn = {
   encoding: 'UTF8',
   image: null,
   existed: FRESH,
+  baseTakenAsEmpty: false,
   before: ranWith({
     tables: [USERS],
     enums: [],
@@ -139,7 +140,12 @@ function snapshotWith(contents: Contents): Snapshot {
 
 // A replay whose snapshots hold what is given at each commit, on a throwaway that held `existed`
 function replayWith(base: Contents, head: Contents, existed: Existing = FRESH): Replayed {
-  return { existed, before: ranWith(snapshotWith(base)), after: ranWith(snapshotWith(head)) };
+  return {
+    existed,
+    baseTakenAsEmpty: false,
+    before: ranWith(snapshotWith(base)),
+    after: ranWith(snapshotWith(head))
+  };
 }
 
 // The enum type `public.status`, as a first migration of types makes it
@@ -159,6 +165,7 @@ function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
   return {
     entries,
     earlier: [],
+    withdrawn: [],
     exists: true,
     uncommitted: false,
     path: 'bfloo/accepted-dangers.yaml',
@@ -175,6 +182,7 @@ function narrowedId(): ReplayedOn {
     encoding: 'UTF8',
     image: null,
     existed: FRESH,
+    baseTakenAsEmpty: false,
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
     after: ranWith(snapshotOf([USERS], []))
   };
@@ -227,6 +235,7 @@ function droppedFromPartitioned(): ReplayedOn {
     encoding: 'UTF8',
     image: null,
     existed: FRESH,
+    baseTakenAsEmpty: false,
     before: ranWith(snapshotOf(tables([id, payload]), [])),
     after: ranWith(snapshotOf(tables([id]), []))
   };
@@ -257,6 +266,7 @@ describe('judge', () => {
       encoding: 'UTF8',
       image: null,
       existed: FRESH,
+      baseTakenAsEmpty: false,
       before: DROPPED.before,
       after: ranWith({
         tables: [{ ...USERS, name: 'people' }],

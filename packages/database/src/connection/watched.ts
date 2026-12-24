@@ -9,9 +9,9 @@ import type { Client } from 'pg';
 import { errorCode } from '@bfloo/error-code';
 import { say } from '@bfloo/words';
 
+import { closeConnection } from './close.ts';
 import {
   CLIENT_CHECK_INTERVAL_MILLIS,
-  CLOSE_LIMIT_MILLIS,
   MAX_STATEMENT_TIMEOUT,
   WATCH_CHECK_LIMIT_MILLIS,
   WATCHED_READ_MARGIN_MILLIS
@@ -36,7 +36,9 @@ export interface WatchedSession {
    * `statement_timeout` set for it alone, and is rolled back whatever the statement does: a read
    * that failed, or gave way, leaves the connection ready for the next. The reads of one session
    * run one at a time, in the order asked. The statement takes no parameters, and is one statement:
-   * of several, the rows of the last are given.
+   * it is sent as an extended query, so PostgreSQL itself refuses a text of several (`42601`), and
+   * a `COMMIT` in a text can never end the read-only transaction. The transaction starts under the
+   * search path `PINNED_SEARCH_PATH` ({@link readOnly}), so a statement needs no pin of its own.
    *
    * **Answers** (never thrown, a failure of the database included):
    *
@@ -155,13 +157,16 @@ interface Held {
 // which process runs it
 type Outcome = { rows: Record<string, unknown>[] } | { unanswered: true };
 
-// What a read's transaction says of itself, asked first inside it: the server process that runs it,
-// and the transaction's start (`now()` is the start of the transaction, the very value
-// `pg_stat_activity.xact_start` shows) as seconds since 1970 in text. Text and an epoch, never a
-// `timestamptz`: `pg` would parse that into a `Date`, which holds milliseconds where the server's
-// start holds microseconds, and a text in the session's own date style and time zone is read by
-// another session in its own
-const IDENTITY = `SELECT pg_backend_pid() AS pid, extract(epoch FROM now())::text AS started`;
+/**
+ * What a read's transaction says of itself, asked first inside it: the server process that runs it
+ * (`pid`), and the transaction's start (`started`; `now()` is the start of the transaction, the
+ * very value `pg_stat_activity.xact_start` shows) as seconds since 1970 in text. Text and an epoch,
+ * never a `timestamptz`: `pg` would parse that into a `Date`, which holds milliseconds where the
+ * server's start holds microseconds, and a text in the session's own date style and time zone is
+ * read by another session in its own. Exported for the spec of {@link CANCEL}.
+ */
+export const IDENTITY = `SELECT pg_catalog.pg_backend_pid() AS pid,
+  pg_catalog.extract('epoch'::pg_catalog.text, pg_catalog.now())::pg_catalog.text AS started`;
 
 // Whether any session waits on the process of the read ($1). The wait of a session shows in
 // `pg_stat_activity` only to its own role, to a superuser and to a member of `pg_read_all_stats`
@@ -171,45 +176,69 @@ const IDENTITY = `SELECT pg_backend_pid() AS pid, extract(epoch FROM now())::tex
 // lock table, once per check: the cost of one look at the lock table, as a monitoring query has.
 // Each side is asked only when it is the one that sees (`CASE` runs only the branch taken). In
 // both, `pg_blocking_pids`, which takes the lock manager's locks for a moment, is called only for
-// a row that waits on a lock (`CASE` again, so the guard holds whatever order the planner picks)
+// a row that waits on a lock (`CASE` again, so the guard holds whatever order the planner picks).
+// The watcher's session is outside the read's transaction and so outside its pinned path, and a
+// role's own path may hold a schema others write to: so every function, table and type is written
+// with `pg_catalog.`, every operator as `OPERATOR(pg_catalog.=)`, and every literal is cast to the
+// type of the argument it is given to (as of 2026-12-23)
 const WAITING = `SELECT CASE
-  WHEN pg_has_role(current_user, 'pg_read_all_stats', 'USAGE') THEN EXISTS (
-    SELECT 1 FROM pg_stat_activity
-    WHERE CASE WHEN wait_event_type = 'Lock' THEN $1 = ANY (pg_blocking_pids(pid)) END
+  WHEN pg_catalog.pg_has_role(CURRENT_USER, 'pg_read_all_stats'::pg_catalog.name, 'USAGE'::pg_catalog.text) THEN EXISTS (
+    SELECT 1 FROM pg_catalog.pg_stat_activity
+    WHERE CASE WHEN wait_event_type OPERATOR(pg_catalog.=) 'Lock'::pg_catalog.text
+      THEN $1::pg_catalog.int4 OPERATOR(pg_catalog.=) ANY (pg_catalog.pg_blocking_pids(pid)) END
   )
   ELSE EXISTS (
-    SELECT 1 FROM pg_locks
-    WHERE CASE WHEN NOT granted THEN $1 = ANY (pg_blocking_pids(pid)) END
+    SELECT 1 FROM pg_catalog.pg_locks
+    WHERE CASE WHEN NOT granted
+      THEN $1::pg_catalog.int4 OPERATOR(pg_catalog.=) ANY (pg_catalog.pg_blocking_pids(pid)) END
   )
 END AS waiting`;
 
-// The cancel, in one statement that names the transaction: the process ($1) and the transaction's
-// start ($2, the epoch text `IDENTITY` gave). Behind a transaction pooler the same server process
-// may serve another client by the time the cancel arrives, in another transaction, and then the
-// start differs and nothing is cancelled. `pg_cancel_backend` gives true when it signalled
-const CANCEL = `SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
-  WHERE pid = $1 AND extract(epoch FROM xact_start) = $2::numeric`;
+/**
+ * The cancel, in one statement that names the transaction: the process (`$1`) and the transaction's
+ * start (`$2`, the epoch text {@link IDENTITY} gave). Behind a transaction pooler the same server
+ * process may serve another client by the time the cancel arrives, in another transaction, and then
+ * the start differs, no row answers and nothing is cancelled. `pg_cancel_backend` gives true when it
+ * signalled. Every name in it is written with `pg_catalog`, as the watcher's session has no pinned
+ * path. Exported for its own spec.
+ */
+export const CANCEL = `SELECT pg_catalog.pg_cancel_backend(pid) AS cancelled FROM pg_catalog.pg_stat_activity
+  WHERE pid OPERATOR(pg_catalog.=) $1::pg_catalog.int4
+    AND pg_catalog.extract('epoch'::pg_catalog.text, xact_start) OPERATOR(pg_catalog.=) $2::pg_catalog.numeric`;
 
 // Runs one query on a connection with `pg`'s own time limit for it. `pg` reads the limit from a
 // `query_timeout` in the query's config, which `@types/pg`'s `QueryConfig` doesn't list, so the
-// config is carried by a variable, which passes where a literal with the extra key would not. With
-// no values the query is a simple one, which a statement of several parts needs
-function limited(client: Client, text: string, values: unknown[] | undefined, waitMillis: number) {
-  const config = { text, values, query_timeout: waitMillis };
+// config is carried by a variable, which passes where a literal with the extra key would not. The
+// query is sent as an extended one (`queryMode`, which `@types/pg` doesn't list either) when
+// `single` says so, even with no values: PostgreSQL itself then refuses a text of more than one
+// statement, which a simple query takes
+function limited(
+  client: Client,
+  text: string,
+  values: unknown[] | undefined,
+  waitMillis: number,
+  single = false
+) {
+  const config = {
+    text,
+    values,
+    query_timeout: waitMillis,
+    ...(single ? { queryMode: 'extended' } : {})
+  };
   return client.query<Record<string, unknown>>(config);
 }
 
-// The rows of an answer: those of its one result, or of the last of several, as `pg` gives for a
-// text of several statements; none for an answer that is none
+// The rows of an answer to one statement; none for an answer that is none
 function rowsOf(answer: unknown): Record<string, unknown>[] {
-  // 1. The last result of the several, or the one
-  const last: unknown = Array.isArray(answer) ? answer.at(-1) : answer;
-
-  // 2. Its rows, when it has a list
-  if (typeof last !== 'object' || last === null || !('rows' in last) || !Array.isArray(last.rows)) {
+  if (
+    typeof answer !== 'object' ||
+    answer === null ||
+    !('rows' in answer) ||
+    !Array.isArray(answer.rows)
+  ) {
     return [];
   }
-  return last.rows;
+  return answer.rows;
 }
 
 // The transaction an identity query answered with, or undefined for an answer that is none
@@ -294,39 +323,34 @@ function watching(watcher: Client, identity: Identity, everyMillis: number): Wat
   };
 }
 
-// Ends a connection and says nothing, whatever its state; one that does not answer within
-// `CLOSE_LIMIT_MILLIS` (a network that dropped it without a word) is not waited for: its socket is
-// destroyed, as `pg` waits for the peer to close it (the same as the lock's release, as of
-// 2026-12-10)
-async function endWithin(client: Client): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const unanswered = new Promise<void>((settle) => {
-    timer = setTimeout(() => {
-      client.connection.stream.destroy();
-      settle();
-    }, CLOSE_LIMIT_MILLIS);
-  });
-  try {
-    await Promise.race([client.end().catch(() => {}), unanswered]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // Whether the server takes `client_connection_check_interval`. PostgreSQL refuses it, with the
 // code 22023 (`invalid_parameter_value`), on a platform that can't tell that a socket was closed:
 // its check hook accepts only 0 where `WaitEventSetCanReportClosed()` is false, which is a build
 // with neither epoll, kqueue nor a `poll` that has `POLLRDHUP`, such as PostgreSQL on Windows
 // (`check_client_connection_check_interval`, read in the sources of PostgreSQL 15 to 18 on
-// 2026-12-10). A server before 14 has no such setting (42704). It is asked in a transaction of its
-// own, rolled back, so that nothing it sets outlives it: a setting made for a session would reach
-// other clients behind a transaction pooler. Any other failure is thrown
-async function takesCheckInterval(client: Client): Promise<boolean> {
+// 2026-12-10). A server before 14 has no such setting (42704)
+const CHECK_INTERVAL = `SET LOCAL client_connection_check_interval = ${CLIENT_CHECK_INTERVAL_MILLIS}`;
+
+// What keeps a statement to the tables it names, whatever their owners do between two reads: a view
+// or a foreign table that took a table's name is refused, and so is a table whose row security
+// would run a policy for the role. A server has the first setting from 15.8, 16.4 and 17 on, and
+// refuses the name before (42704); the second is every server's (as of 2026-12-24)
+const TABLES_ALONE = `SET LOCAL restrict_nonsystem_relation_kind = 'view, foreign-table'; SET LOCAL row_security = off`;
+
+// Why no session is opened on a server that lacks the first of them
+const TABLES_NOT_KEPT: Failure = {
+  what: say`the server is older than PostgreSQL 15.8 or 16.4, so it can't keep a read from a view put in a table's place`,
+  next: say`update the server to its major's newest minor release`
+};
+
+// Whether the server takes a setting for a transaction: false when it refuses the value or has no
+// such setting. It is asked in a transaction of its own, rolled back, so that nothing it sets
+// outlives it: a setting made for a session would reach other clients behind a transaction pooler.
+// Any other failure is thrown
+async function takes(client: Client, setting: string): Promise<boolean> {
   await client.query('BEGIN');
   try {
-    await client.query(
-      `SET LOCAL client_connection_check_interval = ${CLIENT_CHECK_INTERVAL_MILLIS}`
-    );
+    await client.query(setting);
     return true;
   } catch (error) {
     const code = errorCode(error);
@@ -368,14 +392,12 @@ async function readWatched(held: Held, sql: string, limits: ReadLimits): Promise
     const outcome = await readOnly<Outcome>(
       held.reader,
       async (session) => {
-        // The lock limit and, where the server takes it, the check of a client that has gone, so a
-        // program that dies leaves no statement running, in one message; then the transaction's
-        // name, for the watcher to cancel it by (the check is armed from the next message on)
-        await session.query(
-          held.guarded
-            ? `SET LOCAL lock_timeout = ${limits.lockMillis}; SET LOCAL client_connection_check_interval = ${CLIENT_CHECK_INTERVAL_MILLIS}`
-            : `SET LOCAL lock_timeout = ${limits.lockMillis}`
-        );
+        // The lock limit, the statement kept to tables and, where the server takes it, the check of
+        // a client that has gone, so a program that dies leaves no statement running, in one
+        // message; then the transaction's name, for the watcher to cancel it by (the check is armed
+        // from the next message on)
+        const settings = [`SET LOCAL lock_timeout = ${limits.lockMillis}`, TABLES_ALONE];
+        await session.query([...settings, ...(held.guarded ? [CHECK_INTERVAL] : [])].join('; '));
         const asked = await session.query<Record<string, unknown>>(IDENTITY);
         identity = identityOf(asked.rows[0]);
         if (identity === undefined) {
@@ -388,7 +410,7 @@ async function readWatched(held: Held, sql: string, limits: ReadLimits): Promise
         // the transaction's rollback, next, fails at once instead of queuing behind the statement
         const watch = watching(held.watcher, identity, held.everyMillis);
         try {
-          const statement = limited(session, sql, undefined, waitMillis);
+          const statement = limited(session, sql, undefined, waitMillis, true);
           statement.catch(() => {});
           const first = await Promise.race([statement, watch.failed]);
           if ('error' in first) {
@@ -463,7 +485,7 @@ async function shutDown(held: Held): Promise<void> {
   }
 
   // 3. Both connections ended
-  await Promise.all([endWithin(held.reader), endWithin(held.watcher)]);
+  await Promise.all([closeConnection(held.reader), closeConnection(held.watcher)]);
 }
 
 // Refuses a limit that is no whole number in its range: it goes into SQL text as it is
@@ -512,13 +534,18 @@ function checkLimits({ statementMillis, lockMillis }: ReadLimits): void {
  * its own that is rolled back, and the reads set it only where it is accepted. Where it is not, a
  * dead program's statement ends only by its own `statement_timeout`.
  *
+ * Each read is kept to tables, so what a caller learned of a name in one read holds in the next: a
+ * view or a foreign table under that name by then, or a table with a policy for the role, is
+ * refused with an error, and none of its owner's code runs. The system's own views are read as ever.
+ *
  * **Problems** (never thrown, a connection that couldn't be made included):
  *
  * | `connection` | When                                                                          |
  * | ------------ | ----------------------------------------------------------------------------- |
  * | `read`       | The reading connection couldn't be opened, or the server failed the           |
  * |              | question whether it takes the check of a client that has gone (a refusal of   |
- * |              | the setting is no failure); nothing is left open                              |
+ * |              | the setting is no failure), or it can't keep a read to tables (PostgreSQL     |
+ * |              | before 15.8 and 16.4); nothing is left open                                   |
  * | `watch`      | The watching connection couldn't be opened (a server near its                 |
  * |              | `max_connections`, a role with a connection limit of one); the reading one is |
  * |              | ended again, and nothing is left open                                         |
@@ -549,21 +576,28 @@ export async function openWatchedSession(
     return { problem: opened.problem, connection: 'read' };
   }
 
-  // 3. Whether the server takes the check of a client that has gone; a failure of the question
-  // ends the reading connection, so nothing is left open
+  // 3. Whether the server takes the check of a client that has gone, and whether it can keep a
+  // statement to tables, without which no read is made; a failure of either question ends the
+  // reading connection, so nothing is left open
   let guarded: boolean;
+  let refused: Failure | undefined;
   try {
-    guarded = await takesCheckInterval(opened.client);
+    guarded = await takes(opened.client, CHECK_INTERVAL);
+    refused = (await takes(opened.client, TABLES_ALONE)) ? undefined : TABLES_NOT_KEPT;
   } catch (error) {
-    await endWithin(opened.client);
-    return { problem: explain(error, settings, 'reading'), connection: 'read' };
+    guarded = false;
+    refused = explain(error, settings, 'reading');
+  }
+  if (refused !== undefined) {
+    await closeConnection(opened.client);
+    return { problem: refused, connection: 'read' };
   }
 
   // 4. The watching connection; when it can't be opened the reading one is ended, so nothing is
   // left open
   const watcher = await openConnection(settings, { keepAlive: true });
   if ('problem' in watcher) {
-    await endWithin(opened.client);
+    await closeConnection(opened.client);
     return { problem: watcher.problem, connection: 'watch' };
   }
 

@@ -60,6 +60,19 @@ export interface SkippedMatch {
   runDatabase: string | undefined;
 }
 
+/**
+ * A danger no entry accepts, that an entry the base branch has removed since the head branched
+ * off names (as of 2026-12-24): the entry is still in the head's file and accepts nothing.
+ */
+export interface RemovedMatch {
+  /** The finding, the same object the run's findings hold. */
+  finding: Finding;
+  /** The finding's place among the findings given, from 0, as {@link NearMiss.at} is. */
+  at: number;
+  /** The removed entry that names it. */
+  entry: AcceptedDanger;
+}
+
 /** What {@link matchDangers} found. */
 export interface DangerMatches {
   /** The dangers an entry accepts, in the findings' order. */

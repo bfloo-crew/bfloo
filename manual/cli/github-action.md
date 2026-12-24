@@ -17,7 +17,9 @@ Save it as a workflow file, for example `.github/workflows/bfloo.yml`:
 ```yaml
 name: Bfloo
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the base changed
 
 permissions:
   contents: read
@@ -39,6 +41,10 @@ jobs:
           install: npm ci
 ```
 
+A review is made against the base the pull request has when it runs. GitHub sends `edited`, which
+the `types:` line lists, when a pull request is pointed at another base, so the review is made again
+against the new one and the check never keeps a result for the old base.
+
 The Action has two `with:` values here. `migrate` is the command that runs your migrations.
 `install` runs first, once at the base and once at the head, to install what the migrations need.
 Both are your commands ([your migrate command is your code](#your-migrate-command-is-your-code)).
@@ -50,10 +56,12 @@ tool that reads another variable names it in `url-variable`.
 
 For Drizzle, dbmate, Rails, Django or plain SQL files, take the two commands from
 [One command for each tool](migrate-command.md#one-command-for-each-tool): what `--migrate` and
-`--install` hold there goes in `migrate` and `install` here. The Bfloo CLI is not tried with
-Prisma 8, whose command for this differs.
+`--install` hold there goes in `migrate` and `install` here. The example is for Prisma 7 and 6:
+Prisma 8 has no `prisma migrate deploy`, and the Bfloo CLI has not been run with Prisma 8
+([the Prisma quick start](quick-start-prisma.md)).
 
-If your pull request adds the first migrations, the base has none to run yet: see
+If your pull request adds the first migrations, the base has none to run yet. The Bfloo CLI takes
+the base as an empty database, and you write nothing: see
 [When the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet).
 
 ## Pinning the Action
@@ -73,6 +81,9 @@ a release and its candidate share the commit, it is the release. Any other ref i
 build (`0.0.0-dev`): a short hash, a branch, a commit no release's tag names, and the Action used
 from a fork, which runs other code. If the tags cannot be listed, the run is a development build
 and the job's log has a warning that says so.
+
+The Action builds the Bfloo CLI from source at the tag you pin, so it runs the same code as that
+release, and not the release's own file (the `bfloo` binary of [Install](install.md)).
 
 There is no moving tag such as `@v0`: what `0.x` keeps can change in a `0.x.0` release, so each
 release is named whole ([what each version keeps](versioning.md)).
@@ -113,10 +124,6 @@ needs what a platform provides, such as Supabase's `auth` schema, replays on the
 image ([a Supabase project](review.md#a-supabase-project)). And if your job sets
 `BFLOO_REPLAY_DATABASE_URL`, the review uses that database as the throwaway, such as a branch of a
 Neon database ([a Neon database](review.md#a-neon-database)).
-
-The Action builds the Bfloo CLI from its own checkout, so the version in `uses:` is the code that
-runs. The `bfloo` binary a release ships is a separate thing (see [Install](install.md)); the Action
-does not download it.
 
 ## A team on PostgreSQL 17
 
@@ -223,6 +230,11 @@ On each run, in your job:
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
 
+In the job's log, no line the Bfloo CLI prints is a workflow command, whatever a table or a column
+is called: a line that would start with `::`, or hold `##[`, is written with its first colon or
+bracket as its code (`\u003a`, `\u005b`), so the runner shows it and does not act on it. Outside
+GitHub Actions the text is written as it is.
+
 If the Action cannot start the review, the step fails with the reason listed. A repository with
 [no `bfloo/config.yaml`](review.md#a-review-needs-a-config), or with one that
 [has problems](review.md#a-config-with-problems), ends the review at once with code 4. A config that
@@ -246,8 +258,8 @@ A migration file is a `.sql` file, or a file in a folder whose name has `migrat`
 golang-migrate, goose, Knex, Flyway, Liquibase, Alembic, Ecto, Supabase and Sqitch. One that was
 added, changed, removed or moved between the two commits the review replayed counts. When git cannot
 say whether one was, the Action comments. A new
-[reference into a schema not compared](how-it-works.md#references-into-schemas-not-compared) is
-something to show too.
+[reference into a schema not compared](how-it-works.md#references-into-schemas-not-compared), a
+schema the config lists that is not there and one taken off its list are something to show too.
 
 With no comment, the check is still there and green, and the job summary has the whole text. A
 comment an earlier push left is always updated, so a pull request never keeps a result that is no
@@ -310,6 +322,8 @@ The comment is the one [`bfloo review --comment`](review.md#the-pull-request-com
 job summary is the same text, whole unless it is over the 1 MiB GitHub takes from a step, which
 `--summary` writes): a
 banner and a sentence that say the verdict, the two branches compared, each linked to GitHub, a
+note box when the base has no migrations yet (the Bfloo CLI compared with an empty database:
+[when the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)), a
 warning box when the pull request removes or edits a migration that is already merged
 ([which files count](how-it-works.md#a-merged-migration-removed-or-edited)), when the config lists a
 schema no migration makes or when the pull request moves a git submodule, the findings and the
@@ -441,7 +455,13 @@ ALTER TABLE public.users DROP COLUMN nickname;
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text, whole (GitHub takes at most 1 MiB from a step: past that
+push edits the one comment. It edits a comment only when the account its token writes as wrote it:
+with the default token that is `github-actions[bot]`, and with a `github-token` of an app or a user,
+that account. A comment with the same first line from anyone else is left alone, and the Action
+posts its own. It edits the comment only while the commit it reviewed (`head`) is still the pull
+request's head: a run for an older commit that ends after a newer one leaves the newer comment, and
+says so in its log. When the Action cannot read the account its token writes as, or the pull
+request's head, it posts nothing and warns in the log. The job summary holds the same text, whole (GitHub takes at most 1 MiB from a step: past that
 the summary is cut the same way, each cut list ending `and 12 more` with no link): a comment that
 is too long for GitHub is cut from its end, each list it cuts ending with the number it leaves out and a link to
 the run's job summary, where the rest is
@@ -639,7 +659,7 @@ head branch.
 | `engine-image`      | none                           | An image the Action starts as the throwaway database (see below)                                            |
 | `engine-version`    | none (the config's, else 16)   | The PostgreSQL major to replay on, 15 to 18 (`--engine-version`)                                            |
 | `database`          | none                           | The database this run checks, by its name in the config (`--db`)                                            |
-| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`                                           |
+| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`; only its own account's comment is edited |
 
 With `engine-image` left out, the Action starts no database: the Bfloo CLI starts its own, from
 the config's [`image`](config.md#databases) of the databases the review replays (which must

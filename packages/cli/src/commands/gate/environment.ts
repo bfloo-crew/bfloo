@@ -1,7 +1,7 @@
 // What the gate's install and migrate commands start from, pure: a small environment of the
 // shell's own variables (`GATE_ENVIRONMENT`) and the ones `--pass-env` names, which names it
-// gave (an error that names a command says them), and the wrong call that asks for a variable the
-// target is reached by
+// gave (an error that names a command says them), the wrong call that asks for a variable the
+// target is reached by, and the shell bfloo's own programs run with, which has none of those
 
 import { asCommand, asVariable, joinedWords, say, type Words } from '@bfloo/words';
 
@@ -27,6 +27,22 @@ function localeVariables(shell: Readonly<Record<string, string | undefined>>): s
   return Object.keys(shell)
     .filter((name) => name.startsWith('LC_'))
     .sort();
+}
+
+/**
+ * Makes the shell bfloo's own programs, git and docker, run with in a gate (as of 2026-12-24): the
+ * process's, less the variables the target's connection reads, which neither program needs. Pure.
+ *
+ * @param shell - The process's environment, whole.
+ * @param targetVariables - The variables the target's connection reads (`target.variables`).
+ * @returns The shell without them.
+ */
+export function withoutTarget(
+  shell: Readonly<Record<string, string | undefined>>,
+  targetVariables: readonly string[]
+): Record<string, string | undefined> {
+  const target = new Set(targetVariables);
+  return Object.fromEntries(Object.entries(shell).filter(([name]) => !target.has(name)));
 }
 
 /**

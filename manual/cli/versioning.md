@@ -69,6 +69,11 @@ Name the release you have tried, so that an update never reaches you by surprise
   There is no `@v0` tag that follows the newest `0.x` release: a `0.x.0` release may change what
   `0.x` keeps, so you move to it by changing the tag yourself.
 
+The Action and the CLI that your deploy job installs are pinned apart. To move to a new release,
+change every `uses: bfloo-crew/bfloo@...` line and every `--version v...` in one pull request, with
+the tag in the address of the install script, and read that release's section of the changelog
+first.
+
 ## Which manual your CLI links to
 
 A release of the CLI links the manual at its own tag, so the pages you open are the ones that match
@@ -89,6 +94,10 @@ Before a `0.x.0` release there may be release candidates, such as `v0.2.0-rc.1`.
 pre-release on the releases page, and installed only by naming them (`--version v0.2.0-rc.1`),
 never by the plain install command. A candidate is what the release will be, offered for trying: it
 may change before the release it is a candidate for.
+
+While a version is out only as a candidate, the commands on these pages name a tag that is not there
+yet. Write the candidate's own tag in its place: in each `uses: bfloo-crew/bfloo@...` line, and in
+the install command, both in the address of the script and after `--version`.
 
 ## 1.0.0
 

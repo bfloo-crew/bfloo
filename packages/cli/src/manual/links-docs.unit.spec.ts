@@ -1,6 +1,7 @@
 // A drift check: every link the CLI can give leads to a file and an anchor of the manual that exist
 // at this commit: each page of `MANUAL_PAGES`, the page of each command, the anchor of each finding
-// code in the findings page and the anchor of the first-migrations error. A release links its own
+// code in the findings page, the anchor of the first-migrations error and the anchor of the
+// footer's `Not checked:` line (as of 2026-12-23). A release links its own
 // tag, where a page missing stays missing for good, so a page or a heading renamed fails here
 
 import { describe, expect, test } from 'bun:test';
@@ -11,6 +12,7 @@ import { COMMANDS } from '../commands/registry.ts';
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { FindingCode } from '../findings/types.ts';
 import { FIRST_MIGRATIONS_DOCS } from '../pipeline/constants.ts';
+import { MANUAL_NOT_CHECKED_ANCHOR } from '../report/constants.ts';
 import { findingDocs } from '../review/finding-docs.ts';
 import { MANUAL_DIR, manualAnchors } from '../test/manual.fixtures.ts';
 import { MANUAL_PAGES } from './constants.ts';
@@ -44,5 +46,9 @@ describe('the manual’s links', () => {
 
     expect(anchor).not.toBe('');
     expect(manualAnchors(MANUAL_PAGES.migrateCommand)).toContain(anchor);
+  });
+
+  test('reach the section of the how-it-works page that lists what is not checked', () => {
+    expect(manualAnchors(MANUAL_PAGES.howItWorks)).toContain(MANUAL_NOT_CHECKED_ANCHOR);
   });
 });

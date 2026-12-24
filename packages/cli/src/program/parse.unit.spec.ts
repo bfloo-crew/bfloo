@@ -52,14 +52,26 @@ describe('parse', () => {
     expect(refusedWith(['--json=1'])?.[0]).toBe('--json takes no value');
   });
 
-  test('says a value is needed when an option, or a negative number, stands in for it', () => {
-    expect([
-      refusedWith(['--time-limit', '-5'])?.[0],
-      refusedWith(['--env', '--json'])?.[0]
-    ]).toEqual([
-      '--time-limit needs a value: --time-limit <minutes>',
+  test('says a value is needed when an option, or a short one, stands in for it', () => {
+    expect([refusedWith(['--env', '--json'])?.[0], refusedWith(['--env', '-j'])?.[0]]).toEqual([
+      '--env needs a value: --env <name>',
       '--env needs a value: --env <name>'
     ]);
+  });
+
+  // No option starts with a digit, so a dash and a digit is a negative number, the option's own
+  // range check to refuse (as of 2026-12-23)
+  test.each([['-5'], ['-1'], ['-0.5'], ['-5x']])(
+    'takes %s as the value of an option, for its range check to judge',
+    (value) => {
+      expect(parse(['--time-limit', value], OPTIONS, 'env')).toEqual({
+        values: { 'time-limit': value }
+      });
+    }
+  );
+
+  test('still takes a dash with no digit after it as an option, not a value', () => {
+    expect(refusedWith(['--env', '-x'])?.[0]).toBe('--env needs a value: --env <name>');
   });
 
   test('says a value given twice is one too many', () => {

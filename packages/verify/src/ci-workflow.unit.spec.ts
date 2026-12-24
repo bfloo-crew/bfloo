@@ -13,6 +13,10 @@ const SKIPS_DRAFT =
 // A workflow shaped like ci.yml with its jobs reduced to what the rules read. A test changes it
 // with `edit` and says what the rules must say
 const SOUND = `
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, edited]
+  workflow_dispatch:
 jobs:
   code:
     name: Code
@@ -59,6 +63,29 @@ describe('ciWorkflowProblems', () => {
       'the workflow must have one job named Checks, and has 0'
     ]);
   });
+
+  // The sentence for a workflow that does not run again when a pull request's base changes
+  const NOT_ON_EDITED =
+    'the workflow must run on the pull request event `edited`, which GitHub sends when the base changes, or a pull request pointed at another base would keep a result made against the old one';
+
+  test.each([
+    [
+      'lists no types',
+      'types: [opened, reopened, ready_for_review, synchronize, edited]',
+      'branches: [main]'
+    ],
+    ['leaves edited out', 'synchronize, edited]', 'synchronize]'],
+    [
+      'is left out',
+      '  pull_request:\n    types: [opened, reopened, ready_for_review, synchronize, edited]\n',
+      ''
+    ]
+  ])(
+    'refuses a pull request trigger that %s, which would keep a result for an old base',
+    (_, from, to) => {
+      expect(ciWorkflowProblems(edit(from, to))).toEqual([NOT_ON_EDITED]);
+    }
+  );
 
   test('refuses a job left out of what Checks needs', () => {
     expect(ciWorkflowProblems(edit('needs: [code, tests]', 'needs: [code]'))).toEqual([

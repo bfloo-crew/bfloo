@@ -3,6 +3,7 @@
 // (docs/architecture.md, "Output"); the review and gate records are made so by `recordJson` before
 // they get here
 
+import { printable } from '@bfloo/terminal';
 import { plain } from '@bfloo/words';
 
 import type { Problem } from '../lib/problems.ts';
@@ -89,14 +90,30 @@ const SEPARATORS = new RegExp(`[${String.fromCharCode(0x2028, 0x2029)}]`, 'g');
  * @returns The line.
  */
 export function json(value: unknown): Text {
-  return [
-    verbatim([
-      JSON.stringify(value).replace(
+  return [verbatim([escapedJson(JSON.stringify(value))])];
+}
+
+/**
+ * Writes the characters of a JSON document that a reader's terminal or editor would act on or show
+ * out of order as their `\u` escapes, which JSON reads back as the same characters: the ones
+ * `JSON.stringify` leaves as they are (DEL, a C1 control, a bidirectional one) as `printable`
+ * writes them, and the line and paragraph separators. The document's own line breaks stay (a
+ * break inside a string is already `\n`). The one place that does it, for the line `--json`
+ * prints ({@link json}) and for the file `--record` writes (as of 2026-12-24).
+ *
+ * @param text - A document as `JSON.stringify` wrote it, one line or indented.
+ * @returns The same document, each such character as its escape.
+ */
+export function escapedJson(text: string): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      printable(line).replace(
         SEPARATORS,
         (separator) => `\\u${separator.charCodeAt(0).toString(16)}`
       )
-    ])
-  ];
+    )
+    .join('\n');
 }
 
 /**

@@ -1177,7 +1177,8 @@ describe('questionsOf, a key over an expression or with a condition', () => {
     const keys = keysOf(1, { expressions: lowerOf(3), predicate: greaterThan5(3) });
     const head = headWith({ index }, keys, at('orders'), undefined, {
       keys: ['lower(region)'],
-      predicate: 'region > 5'
+      predicate: 'region > 5',
+      references: [LOWER, GREATER_THAN]
     });
 
     expect(ask([change], DEPLOYED_ORDERS, head)).toMatchObject([
@@ -1306,7 +1307,8 @@ describe('questionsOf, a key over an expression or with a condition', () => {
       at('orders'),
       undefined,
       {
-        keys: ['lower((orders.*)::text)']
+        keys: ['lower((orders.*)::text)'],
+        references: [LOWER]
       }
     );
 
@@ -1331,7 +1333,8 @@ describe('questionsOf, a key over an expression or with a condition', () => {
       at('orders'),
       undefined,
       {
-        keys: ['lower((orders.*)::text)']
+        keys: ['lower((orders.*)::text)'],
+        references: [LOWER]
       }
     );
 
@@ -1401,6 +1404,22 @@ describe('questionsOf, a key over an expression or with a condition', () => {
 
   test('says not_same for a condition the replay printed no text for', () => {
     const { head, change } = headWithCondition(1, {}, { predicate: null });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the condition of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same, as for an unreadable tree, for an expression whose print is no one expression', () => {
+    const { head, change } = headWithExpression({}, { keys: [null, 'lower(region); COMMIT'] });
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
+      ['not_same', 'the expression of orders_number_key could not be read']
+    ]);
+  });
+
+  test('says not_same, as for an unreadable tree, for a condition that calls a function the tree does not refer to', () => {
+    const { head, change } = headWithCondition(1, {}, { predicate: 'pg_sleep(9) IS NULL' });
 
     expect(ask([change], DEPLOYED_ORDERS, head).map(unaskedOf)).toEqual([
       ['not_same', 'the condition of orders_number_key could not be read']
@@ -2019,6 +2038,17 @@ describe('questionsOf, the rows a check would refuse (as of 2026-12-12)', () => 
     ]);
   });
 
+  test('says not_same, as for an unreadable print, for a check whose print holds a second statement', () => {
+    const { head, change } = checkAdded(
+      {},
+      { check: 'id > 5); COMMIT; SELECT (true', references: [GREATER_THAN] }
+    );
+
+    expect(ask([change], DEPLOYED_ORDERS, head).map(checkUnaskedOf)).toEqual([
+      ['not_same', 'the check of orders_id_check could not be read']
+    ]);
+  });
+
   test('says not_same for a check whose stored tree could not be read', () => {
     const { head, change } = checkAdded({}, undefined, at('orders'), { problem: 'no node FOO' });
 
@@ -2595,12 +2625,68 @@ describe('questionsOf, the rows a foreign key would refuse (as of 2026-12-12)', 
     ]);
   });
 
-  test('names the operator of a key as the snapshot names it, a pseudo-type’s too, never by a reference', () => {
-    // The enum's operator takes no type on either side, and the references hold one more operator
-    // than the key's own: nothing is matched by signature, so nothing can be matched wrong
+  test.each<{ case: string; equality: PrintedEquality; references?: PrintedReference[] }>([
+    {
+      case: 'whose operator is none its references hold',
+      equality: { ...INTEGER_EQUALITY, operator: { schema: 'public', name: '=' } }
+    },
+    {
+      case: 'whose operator has the name of a function its references hold',
+      equality: INTEGER_EQUALITY,
+      references: [{ ...INTEGER_EQUALS, catalog: 'function' }]
+    },
+    {
+      case: 'with no references',
+      equality: INTEGER_EQUALITY,
+      references: []
+    },
+    {
+      case: 'whose left type is not the one its operator takes',
+      equality: { ...INTEGER_EQUALITY, referenced: 'bigint' }
+    },
+    {
+      case: 'whose right type is not the one its operator takes',
+      equality: { ...INTEGER_EQUALITY, referencing: 'integer) OR (true' }
+    },
+    {
+      case: 'whose types make the signature only when they are read as one',
+      equality: { ...INTEGER_EQUALITY, referenced: 'integer,integer', referencing: null }
+    },
+    {
+      case: 'with a type on one side alone',
+      equality: { ...INTEGER_EQUALITY, referencing: null }
+    }
+  ])('says not_same for a key $case', ({ equality, references }) => {
+    const { head, change } = keyPointing({ equality: [equality], references });
+
+    expect(ask([change], DEPLOYED_KEYS, head).map(keyUnaskedOf)).toEqual([
+      ['not_same', 'the equality of orders_customer_id_fkey could not be read']
+    ]);
+  });
+
+  test('asks for a key whose operator’s schema is printed in quotes', () => {
+    const operator = { schema: 'My ops', name: '==' };
     const { head, change } = keyPointing({
-      equality: [{ referenced: null, referencing: null, operator: { schema: 'ext', name: '==' } }],
-      references: [INTEGER_EQUALS, { ...INTEGER_EQUALS, signature: 'ext.==(anyenum,anyenum)' }]
+      equality: [{ referenced: 'bigint', referencing: 'integer', operator }],
+      references: [
+        INTEGER_EQUALS,
+        { ...INTEGER_EQUALS, ...operator, signature: '"My ops".==(bigint,integer)' }
+      ]
+    });
+
+    expect(ask([change], DEPLOYED_KEYS, head)).toMatchObject([{ unasked: null }]);
+  });
+
+  test('names the operator of a key as the snapshot names it, a pseudo-type’s too', () => {
+    // The enum's operator takes no type on either side, so no type is matched, and the references
+    // hold one more operator than the key's own
+    const operator = { schema: 'ext', name: '==' };
+    const { head, change } = keyPointing({
+      equality: [{ referenced: null, referencing: null, operator }],
+      references: [
+        INTEGER_EQUALS,
+        { ...INTEGER_EQUALS, ...operator, signature: 'ext.==(anyenum,anyenum)' }
+      ]
     });
 
     expect(ask([change], DEPLOYED_KEYS, head)).toMatchObject([

@@ -35,22 +35,33 @@ export function defaultMode(host: string): 'disable' | 'verify-full' {
 }
 
 /**
- * Says whether a connection's TLS leaves its server unchecked across a network: `require`
- * (encrypted, but its certificate not checked, so anyone in between can pose as the server) or
- * `disable` (not encrypted at all), to a host other than this machine ({@link LOCAL_HOSTS}). A
- * connection to this machine never crosses a network, so its TLS doesn't matter; `verify-ca`
- * checks the signer, and passes.
+ * Says whether a connection's TLS leaves its server unchecked across a network, to a host other
+ * than this machine ({@link LOCAL_HOSTS}): `require` (encrypted, but its certificate not checked,
+ * so anyone in between can pose as the server), `disable` (not encrypted at all), or `verify-ca`
+ * with no authority's file, which takes any certificate a public authority signed, the server's
+ * own among them. A connection to this machine never crosses a network, so its TLS doesn't
+ * matter; `verify-ca` with the authority's file, and `verify-full`, check the server, and pass.
  *
  * @param tls - The connection's TLS.
  * @param host - The server's host name or address.
  * @returns `true` when nothing checks the connection reaches the server it names.
  */
 export function unverified(tls: TlsSettings, host: string): boolean {
-  return (tls.mode === 'require' || tls.mode === 'disable') && !isThisMachine(host);
+  const unchecked =
+    tls.mode === 'require' ||
+    tls.mode === 'disable' ||
+    (tls.mode === 'verify-ca' && tls.caFile === undefined);
+  return unchecked && !isThisMachine(host);
 }
 
-// Whether a host is this machine, by one of its names, in any case, with or without a trailing dot
-function isThisMachine(host: string): boolean {
+/**
+ * Says whether a host is this machine, by one of its names ({@link LOCAL_HOSTS}), in any case,
+ * with or without a trailing dot: what is sent to it never leaves the machine.
+ *
+ * @param host - The server's host name or address.
+ * @returns `true` for this machine.
+ */
+export function isThisMachine(host: string): boolean {
   return LOCAL_HOSTS.has(host.toLowerCase().replace(/\.$/, ''));
 }
 

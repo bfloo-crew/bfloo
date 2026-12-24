@@ -397,14 +397,15 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * The destructive and risky steps among a diff's changes. A column removed and a column added under
  * the same name in the same table are one `column-replaced` finding at the removal's place, as in
  * one database that is a column dropped and added again. A column added NOT NULL with no default or
- * identity to fill it is a `not-null-added` finding, as it fails on a table with rows, or
+ * identity to fill it is a `not-null-added` finding, also when it replaces a removed column (the
+ * replacement does not say that step fails), as it fails on a table with rows, or
  * `not-null-added-not-valid` when it is NOT VALID (PostgreSQL 18); a generation expression, stored
  * or virtual, does not fill it, as a row can compute NULL. A NOT NULL validated later
  * (`notNullValidated`, false to true) is `not-null-validated`; one that stops being validated (true
  * to false, only through drift or two databases) gives no finding. The five `enum-` codes are about
  * an enum type, not a table: their finding has an `enumType` and no `table` or `column`. No finding
- * comes of a table added, or changed in kind, a column added (unless it replaces a removed one, or
- * is that NOT NULL one), NOT NULL removed, a default added or changed, a collation change, an
+ * comes of a table added, or changed in kind, a column added (unless it is that NOT NULL one),
+ * NOT NULL removed, a default added or changed, a collation change, an
  * identity or generation changed from one kind to another, a stored column's expression changed
  * (`generated-changed` is for a virtual column's only, as of 2026-11-26), an enum type added or
  * removed, a label added, a constraint or an index renamed, a NOT VALID or NOT ENFORCED foreign key
@@ -528,12 +529,9 @@ export function findingsOf(
 ): Finding[] {
   // 1. The columns added, by key, to pair with a removed column of the same name and table
   const added = new Map<string, ColumnAdded>();
-  const removed = new Set<string>();
   for (const change of changes) {
     if (change.type === 'column-added') {
       added.set(columnKey(change.table, change.column.name), change);
-    } else if (change.type === 'column-removed') {
-      removed.add(columnKey(change.table, change.column.name));
     }
   }
 
@@ -551,12 +549,13 @@ export function findingsOf(
     if (key !== undefined) withDrop.set(key, [...(withDrop.get(key) ?? []), change]);
   }
 
-  // 5. Each change's findings; an added column that replaces a removed one is told with it, not
-  // again as a NOT NULL added, a key or index dropped with a column or table is not told but taken
-  // in by the finding of the drop
+  // 5. Each change's findings; an added column that replaces a removed one is told by the
+  // replacement, and also as a NOT NULL added when nothing fills it, which the replacement does not
+  // say (a virtual column's replacement stores no data to lose, and a stored one's loses it);
+  // a key or index dropped with a column or table is not told but taken in by the finding of the
+  // drop
   const told = changes.flatMap((change) => {
-    const key = change.type === 'column-added' ? columnKey(change.table, change.column.name) : '';
-    if (removed.has(key) || isDroppedWith(change, dropped)) return [];
+    if (isDroppedWith(change, dropped)) return [];
     const drop = dropKeyOf(change, dropped);
     const taken = drop === undefined ? undefined : withDrop.get(drop);
     return findingsOfChange(change, added, unfilled, nullsEqual).map((found) =>

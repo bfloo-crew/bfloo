@@ -2,7 +2,8 @@
 // for one), with the names of their ids, the facts of their types and a stored tree for each part,
 // for the specs of `sameAcross`, of the partition key and of the refusals of a comparison across
 // two databases (same-across.unit.spec.ts, partition-key-across.unit.spec.ts,
-// compare-refusal.unit.spec.ts)
+// compare-refusal.unit.spec.ts), and a stored expression as a snapshot keeps it, for those of the
+// columns one reads (stored-columns.unit.spec.ts, compare.unit.spec.ts)
 
 import { parseNodeTree } from '../lib/node-tree/parse.ts';
 import {
@@ -11,6 +12,7 @@ import {
   treesOfConstraints,
   treesOfIndexes
 } from '../snapshot/stored.fixtures.ts';
+import { readExpression, treeReaderOf } from '../snapshot/trees.ts';
 import type {
   Identity,
   IdentityCatalog,
@@ -107,12 +109,38 @@ export function parsed(text: string): StoredTree {
   return read;
 }
 
-/** A variable of the column number given, of the type `integer`, as PostgreSQL 16 writes it. */
-export function variable(attnum: number): string {
+/**
+ * A variable of the column number given, of the type given by its id (`integer` unless said), as
+ * PostgreSQL 16 writes it.
+ */
+export function variable(attnum: number, type = 23): string {
   return (
-    `{VAR :varno 1 :varattno ${attnum} :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) ` +
+    `{VAR :varno 1 :varattno ${attnum} :vartype ${type} :vartypmod -1 :varcollid 0 :varnullingrels (b) ` +
     `:varlevelsup 0 :varnosyn 1 :varattnosyn ${attnum} :location -1}`
   );
+}
+
+/**
+ * A stored expression that calls a function on each column given, as a snapshot on PostgreSQL 16
+ * keeps it for `bfloo review` (`readExpression`): what `expressionsStored` and `predicateStored`
+ * hold.
+ *
+ * @param attnums - The numbers of the columns, in the order the calls read them.
+ * @param type - The id of the columns' type; `integer` unless said.
+ * @returns The stored form.
+ */
+export function storedReading(attnums: readonly number[], type = 23): string {
+  // 1. A call for each column, as PostgreSQL writes the tree
+  const calls = attnums.map(
+    (attnum) =>
+      `{FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false ` +
+      `:funcformat 0 :funccollid 100 :inputcollid 100 :args (${variable(attnum, type)}) :location 5}`
+  );
+
+  // 2. The tree as the snapshot's reader writes it; one it cannot read is a bug of the spec
+  const read = readExpression(`(${calls.join(' ')})`, treeReaderOf(16));
+  if (read === null || 'problem' in read.tree) throw new Error('The tree could not be read.');
+  return read.review;
 }
 
 /**

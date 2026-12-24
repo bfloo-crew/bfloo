@@ -57,6 +57,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: tap
+    concurrency:
+      group: tap-push
+      cancel-in-progress: false
     permissions: {}
     steps:
       - uses: actions/download-artifact@${HASH} # v8.0.2
@@ -488,6 +491,21 @@ describe('tapWorkflowProblems', () => {
 
       expect(problemsOf(text)).toEqual([
         "job push: the step under ${{ inputs.prerelease == 'true' }} must not change main"
+      ]);
+    });
+
+    test.each([
+      [
+        'has no concurrency group',
+        '    concurrency:\n      group: tap-push\n      cancel-in-progress: false\n',
+        ''
+      ],
+      ['cancels the run before it', 'cancel-in-progress: false', 'cancel-in-progress: true'],
+      ['leaves cancel-in-progress out', '      cancel-in-progress: false\n', ''],
+      ['names no group', '      group: tap-push\n', '']
+    ])('refuses a push job that %s, so two writes could overlap or be lost', (_, from, to) => {
+      expect(problemsOf(edit(from, to))).toEqual([
+        'job push must run one at a time and never cancel a run: `concurrency` with a `group` and `cancel-in-progress: false`'
       ]);
     });
 

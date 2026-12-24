@@ -80,6 +80,27 @@ describe('findConfig', () => {
     expect(findConfig(relative(process.cwd(), folder))).toBe(config);
   });
 
+  // The files here are the test's own, so a list of users that has no real one (-1) makes them
+  // another user's
+  test("stops at a config above that isn't the user's, saying whose it is", () => {
+    const folder = tempFolder();
+    project(folder);
+    const inner = join(folder, 'work');
+    mkdirSync(inner);
+
+    expect(() => findConfig(inner, [-1])).toThrow(ConfigSearchError);
+  });
+
+  test("uses a config above that is a trusted user's, and the one in the folder itself whoever's it is", () => {
+    const folder = tempFolder();
+    const config = project(folder);
+    const inner = join(folder, 'work');
+    mkdirSync(inner);
+    const mine = process.getuid?.() ?? 0;
+
+    expect([findConfig(inner, [mine]), findConfig(folder, [mine + 1])]).toEqual([config, config]);
+  });
+
   // A config the search can't check may be there: saying there is none would be a guess. A link
   // that points at itself fails the check for every user, root included, where a folder without
   // permission stops everyone but root

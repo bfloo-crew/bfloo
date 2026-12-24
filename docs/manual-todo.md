@@ -27,7 +27,7 @@ and the item leaves this list.
 
 ## Findings (`findings.md`)
 
-- A "Safe way" for `enum-moved`, `table-moved`, `identity-added` and `partition-detached`.
+- A "Safe way" for `enum-moved`, `identity-added` and `partition-detached`.
 - The long paragraphs of `constraint-added-on-new-columns` and `partition-attached` split, with the
   safe ways as SQL blocks.
 - "Its second transaction" explained in `partition-detached`.
@@ -44,7 +44,9 @@ and the item leaves this list.
 
 ## Migrate commands (`migrate-command.md`)
 
-- Prisma 8 and Drizzle 1.0, once the CLI is tried with them.
+- Prisma 8 and Drizzle 1.0, once the CLI is tried with them. npm's `latest` for Prisma has been 8
+  since 2026-12-22, so a reader who installs it plain gets a version the pages do not cover (they
+  say to keep `prisma@7`).
 - A quick start for Rails and for Django, each run as written, with a workflow in this repository
   that runs every quick start.
 - Examples for more tools (Flyway, Liquibase, Knex, Kysely, goose, Alembic, Sequelize), whose

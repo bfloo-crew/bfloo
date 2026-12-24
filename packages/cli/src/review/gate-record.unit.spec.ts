@@ -79,7 +79,8 @@ describe('gateRecordOf', () => {
       submodulesMoved: ['vendor/lib'],
       migrationFilesChanged: true,
       migrationsRemoved: ['db/migrations/002_drop.sql'],
-      migrationsEdited: ['db/migrations/001_init.sql']
+      migrationsEdited: ['db/migrations/001_init.sql'],
+      baseTakenAsEmpty: true
     };
 
     expect(gateRecordWith({ run }).run).toEqual(run);

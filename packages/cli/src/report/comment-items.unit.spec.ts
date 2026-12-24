@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
+import { dangerSignature } from '../acceptance/rules.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
 import type { Change } from '../diff/types.ts';
 import type { Finding } from '../findings/types.ts';
@@ -35,12 +36,15 @@ function chip(code: string): string {
 function reviewed(
   findings: Finding[],
   entries: AcceptedDanger[],
-  options: { earlier?: number[]; database?: string } = {}
+  options: { earlier?: number[]; database?: string; removed?: boolean } = {}
 ): { record: ReviewRecord; accepting: Accepting } {
   const { accepted, accepting } = acceptingOf({
     file: {
       entries,
-      earlier: options.earlier ?? [],
+      ...(options.removed === true ? { withdrawn: entries.map(dangerSignature) } : {}),
+      earlier: entries
+        .filter(({ line }) => (options.earlier ?? []).includes(line))
+        .map(dangerSignature),
       path: 'bfloo/accepted-dangers.yaml',
       shown: 'bfloo/accepted-dangers.yaml'
     },
@@ -388,6 +392,19 @@ describe('commentItems', () => {
       ]);
       expect(commentItems(named.record, named.accepting)[0]?.items[0]?.notes).toEqual([
         '`bfloo/accepted-dangers.yaml:7` accepts this for the database `analytics`; this run checks `main`'
+      ]);
+    });
+
+    test('says an entry the base branch has removed names the danger and accepts nothing', () => {
+      const entry = { ...entryFor('column-dropped'), line: 7 };
+      const { record, accepting } = reviewed([DANGERS['column-dropped']], [entry], {
+        earlier: [7],
+        removed: true
+      });
+
+      expect(record.findings[0]?.accepted).toBeNull();
+      expect(commentItems(record, accepting)[0]?.items[0]?.notes).toEqual([
+        '`bfloo/accepted-dangers.yaml:7` names this, but the base branch has removed that entry: update this branch from the base, and keep the entry only if this danger is meant'
       ]);
     });
 

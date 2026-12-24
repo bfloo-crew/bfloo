@@ -85,7 +85,7 @@ export async function runStep(
       step,
       at,
       ref,
-      command,
+      command: blankOut(command, context.secrets),
       ended: endedAs(run, context.timeLimit),
       output: output.trim() === '' ? '' : output.trimEnd()
     }

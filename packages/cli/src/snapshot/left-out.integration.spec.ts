@@ -155,6 +155,31 @@ describePostgres(
         );
       });
 
+      // An INHERITS child is no partition: it is the team's own table, whatever it inherits from
+      test('keeps a table that inherits from an extension’s table, partitions of it left out', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE EXTENSION pg_trgm;
+        CREATE TABLE extparent (id int, d date) PARTITION BY RANGE (d);
+        ALTER EXTENSION pg_trgm ADD TABLE extparent;
+        CREATE TABLE extpart1 PARTITION OF extparent FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
+        CREATE TABLE extbase (id int);
+        ALTER EXTENSION pg_trgm ADD TABLE extbase;
+        CREATE TABLE child (note text) INHERITS (extbase);
+        CREATE TABLE grandchild (more text) INHERITS (child)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(keptNames(snapshot)).toEqual([
+          ['public', 'child'],
+          ['public', 'grandchild']
+        ]);
+        expect(snapshot.leftOut.map((entry) => entry.name)).toEqual([
+          'extbase',
+          'extparent',
+          'extpart1'
+        ]);
+      });
+
       test('keeps a user table that only looks like a bookkeeping table', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE migrations (id int);

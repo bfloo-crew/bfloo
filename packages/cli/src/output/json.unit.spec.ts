@@ -1,5 +1,6 @@
 // `json`: a value as one line of JSON, every control and separator in it written as an escape the
-// terminal shows, which reads back as the same value; and `fileProblemsJson`: the problems of one
+// terminal shows, which reads back as the same value; `escapedJson`, the same for a document of
+// many lines (the `--record` file); and `fileProblemsJson`: the problems of one
 // file as `--json` problems, each at its place
 
 import { describe, expect, test } from 'bun:test';
@@ -7,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { asKey, say } from '@bfloo/words';
 
 import type { Problem } from '../lib/problems.ts';
-import { fileProblemsJson, json } from './json.ts';
+import { escapedJson, fileProblemsJson, json } from './json.ts';
 import { render } from './terminal.ts';
 
 // A character by its code point, so no control or separator sits unseen in this file's text
@@ -71,6 +72,31 @@ describe('json', () => {
     const line = render(json(value), 256);
 
     expect({ line, read: JSON.parse(line) }).toEqual({ line: written, read: value });
+  });
+});
+
+describe('escapedJson', () => {
+  test.each([
+    { character: 'DEL', code: 0x7f, written: '\\u007f' },
+    { character: 'a C1 control', code: 0x85, written: '\\u0085' },
+    { character: 'a right-to-left override', code: 0x202e, written: '\\u202e' },
+    { character: 'an isolate', code: 0x2066, written: '\\u2066' },
+    { character: 'the line separator', code: 0x2028, written: '\\u2028' },
+    { character: 'the paragraph separator', code: 0x2029, written: '\\u2029' }
+  ])('writes $character in a document as its code, read back as the same value', (row) => {
+    const value = { text: `a${char(row.code)}b` };
+
+    const written = escapedJson(JSON.stringify(value, null, 2));
+
+    expect(written).toBe(`{\n  "text": "a${row.written}b"\n}`);
+    expect(JSON.parse(written)).toEqual(value);
+  });
+
+  test('keeps the line breaks of an indented document, and agrees with the line json writes', () => {
+    const value = { a: [1, { b: `x${char(0x202e)}y` }] };
+
+    expect(escapedJson(JSON.stringify(value, null, 2)).split('\n')).toHaveLength(8);
+    expect(`${escapedJson(JSON.stringify(value))}\n`).toBe(render(json(value), 0));
   });
 });
 

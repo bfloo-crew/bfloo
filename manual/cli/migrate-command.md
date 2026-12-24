@@ -80,9 +80,9 @@ error together), then what to do:
 `bfloo gate` calls the first commit "the deployed commit" in these messages, as in `the migrate
 command failed at the deployed commit`.
 
-In a project's first pull request with migrations, the base has none to run, and the next step says
-that this may be why: see
-[When the base has no migrations yet](#when-the-base-has-no-migrations-yet).
+In a project's first pull request with migrations, the base has none to run, and a command that
+fails there for that reason does not stop the run: the Bfloo CLI takes the base as an empty
+database. See [When the base has no migrations yet](#when-the-base-has-no-migrations-yet).
 
 A command that runs too long ends `past its time limit of 1 minute`, and one that a signal ended
 ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--time-limit`. A command
@@ -254,28 +254,67 @@ none at the head this error, which is a change like any other, with its findings
 
 In a project's first pull request with migrations, the base commit has none. `bfloo review` runs your
 `--install` and `--migrate` commands there first (`bfloo gate` runs them at the deployed commit), and
-many tools end with an error when their migrations folder or their lock file is not there. The run
-then stops with exit code 4:
+many tools end with an error when their migrations folder or their lock file is not there.
+
+**The Bfloo CLI takes that base as an empty database, and you write nothing.** The run goes on, and
+passes or fails on what it finds. The report says it under its first lines:
+
+```text
+  • main has no migrations yet: compared with an empty database
+```
+
+A gate names its deployed commit in that line, as its other lines do. The pull request comment has
+a note box with the same words, and the JSON record has `run.base_taken_as_empty`, `true`. A run
+whose base command ends well with nothing, such as a guard that skips the tool, or Prisma, which
+exits with code 0 when it finds no migrations, has no such line: nothing failed.
+
+It does this when all of these are true:
+
+- The install or the migrate command ended with an exit code at the base commit. A command that ran
+  past its time limit, or that a signal ended, stops the run.
+- The base commit has no migration file, and the head has at least one. A migration file is a
+  `.sql` file anywhere, or a file in a folder whose name has `migrat`, `drizzle`, `alembic` or
+  `changelog` in it. A file whose name starts with a dot, such as `.gitkeep`, and `__init__.py` are
+  not counted.
+- The failed command made no table in the schemas compared, no enum type, and none of the schemas
+  the config lists. A migration tool's own table, such as `schema_migrations`, is not counted.
+
+If the head's command fails too, the run stops with the head's own error. Its next step has one more
+sentence, which names the step that failed at the base (`The install command` when that was the
+install command) and the exit code it ended with. Here the head is the branch `add-users`:
+
+```text
+  Next: run the command in a clean checkout of add-users to see why. The migrate command failed at main too (exit code 3), which has no migrations yet: anything it made there is still in the throwaway database.
+```
+
+### When the Bfloo CLI cannot tell
+
+When one of those is not true, the failure stops the run with exit code 4, as any failed command
+does. Two cases are common:
+
+- **A file that looks like a migration is already in the base.** In a repository with several
+  projects, another project's `.sql` file is in the base, so the base does not look like one with no
+  migrations. The error is the one above, whose next step is only
+  `Next: run the command in a clean checkout of main to see why.`
+- **The failed command made something first.** A script that creates a table and then ends with an
+  error is one, and so is a script that makes an enum type, or a schema the config lists, first.
+  Its error says that the base may have no migrations:
 
 ```text
 ✗ bfloo review could not be made: the migrate command failed at the base commit
 
-  command   dbmate up
-  commit    74cc725 (main)
-  ended     exit code 2
+  command   bun run scripts/setup.ts
+  commit    258d270 (main)
+  ended     exit code 1
 
   The end of its output
-  │ Error: could not find migrations directory `./db/migrations`
+  │ setup failed: no migrations folder
 
   Next: run the command in a clean checkout of main to see why. If these are your first migrations, main has none to run yet.
   See what to do when the base has no migrations yet: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/migrate-command.md#when-the-base-has-no-migrations-yet
 ```
 
-The sentence about first migrations and the link to this section are shown when three things are
-true: the install or the migrate command ended with an exit code at the base commit, that commit has
-no migration file, and the head has at least one. A migration file is a `.sql` file, or a file in a
-folder whose name has `migrat`, `drizzle`, `alembic` or `changelog` in it. A file whose name starts
-with a dot, such as `.gitkeep`, and `__init__.py` are not counted.
+For both, use the guard below.
 
 ### The guard
 
@@ -333,11 +372,12 @@ In a git path, `*` also matches across folders, so one path covers the folders b
 For another tool or another folder, write the path of the files your tool runs. It must not match a
 file that is there before the first migration, such as `.gitkeep` or `__init__.py`.
 
-The path is read from the folder the command is in. In a monorepo, write it from where the `cd`
-goes:
+The path is read from the folder the command is in. In a monorepo, put the `cd` inside the guard and
+write the path from the root of the checkout. A base where the project's folder is not there yet
+then skips the tool, instead of failing on the `cd`:
 
 ```bash
---migrate 'cd packages/api && if [ -n "$(git log -1 --format=%h -- "db/migrations/*.sql")" ]; then dbmate up; fi'
+--migrate 'if [ -n "$(git log -1 --format=%h -- "packages/api/db/migrations/*.sql")" ]; then cd packages/api && dbmate up; fi'
 ```
 
 If the path is misspelt, or git itself fails, the tool is skipped at both commits, and the run ends
@@ -402,9 +442,11 @@ bfloo review --base main --install 'npm ci' --migrate 'npx prisma migrate deploy
 
 `prisma migrate deploy` applies the migrations that are pending, and no others, and does not
 generate the client or use a shadow database. It was run this way with Prisma 7.10.1 and 6.19.3.
-Prisma 5 has the same command and was not run. It is not tried with Prisma 8, whose command for
-this is `prisma db migrate`
-([Quick start with Prisma](quick-start-prisma.md) goes from here to a gate in the deploy job).
+Prisma 5 has the same command and was not run. It is for Prisma 7 and 6: Prisma 8 has no
+`prisma migrate deploy`, `prisma db migrate` replaces it, and the Bfloo CLI has not been run with
+Prisma 8. `npm install prisma` has installed Prisma 8 since 22 December 2026, so keep `prisma@7` in
+a project that follows this page ([Quick start with Prisma](quick-start-prisma.md) goes from here to
+a gate in the deploy job).
 
 The tool must read the variable. In Prisma 5 and 6, the `datasource` block of `schema.prisma`
 reads `url = env("DATABASE_URL")`. In Prisma 7 the address is set in `prisma.config.ts`, which
@@ -446,6 +488,9 @@ bfloo review --base main --migrate 'dbmate up'
 ```
 
 [Quick start with dbmate](quick-start-dbmate.md) goes from here to a gate in the deploy job.
+
+`dbmate up` also writes `db/schema.sql` with `pg_dump` when it finds one. A missing `pg_dump` does
+not stop a review or a gate, so `--no-dump-schema` is not needed.
 
 With golang-migrate, which is told the folder and the address:
 

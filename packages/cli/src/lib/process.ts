@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readlinkSync } from 'node:fs';
-import { kill, pid, platform } from 'node:process';
+import { getuid, kill, pid, platform } from 'node:process';
 
 // What Linux makes anew at each start of the machine, the same in each of its containers
 const LINUX_BOOT_ID = '/proc/sys/kernel/random/boot_id';
@@ -44,6 +44,16 @@ export interface Sweeper {
   now: number;
   /** Says whether a process of the sweep's own place runs. */
   isRunning: (processId: number) => boolean;
+}
+
+/**
+ * Says which user runs bfloo, for what must be told by whose it is (a folder or a config another
+ * user may have made).
+ *
+ * @returns The user's id; `undefined` where the system has none, as on Windows.
+ */
+export function currentUser(): number | undefined {
+  return getuid?.();
 }
 
 /**

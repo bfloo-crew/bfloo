@@ -34,10 +34,12 @@ function patternOf(secret: string): string {
 const MASK = '***';
 
 // The password of anything shaped like a connection address, `scheme://user:password@`: the
-// scheme, the user (which may be empty) and its colon are kept, then the password up to the `@`,
-// which no space or `@` may be in. Held to the address's own shape, so a time (`12:30`) or a
-// port (`host:5432/db`) is not taken for one
-const URI_PASSWORD = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s@]+(?=@)/gu;
+// scheme, the user and its colon are kept, then the password, hidden up to the last `@` before the
+// next whitespace. The user is anything up to the first `:` after `://` that no whitespace comes
+// before, so it may hold an `@` or a `/`; the password is greedy and may hold both too. Hiding too
+// much (a `@` later in the same word) is right, showing a part of a password is not. Held to the
+// address's own shape, so a time (`12:30`) or a port (`host:5432/db`) is not taken for one
+const URI_PASSWORD = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:]*:)\S+(?=@)/gu;
 
 /**
  * Hides secrets in text, each replaced by `***`: a secret of {@link LONG_SECRET} characters or
@@ -54,7 +56,9 @@ const URI_PASSWORD = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s@]+(?=@)/gu;
  *
  * Whatever secrets are listed, the password of any address in the text is hidden too, as a tool
  * may print the address of a database bfloo was not given: `scheme://user:password@host` becomes
- * `scheme://user:***@host` (as of 2026-11-30).
+ * `scheme://user:***@host` (as of 2026-11-30). A password that holds an `@` or a `/`, or a user that
+ * does, is hidden whole: the password is everything from the first `:` after the scheme's `://` to
+ * the last `@` before the next whitespace (as of 2026-12-24).
  *
  * @param text - The text, such as a library's message or a command's output.
  * @param secrets - What to hide.

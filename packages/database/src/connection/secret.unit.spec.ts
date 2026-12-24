@@ -186,6 +186,30 @@ describe('hideSecrets', () => {
       said: 'a://u:***@h b://v:***@g'
     },
     {
+      case: 'a password that holds an at sign, as far as the last one',
+      text: 'pg://u:p@ss@host/db failed',
+      secrets: [],
+      said: 'pg://u:***@host/db failed'
+    },
+    {
+      case: 'a password that holds several at signs and slashes',
+      text: 'cannot reach pg://u:a@b/c@d@host:5432/db now',
+      secrets: [],
+      said: 'cannot reach pg://u:***@host:5432/db now'
+    },
+    {
+      case: 'a password after a user that holds an at sign',
+      text: 'pg://user@server:password@host/db',
+      secrets: [],
+      said: 'pg://user@server:***@host/db'
+    },
+    {
+      case: 'a password after a user that holds a slash',
+      text: 'pg://us/er:hunter2@host/db and pg://us/er@x:hunter2@host/db',
+      secrets: [],
+      said: 'pg://us/er:***@host/db and pg://us/er@x:***@host/db'
+    },
+    {
       case: 'an address with no password',
       text: 'postgres://app@db/app and postgres://db:5432/app and 12:30 at https://x.test/a',
       secrets: [],

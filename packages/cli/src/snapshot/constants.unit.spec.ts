@@ -5,7 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-  CLONES,
+  CLONED_CONSTRAINTS,
+  CLONED_INDEXES,
   COLUMNS,
   CONSTRAINTS,
   ENUMS,
@@ -20,9 +21,17 @@ import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from './constants.ts';
 const BOTH = [...SNAPSHOT_CHECKED, ...SNAPSHOT_NOT_CHECKED];
 
 // Every query the snapshot reads with, as one text
-const QUERIES = [SCHEMAS, TABLES, COLUMNS, CONSTRAINTS, INDEXES, CLONES, ENUMS, REFERENCES].join(
-  '\n'
-);
+const QUERIES = [
+  SCHEMAS,
+  TABLES,
+  COLUMNS,
+  CONSTRAINTS,
+  INDEXES,
+  CLONED_CONSTRAINTS,
+  CLONED_INDEXES,
+  ENUMS,
+  REFERENCES
+].join('\n');
 
 // The catalogs and columns of what the snapshot does not read, by the kind of thing they hold: a
 // query that named one would read that kind. A marker is a name no query uses for what it does
@@ -181,7 +190,9 @@ describe('what a snapshot reads and does not read', () => {
   });
 
   test('reads only plain and partitioned tables, never a view or a sequence, which have other kinds', () => {
-    expect(TABLES).toContain("c.relkind IN ('r', 'p')");
+    expect(TABLES).toContain(
+      `c.relkind OPERATOR(pg_catalog.=) ANY (ARRAY['r', 'p']::pg_catalog."char"[])`
+    );
   });
 
   test('holds no name or word twice, and no kind in both lists', () => {

@@ -1,6 +1,7 @@
 // What the pull request comment writes as Markdown beyond its own words: a sentence told in marked
 // words, the text a person wrote made safe to sit in a sentence, and lines as a code block
 
+import { printable } from '@bfloo/terminal';
 import type { Words } from '@bfloo/words';
 
 import { inlineCode } from '../review/inline-code.ts';
@@ -88,19 +89,50 @@ export function markdownText(text: string): string {
   return words.map(safeWord).join(' ');
 }
 
+// What `printable` leaves that a code block shows as nothing: the invisible formatting characters
+// (a zero-width space) and the line and paragraph separators
+const UNSEEN = /[\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+// A line of a block as the reader sees what it holds: the controls and the bidirectional ones
+// written as their code, as the JSON output writes them (`printable`), and the characters that
+// show as nothing as theirs, by `\uXXXX`, or `\u{X}` above the first plane
+function shownLine(line: string): string {
+  return printable(line).replace(UNSEEN, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, '0')}`;
+  });
+}
+
+/**
+ * Tells whether a code block writes a character as its code (`codeFence`), because the page would
+ * show it as nothing or let it reorder the text.
+ *
+ * @param char - One character.
+ * @returns Whether it is written as its code.
+ */
+export function isUnseen(char: string): boolean {
+  return shownLine(char) !== char;
+}
+
 /**
  * Writes lines as a fenced code block, the fence longer than any run of backticks in the lines so
- * nothing inside can end it.
+ * nothing inside can end it. A character the block would show as nothing, or that reorders the text
+ * (a zero-width space, a right-to-left override) and a line break inside a line is written as its
+ * code (`\u202e`), so what a reader checks is what the line holds and no name can start a line of
+ * its own.
  *
  * @param lines - The lines of the block, as they are to be copied.
  * @param language - The language the block is shown in, such as `yaml`.
  * @returns The block's lines: the opening fence with the language, the lines, the closing fence.
  */
 export function codeFence(lines: readonly string[], language: string): string[] {
-  // 1. The fence: three backticks, or one more than the longest run inside
-  const runs = lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length));
+  // 1. The lines as a reader sees what they hold
+  const shown = lines.map(shownLine);
+
+  // 2. The fence: three backticks, or one more than the longest run inside
+  const runs = shown.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(Math.max(3, ...runs.map((run) => run + 1)));
 
-  // 2. The lines between the fences
-  return [`${fence}${language}`, ...lines, fence];
+  // 3. The lines between the fences
+  return [`${fence}${language}`, ...shown, fence];
 }

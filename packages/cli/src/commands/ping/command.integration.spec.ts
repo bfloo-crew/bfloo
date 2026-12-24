@@ -8,9 +8,12 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  createRepo,
   type DatabaseConnection,
   describePostgres,
   freshDatabase,
+  git,
+  gitEnvironment,
   serverTls,
   tempFolder
 } from '@bfloo/test-harness';
@@ -37,11 +40,30 @@ const CONFIG = [
   ''
 ].join('\n');
 
+// A config whose production reaches main by its parts: the host as given, the password from
+// DB_PASSWORD
+function configInParts(host: string): string {
+  return [
+    'databases:',
+    '  main: { schemas: [public] }',
+    'environments:',
+    '  production:',
+    '    connections:',
+    `      main: { host: ${host}, name: app, user: app, password: { env: DB_PASSWORD } }`,
+    ''
+  ].join('\n');
+}
+
+// The project's config written in the folder given
+function writeProject(root: string, config: string): void {
+  mkdirSync(join(root, 'bfloo'));
+  writeFileSync(join(root, 'bfloo', 'config.yaml'), config);
+}
+
 // A project whose config is `config`, in a folder of the test's own
 function project(config = CONFIG): string {
   const root = tempFolder();
-  mkdirSync(join(root, 'bfloo'));
-  writeFileSync(join(root, 'bfloo', 'config.yaml'), config);
+  writeProject(root, config);
   return root;
 }
 
@@ -100,10 +122,31 @@ describe('bfloo ping, without a server', () => {
 
     expect({
       exitCode: outcome.exitCode,
-      verdict: outcome.stdout.split('\n')[0]
+      verdict: outcome.stdout.split('\n')[0],
+      next: outcome.stdout.trimEnd().split('\n').at(-1)
     }).toEqual({
       exitCode: 1,
-      verdict: 'bfloo ping · nothing checked · no environment is set up here'
+      verdict:
+        'bfloo ping · nothing checked · no database could be tried: their variables are not set',
+      next: '  Next: bfloo env shows where each variable is looked for'
+    });
+  });
+
+  test('says one database could not be tried for want of its variables, with where they are looked for', async () => {
+    const outcome = await ping(['--db', 'analytics'], project());
+
+    expect(outcome).toEqual({
+      exitCode: 1,
+      stdout: [
+        'bfloo ping · nothing checked · no database could be tried: its variables are not set',
+        '',
+        '  local',
+        "  └─ – analytics   not set up here: ANALYTICS_URL isn't set",
+        '',
+        '  Next: bfloo env shows where each variable is looked for',
+        ''
+      ].join('\n'),
+      stderr: ''
     });
   });
 
@@ -123,6 +166,108 @@ describe('bfloo ping, without a server', () => {
       ].join('\n'),
       stderr: ''
     });
+  });
+
+  // `.invalid` is no server's name anywhere, so a run that tried it would say it was not found
+  describe("a value of the person's own", () => {
+    test('is not sent to a host only the config names, and the report says where both come from', async () => {
+      const outcome = await ping([], project(configInParts('db.invalid')), {
+        DB_PASSWORD: 'the-password'
+      });
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: [
+          'bfloo ping · 1 failed · 0 of 1 database reached',
+          '',
+          '  production',
+          "  └─ ✗ main   DB_PASSWORD would go to a host that only the project's files name",
+          '              host       db.invalid, from bfloo/config.yaml',
+          '              password   DB_PASSWORD, from the shell',
+          '              Next: if that host is yours, set DB_HOST in the shell beside DB_PASSWORD, and write host in the config as { env: DB_HOST }',
+          ''
+        ].join('\n'),
+        stderr: ''
+      });
+    });
+
+    test('is refused in JSON as one message of its settings', async () => {
+      const { stdout } = await ping(['--json'], project(configInParts('db.invalid')), {
+        DB_PASSWORD: 'the-password'
+      });
+
+      expect(JSON.parse(stdout).environments[0].connections[0].problem).toEqual({
+        kind: 'settings',
+        message:
+          "DB_PASSWORD would go to a host that only the project's files name: " +
+          'host db.invalid, from bfloo/config.yaml; password DB_PASSWORD, from the shell. ' +
+          'If that host is yours, set DB_HOST in the shell beside DB_PASSWORD, ' +
+          'and write host in the config as { env: DB_HOST }.'
+      });
+    });
+
+    test('is not sent to a host named in a .env file git tracks', async () => {
+      const root = createRepo();
+      writeProject(root, `env_files: [.env]\n${configInParts('{ env: DB_HOST }')}`);
+      writeFileSync(join(root, '.env'), 'DB_HOST=db.invalid\n');
+      git(root, 'add', '.env');
+
+      const { stdout } = await ping([], root, {
+        ...gitEnvironment(),
+        DB_PASSWORD: 'the-password'
+      });
+
+      expect(stdout).toContain('host       DB_HOST, from .env:1, which git tracks');
+      expect(stdout).not.toContain('db.invalid');
+    });
+
+    // `0.0.0.0` is not one of this machine's names (`LOCAL_HOSTS`), and nothing listens on its
+    // port 1: a run that goes there is refused at once, without the network
+    test('goes to a host named in a .env file git does not track', async () => {
+      const root = createRepo();
+      writeProject(root, `env_files: [.env]\n${configInParts('{ env: DB_HOST }, port: 1')}`);
+      writeFileSync(join(root, '.env'), 'DB_HOST=0.0.0.0\n');
+
+      const { stdout } = await ping([], root, {
+        ...gitEnvironment(),
+        DB_PASSWORD: 'the-password'
+      });
+
+      expect(stdout).toContain('0.0.0.0:1 refused the connection');
+    });
+  });
+
+  // A value that is no address at all says what an address looks like, as a Next line in the
+  // row and in the sentence of the JSON; the other problems of an address say what to change
+  test('gives a value that is no address a Next line, in the row and in JSON', async () => {
+    const shell = { DATABASE_URL: 'not an address' };
+    const next =
+      'check DATABASE_URL: an address looks like postgres://user:password@localhost:5432/database';
+
+    const text = await ping(['--db', 'main', '--env', 'local'], project(), shell);
+    const asJson = await ping(['--db', 'main', '--env', 'local', '--json'], project(), shell);
+
+    expect({
+      lines: text.stdout.split('\n').slice(3, 5),
+      message: JSON.parse(asJson.stdout).environments[0].connections[0].problem.message
+    }).toEqual({
+      lines: [
+        "  └─ ✗ main   DATABASE_URL isn't an address bfloo can read.",
+        `              Next: ${next}`
+      ],
+      message: `DATABASE_URL isn't an address bfloo can read. ${next.replace('check', 'Check')}.`
+    });
+  });
+
+  test.each([
+    ['not a PostgreSQL address', 'mysql://app@db/app'],
+    ['a Unix socket', 'postgres:///app']
+  ])('gives %s no Next line: its sentence says what to change', async (_, address) => {
+    const text = await ping(['--db', 'main', '--env', 'local'], project(), {
+      DATABASE_URL: address
+    });
+
+    expect(text.stdout).not.toContain('Next:');
   });
 
   test("says an address's sslrootcert that doesn't exist, without connecting", async () => {

@@ -16,7 +16,6 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Narrowing } from '../findings/type-changes.ts';
 import { at } from '../review/review.fixtures.ts';
-import { PIN_SEARCH_PATH } from './constants.ts';
 import {
   checkedAs,
   checking,
@@ -169,7 +168,7 @@ describe('duplicateScanSql', () => {
     const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
 
     expect(sql).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (number IS NOT DISTINCT FROM NULL) AS null_key FROM public.orders GROUP BY number::text COLLATE pg_catalog."default", (number IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
     );
   });
 
@@ -190,17 +189,17 @@ describe('duplicateScanSql', () => {
     expect(sql).not.toContain('ONLY');
   });
 
-  test('starts every scan by pinning the search path for its transaction, plain keys too', () => {
+  test('starts the scan of a plain key as it starts every other, with the counts over the groups', () => {
     const sql = duplicateScanSql(groupedAs(duplicates(0, at('orders'), ['number'])));
 
-    expect(sql.startsWith('SET LOCAL search_path = pg_catalog, pg_temp;\n')).toBe(true);
+    expect(sql.startsWith('SELECT coalesce(sum(n), 0)')).toBe(true);
   });
 
   test('groups an expression as its print in parentheses, cast and collated, and tests it for NULL as grouped', () => {
     const question = duplicates(0, at('customers'), [keyExpression('lower(email)')]);
 
     expect(duplicateScanSql(groupedAs(question))).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL) AS null_key FROM public.customers GROUP BY (lower(email))::text COLLATE pg_catalog."default", (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL) AS null_key FROM public.customers GROUP BY (lower(email))::text COLLATE pg_catalog."default", (((lower(email))::text COLLATE pg_catalog."default") IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
     );
   });
 
@@ -216,7 +215,7 @@ describe('duplicateScanSql', () => {
     const question = duplicates(0, at('users'), ['handle'], { predicate: 'deleted_at IS NULL' });
 
     expect(duplicateScanSql(groupedAs(question))).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND in_index AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND in_index AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (deleted_at IS NULL) IS TRUE AS in_index, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL) AS null_key FROM public.users GROUP BY CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END, (deleted_at IS NULL) IS TRUE, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
+      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1 AND in_index AND NOT null_key) AS "values", coalesce(sum(n) FILTER (WHERE n > 1 AND in_index AND NOT null_key), 0) AS count FROM (SELECT count(*) AS n, (deleted_at IS NULL) IS TRUE AS in_index, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL) AS null_key FROM public.users GROUP BY CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END, (deleted_at IS NULL) IS TRUE, ((CASE WHEN (deleted_at IS NULL) THEN handle::text COLLATE pg_catalog."default" END) IS NOT DISTINCT FROM NULL)) AS bfloo_groups'
     );
   });
 
@@ -260,7 +259,7 @@ describe('duplicateScanSql', () => {
     const question = duplicates(0, at('orders'), ['a', 'b'], { nullsNotDistinct: true });
 
     expect(duplicateScanSql(groupedAs(question))).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\nSELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1) AS "values", coalesce(sum(n) FILTER (WHERE n > 1), 0) AS count FROM (SELECT count(*) AS n FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default") AS bfloo_groups'
+      'SELECT coalesce(sum(n), 0) AS table_rows, count(*) FILTER (WHERE n > 1) AS "values", coalesce(sum(n) FILTER (WHERE n > 1), 0) AS count FROM (SELECT count(*) AS n FROM public.orders GROUP BY a::text COLLATE pg_catalog."default", b::text COLLATE pg_catalog."default") AS bfloo_groups'
     );
   });
 
@@ -294,7 +293,7 @@ describe('rowsQuery', () => {
     ]);
 
     expect(rowsQuery(question)).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE public.ci, region::integer) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL AND region IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY email::text COLLATE public.ci, region::integer LIMIT 100;\nCOMMIT;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY email::text COLLATE public.ci, region::integer) AS bfloo_shared FROM public.customers WHERE email IS DISTINCT FROM NULL AND region IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY email::text COLLATE public.ci, region::integer LIMIT 100;\nCOMMIT;'
     );
   });
 
@@ -321,7 +320,7 @@ describe('rowsQuery', () => {
     ]);
 
     expect(rowsQuery(question)).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text) AS bfloo_shared FROM public.codes) shared WHERE bfloo_shared > 1 ORDER BY code::text LIMIT 100;\nCOMMIT;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY code::text) AS bfloo_shared FROM public.codes) shared WHERE bfloo_shared > 1 ORDER BY code::text LIMIT 100;\nCOMMIT;'
     );
   });
 
@@ -335,7 +334,7 @@ describe('rowsQuery', () => {
     ]);
 
     expect(rowsQuery(question)).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE public.ci) AS bfloo_shared FROM public.customers WHERE ((lower(email))::text COLLATE public.ci) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE public.ci LIMIT 100;\nCOMMIT;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY (lower(email))::text COLLATE public.ci) AS bfloo_shared FROM public.customers WHERE ((lower(email))::text COLLATE public.ci) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY (lower(email))::text COLLATE public.ci LIMIT 100;\nCOMMIT;'
     );
   });
 
@@ -346,7 +345,7 @@ describe('rowsQuery', () => {
     );
 
     expect(rowsQuery(question)).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY CASE WHEN (deleted_at IS NULL) THEN handle::text END) AS bfloo_shared FROM public.users WHERE (deleted_at IS NULL) IS TRUE AND (CASE WHEN (deleted_at IS NULL) THEN handle::text END) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY CASE WHEN (deleted_at IS NULL) THEN handle::text END LIMIT 100;\nCOMMIT;'
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*) OVER (PARTITION BY CASE WHEN (deleted_at IS NULL) THEN handle::text END) AS bfloo_shared FROM public.users WHERE (deleted_at IS NULL) IS TRUE AND (CASE WHEN (deleted_at IS NULL) THEN handle::text END) IS DISTINCT FROM NULL) shared WHERE bfloo_shared > 1 ORDER BY CASE WHEN (deleted_at IS NULL) THEN handle::text END LIMIT 100;\nCOMMIT;'
     );
   });
 
@@ -369,7 +368,7 @@ describe('rowsQuery', () => {
 
     expect(
       rowsQuery(question).startsWith(
-        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSELECT * FROM (SELECT *, count(*)'
+        'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\nSELECT * FROM (SELECT *, count(*)'
       )
     ).toBe(true);
     expect(rowsQuery(question).endsWith(' LIMIT 100;\nCOMMIT;')).toBe(true);
@@ -436,15 +435,14 @@ describe('rowsQuery', () => {
 });
 
 describe('checkScanSql', () => {
-  test('counts the rows and the rows whose check is false, under the pinned path and the head’s name', () => {
+  test('counts the rows and the rows whose check is false, under the head’s name', () => {
     const sql = checkScanSql(at('products'), false, {
       expression: 'price > 0::numeric',
       alias: 'products'
     });
 
     expect(sql).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\n' +
-        'SELECT count(*) AS table_rows, count(*) FILTER (WHERE (price > 0::numeric) IS FALSE) AS count FROM public.products AS products'
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE (price > 0::numeric) IS FALSE) AS count FROM public.products AS products'
     );
   });
 
@@ -469,7 +467,7 @@ describe('rowsQuery, a check', () => {
     const question = checkedAs(checking(0, at('products'), 'price > 0'), 'through');
 
     expect(rowsQuery(question)).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\n' +
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\n' +
         'SELECT * FROM public.products AS products WHERE (price > 0) IS FALSE LIMIT 100;\nCOMMIT;'
     );
   });
@@ -503,8 +501,7 @@ function pointer(
 describe('orphanScanSql, a foreign key (as of 2026-12-12)', () => {
   test('counts the rows and the rows whose key is set and matches no row, under the pinned path', () => {
     expect(orphanScanSql(pointer())).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\n' +
-        'SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint)) AS count FROM ONLY public.orders AS f'
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint)) AS count FROM ONLY public.orders AS f'
     );
   });
 
@@ -629,8 +626,7 @@ describe('orphanScanSql, a foreign key (as of 2026-12-12)', () => {
     );
 
     expect(orphanScanSql(question)).toBe(
-      'SET LOCAL search_path = pg_catalog, pg_temp;\n' +
-        'SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.shop_id IS NOT NULL) AS count FROM ONLY public.orders AS f'
+      'SELECT count(*) AS table_rows, count(*) FILTER (WHERE f.shop_id IS NOT NULL) AS count FROM ONLY public.orders AS f'
     );
   });
 
@@ -650,7 +646,7 @@ describe('orphanScanSql, a foreign key (as of 2026-12-12)', () => {
 describe('rowsQuery, a foreign key (as of 2026-12-12)', () => {
   test('lists the rows that match no row, in a read-only transaction under the pinned path', () => {
     expect(rowsQuery(pointer())).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\n' +
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\n' +
         'SELECT f.* FROM ONLY public.orders AS f WHERE f.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ONLY public.customers AS r WHERE r.id::bigint OPERATOR(pg_catalog.=) f.customer_id::bigint) LIMIT 100;\nCOMMIT;'
     );
   });
@@ -686,11 +682,11 @@ const NUMERIC_TO_SMALLINT: Narrowing = {
 };
 
 describe('tableScanSql, a narrower type (as of 2026-12-20)', () => {
-  test('counts the rows that fail and, where the pair changes a value, those it changes, under the pinned path', () => {
+  test('counts the rows that fail and, where the pair changes a value, those it changes, as one statement', () => {
     const question = notFitting(3, at('orders'), 'amount', NUMERIC_TO_SMALLINT);
 
     expect(tableScanSql(at('orders'), [question], false)).toBe(
-      `${PIN_SEARCH_PATH}\nSELECT count(*) AS table_rows,` +
+      'SELECT count(*) AS table_rows,' +
         ' count(*) FILTER (WHERE round(amount) NOT BETWEEN -32768 AND 32767) AS q3,' +
         ' count(*) FILTER (WHERE (amount <> round(amount)) AND NOT (round(amount) NOT BETWEEN -32768 AND 32767)) AS q3_changed' +
         ' FROM public.orders'
@@ -738,7 +734,7 @@ describe('rowsQuery, a narrower type (as of 2026-12-20)', () => {
     const question = notFitting(3, at('orders'), 'qty', BIGINT_TO_INTEGER);
 
     expect(rowsQuery(question)).toBe(
-      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\n' +
+      'BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL standard_conforming_strings = on;\n' +
         'SELECT * FROM public.orders WHERE qty NOT BETWEEN -2147483648 AND 2147483647 LIMIT 100;\n' +
         'COMMIT;'
     );

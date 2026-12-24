@@ -31,12 +31,19 @@ export function throwawayLabelOf(mark: RunMark): string {
   return `${mark.place}/${String(mark.processId)}`;
 }
 
+// What a container's id looks like as docker prints it: 12 to 64 lowercase hexadecimal digits. A
+// name, which docker takes for an id in a command, never has this shape unless it is one's own
+const CONTAINER_ID = /^[0-9a-f]{12,64}$/;
+
 /**
  * Reads `docker ps --format '{{.ID}}\t{{.Label "…"}}\t{{.Label "…"}}'`: a container a line, its id,
- * the throwaway label's value and the until label's apart by tabs.
+ * the throwaway label's value and the until label's apart by tabs. A label's value is the image's
+ * to write, line breaks and tabs included, so a line whose first part is not an id (12 to 64
+ * lowercase hexadecimal digits) is no container: it is part of a label, and names nothing.
  *
  * @param output - What docker printed.
- * @returns Each container listed; a line with no id is skipped.
+ * @returns Each container listed; a line with no id, or with a first part that is no id, is
+ * skipped.
  */
 export function labelledIn(output: string): Labelled[] {
   return output
@@ -46,7 +53,7 @@ export function labelledIn(output: string): Labelled[] {
       const [id = '', run = '', until = ''] = line.split('\t');
       return { id: id.trim(), run: run.trim(), until: until.trim() };
     })
-    .filter(({ id }) => id !== '');
+    .filter(({ id }) => CONTAINER_ID.test(id));
 }
 
 // The mark of the run a container's labels name; `undefined` when either label is not as bfloo

@@ -13,6 +13,7 @@ import { describe, expect, onTestFinished, test } from 'bun:test';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { Client } from 'pg';
 
+import { errorCode } from '@bfloo/error-code';
 import {
   type DatabaseConnection,
   describePostgres,
@@ -20,11 +21,13 @@ import {
   freshDatabase,
   testRole
 } from '@bfloo/test-harness';
-import { plain } from '@bfloo/words';
+import { asName, plain, say } from '@bfloo/words';
 
 import { closedPort, cuttingRelay, settingsOf } from '../test/postgres.fixtures.ts';
 import type { Settings } from './settings.ts';
 import {
+  CANCEL,
+  IDENTITY,
   openWatchedSession,
   type ReadLimits,
   type WatchedRead,
@@ -39,6 +42,10 @@ interface Login {
 
 // The limits of a read no test here reaches: generous
 const LIMITS: ReadLimits = { statementMillis: 10_000, lockMillis: 5000 };
+
+// What a read that ran past its limit says to do, once connected: another session's lock, a busy
+// server or the network may be why, as `explain` says it (as of 2026-12-23)
+const WAIT_OR_LOOK = say`look in ${asName('pg_stat_activity')} and ${asName('pg_locks')} for another session's lock or a busy server, or check the network, then run it again`;
 
 // How often the watcher asks in these specs, in milliseconds: short, so no test waits on it
 const WATCH_EVERY = 50;
@@ -192,7 +199,7 @@ async function readWhileAltered(
   return await withClient(connection, owner, (changer) =>
     withSession(readerSettings, async (session) => {
       // The read, asleep with `t` locked for sharing; then the change, which queues behind it
-      const read = session.read('SELECT count(*)::int AS n FROM t, pg_sleep(30)', LIMITS);
+      const read = session.read('SELECT count(*)::int AS n FROM public.t, pg_sleep(30)', LIMITS);
       await waitForSleep(sql);
       const changed = changer.query('ALTER TABLE t ADD COLUMN extra int');
       const answer = await read;
@@ -200,43 +207,43 @@ async function readWhileAltered(
       return {
         answer,
         columns: await columnsOfT(sql),
-        again: await session.read('SELECT count(*)::int AS n FROM t', LIMITS)
+        again: await session.read('SELECT count(*)::int AS n FROM public.t', LIMITS)
       };
     })
   );
 }
 
-// A read whose statement ends its transaction and begins another on the same server process, and
-// a schema change by the owner that queues behind the second while it sleeps: what the read
-// answered, and the columns of `t` once the change has gone through
-async function readInAnotherTransaction(
-  connection: DatabaseConnection,
+// What the watcher's cancel does, sent over `sql` for a reader's connection that sleeps in its second
+// transaction: with the identity of its first (`later`: the rows, none when nothing is cancelled),
+// then with that of the second (`own`), and what the sleeping statement came to
+async function cancelledByIdentity(
   sql: Client,
-  owner: Login,
-  readerSettings: Settings
-): Promise<{ answer: WatchedRead; columns: string[] }> {
-  return await withClient(connection, owner, (changer) =>
-    withSession(readerSettings, async (session) => {
-      const read = session.read(
-        'ROLLBACK; BEGIN; SELECT count(*)::int AS n FROM t, pg_sleep(1.5)',
-        LIMITS
-      );
-      await waitForSleep(sql);
-      const changed = changer.query('ALTER TABLE t ADD COLUMN extra int');
-      // The change waits on the second transaction, as the watcher's checks go on for a second
-      await waitForALockWait(sql);
-      const answer = await read;
-      await changed;
-      return { answer, columns: await columnsOfT(sql) };
-    })
-  );
+  reader: Client
+): Promise<{ later: unknown[]; own: unknown[]; answer: unknown }> {
+  // 1. Two transactions of one server process, one after the other, each named as a read names its
+  // own; the second is left asleep
+  const identities: unknown[][] = [];
+  for (const end of ['ROLLBACK', 'SELECT 1']) {
+    await reader.query('BEGIN');
+    const { rows } = await reader.query<{ pid: number; started: string }>(IDENTITY);
+    identities.push([rows[0]?.pid, rows[0]?.started]);
+    await reader.query(end);
+  }
+  const asleep = reader.query('SELECT pg_sleep(30)').catch((error: unknown) => error);
+  await waitForSleep(sql);
+
+  // 2. The cancel with each identity, the first one's before the second's
+  const [first, second] = identities;
+  const { rows: later } = await sql.query(CANCEL, first);
+  const { rows: own } = await sql.query(CANCEL, second);
+  return { later, own, answer: await asleep };
 }
 
-// Makes a function of the test's own that counts the calls of `pg_blocking_pids` made for sessions
-// of the test's database, and puts it first in the role's search path, so the watcher's check
-// reaches it in place of the server's; gives how many calls have been counted. A call for a
-// session of another database is another test's, which a run makes at the same time, and not
-// counted
+// Makes a function of the test's own that counts its calls made for sessions of the test's
+// database, named as the server's `pg_blocking_pids` and put first in the role's search path, where
+// a check that resolved its names through the role's path would reach it in place of the server's;
+// gives how many calls have been counted. A call for a session of another database is another
+// test's, which a run makes at the same time, and not counted
 async function countingBlockingCalls(sql: Client, role: string): Promise<() => Promise<number>> {
   await sql.query(`
     CREATE SCHEMA audit;
@@ -285,8 +292,8 @@ async function whileOneSessionWaits<Result>(
 }
 
 // A read of a second, with the watcher asking about every 50 ms, while no session waits and while
-// one waits on something else: how many calls of `pg_blocking_pids` the watcher had made after
-// each, and what each read answered. The role sees only its own sessions' waits, or, with
+// one waits on something else: how many calls of the role's own `pg_blocking_pids` the watcher had
+// made after each, and what each read answered. The role sees only its own sessions' waits, or, with
 // `statsReader`, every session's
 async function callsWhileReading(
   connection: DatabaseConnection,
@@ -315,31 +322,39 @@ async function callsWhileReading(
   });
 }
 
-// A read of half a second while a session waits on another table: how many calls of
-// `pg_blocking_pids` had been made when it answered, and whether the count still grew in the next
-// half second, as it would every 50 ms if the watcher had never stopped. A negative has nothing to
-// wait for but time, which `eventually` spends on the count changing, up to its limit
-async function callsAfterTheRead(
+// A read of half a second while a session waits on another table, by a role that sees only its
+// own sessions: when the watcher's session last changed state, as the server shows it, once the
+// read had answered, and whether it changed again in the next half second, as it would every 50 ms
+// if the watcher had never stopped. The watcher's session is the role's one whose last statement
+// looked at `pg_locks`
+async function watcherAfterTheRead(
   connection: DatabaseConnection,
   sql: Client
-): Promise<{ whenEnded: number; keptAsking: boolean }> {
+): Promise<{ sawWatcher: boolean; keptAsking: boolean }> {
   const reader = await testRole(connection, sql, 'reader');
-  const calls = await countingBlockingCalls(sql, reader.user);
+  const lastCheck = async (): Promise<string | undefined> => {
+    const { rows } = await sql.query<{ at: string }>(
+      `SELECT state_change::text AS at FROM pg_stat_activity
+       WHERE usename = $1 AND datname = current_database() AND query LIKE '%pg_locks%'`,
+      [reader.user]
+    );
+    return rows[0]?.at;
+  };
 
   return await whileOneSessionWaits(connection, sql, () =>
     withSession(settingsOf(connection, undefined, reader), async (session) => {
       await session.read('SELECT 1 AS one FROM pg_sleep(0.5)', LIMITS);
-      const whenEnded = await calls();
+      const whenEnded = await lastCheck();
       const keptAsking = await eventually(
         async () => {
-          expect(await calls()).not.toBe(whenEnded);
+          expect(await lastCheck()).not.toBe(whenEnded);
         },
         { timeout: 500 }
       ).then(
         () => true,
         () => false
       );
-      return { whenEnded, keptAsking };
+      return { sawWatcher: whenEnded !== undefined, keptAsking };
     })
   );
 }
@@ -355,13 +370,13 @@ async function readsAroundALock(
     await holder.query('BEGIN');
     await holder.query('LOCK TABLE t IN ACCESS EXCLUSIVE MODE');
     return await withSession(settingsOf(connection), (session) =>
-      session.read('SELECT count(*) FROM t', { statementMillis: 10_000, lockMillis: 300 })
+      session.read('SELECT count(*) FROM public.t', { statementMillis: 10_000, lockMillis: 300 })
     );
   });
 
   // The holder has ended, and its lock with it
   const later = await withSession(settingsOf(connection), (session) =>
-    session.read('SELECT count(*)::int AS n FROM t', LIMITS)
+    session.read('SELECT count(*)::int AS n FROM public.t', LIMITS)
   );
   return { locked, later };
 }
@@ -442,17 +457,36 @@ async function readWhoseProgramDies(
   });
 }
 
-// What a server that can't tell that a socket was closed answers to a request to set the check of
-// a client that has gone: an ErrorResponse with the code 22023 (`invalid_parameter_value`), as its
-// source gives for a value it can't take, then ReadyForQuery for a failed transaction
-function refusal(): Buffer {
-  const field = (code: string, text: string) => Buffer.from(`${code}${text}\0`);
+// A setting a server refuses, by its name, with the SQLSTATE and the message its source gives
+interface RefusedSetting {
+  name: string;
+  code: string;
+  message: string;
+}
+
+// The check of a client that has gone, on a server that can't tell that a socket was closed
+const NO_CHECK_INTERVAL: RefusedSetting = {
+  name: 'client_connection_check_interval',
+  code: '22023',
+  message: 'invalid value for parameter "client_connection_check_interval": 1000'
+};
+
+// The setting that keeps a statement to tables, on a server from before it was made
+const NO_RELATION_KINDS: RefusedSetting = {
+  name: 'restrict_nonsystem_relation_kind',
+  code: '42704',
+  message: 'unrecognized configuration parameter "restrict_nonsystem_relation_kind"'
+};
+
+// What a server answers to a request for a setting it refuses: an ErrorResponse, then
+// ReadyForQuery for a failed transaction
+function refusal({ code, message }: RefusedSetting): Buffer {
+  const field = (kind: string, text: string) => Buffer.from(`${kind}${text}\0`);
   const body = Buffer.concat([
     field('S', 'ERROR'),
     field('V', 'ERROR'),
-    field('C', '22023'),
-    field('M', 'invalid value for parameter "client_connection_check_interval": 1000'),
-    field('D', 'client_connection_check_interval must be set to 0 on this platform.'),
+    field('C', code),
+    field('M', message),
     Buffer.from([0])
   ]);
   const length = Buffer.alloc(4);
@@ -460,12 +494,13 @@ function refusal(): Buffer {
   return Buffer.concat([Buffer.from('E'), length, body, Buffer.from([0x5a, 0, 0, 0, 5, 0x45])]);
 }
 
-// A relay in front of the test's database that answers a request to set the check of a client that
-// has gone as a server on a platform without the kernel's support does (`refusal`), and passes
-// everything else on; the real server, run on Linux, can't play that platform. How many requests
-// it refused is `refusals()`. Closed when the test ends
+// A relay in front of the test's database that answers a request for the setting given as a server
+// that refuses it does (`refusal`), and passes everything else on; the real server, a new release
+// run on Linux, can't play one. How many requests it refused is `refusals()`. Closed when the test
+// ends
 async function refusingRelay(
-  connection: DatabaseConnection
+  connection: DatabaseConnection,
+  setting: RefusedSetting
 ): Promise<{ host: string; port: number; refusals: () => number }> {
   const sockets = new Set<Socket>();
   let refused = 0;
@@ -476,11 +511,11 @@ async function refusingRelay(
       socket.on('close', () => sockets.delete(socket));
       socket.on('error', () => {});
     }
-    // A simple query (`Q`) that sets the check is answered here, and never reaches the server
+    // A simple query (`Q`) that asks for it is answered here, and never reaches the server
     client.on('data', (chunk) => {
-      if (chunk[0] === 0x51 && chunk.includes('SET LOCAL client_connection_check_interval')) {
+      if (chunk[0] === 0x51 && chunk.includes(`SET LOCAL ${setting.name}`)) {
         refused += 1;
-        client.write(refusal());
+        client.write(refusal(setting));
         return;
       }
       upstream.write(chunk);
@@ -576,7 +611,7 @@ describePostgres(
         await sql.query('CREATE TABLE kept (n int)');
 
         const answer = await withSession(settingsOf(connection), (session) =>
-          session.read('INSERT INTO kept VALUES (1)', LIMITS)
+          session.read('INSERT INTO public.kept VALUES (1)', LIMITS)
         );
 
         expect({
@@ -649,7 +684,10 @@ describePostgres(
         expect(answers).toEqual({
           slow: {
             problem: {
-              what: [`${connection.host}:${connection.port} didn't answer in time`],
+              what: [
+                `${connection.host}:${connection.port} answered, but a read did not finish in time`
+              ],
+              next: WAIT_OR_LOOK,
               code: '57014',
               timedOut: true
             },
@@ -754,56 +792,54 @@ describePostgres(
         });
       });
 
-      // The cancel names the transaction: the server process and the start of its transaction,
-      // never the process alone. Behind a transaction pooler the same process serves another
-      // client's transaction by the time the cancel arrives; here the statement itself ends the
-      // read's transaction and begins another on the same process, and a session that waits on
-      // that one (so on the process the watcher watches) must not make the read give way
-      test('leaves alone another transaction of the same server process, though a session waits on it', async () => {
-        const { connection, sql } = await freshDatabase();
-        const { owner, reader } = await tableOfTwoRoles(connection, sql);
-
-        const result = await readInAnotherTransaction(
-          connection,
-          sql,
-          owner,
-          settingsOf(connection, undefined, reader)
-        );
-
-        expect(result).toEqual({ answer: { rows: [{ n: 3 }] }, columns: ['n', 'extra'] });
-      });
-
-      // pg_blocking_pids, which takes the lock manager's locks, is asked about a session only when
-      // that session waits on a lock; the test's function counts the asks
-      test('asks which sessions block it only for sessions that wait on a lock, as a role that sees only its own', async () => {
+      // The watcher's session is outside the read's transaction and its pinned path: its checks
+      // resolve every name in PostgreSQL's own catalog, whatever path the role has, so a function
+      // a role's own schema holds under the name of a built-in one is never called by them
+      test("never calls a function of the role's own schema in place of a built-in one, as a role that sees only its own sessions", async () => {
         const { connection, sql } = await freshDatabase();
 
         const result = await callsWhileReading(connection, sql, false);
 
         expect({
           quiet: result.quiet,
-          busyAsked: result.busy.calls > 0,
-          busyAnswer: result.busy.answer
+          busy: { calls: result.busy.calls, answer: result.busy.answer }
         }).toEqual({
           quiet: { calls: 0, answer: { rows: [{ one: 1 }] } },
-          busyAsked: true,
-          busyAnswer: { rows: [{ one: 1 }] }
+          busy: { calls: 0, answer: { rows: [{ one: 1 }] } }
         });
       });
 
-      test('asks which sessions block it only for sessions that wait on a lock, as a member of pg_read_all_stats', async () => {
+      test("never calls a function of the role's own schema in place of a built-in one, as a member of pg_read_all_stats", async () => {
         const { connection, sql } = await freshDatabase();
 
         const result = await callsWhileReading(connection, sql, true);
 
         expect({
           quiet: result.quiet,
-          busyAsked: result.busy.calls > 0,
-          busyAnswer: result.busy.answer
+          busy: { calls: result.busy.calls, answer: result.busy.answer }
         }).toEqual({
           quiet: { calls: 0, answer: { rows: [{ one: 1 }] } },
-          busyAsked: true,
-          busyAnswer: { rows: [{ one: 1 }] }
+          busy: { calls: 0, answer: { rows: [{ one: 1 }] } }
+        });
+      });
+
+      // The cancel names the transaction: the server process and the start of its transaction,
+      // never the process alone. Behind a transaction pooler the same process serves another
+      // client's transaction by the time the cancel arrives; here one connection ends the
+      // transaction it was named in and begins another on the same process
+      test('cancels the transaction it was given, and never a later one of the same server process', async () => {
+        const { connection, sql } = await freshDatabase();
+
+        const { later, own, answer } = await withClient(
+          connection,
+          superuserOf(connection),
+          (reader) => cancelledByIdentity(sql, reader)
+        );
+
+        expect({ later, own, code: errorCode(answer) }).toEqual({
+          later: [],
+          own: [{ cancelled: true }],
+          code: '57014'
         });
       });
 
@@ -811,10 +847,9 @@ describePostgres(
       test('asks no more once the read has ended', async () => {
         const { connection, sql } = await freshDatabase();
 
-        const counted = await callsAfterTheRead(connection, sql);
+        const counted = await watcherAfterTheRead(connection, sql);
 
-        expect(counted.keptAsking).toBe(false);
-        expect(counted.whenEnded).toBeGreaterThan(0);
+        expect(counted).toEqual({ sawWatcher: true, keptAsking: false });
       });
     });
 
@@ -846,8 +881,8 @@ describePostgres(
 
         const timedOut: WatchedRead = {
           problem: {
-            what: [`${relay.host}:${relay.port} didn't answer in time`],
-            next: ['check the host and port, or the network'],
+            what: [`${relay.host}:${relay.port} answered, but a read did not finish in time`],
+            next: WAIT_OR_LOOK,
             timedOut: true
           },
           code: undefined
@@ -867,23 +902,49 @@ describePostgres(
         expect(typeof sentenceOf(answer)).toBe('string');
       });
 
-      test('is set for the transaction of each read alone: off again outside it, and the session never carries it', async () => {
+      test('is set for the transaction of each read alone, and the session never carries it', async () => {
         const { connection } = await freshDatabase();
 
         const answers = await withSession(settingsOf(connection), async (session) => ({
           inRead: await session.read(GONE_CLIENT_CHECK, LIMITS),
-          afterTransaction: await session.read(`COMMIT; ${GONE_CLIENT_CHECK}`, LIMITS)
+          outside: await session.read(
+            "SELECT current_setting('client_connection_check_interval') AS gone_client_check",
+            LIMITS
+          )
         }));
 
         expect(answers).toEqual({
           inRead: { rows: [{ gone_client_check: '1s' }] },
-          afterTransaction: { rows: [{ gone_client_check: '0' }] }
+          outside: { rows: [{ gone_client_check: '1s' }] }
+        });
+      });
+
+      // A statement of several parts is refused by the server itself, so a `COMMIT` in a text can
+      // never end the read-only transaction; the next read is as read only as the first
+      test('refuses a statement of several parts, and the transaction stays read only', async () => {
+        const { connection } = await freshDatabase();
+
+        const answers = await withSession(settingsOf(connection), async (session) => {
+          const refused = await session.read(`COMMIT; ${GONE_CLIENT_CHECK}`, LIMITS);
+          const next = await session.read(
+            "SELECT current_setting('transaction_read_only') AS read_only",
+            LIMITS
+          );
+          return {
+            refused: codeOf(refused),
+            next
+          };
+        });
+
+        expect(answers).toEqual({
+          refused: '42601',
+          next: { rows: [{ read_only: 'on' }] }
         });
       });
 
       test('is left out of the reads where the server refuses it, found out once when the session opens', async () => {
         const { connection } = await freshDatabase();
-        const relay = await refusingRelay(connection);
+        const relay = await refusingRelay(connection, NO_CHECK_INTERVAL);
         const settings = { ...settingsOf(connection), host: relay.host, port: relay.port };
 
         const answers = await withSession(settings, async (session) => ({
@@ -908,6 +969,88 @@ describePostgres(
         await expect(sql.query('SET client_connection_check_interval = -1')).rejects.toMatchObject({
           code: '22023'
         });
+      });
+    });
+
+    describe('a read kept to tables', () => {
+      // A caller learns what a name is in one read and reads it in the next. A view under a table's
+      // or a sequence's name by then would run the functions it calls as the role that reads
+      test.each([
+        { was: 'CREATE TABLE named (n int)', drop: 'DROP TABLE named' },
+        { was: 'CREATE SEQUENCE named', drop: 'DROP SEQUENCE named' }
+      ])(
+        'refuses a view that took the name between two reads, running none of its code: $was',
+        async ({ was, drop }) => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`${was};
+            CREATE FUNCTION called() RETURNS int LANGUAGE plpgsql
+              AS $$ BEGIN RAISE EXCEPTION 'the function ran'; END $$`);
+
+          const answers = await withSession(settingsOf(connection), async (session) => {
+            const before = await session.read(
+              'SELECT count(*)::int AS n FROM public.named',
+              LIMITS
+            );
+            await sql.query(`${drop}; CREATE VIEW named AS SELECT called() AS n`);
+            return { before, after: await session.read('SELECT n FROM public.named', LIMITS) };
+          });
+
+          expect(answers).toEqual({
+            before: { rows: [{ n: expect.any(Number) }] },
+            after: { problem: expect.any(Object), code: '55000' }
+          });
+        }
+      );
+
+      test('refuses a table whose row security applies to the role, running no policy of it', async () => {
+        const { connection, sql } = await freshDatabase();
+        const reader = await testRole(connection, sql, 'reader');
+        await sql.query(`CREATE TABLE kept (n int);
+          CREATE FUNCTION called() RETURNS boolean LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'the function ran'; END $$;
+          CREATE POLICY only_some ON kept USING (called());
+          ALTER TABLE kept ENABLE ROW LEVEL SECURITY;
+          INSERT INTO kept VALUES (1);
+          GRANT SELECT ON kept TO "${reader.user}"`);
+
+        const answer = await withSession(settingsOf(connection, undefined, reader), (session) =>
+          session.read('SELECT n FROM public.kept', LIMITS)
+        );
+
+        expect(answer).toEqual({ problem: expect.any(Object), code: '42501' });
+      });
+
+      test("reads the system's own views as ever", async () => {
+        const { connection } = await freshDatabase();
+
+        const answer = await withSession(settingsOf(connection), (session) =>
+          session.read(
+            "SELECT count(*)::int AS n FROM pg_catalog.pg_settings WHERE name = 'port'",
+            LIMITS
+          )
+        );
+
+        expect(answer).toEqual({ rows: [{ n: 1 }] });
+      });
+
+      test('opens no session on a server too old to keep a read to tables, and leaves nothing open', async () => {
+        const { connection, sql } = await freshDatabase();
+        const relay = await refusingRelay(connection, NO_RELATION_KINDS);
+
+        const answer = await openWatchedSession(
+          { ...settingsOf(connection), host: relay.host, port: relay.port },
+          { watchEveryMillis: WATCH_EVERY }
+        );
+
+        expect(answer).toEqual({
+          problem: {
+            what: [expect.stringContaining('older than PostgreSQL 15.8 or 16.4')],
+            next: [expect.stringContaining('minor release')]
+          },
+          connection: 'read'
+        });
+
+        await waitForNoSessions(sql);
       });
     });
 

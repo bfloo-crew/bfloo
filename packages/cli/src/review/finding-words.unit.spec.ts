@@ -14,8 +14,9 @@ function addedSentence(kind: string, facts: Record<string, string> = {}): string
 
 // The longest a sentence may be, in characters, for names and definitions of ordinary length: a
 // finding is at most two short sentences, so ten of them fit a pull request comment. 290 since a
-// foreign key enforced again says its three locks, as a condition (2026-11-26); it was 260
-const LONGEST_SENTENCE = 290;
+// foreign key enforced again says its three locks, as a condition (2026-11-26); it was 260. 330
+// since a primary key added says its two waits as conditions (2026-12-23)
+const LONGEST_SENTENCE = 330;
 
 // The sentence of `constraint-made-again` for a constraint of the given kind, under the later name
 // `y` and the earlier one given (`y` for one name, a note; another, a warning), on the ordinary
@@ -319,7 +320,7 @@ describe('findingSentence', () => {
 
   test.each(MADE_AGAIN_ONE_NAME)('tells a %s made again under its name', (kind, noun, wait) => {
     expect(madeAgainSentence(kind, 'y')).toBe(
-      `${noun} \`y\` on \`users\` is made again, the same rule. If the migration dropped and added it, ${wait}`
+      `${noun} \`y\` on \`users\` is made again, the same rule. The two schemas cannot show whether the migration dropped and added it. If it did, ${wait}`
     );
   });
 
@@ -849,7 +850,7 @@ describe('findingSentence', () => {
   describe('a constraint added', () => {
     test('tells a primary key', () => {
       expect(addedSentence('primary-key')).toBe(
-        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. Reads and writes of `users` wait while its index is built (if not built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).'
+        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. If it was not added from an index built CONCURRENTLY, reads and writes of `users` wait until its index is built. If the columns were not already NOT NULL, reads and writes also wait while the table is scanned for NULLs.'
       );
     });
 
@@ -1187,7 +1188,7 @@ describe('findingSentence', () => {
       );
 
       expect(findingSentence(finding)).toBe(
-        'Check constraint `c` on `users` changes, because a column it covers is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule.'
+        'Check constraint `c` on `users` changes, because a column it uses is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule.'
       );
     });
 
@@ -1299,21 +1300,32 @@ describe('findingSentence', () => {
       );
     });
 
-    test('tells an equal printed form as a change of its stored form', () => {
-      const finding = foundIndex('index-replaced', 'note', {
-        before: 'CREATE INDEX i ON public.users USING btree (a)',
-        after: 'CREATE INDEX i ON public.users USING btree (a)',
-        unique: false,
-        uniqueBefore: false,
-        fields: 'columns'
-      });
+    test.each(['columns', 'includes', 'expressions', 'predicate', 'expressions,valid'])(
+      'tells an equal printed form as over another column of the same name: %s',
+      (fields) => {
+        const finding = foundIndex('index-replaced', 'note', {
+          before: 'CREATE INDEX i ON public.users USING btree (a)',
+          after: 'CREATE INDEX i ON public.users USING btree (a)',
+          unique: false,
+          uniqueBefore: false,
+          fields
+        });
 
-      expect(findingSentence(finding)).toBe(
-        'Index `i` on `users` changes, because its stored form changes: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
-      );
+        expect(findingSentence(finding)).toBe(
+          'Index `i` on `users` changes, because a column it uses is another one of the same name: if it is not built CONCURRENTLY, writes to `users` wait until it is done.'
+        );
+      }
+    );
+
+    test('tells an equal printed form with no column changed as a change of its stored form', () => {
+      const printed = 'CREATE INDEX i ON public.users USING btree (a)';
+      const facts = { before: printed, after: printed, unique: false, uniqueBefore: false };
+      const finding = foundIndex('index-replaced', 'note', { ...facts, fields: 'definition' });
+
+      expect(findingSentence(finding)).toContain('because its stored form changes');
     });
 
-    test('tells a unique index with an equal printed form as its stored form and the rule', () => {
+    test('tells a unique index with an equal printed form as its cause and the rule', () => {
       const printed = 'CREATE UNIQUE INDEX i ON public.users USING btree (a)';
       const finding = foundIndex('index-replaced', 'warning', {
         before: printed,
@@ -1324,7 +1336,7 @@ describe('findingSentence', () => {
       });
 
       expect(findingSentence(finding)).toBe(
-        'Unique index `i` on `users` changes, because its stored form changes: the migration fails if two rows share a value under the new one.'
+        'Unique index `i` on `users` changes, because a column it uses is another one of the same name: the migration fails if two rows share a value under the new one.'
       );
     });
 

@@ -28,6 +28,7 @@ import { variablesIn } from '../../config/schema/values.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { postgresMajorOf } from '../../pipeline/expected-major.ts';
 import type { PostgresMajor, RunProblem } from '../../pipeline/types.ts';
+import { fileOrigin } from '../../project/file-origin.ts';
 import { BFLOO_NAMESPACE } from '../../snapshot/constants.ts';
 import { readSnapshot } from '../../snapshot/read.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
@@ -36,6 +37,7 @@ import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 import { versionRangeWords } from '../../variables/version-range.ts';
+import { withoutTarget } from './environment.ts';
 
 // What to do about a target that can't be reached or read: the two commands that check the
 // connection and show where its variables come from
@@ -175,7 +177,7 @@ export function targetSettingsOf(
   const resolved = resolveEnvironment(config, environment, shell, files);
   const found = new Map(
     resolved.variables.flatMap(({ name, found: value }) =>
-      value === undefined ? [] : [[name, value.value] as const]
+      value === undefined ? [] : [[name, value] as const]
     )
   );
   const [unset] = unsetVariables(connection, found);
@@ -192,9 +194,26 @@ export function targetSettingsOf(
     };
   }
 
-  // 3. Its settings; a refusal of unchecked TLS is said as it is for `bfloo ping`, the fix (the
-  // key that allows it) as what to write in the config
-  const made = connectionSettings(connection, found, root);
+  // 3. Its settings; a value that would go to a host only the project names is said with where
+  // both come from, and a refusal of unchecked TLS as it is for `bfloo ping`, the fix (the key
+  // that allows it) as what to write in the config. git, asked whose a file is, runs without the
+  // variables the connection reads
+  const variables = [...new Set(variablesIn(connection))];
+  const programShell = withoutTarget(shell, variables);
+  const made = connectionSettings(connection, found, {
+    root,
+    files: resolved.files,
+    originOf: (file) => fileOrigin(root, file, programShell)
+  });
+  if ('problem' in made && made.fields !== undefined) {
+    return {
+      problem: {
+        what: made.problem,
+        fields: [{ label: 'database', value: [asName(database)] }, ...made.fields],
+        next: made.next === undefined ? checkConnection(environment) : sentence([made.next, '.'])
+      }
+    };
+  }
   if ('problem' in made) {
     const fix = made.fix ?? [];
     return {
@@ -214,11 +233,7 @@ export function targetSettingsOf(
       }
     };
   }
-  return {
-    settings: made.settings,
-    database,
-    variables: [...new Set(variablesIn(connection))]
-  };
+  return { settings: made.settings, database, variables };
 }
 
 /**

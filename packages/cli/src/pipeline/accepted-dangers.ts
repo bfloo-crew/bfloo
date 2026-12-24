@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { asCommand, asPath, say } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
-import { earlierLines } from '../acceptance/earlier.ts';
+import { earlierSignatures, withdrawnSignatures } from '../acceptance/earlier.ts';
 import { acceptedDangersPath, loadAcceptances } from '../acceptance/load.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
 import { commitOf, differsFromCommit } from '../lib/git.ts';
@@ -28,11 +28,18 @@ export interface AcceptedFile {
   /** The dangers the file accepts, in the order of the file; none when there is no file. */
   entries: AcceptedDanger[];
   /**
-   * The lines of the entries that the base's file already holds (`earlierLines`, as of
-   * 2026-11-23), which an accepted danger is told `earlier` for; the other entries are new. Empty
-   * when the base has no file, git can't show it, or it has problems.
+   * The signatures (`dangerSignature`) of the entries that the base's file already holds
+   * (`earlierSignatures`, as of 2026-11-23), which an accepted danger is told `earlier` for; the
+   * other entries are new. An entry is told by what it names, never by its line. Empty when the
+   * base has no file, git can't show it, or it has problems.
    */
-  earlier: number[];
+  earlier: string[];
+  /**
+   * The signatures of the entries that the merge base's file holds and the base's tip no longer
+   * does (`withdrawnSignatures`, as of 2026-12-24): they accept nothing. Empty when no tip was
+   * given, it is the merge base, or git can't show its file or it has problems.
+   */
+  withdrawn: string[];
   /** Whether the head commit holds the file: `false` says the entries to paste start a new one. */
   exists: boolean;
   /**
@@ -119,27 +126,49 @@ function fileRefused(input: {
   };
 }
 
-// The lines of the head's entries that the base's file already holds. Only the head's file is
-// checked and can stop the run, so a base with no file, a file git can't show or a file with
-// problems says nothing and makes every entry new; the base's file is checked by the naming rule
-// alone, as the config of the base is not read, so an entry for a database the head's config
-// dropped does not make the whole base unreadable
-function earlierEntries(
-  input: { root: string; base: string; shell: Readonly<Record<string, string | undefined>> },
+// The entries of a commit's file, for telling the head's entries by: none for a commit with no file,
+// and `undefined` for a file git can't show or one with problems, which says nothing. Only the
+// head's file is checked and can stop the run, so such a file is no more than unknown; the file is
+// checked by the naming rule alone, as the config of the base is not read, so an entry for a
+// database the head's config dropped does not make the whole file unreadable
+function entriesAt(
+  input: { root: string; shell: Readonly<Record<string, string | undefined>> },
+  folder: string,
+  commit: string
+): AcceptedDanger[] | undefined {
+  const loaded = loadAcceptances({ root: input.root, folder, commit, shell: input.shell });
+  if (loaded.found === 'entries') return loaded.entries;
+  return loaded.found === 'none' ? [] : undefined;
+}
+
+// What the base's files say of the head's entries: those the merge base's file already holds
+// (`earlier`: a base with no file, a file git can't show or one with problems makes every entry
+// new), and those the base's tip has removed since (`withdrawn`: only a tip whose file is known
+// can say so)
+function entriesOfTheBase(
+  input: {
+    root: string;
+    base: string;
+    tip?: string;
+    shell: Readonly<Record<string, string | undefined>>;
+  },
   folder: string,
   entries: readonly AcceptedDanger[]
-): number[] {
+): { earlier: string[]; withdrawn: string[] } {
   // 1. Nothing to tell where the head accepts nothing
-  if (entries.length === 0) return [];
+  if (entries.length === 0) return { earlier: [], withdrawn: [] };
 
-  // 2. The base's file, and the head's entries it already holds
-  const loaded = loadAcceptances({
-    root: input.root,
-    folder,
-    commit: input.base,
-    shell: input.shell
-  });
-  return loaded.found === 'entries' ? earlierLines(entries, loaded.entries) : [];
+  // 2. The merge base's file, and the head's entries it already holds
+  const mergeBase = entriesAt(input, folder, input.base) ?? [];
+  const earlier = earlierSignatures(entries, mergeBase);
+
+  // 3. The tip's file, when it is not the merge base's: the head's earlier entries it no longer holds
+  if (input.tip === undefined || input.tip === input.base) return { earlier, withdrawn: [] };
+  const tip = entriesAt(input, folder, input.tip);
+  return {
+    earlier,
+    withdrawn: tip === undefined ? [] : withdrawnSignatures(entries, mergeBase, tip)
+  };
 }
 
 // Whether the working folder's file differs from the head commit's, when the head is the commit
@@ -178,6 +207,9 @@ function hasUncommittedChanges(
  * @param input.commit - The head's full hash.
  * @param input.base - The base's full hash, whose file only tells which entries are earlier: the
  * merge base for `bfloo review`, the commit deployed for `bfloo gate`.
+ * @param input.tip - The full hash of the base's tip, for `bfloo review`: an entry the merge base's
+ * file holds and the tip's file does not was removed since the head branched off, and accepts
+ * nothing (`withdrawn`); left out for `bfloo gate`, which has no tip.
  * @param input.databases - The names of the config's databases an entry's `database` is checked
  * against.
  * @param input.shell - The process's environment, which git runs with.
@@ -194,6 +226,7 @@ export function acceptedDangersOf(input: {
   project: string;
   commit: string;
   base: string;
+  tip?: string;
   databases: readonly string[];
   shell: Readonly<Record<string, string | undefined>>;
   format: Format;
@@ -207,6 +240,7 @@ export function acceptedDangersOf(input: {
     return {
       entries: [],
       earlier: [],
+      withdrawn: [],
       exists: false,
       uncommitted: false,
       path: ACCEPTED_DANGERS_FILE,
@@ -230,6 +264,7 @@ export function acceptedDangersOf(input: {
       return {
         entries: [],
         earlier: [],
+        withdrawn: [],
         exists: false,
         uncommitted,
         path,
@@ -238,7 +273,7 @@ export function acceptedDangersOf(input: {
     case 'entries':
       return {
         entries: loaded.entries,
-        earlier: earlierEntries(input, folder, loaded.entries),
+        ...entriesOfTheBase(input, folder, loaded.entries),
         exists: true,
         uncommitted,
         path,

@@ -226,6 +226,39 @@ describe('replayProblemOf: the other ways a replay stops', () => {
     );
   });
 
+  test('says the connection’s own next step first when it gave one, and keeps the choice of leaving the variable unset (as of 2026-12-23)', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'unreadable',
+        why: say`localhost:1 answered with an error: database "app" does not exist`,
+        next: say`create it, or check the database's name`
+      },
+      NAMES
+    );
+
+    expect(fieldsOf(problem)).toEqual([
+      ['why', 'localhost:1 answered with an error: database "app" does not exist']
+    ]);
+    expect(plain(problem.next)).toBe(
+      "create it, or check the database's name, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker."
+    );
+    expect(problem.next).toContainEqual({ text: 'BFLOO_REPLAY_DATABASE_URL', style: 'variable' });
+  });
+
+  test('keeps the pooler’s advice, not the connection’s, for a read that got no answer after the lock', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'unreadable',
+        why: say`localhost:6432 didn't answer in time`,
+        next: say`try again`,
+        poolMayBeFull: true
+      },
+      NAMES
+    );
+
+    expect(plain(problem.next)).toStartWith('give the pooler a pool of two or more');
+  });
+
   test('says a pooler may have no server connection free, and the two ways out, for a read that got no answer after the lock', () => {
     const problem = replayProblemOf(
       {
@@ -402,6 +435,18 @@ describe('noTablesProblem', () => {
   test('marks the command as a command', () => {
     expect(noTablesProblem(NO_TABLES).fields?.[0]?.value).toEqual([
       { text: 'true', style: 'command' }
+    ]);
+  });
+
+  test('blanks the password of an address in the command line, as the output of a command is', () => {
+    const problem = noTablesProblem({
+      ...NO_TABLES,
+      command: 'migrate --to postgres://app:s3cret-pw@db.example.com/app'
+    });
+
+    expect(fieldsOf(problem)[0]).toEqual([
+      'command',
+      'migrate --to postgres://app:***@db.example.com/app'
     ]);
   });
 
@@ -672,6 +717,59 @@ describe('replayProblemOf: the base has no migrations yet', () => {
     expect(plain(problem.what)).toBe('the migrate command failed at the deployed commit');
     expect(plain(problem.next)).toBe(
       'run the command in a clean checkout of v1.2 to see why. If these are your first migrations, v1.2 has none to run yet.'
+    );
+  });
+});
+
+describe('replayProblemOf: the head failed after the base was taken as empty', () => {
+  // The sentence for a base whose `step` command failed with exit code 3
+  const TOO = (step: string) =>
+    ` The ${step} command failed at main too (exit code 3), which has no migrations yet: anything it made there is still in the throwaway database.`;
+
+  test.each(['install', 'migrate'] as const)(
+    'says the base’s %s command failed too, after the usual next step',
+    (step) => {
+      const problem = replayProblemOf(
+        failed({ at: 'head', baseTakenAsEmpty: { step, code: 3 } }),
+        NAMES
+      );
+
+      expect(plain(problem.next)).toBe(
+        `run the command in a clean checkout of drop-nickname to see why.${TOO(step)}`
+      );
+    }
+  );
+
+  test('names the start commit as a name, and the deployed commit for a gate', () => {
+    const problem = replayProblemOf(
+      failed({ at: 'head', baseTakenAsEmpty: { step: 'migrate', code: 3 } }),
+      { base: 'v1.2', startWord: 'deployed', head: 'drop-nickname' }
+    );
+
+    expect(plain(problem.next)).toContain('The migrate command failed at v1.2 too (exit code 3)');
+    expect(problem.next).toContainEqual({ text: 'v1.2', style: 'name' });
+  });
+
+  test('comes after the usual sentence for a head that ran past its time limit', () => {
+    const problem = replayProblemOf(
+      failed({
+        at: 'head',
+        ended: { found: 'timed_out', limit: 600_000 },
+        baseTakenAsEmpty: { step: 'migrate', code: 3 }
+      }),
+      NAMES
+    );
+
+    expect(plain(problem.next)).toBe(
+      `make it finish sooner, or raise --time-limit.${TOO('migrate')}`
+    );
+  });
+
+  test('says nothing of it when the base ran well', () => {
+    const problem = replayProblemOf(failed({ at: 'head' }), NAMES);
+
+    expect(plain(problem.next)).toBe(
+      'run the command in a clean checkout of drop-nickname to see why.'
     );
   });
 });

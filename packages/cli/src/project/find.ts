@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { errorCode, reason } from '@bfloo/error-code';
 import { asPath, plain, say, type Words } from '@bfloo/words';
 
+import { currentUser } from '../lib/process.ts';
 import { CONFIG_FILE } from './constants.ts';
 
 /**
@@ -26,12 +27,28 @@ export class ConfigSearchError extends Error {
    *
    * @param folder - The folder whose `bfloo/config.yaml` couldn't be checked.
    * @param code - The system's code for why, such as `EACCES`.
+   * @param said - The reason in words, when the system's code doesn't give it; left out: `code`'s.
    */
-  constructor(folder: string, code: string) {
-    const why = reason(code);
+  constructor(folder: string, code: string, said?: string) {
+    const why = said ?? reason(code);
     super(plain(say`Couldn't look for ${asPath(CONFIG_FILE)} in ${asPath(folder)}: ${why}`));
     this.folder = folder;
     this.reason = why;
+  }
+
+  /**
+   * Says a config above the folder bfloo runs in belongs to another user, and what to do.
+   *
+   * @param folder - The folder that holds the config, absolute.
+   * @param owner - The user id the config belongs to.
+   * @returns The error, to throw.
+   */
+  static notYours(folder: string, owner: number): ConfigSearchError {
+    return new ConfigSearchError(
+      folder,
+      'EPERM',
+      `it belongs to another user (id ${owner}), and a config above the folder bfloo runs in is used only when it is yours or root's; run bfloo in the project's own folder, or ask that user to remove it`
+    );
   }
 }
 
@@ -117,23 +134,70 @@ export function folderWords(shown: string): Words {
  * A `bfloo/config.yaml` that isn't a file, such as a folder of that name, doesn't count, nor does a
  * `bfloo` that is a file; the search goes on above it.
  *
+ * A config in a folder above `from` is used only when it and its `bfloo/` belong to a user in
+ * `owners`, as another user may have made a folder there that the person never meant to be in; the
+ * search stops at one that doesn't. The folder `from` itself is the person's to be in, whoever's.
+ *
  * @param from - The folder to start from: where bfloo runs. A relative one is taken from the
  * process's folder.
+ * @param owners - The users a config above may belong to; left out: {@link trustedOwners}.
+ * `undefined` trusts any.
  * @returns The config's absolute path, or `undefined` when there is none.
- * @throws {ConfigSearchError} When a folder's config can't be checked: one bfloo can't enter, or a
- * symbolic link that loops.
+ * @throws {ConfigSearchError} When a folder's config can't be checked: one bfloo can't enter, a
+ * symbolic link that loops, or a config above that belongs to a user not in `owners`.
  */
-export function findConfig(from: string): string | undefined {
-  // Each folder from where bfloo runs up to the root, the first with a config winning
-  for (let folder = resolve(from); ; folder = dirname(folder)) {
+export function findConfig(
+  from: string,
+  owners: readonly number[] | undefined = trustedOwners()
+): string | undefined {
+  // Each folder from where bfloo runs up to the root, the first with a config winning, a config
+  // above the start only when it is a trusted user's
+  const start = resolve(from);
+  for (let folder = start; ; folder = dirname(folder)) {
     const file = join(folder, CONFIG_FILE);
     if (isFile(file, folder)) {
+      if (folder !== start && owners !== undefined) {
+        checkOwner(file, folder, owners);
+      }
       return file;
     }
 
     // The filesystem's root is its own parent: there is no config anywhere above
     if (dirname(folder) === folder) {
       return undefined;
+    }
+  }
+}
+
+/**
+ * The users whose config bfloo may use from a folder above where it runs: the user running it, and
+ * root. Anyone's, when it runs as root, and where the system has no user ids.
+ *
+ * @returns The user ids; `undefined` for any user.
+ */
+export function trustedOwners(): readonly number[] | undefined {
+  const user = currentUser();
+  return user === undefined || user === 0 ? undefined : [user, 0];
+}
+
+// Stops the search at a config, or the `bfloo/` folder holding it, that belongs to a user not in
+// `owners`: the other user may have put it where this one happens to be
+function checkOwner(file: string, folder: string, owners: readonly number[]): void {
+  for (const path of [file, dirname(file)]) {
+    try {
+      const { uid } = statSync(path);
+      if (!owners.includes(uid)) {
+        throw ConfigSearchError.notYours(folder, uid);
+      }
+    } catch (error) {
+      if (error instanceof ConfigSearchError) {
+        throw error;
+      }
+      const code = errorCode(error);
+      if (code === undefined) {
+        throw error;
+      }
+      throw new ConfigSearchError(folder, code);
     }
   }
 }

@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Settings } from '@bfloo/database/connection/settings';
-import { plain, say } from '@bfloo/words';
+import { asKey, plain, say } from '@bfloo/words';
 
 import { lockedProblem, lockFailedProblem, lockLostProblem } from './throwaway-lock.ts';
 
@@ -71,6 +71,27 @@ describe('lockFailedProblem', () => {
     expect(plain(lockFailedProblem(FAILURE).next)).toBe(
       'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
     );
+  });
+
+  test('says the failure’s own next step first when it has one, and keeps the choice of leaving the variable unset (as of 2026-12-23)', () => {
+    const problem = lockFailedProblem({
+      ...FAILURE,
+      next: say`create it, or check the database's name`
+    });
+
+    expect(plain(problem.next)).toBe(
+      "create it, or check the database's name, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker."
+    );
+    expect(problem.next).toContainEqual({ text: 'BFLOO_REPLAY_DATABASE_URL', style: 'variable' });
+  });
+
+  test('keeps the failure’s marked words in its next step', () => {
+    const problem = lockFailedProblem({
+      ...FAILURE,
+      next: say`add ${asKey('sslrootcert')}`
+    });
+
+    expect(problem.next).toContainEqual({ text: 'sslrootcert', style: 'key' });
   });
 });
 

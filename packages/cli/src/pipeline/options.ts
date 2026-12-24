@@ -1,7 +1,7 @@
 // The options `bfloo review` and `bfloo gate` share, declared once for their help and checked once,
 // pure: the head, the team's commands, the time limit and the throwaway database's image
 
-import { asCommand, plain, say } from '@bfloo/words';
+import { asCommand, asTyped, plain, say } from '@bfloo/words';
 
 import { lowercaseFirst, withFullStop } from '../lib/utils/english.ts';
 import { optionLabel } from '../program/options.ts';
@@ -163,7 +163,8 @@ export function missingOptions(
  * Checks the options the two commands share. What is needed is what the command's table marks
  * `required` (`missingOptions`: the start option and `--migrate`, with any other it requires);
  * `--time-limit` is a whole number of minutes from 1 to {@link MAX_TIME_LIMIT_MINUTES} (10 when
- * left out, an empty one refused). An empty text option reads as left out.
+ * left out, an empty one refused); a refused one is echoed as typed, in the problem. An empty text
+ * option reads as left out.
  *
  * @param command - The command's name, as typed after `bfloo`.
  * @param table - The command's options, by long name.
@@ -191,8 +192,10 @@ export function pipelineOptionsOf(
     problems.push(missing);
   }
   if (minutes === undefined) {
+    // A limit left out has its default, so a refused one was given as text: echoed as typed, as
+    // `--rows-time-limit` does
     problems.push({
-      summary: say`${asCommand('--time-limit')} must be a whole number of minutes from 1 to ${String(MAX_TIME_LIMIT_MINUTES)}`
+      summary: say`${asCommand('--time-limit')} must be a whole number of minutes from 1 to ${String(MAX_TIME_LIMIT_MINUTES)}, not ${asTyped(String(values['time-limit']))}`
     });
   }
   // Any problem ends it; `start` and `migrate` are checked again only to narrow them for the types,

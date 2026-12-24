@@ -117,7 +117,7 @@ describePostgres("the run's server", () => {
           '',
           `  why   ${connection.host}:<port> refused the connection`,
           '',
-          '  Next: check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.',
+          '  Next: start PostgreSQL there, or check the host and port, or leave BFLOO_REPLAY_DATABASE_URL unset for bfloo to start a throwaway PostgreSQL with Docker.',
           ''
         ].join('\n')
       });

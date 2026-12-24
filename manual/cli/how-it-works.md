@@ -31,7 +31,11 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    first, but never those of a run that may still be going in another container or on another
    machine ([what a run removes](review.md#what-it-reads-and-writes)).
 4. In the first checkout it runs your `--install` command, if you gave one, then your `--migrate`
-   command. It reads a snapshot of the database.
+   command. It reads a snapshot of the database. When that commit holds no migration file yet and
+   the head holds some, and a command fails there with an exit code having made no table in the
+   schemas compared, no enum type and none of the schemas the config lists, the commit is taken as
+   an empty database, and the report says so
+   ([when the base has no migrations yet](migrate-command.md#when-the-base-has-no-migrations-yet)).
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees
    what the base left, so it applies only the migrations the pull request added. It reads a second
    snapshot.
@@ -45,8 +49,8 @@ The commands of `bfloo review` run with your shell's environment, less every var
 with `PG` and a capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects
 through libpq cannot reach your own database by mistake. The commands of `bfloo gate` start from a
 small environment instead (`PATH`, `HOME`, `LANG`, `CI` and a few more, and the variables you name
-with `--pass-env`), because the gate runs in a deploy job whose environment holds what deploys; it
-never gives them the variables the target's connection reads either
+with `--pass-env`), because the environment a deploy is decided in may hold what deploys; it never
+gives them the variables the target's connection reads either
 ([what your commands are given](gate.md#what-your-commands-are-given)). For both, the throwaway's
 address is added in the variable named by `--url-variable` (`DATABASE_URL` when left out). Each
 command may run as long as `--time-limit` allows, 10 minutes when left out.
@@ -140,6 +144,19 @@ review compares the base and the head on one database, so it can use them.
 
 ### Not checked
 
+A kind that is not checked is one the Bfloo CLI does not read. A migration that changes only such a
+kind makes no finding, so a pass says nothing of it: the migration may do something the report never
+shows. The footer of every report in the terminal has a `Not checked` line, which names four of
+these kinds, counts the others and links here. The table below lists all of them.
+
+Some of these kinds matter for security: functions, triggers, row security, grants and roles. A
+migration that drops a policy, revokes a grant or changes a trigger passes without a word, so read
+those parts of a pull request yourself.
+
+`rows` is in the list, for a gate too. A gate does count the rows that some findings are about, but
+that is no reading of the data, and a pass speaks for the structure alone. The paragraph under the
+table says more.
+
 A snapshot reads a few of these in part, as a detail of something it checks, and the last column
 says which detail. A detail is not the whole kind, so the name stays here.
 
@@ -183,8 +200,8 @@ rows a new check or foreign key would refuse, those that hold an enum label the 
 value a narrower type cannot hold, and the data a dropped column or table would lose), shown beside
 those findings and held in the record's `findings[].rows` ([JSON output](json.md#a-findings-rows)).
 It is not part of the snapshot, it is no reading of the whole kind, and it never changes a verdict:
-what it counts and what it costs the target is in [the gate's
-page](gate.md#rows-it-counts-in-the-target).
+what it counts is in [the gate's page](gate.md#rows-it-counts-in-the-target), and what it costs
+the target in [the rows the gate counts](gate-rows.md).
 
 A snapshot also leaves out:
 
@@ -205,9 +222,11 @@ nothing of it. A review that finds nothing says so only for what was checked
 `bfloo gate`, whatever its outcome, states both lists. The text's footer holds, in groups a blank
 line apart and in this order: the line that names the PostgreSQL the migrations were replayed on,
 the references not checked (when there are any), a line for each table left out (when there are
-any), and the two dim lines `Checked:` and `Not checked:`. The pull request comment has the two
-lists as the parts `Checked` and `Not checked` of its last dropdown, `What was checked`, one kind a
-line with what it covers, and the version in that dropdown's closed line and in `How it was run`.
+any), and the two dim lines `Checked:` and `Not checked:`. The second names four kinds, counts the
+others and ends with the link to [the list of what is not checked](#not-checked). The pull request
+comment has the two lists whole, as the parts `Checked` and `Not checked` of its last dropdown,
+`What was checked`, one kind a line with what it covers, and the version in that dropdown's closed
+line and in `How it was run`.
 The record holds them as `checked` and `not_checked`, each a list of names
 ([JSON output](json.md)), with the version as `engine_version`. A name keeps its meaning, and moves
 from `not_checked` to `checked` when the Bfloo CLI starts to read the whole kind. A program that
@@ -218,7 +237,7 @@ table out ends:
 Replayed on PostgreSQL 16.16.
 
 Checked: tables, columns, constraints, indexes and enum types.
-Not checked: views, functions, triggers, rules, sequences, domains, composite types, range types, base types, casts and operators, collations and conversions, text search, languages and access methods, statistics objects, foreign data, publications and subscriptions, extensions, schemas, table options, column options, inheritance, comments and security labels, row security, owners, grants, default privileges, roles, cluster objects and rows.
+Not checked: functions, triggers, views, grants and 25 other kinds: https://github.com/bfloo-crew/bfloo/blob/v0.2.0/manual/cli/how-it-works.md#not-checked
 ```
 
 ### References into schemas not compared
@@ -257,8 +276,9 @@ A snapshot reads these tables, and then leaves them out of every comparison. It 
 review record, as `left_out`:
 
 - Tables in the `bfloo` schema, whatever they are called.
-- Tables an extension created. The enum types an extension created are left out of every
-  comparison too, but they are not listed anywhere.
+- Tables an extension created, and the partitions of such a table. A table of yours that only
+  inherits (`INHERITS`) from one is yours, and is compared. The enum types an extension created
+  are left out of every comparison too, but they are not listed anywhere.
 - The bookkeeping tables of migration tools, matched by exact name in any schema, so a table of
   yours with a similar name stays:
 
@@ -400,7 +420,8 @@ on a target that has drifted, as the findings name the deployed commit's tables 
 nothing at all with `--no-rows`. A count is a fact next to a finding, never a finding: it changes no
 severity, no verdict and no exit code. The record holds it as the finding's `rows` ([JSON
 output](json.md#a-findings-rows)), and [the gate's page](gate.md#rows-it-counts-in-the-target) says
-what is counted, what the role needs and what it costs the target.
+what is counted. [The rows the gate counts](gate-rows.md) says how, what the role needs and what it
+costs the target.
 
 ## What the Bfloo CLI never does
 
@@ -411,8 +432,11 @@ what is counted, what the role needs and what it costs the target.
   cleaned afterwards: use a database made for the run.
 - It never prints a password. A password cannot be written in `bfloo/config.yaml`: it is read from
   a variable. The throwaway's address and its password are replaced by `***` in the output of your
-  commands that the Bfloo CLI shows. A password of four characters or more is blanked wherever it
-  appears, a shorter one only where it stands alone; the address always is.
+  commands that the Bfloo CLI shows, and in the command line it shows beside them (the error, the
+  comment). A password of four characters or more is blanked wherever it appears, a shorter one
+  only where it stands alone; the address always is, and so is the password of any address written
+  as `scheme://user:password@host`. A secret you write into the text of your `install` or `migrate`
+  command is shown in that line, so let the command read it from a variable instead.
 - The binary does not load the `.env` or `bunfig.toml` of the folder it runs in. A variable
   reaches the Bfloo CLI only from your shell, or from the `.env` files your config names in
   `env_files`.

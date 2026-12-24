@@ -3,8 +3,9 @@
 
 import type { Client } from 'pg';
 
+import { PINNED_SEARCH_PATH } from '@bfloo/database/connection/constants';
+
 import { DISPLAY, DISPLAY_PATH, type DisplayRow } from './catalog.ts';
-import { PINNED_SEARCH_PATH } from './constants.ts';
 import type { DisplayPrints } from './types.ts';
 
 /**

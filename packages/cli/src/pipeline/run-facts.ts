@@ -1,8 +1,8 @@
 // How a run was made, as the record's `run` says it (as of 2026-11-30): where the PostgreSQL major
 // came from, the image the throwaway was started from, whether the database was started or given,
 // the submodules whose commit moved, whether a migration file changed (as of 2026-12-04), and the
-// merged migrations the head removed or edited (as of 2026-12-23). Built once for `bfloo review`
-// and `bfloo gate`
+// merged migrations the head removed or edited, and whether the base was taken as an empty
+// database (as of 2026-12-23). Built once for `bfloo review` and `bfloo gate`
 
 import type { MajorFrom, RecordRun } from '../review/types.ts';
 import { mergedMigrations, migrationFilesChanged } from './migration-files.ts';
@@ -40,12 +40,14 @@ export function majorFromOf(expected: ReplayExpectation): MajorFrom {
 /**
  * Builds the record's `run`: where the major came from, the image the replay started the
  * throwaway from and whether it started one, the submodules that moved between the replay's two
- * commits, whether a migration file changed between them, and the first one's migrations that the
- * second removed or edited.
+ * commits, whether a migration file changed between them, the first one's migrations that the
+ * second removed or edited, and whether the base was taken as an empty database (as of
+ * 2026-12-23).
  *
  * @param input - What the run has.
  * @param input.expected - What the replay was told of the major.
- * @param input.replayed - What the replay gave: its `image` is `null` for a database given.
+ * @param input.replayed - What the replay gave: its `image` is `null` for a database given, and
+ * `baseTakenAsEmpty` says whether the base was taken as an empty database.
  * @param input.root - The repository's root.
  * @param input.base - The commit the replay started from: a review's merge base, a gate's deployed
  * commit.
@@ -56,7 +58,7 @@ export function majorFromOf(expected: ReplayExpectation): MajorFrom {
  */
 export function runOf(input: {
   expected: ReplayExpectation;
-  replayed: Pick<ReplayedOn, 'image'>;
+  replayed: Pick<ReplayedOn, 'image' | 'baseTakenAsEmpty'>;
   root: string;
   base: string;
   head: string;
@@ -71,6 +73,7 @@ export function runOf(input: {
     submodulesMoved: submodulesMoved(root, base, head, shell),
     migrationFilesChanged: migrationFilesChanged(root, base, head, shell),
     migrationsRemoved: merged.removed,
-    migrationsEdited: merged.edited
+    migrationsEdited: merged.edited,
+    baseTakenAsEmpty: input.replayed.baseTakenAsEmpty
   };
 }

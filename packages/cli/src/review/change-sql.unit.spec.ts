@@ -187,6 +187,24 @@ describe('changeSql, enum types', () => {
     expect(sqlOf(change)).toBe(`${CANNOT_WRITE}the later schema holds no such enum type`);
   });
 
+  test('writes a label with a backslash as an escape string, in every statement that holds one', () => {
+    const labels = [String.raw`a\'c`];
+    const written = String.raw`E'a\\''c'`;
+    const added: Change = { type: 'enum-added', enumType: enumAt('mood'), labels };
+    const renamed: Change = {
+      type: 'enum-label-renamed',
+      enumType: enumAt('mood'),
+      oid: 7,
+      before: String.raw`b\'`,
+      after: labels[0] ?? ''
+    };
+
+    expect(sqlOf(added)).toBe(`CREATE TYPE public.mood AS ENUM (${written});`);
+    expect(sqlOf(renamed)).toBe(
+      String.raw`ALTER TYPE public.mood RENAME VALUE E'b\\''' TO ${written};`
+    );
+  });
+
   test('writes a label renamed', () => {
     const change: Change = {
       type: 'enum-label-renamed',

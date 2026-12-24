@@ -87,7 +87,10 @@ export function schemasMade(replayed: Replayed): string[] {
  * dropped (at the base alone) are not this; a migration that makes only an enum type or only a
  * schema is not this either, though the diff lists no change for a schema (as of 2026-12-03).
  * Domains, roles, functions, views and the like are not tracked, so a command whose only work is
- * one of those is this. Pure.
+ * one of those is this. The replay holds a failed command of the base to the same rule when it
+ * decides to take the base as an empty database (`baseAfterFailure` in `replay/replay.ts`: no
+ * table in the schemas compared, no enum type, none of the schemas the config lists, as of
+ * 2026-12-23), so the two stay in step: a change to one is a change to the other. Pure.
  *
  * @param replayed - What the database held before, and after each commit (`replayShown`).
  * @param schemas - The schemas compared: the config's list for the run's database.
@@ -232,8 +235,8 @@ export function noTablesRefusal(input: {
  * deployed for a gate.
  * @param input.headCommit - The head's full hash.
  * @param input.headName - The head as the report names it.
- * @param input.shell - What bfloo's own programs run with, docker and git: the process's, whole,
- * for both commands.
+ * @param input.shell - What bfloo's own programs run with, docker and git: the process's, whole
+ * for a review, less the target's variables for a gate (`withoutTarget`).
  * @param input.environment - What the team's commands start from: a review's whole shell, a gate's
  * small environment (`gateEnvironmentOf`); the replay leaves libpq's variables out of either.
  * @param input.given - What a gate's commands were given, as data, for an error that names one to

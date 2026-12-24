@@ -14,7 +14,6 @@ import { asName, say, type Word, type Words } from '@bfloo/words';
 import { escapedLiteral, quoteIdent } from '../lib/sql-names.ts';
 import { functionSignature, operatorSignature } from '../snapshot/catalog.ts';
 import type { NamedIdentity, PrintedReference } from '../snapshot/types.ts';
-import { PIN_SEARCH_PATH } from './constants.ts';
 import type { Unanswered } from './not-counted.ts';
 import type { GroupedKey, KeySource, ReferringQuestion } from './types.ts';
 
@@ -26,8 +25,8 @@ import type { GroupedKey, KeySource, ReferringQuestion } from './types.ts';
  *
  * | `found`     | Means                                                                                                                 |
  * | ----------- | --------------------------------------------------------------------------------------------------------------------- |
- * | `'same'`    | Every key place's class and collation are on the target, the class's equality the default class's, and every object the prints refer to is as the replay named it |
- * | `'differs'` | The target lacks a class, a collation or an object a print refers to, or has other candidates for a function or operator name (`not_same`); or a class's equality differs (`operator_class`) |
+ * | `'same'`    | Every key place's class and collation are on the target, the class's equality the default class's, and every object the prints refer to is as the replay named it, none a volatile function of PostgreSQL's or an extension's |
+ * | `'differs'` | The target lacks a class, a collation or an object a print refers to, has other candidates for a function or operator name, or calls a volatile function of PostgreSQL's or an extension's (`not_same`); or a class's equality differs (`operator_class`) |
  * | `'failed'`  | The answer was not one row per key place and one per reference, as the query gives                                    |
  */
 export type SameOnTarget =
@@ -100,6 +99,17 @@ function ownedBy(catalog: string, object: string, schema: string, extension: str
         AND e.extname = asked.${extension}))`;
 }
 
+// The test that a function, given by its oid, its schema's name and its volatility, is volatile and
+// PostgreSQL's own (`pg_catalog`) or a member of an extension (`pg_depend`, `deptype` `e`): a count
+// would run it on every row, and its effect is not the team's (as of 2026-12-23). A team's own
+// function is not tested: teams often write one with no volatility
+function ownVolatile(oid: string, schema: string, volatility: string): string {
+  return `${volatility} = 'v' AND (${schema} = 'pg_catalog' OR EXISTS (
+          SELECT FROM pg_depend d
+          WHERE d.classid = 'pg_proc'::regclass AND d.objid = ${oid}
+            AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'))`;
+}
+
 // The parts of the read that ask about the objects the prints refer to: the list of what is asked,
 // as one more table of values after `asked`, and the rows that answer for it, joined to the key
 // rows by `UNION ALL`. Both are empty when no question refers to anything, so a read of plain keys
@@ -156,7 +166,8 @@ SELECT
         AND c.collencoding IN (-1, (SELECT encoding FROM pg_database WHERE datname = current_database())))
     ELSE coalesce(refs.signature = ANY(target.names), false)
   END,
-  refs.candidates IS NULL OR (target.names @> refs.candidates AND target.names <@ refs.candidates)
+  refs.candidates IS NULL OR (target.names @> refs.candidates AND target.names <@ refs.candidates),
+  coalesce(refs.signature = ANY(target.volatile_names), false)
 FROM refs
 CROSS JOIN LATERAL (
   SELECT CASE refs.catalog
@@ -168,22 +179,35 @@ CROSS JOIN LATERAL (
       SELECT ${operatorSignature('c')}
       FROM pg_operator c JOIN pg_namespace pn ON pn.oid = c.oprnamespace
       WHERE pn.nspname = refs.schema AND c.oprname = refs.name)
-  END AS names
+  END AS names,
+  CASE refs.catalog
+    WHEN 'function' THEN ARRAY(
+      SELECT ${functionSignature('c')}
+      FROM pg_proc c JOIN pg_namespace pn ON pn.oid = c.pronamespace
+      WHERE pn.nspname = refs.schema AND c.proname = refs.name
+        AND ${ownVolatile('c.oid', 'pn.nspname', 'c.provolatile')})
+    WHEN 'operator' THEN ARRAY(
+      SELECT ${operatorSignature('c')}
+      FROM pg_operator c JOIN pg_namespace pn ON pn.oid = c.oprnamespace
+      JOIN pg_proc f ON f.oid = c.oprcode JOIN pg_namespace fn ON fn.oid = f.pronamespace
+      WHERE pn.nspname = refs.schema AND c.oprname = refs.name
+        AND ${ownVolatile('f.oid', 'fn.nspname', 'f.provolatile')})
+  END AS volatile_names
 ) target`
   };
 }
 
 /**
  * Writes the one read that asks the target how it compares the keys of the questions (as of
- * 2026-12-11): the search path set to `pg_catalog, pg_temp` for the read's own transaction
- * (`SET LOCAL`, `PIN_SEARCH_PATH`), so a type outside `pg_catalog` is printed with its schema, then
- * one query of the catalog. The type is printed with the length given as `-1` (none), as
- * `format_type(oid, NULL)` writes `bpchar` as `character` and `bit` as `bit`, which a cast reads as
- * `char(1)` and `bit(1)` and cuts a longer value to, where `-1` writes `bpchar` and `"bit"`, which
- * cast to nothing. Each key place's operator class is found by its owner (a schema, or the
- * extension it is a member of), its name and the method `btree`; its collation by its owner and
- * name, of the database's encoding or of any. Each name is an escape string literal
- * (`escapedLiteral`), and no other value is in it. No table of the target is read.
+ * 2026-12-11): one query of the catalog, which runs under the search path every read of a server
+ * runs under (`readOnly`), so a type outside `pg_catalog` is printed with its schema. The type is
+ * printed with the length given as `-1` (none), as `format_type(oid, NULL)` writes `bpchar` as
+ * `character` and `bit` as `bit`, which a cast reads as `char(1)` and `bit(1)` and cuts a longer
+ * value to, where `-1` writes `bpchar` and `"bit"`, which cast to nothing. Each key place's operator
+ * class is found by its owner (a schema, or the extension it is a member of), its name and the
+ * method `btree`; its collation by its owner and name, of the database's encoding or of any. Each
+ * name is an escape string literal (`escapedLiteral`), and no other value is in it. No table of the
+ * target is read.
  *
  * **The references.** A question whose key has an expression or a condition lists what the prints
  * refer to (`DuplicateQuestion.references`), and so does a question about a check, which has no key
@@ -212,10 +236,11 @@ CROSS JOIN LATERAL (
  * | `collation`       | The collation as `quote_ident(schema).quote_ident(name)`; `NULL` for none                   |
  * | `object_found`    | Whether the target has the object by its schema, name and signature (reference)             |
  * | `same_candidates` | Whether the target's candidates are the replay's, as sets; true for a type and a collation  |
+ * | `is_volatile`     | Whether the function (or the operator's function) is volatile and PostgreSQL's or an extension's (reference) |
  *
  * @param questions - The questions about duplicates, about a check or about a foreign key, at least
  * one, none `unasked`.
- * @returns The read: a `SET LOCAL` and the query, without a closing `;`.
+ * @returns The read: the one query, without a closing `;`.
  * @throws {Error} When there is no key place and no reference to ask about: a bug of the caller.
  */
 export function sameOnTargetSql(questions: readonly ReferringQuestion[]): string {
@@ -253,11 +278,9 @@ export function sameOnTargetSql(questions: readonly ReferringQuestion[]): string
     'SELECT NULL::int, NULL::int, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text WHERE false';
   const places = asked.length === 0 ? none : `VALUES ${asked.join(', ')}`;
 
-  // 3. The path pinned for the read, then each class and collation found by its owner and name,
-  // the class's equality beside that of the default class of its input type, and each reference
-  // found by its schema and name
-  return `${PIN_SEARCH_PATH}
-WITH asked (finding, place, class_schema, class_extension, class_name, collation_schema, collation_extension, collation_name) AS (
+  // 3. Each class and collation found by its owner and name, the class's equality beside that of
+  // the default class of its input type, and each reference found by its schema and name
+  return `WITH asked (finding, place, class_schema, class_extension, class_name, collation_schema, collation_extension, collation_name) AS (
   ${places}
 )${references.with}
 SELECT
@@ -270,7 +293,8 @@ SELECT
   asked.collation_name IS NULL OR coll.oid IS NOT NULL AS collation_found,
   CASE WHEN coll.oid IS NULL THEN NULL ELSE quote_ident(coll.nspname) || '.' || quote_ident(coll.collname) END AS collation,
   NULL::boolean AS object_found,
-  NULL::boolean AS same_candidates
+  NULL::boolean AS same_candidates,
+  NULL::boolean AS is_volatile
 FROM asked
 LEFT JOIN LATERAL (
   SELECT opc.oid, opc.opcintype, opc.opcfamily, opc.opcmethod
@@ -321,11 +345,13 @@ interface KeyAnswer {
   collation: string | null;
 }
 
-// What one row of a reference says: whether the target has the object, and whether its candidates
-// are the replay's
+// What one row of a reference says: whether the target has the object, whether its candidates
+// are the replay's, and whether it is a volatile function (or an operator of one) of PostgreSQL or
+// of an extension
 interface ReferenceAnswer {
   found: boolean;
   sameCandidates: boolean;
+  volatile: boolean;
 }
 
 // What a question's rows came to, each kind in the order of its places
@@ -348,9 +374,10 @@ function answerOf(
 
   // 2. A reference: whether the object is there and its candidates the same
   if (kind === 'reference') {
-    const { object_found: found, same_candidates: sameCandidates } = row;
+    const { object_found: found, same_candidates: sameCandidates, is_volatile: isVolatile } = row;
     if (typeof found !== 'boolean' || typeof sameCandidates !== 'boolean') return undefined;
-    return { finding, kind, answer: { found, sameCandidates } };
+    if (typeof isVolatile !== 'boolean') return undefined;
+    return { finding, kind, answer: { found, sameCandidates, volatile: isVolatile } };
   }
 
   // 3. A key place: the flags, which the query always gives as booleans
@@ -373,8 +400,9 @@ function answerOf(
   };
 }
 
-// The first object a print refers to that the target lacks or has other candidates for, in the
-// references' order, as words; undefined when the target has every one as the replay named it
+// The first object a print refers to that the target lacks, has other candidates for or has as a
+// volatile function of PostgreSQL's or an extension's, in the references' order, as words;
+// undefined when the target has every one as the replay named it and none is volatile
 function referenceDifferenceOf(
   references: readonly PrintedReference[],
   answers: readonly ReferenceAnswer[],
@@ -386,6 +414,8 @@ function referenceDifferenceOf(
     if (!answer.found) return say`${target} has no ${referenceWords(reference, 'signature')}`;
     if (!answer.sameCandidates)
       return say`${target} has another ${referenceWords(reference, 'name')}`;
+    if (answer.volatile)
+      return say`${referenceWords(reference, 'signature')} is volatile, which a count would run on every row`;
   }
   return undefined;
 }
@@ -455,7 +485,10 @@ function sameOf(
  * type (`operator_class`: `code uses public.ci_ops, whose equality the count cannot follow`); then,
  * in the order of the question's references, an object the target lacks by its signature
  * (`not_same`: `production has no public.normalize(text)`) or a function or operator name whose
- * candidates are not the replay's (`not_same`: `production has another public.normalize`); else
+ * candidates are not the replay's (`not_same`: `production has another public.normalize`) or a
+ * function (or an operator's function) that is volatile and PostgreSQL's own or an extension's
+ * (`not_same`: `pg_catalog.random() is volatile, which a count would run on every row`; a team's
+ * own function is never refused for this, as teams often write one with no volatility); else
  * `same`, with each place's input type and collation. A question without one row for each key
  * place and each reference, or with a row that is not as the query gives, is `failed`.
  *

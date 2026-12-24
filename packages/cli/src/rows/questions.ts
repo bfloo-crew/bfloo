@@ -22,6 +22,7 @@ import { type Narrowing, narrowingOfFacts } from '../findings/type-changes.ts';
 import type { Finding, TableFinding } from '../findings/types.ts';
 import { columnsReadBy } from '../lib/node-tree/columns-read.ts';
 import type { NodeValue } from '../lib/node-tree/types.ts';
+import { quoteIdent } from '../lib/sql-names.ts';
 import { tableText } from '../review/names.ts';
 import { treesByName } from '../snapshot/trees-by-name.ts';
 import type {
@@ -30,6 +31,7 @@ import type {
   Identities,
   IndexKeys,
   NamedIdentity,
+  PrintedEquality,
   PrintedKeys,
   PrintedReference,
   Snapshot,
@@ -38,6 +40,7 @@ import type {
   SnapshotTable
 } from '../snapshot/types.ts';
 import { checkedAgainOf } from './checked-again.ts';
+import { mayBeSent } from './printed-text.ts';
 import { tableKey } from './table-name.ts';
 import { type TreeReading, trustedTreeOf } from './trusted-tree.ts';
 import type {
@@ -612,7 +615,11 @@ function keyOf(
   for (const [at, attnum] of key.attnums.entries()) {
     if (attnum === 0) {
       const expression = keys.printed.keys[at];
-      if (typeof expression !== 'string' || keys.expressions === null) {
+      if (
+        typeof expression !== 'string' ||
+        keys.expressions === null ||
+        !mayBeSent(expression, keys.printed.references)
+      ) {
         const unread = say`the expression of ${asName(key.name)} could not be read`;
         return unaskedOf('not_same', unread);
       }
@@ -651,7 +658,10 @@ function keyOf(
 
   // 5. The condition's print, which a condition that has a tree must have
   const predicate = keys.predicate === null ? null : keys.printed.predicate;
-  if (keys.predicate !== null && predicate === null) {
+  if (
+    keys.predicate !== null &&
+    (predicate === null || !mayBeSent(predicate, keys.printed.references))
+  ) {
     return unaskedOf('not_same', say`the condition of ${asName(key.name)} could not be read`);
   }
 
@@ -813,7 +823,13 @@ function checkQuestionOf(
     problem: say`the check of ${asName(name)} could not be read`
   };
   const expression = trees.printed.check;
-  if (trees.check === null || expression === null) return { ...asked, noInherit, unasked: unread };
+  if (
+    trees.check === null ||
+    expression === null ||
+    !mayBeSent(expression, trees.printed.references)
+  ) {
+    return { ...asked, noInherit, unasked: unread };
+  }
   const trusted = trustedTreeOf(trees.check, 'check', name, asking.head);
   if ('problem' in trusted) {
     return { ...asked, noInherit, unasked: { reason: 'not_same', problem: trusted.problem } };
@@ -841,13 +857,35 @@ function checkQuestionOf(
   return { ...asked, expression, references, reads, noInherit, unasked: null };
 }
 
+// Whether an equality may be written into a scan: its operator is one the key's references hold,
+// and the types it casts to are the ones of that operator's signature. The target is asked for each
+// reference by its signature before a scan is sent (`readSameOnTarget`), so what the scan writes
+// raw, the operator's name and the two types, is what the target prints too. A pseudo-type is cast
+// to nothing, and is so on both sides or on neither
+function isReferred(
+  { operator, referenced, referencing }: PrintedEquality,
+  references: readonly PrintedReference[]
+): boolean {
+  if (operator === null || (referenced === null) !== (referencing === null)) return false;
+  const { schema, name } = operator;
+  const signature = `${quoteIdent(schema)}.${name}(${referenced},${referencing})`;
+  return references.some(
+    (held) =>
+      held.catalog === 'operator' &&
+      held.schema === schema &&
+      held.name === name &&
+      (referenced === null || held.signature === signature)
+  );
+}
+
 // The table a foreign key points at, as the question asks the target for it, and what each key
 // column compares there (as of 2026-12-12), or why the question cannot be asked. A table the change
 // adds has nothing to compare with. Any other is walked back through renames and moves, and its
 // key columns with it, when the gate compares it; a table it does not (another schema's) is read as
 // the target has it, by the head's names. Each key column's equality is the operator the head's
-// snapshot names for it (`PrintedEquality`) with the types it takes on each side; `keyColumns` is
-// how many columns the key has, which the equality must have one entry for each of
+// snapshot names for it (`PrintedEquality`) with the types it takes on each side, one the key's
+// references hold (`isReferred`); `keyColumns` is how many columns the key has, which the equality
+// must have one entry for each of
 function referencedOf(
   name: string,
   reference: ConstraintReference,
@@ -886,6 +924,9 @@ function referencedOf(
     const equality = trees.printed.equality[at];
     if (equality?.operator === undefined || equality.operator === null) {
       return unaskedOf('not_same', say`the equality of ${asName(name)} could not be named`);
+    }
+    if (!isReferred(equality, trees.printed.references)) {
+      return unaskedOf('not_same', say`the equality of ${asName(name)} could not be read`);
     }
     equalities.push({
       column,
@@ -1150,7 +1191,9 @@ function labelQuestionOf(
  * given another type or generation expression `not_same` with words that say which), under the
  * head's name of its table (`alias`) with the target's name for the table it reads, and whether it
  * is `NO INHERIT`. A table the change adds asks nothing; a check the head's snapshot lacks, or
- * whose tree or print could not be read, is asked with its reason. Never asked: a check added NOT
+ * whose tree or print could not be read, is asked with its reason. A print (a check's, a key's
+ * expression or condition) that `mayBeSent` refuses reads as one that could not be read (as of
+ * 2026-12-23). Never asked: a check added NOT
  * VALID or NOT ENFORCED, one made again as the same rule or retyped, or replaced by a rule that is
  * NOT VALID or NOT ENFORCED, an exclusion constraint.
  *

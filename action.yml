@@ -86,7 +86,9 @@ inputs:
     required: false
     default: ''
   github-token:
-    description: 'The token that posts the comment; it needs `pull-requests: write`.'
+    description: >-
+      The token that posts the comment; it needs `pull-requests: write`. The Action updates only a
+      comment that this token's own account wrote.
     required: false
     default: ${{ github.token }}
 
@@ -474,6 +476,7 @@ runs:
         REPOSITORY: ${{ github.repository }}
         HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         PULL_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD: ${{ inputs.head }}
         MARKER: ${{ steps.own.outputs.marker }}
       run: |
         set -euo pipefail
@@ -497,36 +500,65 @@ runs:
         jq --raw-input --slurp --arg marker "$MARKER" \
           '{body: sub("\\A<!-- bfloo:review -->"; $marker)}' < "$COMMENT_FILE" > "$body"
 
-        # 3. The comment an earlier run posted, found by its whole first line, so the database `app`
-        # never finds the comment of `app2`, in all the pages read as one list. A refusal to read (a
-        # token without pull-requests access) is a warning too, and ends the step
+        # 3. The account the token writes as, so a comment is taken for an earlier run's only when
+        # that account wrote it: anyone may write the marker line, and the review is never put
+        # into a comment someone else can edit or delete. An account that can't be told leaves the
+        # comments alone
+        if ! login="$(gh api graphql -f query='{ viewer { login } }' | jq -r '.data.viewer.login // empty')" \
+          || [ -z "$login" ]; then
+          echo "::warning::The Bfloo CLI could not tell which account its token writes as, so it posts no comment. The review is in the job summary."
+          exit 0
+        fi
+
+        # 4. The comment an earlier run posted, by that account and found by its whole first line,
+        # so the database `app` never finds the comment of `app2`, in all the pages read as one
+        # list. A refusal to read (a token without pull-requests access) is a warning too, and
+        # ends the step
         if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
-          | jq -rs --arg marker "$MARKER" \
-            '[.[][] | select((.body // "" | split("\n")[0] // "" | rtrimstr("\r")) == $marker) | .id]
+          | jq -rs --arg marker "$MARKER" --arg login "$login" \
+            '[.[][] | select(.user.login == $login
+              and (.body // "" | split("\n")[0] // "" | rtrimstr("\r")) == $marker) | .id]
               | first // empty')"; then
           echo "::warning::The Bfloo CLI could not read the pull request's comments (does the job have pull-requests: write?). The review is in the job summary."
           exit 0
         fi
 
-        # 4. Nothing to say, and no earlier comment to bring up to date: no new comment, so a pull
+        # 5. Nothing to say, and no earlier comment to bring up to date: no new comment, so a pull
         # request that changes nothing the review compares gets none (the check and the job
         # summary are there all the same), and the output `skipped` tells the last step. Nothing
         # to say means the review ran (exit code 0) and its record reads exactly: passed, no
-        # change, no finding, no new reference into a schema not compared, no listed schema
-        # missing, no submodule moved and no migration file touched. `jq -e` is true only when each
+        # change, no finding, no new reference into a schema not compared, no listed schema missing
+        # or taken off, no submodule moved and no migration file touched. `jq -e` is true only when each
         # field is there with that value, so a record that is missing, unreadable, cut or of
         # another form never counts
         if [ -z "$existing" ] && [ "${EXIT_CODE:-}" = 0 ] && [ -n "$RECORD_FILE" ] && [ -s "$RECORD_FILE" ] \
           && jq -e '.outcome == "passed" and .changes == [] and .findings == []
             and all(.references[]; .added == false)
-            and .schemas.not_found == [] and .run.submodules_moved == []
+            and .schemas.not_found == [] and .schemas.removed == []
+            and .run.submodules_moved == []
             and .run.migration_files_changed == false' "$RECORD_FILE" > /dev/null 2>&1; then
           echo "The review has nothing to say, so no comment is posted. The review is in the job summary."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
-        # 5. Updated if there is one, else created, and said as posted, which the last step reads
+        # 6. Only while the commit this run reviewed is the pull request's head: a run for an older
+        # commit that ends after the newer one's must not put its review over the newer one's, so
+        # the head is read now, as late as it can be, and the older run leaves the comment alone
+        # (the output `superseded`, which the next step reads). A head that can't be read leaves
+        # the comment alone too
+        if ! current="$(gh api "repos/$REPOSITORY/pulls/$PULL_NUMBER" | jq -r '.head.sha // empty')" \
+          || [ -z "$current" ]; then
+          echo "::warning::The Bfloo CLI could not read the pull request's head (does the job have pull-requests: read?), so it leaves the comment alone. The review is in the job summary."
+          exit 0
+        fi
+        if [ "$current" != "$HEAD" ]; then
+          echo "The pull request's head is now $current, not $HEAD that this run reviewed: the comment is left to the run of the newer commit. The review is in the job summary."
+          echo "superseded=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # 7. Updated if there is one, else created, and said as posted, which the last step reads
         # to leave an earlier comment alone. A refusal (a read-only token) is a warning: the
         # check's verdict is the exit code, not the comment
         if [ -n "$existing" ]; then
@@ -569,6 +601,7 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         POSTED: ${{ steps.comment.outputs.posted }}
         SKIPPED: ${{ steps.comment.outputs.skipped }}
+        SUPERSEDED: ${{ steps.comment.outputs.superseded }}
         COMMENT_FILE: ${{ steps.review.outputs.comment }}
         BUN_VERSION_OUTCOME: ${{ steps.bun-version.outcome }}
         SETUP_BUN_OUTCOME: ${{ steps.setup-bun.outcome }}
@@ -577,6 +610,7 @@ runs:
         REVIEW_OUTCOME: ${{ steps.review.outcome }}
         REPOSITORY: ${{ github.repository }}
         PULL_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD: ${{ inputs.head }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         BANNER: ${{ steps.release.outputs.line }}
         MARKER: ${{ steps.own.outputs.marker }}
@@ -596,6 +630,10 @@ runs:
         fi
         if [ "$SKIPPED" = true ]; then
           echo "This run had nothing to say and posted no comment: no earlier comment is left to replace."
+          exit 0
+        fi
+        if [ "$SUPERSEDED" = true ]; then
+          echo "A newer run of this pull request has its own comment: this run leaves it alone."
           exit 0
         fi
         if [ -n "$COMMENT_FILE" ] && [ -s "$COMMENT_FILE" ]; then
@@ -639,15 +677,33 @@ runs:
         cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
         jq --raw-input --slurp '{body: .}' < "$out/comment.md" > "$out/body.json"
 
-        # 4. The comment an earlier run posted, found by its whole first line in all the pages read
-        # as one list, as in the step that comments, and replaced; when there is none, this one is
-        # posted, so the pull request says the review could not run. A refusal (a token without
-        # pull-requests access) is a warning, as there
+        # 4. The comment an earlier run posted by the account the token writes as, found by its
+        # whole first line in all the pages read as one list, as in the step that comments, and
+        # replaced; when there is none, this one is posted, so the pull request says the review
+        # could not run. A refusal (a token without pull-requests access) is a warning, as there
+        if ! login="$(gh api graphql -f query='{ viewer { login } }' | jq -r '.data.viewer.login // empty')" \
+          || [ -z "$login" ]; then
+          echo "::warning::The Bfloo CLI could not tell which account its token writes as, so it posts no comment. An earlier comment may be out of date."
+          exit 0
+        fi
         if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
-          | jq -rs --arg marker "$MARKER" \
-            '[.[][] | select((.body // "" | split("\n")[0] // "" | rtrimstr("\r")) == $marker) | .id]
+          | jq -rs --arg marker "$MARKER" --arg login "$login" \
+            '[.[][] | select(.user.login == $login
+              and (.body // "" | split("\n")[0] // "" | rtrimstr("\r")) == $marker) | .id]
               | first // empty')"; then
           echo "::warning::The Bfloo CLI could not read the pull request's comments (does the job have pull-requests: write?). An earlier comment may be out of date."
+          exit 0
+        fi
+
+        # 5. Only while the commit this run reviewed is the pull request's head, as in the step that
+        # comments: a newer commit has its own run, and its comment stands
+        if ! current="$(gh api "repos/$REPOSITORY/pulls/$PULL_NUMBER" | jq -r '.head.sha // empty')" \
+          || [ -z "$current" ]; then
+          echo "::warning::The Bfloo CLI could not read the pull request's head (does the job have pull-requests: read?). An earlier comment may be out of date."
+          exit 0
+        fi
+        if [ "$current" != "$HEAD" ]; then
+          echo "The pull request's head is now $current, not $HEAD that this run reviewed: the comment is left to the run of the newer commit."
           exit 0
         fi
         if [ -n "$existing" ]; then

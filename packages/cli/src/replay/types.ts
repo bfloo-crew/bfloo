@@ -36,8 +36,9 @@ export interface ReplayInput {
   /** Variables a project needs besides the address, such as placeholders; left out: none. */
   extraEnvironment?: Readonly<Record<string, string>>;
   /**
-   * What bfloo's own programs run with, git and docker: the process's shell, whole (docker needs
-   * `DOCKER_HOST`, git `GIT_*` and `SSH_AUTH_SOCK`). Never what the team's commands start from
+   * What bfloo's own programs run with, git and docker: the process's shell (docker needs
+   * `DOCKER_HOST`, git `GIT_*` and `SSH_AUTH_SOCK`), whole for a review, less the target's
+   * variables for a gate (`withoutTarget`). Never what the team's commands start from
    * (`environment`).
    */
   shell: Readonly<Record<string, string | undefined>>;
@@ -63,7 +64,9 @@ export interface ReplayInput {
   /**
    * Asked at each step's edge (as of 2026-11-28): before the database is first read, and in each
    * commit's run after `onStart`, before its install command, before its migrate command and
-   * before the snapshot read after it. When it answers `true` the replay ends there with the
+   * before the snapshot read after it, and after a base command ended with an exit code, before
+   * the caller is asked whether the base holds no migrations yet (`firstMigrations`, as of
+   * 2026-12-23). When it answers `true` the replay ends there with the
    * problem `stopped`, never starting the next step; a command already running is not stopped,
    * and its result is not used. Left out: the replay is never stopped this way.
    */
@@ -75,15 +78,40 @@ export interface ReplayInput {
    * compared within one database.
    */
   display?: boolean;
+  /**
+   * Asked only after the install or the migrate command at the base ended with an exit code
+   * (never a signal, a time limit or an interrupt), so a run that passes asks nothing (as of
+   * 2026-12-23): whether the migrations are a project's first ones, the base holding no migration
+   * file and the head at least one. When it answers `true` and the throwaway holds nothing the
+   * comparison would see that was not there before anything ran (the failed command made no table
+   * in the schemas compared, no enum type, and none of the schemas the config lists; a schema
+   * outside the list never counts), the failure is not a problem: the base is taken as an empty
+   * database and the head is replayed on it (`Replayed.baseTakenAsEmpty`).
+   * Left out: a failure at the base always stops the replay.
+   */
+  firstMigrations?: () => boolean;
+  /**
+   * Called once when the base was taken as an empty database (`firstMigrations`), after the
+   * base's run ended and before the head's begins (`onStart`), so a caller that shows each step
+   * can say the base ran no migrations (as of 2026-12-23); left out: nobody is told.
+   */
+  onBaseEmpty?: () => void;
 }
 
 /** What one commit's run gave: the database's structure after it, and how the command ended. */
 export interface ReplayedCommit {
   /** The snapshot read after the command. */
   snapshot: Snapshot;
-  /** The migrate command's exit code: `0`, as any other is a problem. */
+  /**
+   * The exit code the commit's run ended with: `0` for a migrate command that succeeded, as any
+   * other is a problem; for a base taken as an empty database (`Replayed.baseTakenAsEmpty`), the
+   * code the failed install or migrate command exited with, which is never `0` (as of 2026-12-23).
+   */
   exit: number;
-  /** The end of the migrate command's output, with the address and password blanked out. */
+  /**
+   * The end of the migrate command's output, with the address and password blanked out; for a base
+   * taken as an empty database, the end of the failed command's (as of 2026-12-23).
+   */
   output: string;
 }
 
@@ -122,10 +150,21 @@ export interface Replayed {
    * starts holds `public` alone.
    */
   existed: Existing;
-  /** The run at the base commit. */
+  /**
+   * The run at the base commit; for a base taken as an empty database (`baseTakenAsEmpty`), the
+   * database as the failed command left it, which holds nothing the comparison would see.
+   */
   before: ReplayedCommit;
   /** The run at the head commit, on the same database: only the head's new migrations ran. */
   after: ReplayedCommit;
+  /**
+   * Whether the base was taken as an empty database (as of 2026-12-23): its install or migrate
+   * command ended with an exit code, the caller said the migrations are a project's first ones
+   * (`ReplayInput.firstMigrations`) and the command had made no table in the schemas compared, no
+   * enum type, and none of the schemas the config lists.
+   * Always present; `false` when the base's command passed.
+   */
+  baseTakenAsEmpty: boolean;
 }
 
 /** Which commit a command ran at. */
@@ -211,12 +250,28 @@ export interface CommandProblem {
   at: Side;
   /** The commit as the replay was given it: a full hash from the commands. */
   ref: string;
-  /** The command line, as given. */
+  /** The command line, as given, the address and password blanked out. */
   command: string;
   /** How it ended. */
   ended: Ended;
   /** The end of its output, the address and password blanked out; empty when it printed nothing. */
   output: string;
+  /**
+   * Set on a head command's problem when the base was taken as an empty database
+   * (`Replayed.baseTakenAsEmpty`, as of 2026-12-23) and the head command ended with an exit code,
+   * a signal or a time limit: the base's failed command, by step and exit code, so the problem can
+   * say that what it made is still in the throwaway database. Left out when the base ran well,
+   * for a command of the base and for a head command that was interrupted.
+   */
+  baseTakenAsEmpty?: BaseFailure;
+}
+
+/** The command of the base that failed before the base was taken as an empty database. */
+export interface BaseFailure {
+  /** Which command it was. */
+  step: StepName;
+  /** The exit code it ended with, never `0`. */
+  code: number;
 }
 
 /** A database that holds tables in the schemas compared. */
@@ -240,6 +295,11 @@ export interface UnreadableProblem {
   found: 'unreadable';
   /** Its reason as a short phrase, as `@bfloo/database` says it (`Failure.what`). */
   why: Words;
+  /**
+   * What to do about it, in the connection's own words (`Failure.next`, as of 2026-12-23): a
+   * lowercase phrase with no full stop; left out when the connection has none to give.
+   */
+  next?: Words;
   /**
    * Set when the database gave no answer in time right after the run took its lock through the
    * same address (as of 2026-11-28): a pooler may have no server connection free beside the one

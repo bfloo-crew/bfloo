@@ -13,7 +13,10 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, synchronize]
+    # `edited` is what GitHub sends when a pull request's base branch changes: the commits under
+    # review are what the head adds to that base, so a result made against the old base must be
+    # made again. No job is skipped on an edit, as a skipped required check counts as passed
+    types: [opened, reopened, ready_for_review, synchronize, edited]
   workflow_dispatch:
 
 permissions: {}

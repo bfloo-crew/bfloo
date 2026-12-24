@@ -217,6 +217,24 @@ describe('renderPing', () => {
     ).toContain('TLS (version not reported), server verified');
   });
 
+  test('says the server is not verified, as the config allows, for verify-ca with no authority', () => {
+    expect(
+      shown([
+        {
+          name: 'staging',
+          connections: [
+            reachable(
+              { host: 'db', tls: { mode: 'verify-ca', chosen: false }, unverified: true },
+              { tls: 'TLSv1.3' }
+            )
+          ]
+        }
+      ])
+    ).toContain(
+      '  └─ ✓ main   PostgreSQL 16.4   db:5432/app   app   TLS 1.3, server not verified, allowed in the config\n'
+    );
+  });
+
   test('says no TLS, as the connection allows, with a ✓ row and no glyph in the words', () => {
     expect(
       shown([
@@ -405,8 +423,23 @@ describe('renderPing', () => {
       said: '1 of 3 databases reached'
     },
     {
-      outcome: 'nothing checked',
+      outcome: 'nothing checked, as the one database has variables not set',
       connections: [{ database: 'main', status: 'not_set_up', variables: ['A'] }],
+      label: 'nothing checked',
+      said: 'no database could be tried: its variables are not set'
+    },
+    {
+      outcome: 'nothing checked, as every database has variables not set',
+      connections: [
+        { database: 'main', status: 'not_set_up', variables: ['A'] },
+        { database: 'audit', status: 'not_set_up', variables: ['B'] }
+      ],
+      label: 'nothing checked',
+      said: 'no database could be tried: their variables are not set'
+    },
+    {
+      outcome: 'nothing checked, as there is no database',
+      connections: [],
       label: 'nothing checked',
       said: 'no environment is set up here'
     }
@@ -418,6 +451,36 @@ describe('renderPing', () => {
       );
     }
   );
+
+  // Nothing could be tried as the variables are not set: the report says where to look, as it
+  // does for a database not set up when `--env` named its environment (as of 2026-12-23)
+  test('says where the variables are looked for when no database could be tried for want of them', () => {
+    expect(
+      shown([
+        {
+          name: 'prod',
+          connections: [{ database: 'main', status: 'not_set_up', variables: ['DATABASE_URL'] }]
+        }
+      ])
+    ).toBe(
+      [
+        'bfloo ping · nothing checked · no database could be tried: its variables are not set',
+        '',
+        '  prod',
+        "  └─ – main   not set up here: DATABASE_URL isn't set",
+        '',
+        '  Next: bfloo env shows where each variable is looked for',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says no next step once some database was tried, or when none is set up to try', () => {
+    const notSetUp: Checked = { database: 'b', status: 'not_set_up', variables: ['B'] };
+
+    expect(shown([{ name: 'local', connections: [reachable(), notSetUp] }])).not.toContain('Next:');
+    expect(shown([{ name: 'local', connections: [] }])).not.toContain('Next:');
+  });
 
   test('colours the verdict label red for a failure or nothing checked, green for all reached', () => {
     const toneOf = (connections: Checked[]) => {
@@ -579,6 +642,20 @@ describe('pingJson, the message of a failed connection', () => {
     ).toBe('h:1 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.');
     expect(messageOf({ kind: 'settings', message: ['it asks for x, with:'] })).toBe(
       'it asks for x, with:'
+    );
+  });
+
+  // A problem of the settings that has a next step (a value that is no address at all) says it as
+  // a sentence after its own, in the field that holds the message
+  test('adds the next step of a settings problem as a sentence after it', () => {
+    expect(
+      messageOf({
+        kind: 'settings',
+        message: say`${asVariable('DATABASE_URL')} isn't an address bfloo can read.`,
+        next: say`check ${asVariable('DATABASE_URL')}: an address looks like postgres://user:password@localhost:5432/database`
+      })
+    ).toBe(
+      "DATABASE_URL isn't an address bfloo can read. Check DATABASE_URL: an address looks like postgres://user:password@localhost:5432/database."
     );
   });
 });

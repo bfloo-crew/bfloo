@@ -61,10 +61,15 @@ function quotedEnd(sql: string, start: number, escapes: boolean): number {
  * - Other control characters stay, for the terminal's own escaping (`printable`).
  *
  * @param sql - A definition as PostgreSQL prints it, such as a default, a generation expression, a
- * constraint's or an index's.
+ * constraint's or an index's; or a whole statement that holds some.
+ * @param quoted - Writes a string or a quoted name, given with its quotes and whether it is the
+ * part of an escape string after its `E`; left out: it stays as it is.
  * @returns The definition on one line.
  */
-export function sqlOnOneLine(sql: string): string {
+export function sqlOnOneLine(
+  sql: string,
+  quoted: (text: string, escapes: boolean) => string = (text) => text
+): string {
   let out = '';
   // Whether blank space was met since the last character that is none, written as one space before
   // the next one
@@ -82,10 +87,11 @@ export function sqlOnOneLine(sql: string): string {
     if (blank && out !== '') out += ' ';
     blank = false;
 
-    // 2. A string or a quoted name, kept as it is to its closing quote
+    // 2. A string or a quoted name, whole to its closing quote
     if (char === "'" || char === '"') {
-      const end = quotedEnd(sql, at, opensEscapeString(sql, at));
-      out += sql.slice(at, end);
+      const escapes = opensEscapeString(sql, at);
+      const end = quotedEnd(sql, at, escapes);
+      out += quoted(sql.slice(at, end), escapes);
       at = end;
       continue;
     }

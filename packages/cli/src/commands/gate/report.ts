@@ -12,6 +12,7 @@ import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { narrowingOfFacts } from '../../findings/type-changes.ts';
 import { commitWords, shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
+import { hung } from '../../output/layout.ts';
 import { nextStep } from '../../output/next-step.ts';
 import { mark } from '../../output/spans.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
@@ -21,6 +22,7 @@ import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { gateMajorNoteLine, schemaTypoLines } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
+import { emptyBaseLines } from '../../report/empty-base.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
@@ -49,6 +51,30 @@ function failingCounts(record: GateRecord): number {
   return record.findings.filter((finding) => failsMigration(finding)).length;
 }
 
+// Whether any count that says the migration fails found rows it fails on, and not only an identity
+// column's sequence outside its new type
+function anyRowFails(record: GateRecord): boolean {
+  return record.findings.some(
+    (finding) => failsMigration(finding) && (finding.rows?.count ?? 0) > 0
+  );
+}
+
+// What the counts say of a pass whose migration fails on the target as it is now: `the migration
+// fails unless it changes rows in production first (2 counts)`. The gate counts before the
+// migration runs and cannot see that it changes those rows itself, so the sentence keeps to that
+// condition. It names what fails: rows, a sequence or sequences, and, when both do, rows and a
+// sequence (`rows and sequences` for several; as of 2026-12-23)
+function failureSentence(record: GateRecord): string {
+  // 1. The sequences outside their types, which are named by how many there are
+  const failing = failingCounts(record);
+  const outside = sequenceSettings(record).length;
+  const sequences = outside === 1 ? 'a sequence' : 'sequences';
+
+  // 2. What fails: rows, sequences, or both
+  const what = !anyRowFails(record) ? sequences : outside === 0 ? 'rows' : `rows and ${sequences}`;
+  return `the migration fails unless it changes ${what} in ${record.environment} first (${howMany(failing, 'count')})`;
+}
+
 // The sentence of the verdict: what blocks the deploy, or that nothing does, or, for a pass that
 // accepted dangers, how many were and how many by an earlier entry (`acceptedWords`); a pass whose
 // counts say the migration fails says so after those words, as the gate still lets it through; and
@@ -58,14 +84,13 @@ function verdictSentence(record: GateRecord): Line {
   // counts that say the migration fails, when there are any, and the merged migrations touched
   if (record.outcome === 'passed') {
     const failing = failingCounts(record);
-    const failure = `the migration fails on rows in ${record.environment} (${howMany(failing, 'count')})`;
     const accepted = record.counts.accepted === 0 ? [] : acceptedWords(record);
     const nothing = accepted.length === 0 && failing === 0 ? ['nothing blocks this deploy'] : [];
     const merged = mergedMigrationsClause(record.run);
     return [
       ...nothing,
       ...accepted,
-      ...(failing === 0 ? [] : [`${accepted.length === 0 ? '' : ' · '}${failure}`]),
+      ...(failing === 0 ? [] : [`${accepted.length === 0 ? '' : ' · '}${failureSentence(record)}`]),
       ...(merged === '' ? [] : [merged])
     ];
   }
@@ -122,19 +147,20 @@ function heading(text: string): Line {
 }
 
 // The drift under its heading, as a tree by table, the first ones and how many more there are;
-// nothing when the target is what the deployed commit makes
-function driftPart(record: GateRecord): Line[] {
+// nothing when the target is what the deployed commit makes. `recorded` is whether the run writes
+// the record, which the line for the rest then says holds them (as of 2026-12-23)
+function driftPart(record: GateRecord, recorded: boolean): Line[] {
   if (record.drift.length === 0) return [];
   return [
     heading(`Drift on ${record.environment}`),
-    ...listed(driftEntries(record.drift, record.environment), SHOWN_DRIFT, 'difference')
+    ...listed(driftEntries(record.drift, record.environment), SHOWN_DRIFT, 'difference', recorded)
   ];
 }
 
 // The findings as a tree by table, or with none the changes the same way, under a heading only
 // when the drift is shown above them: alone they need none, as in a review. With drift and no
-// changes, nothing: the counts line has said it
-function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
+// changes, nothing: the counts line has said it. `recorded` is as in `driftPart`
+function findingsPart(record: GateRecord, accepting: Accepting, recorded: boolean): Line[] {
   const drifted = record.drift.length > 0;
   if (record.findings.length > 0) {
     return [
@@ -148,46 +174,112 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
           skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
-        'finding'
+        'finding',
+        recorded
       )
     ];
   }
   if (record.changes.length === 0) return [];
   return [
     ...(drifted ? [heading('Changes')] : []),
-    ...listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change')
+    ...listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change', recorded)
   ];
 }
 
-// What the next step of a pass whose counts say the migration fails asks to be done (as of
-// 2026-12-20): to change the rows counted, and, for each identity column whose sequence is outside
-// its new type, to set the sequence lower or higher, which the migration can do first instead. The
-// sequences are named `the sequence` or `the sequences`, set `lower` when all are above their type,
-// `higher` when all are below it, and `to values that fit` when both
-function rowsStep(record: GateRecord): string {
-  // 1. The counts that say the migration fails: which way each sequence outside its type is to be
-  // set, and whether any row fails
-  const failing = record.findings.filter((finding) => failsMigration(finding));
-  const settings = failing.flatMap(({ rows, facts }) => {
-    const value = rows?.sequenceValue ?? null;
-    return value === null ? [] : [sequenceSetting(value, narrowingOfFacts(facts))];
-  });
-  const rowsFail = failing.some(({ rows }) => (rows?.count ?? 0) > 0);
+// How each identity column whose sequence is outside its new type, among the counts that say the
+// migration fails, is to be set (as of 2026-12-20): `lower` when the sequence is above the type,
+// `higher` when it is below; none when no sequence is outside its type
+function sequenceSettings(record: GateRecord): ('lower' | 'higher')[] {
+  return record.findings
+    .filter((finding) => failsMigration(finding))
+    .flatMap(({ rows, facts }) => {
+      const value = rows?.sequenceValue ?? null;
+      return value === null ? [] : [sequenceSetting(value, narrowingOfFacts(facts))];
+    });
+}
 
-  // 2. No sequence: the rows alone, as before
-  const wait = 'The gate does not block on rows in this version.';
+// What is to be set of the sequences outside their types, as the words name it: `the sequence` or
+// `the sequences`, and `lower` when all are above their type, `higher` when all are below it, and
+// `to values that fit` when both
+function sequencesToSet(settings: readonly ('lower' | 'higher')[]): { noun: string; way: string } {
+  const noun = settings.length === 1 ? 'the sequence' : 'the sequences';
+  if (settings.every((setting) => setting === 'lower')) return { noun, way: 'lower' };
+  if (settings.every((setting) => setting === 'higher')) return { noun, way: 'higher' };
+  return { noun, way: 'to values that fit' };
+}
+
+// What the next step of a pass whose counts say the migration fails says (as of 2026-12-23): that
+// there is nothing to do if the migration changes the rows counted first, and else what to change:
+// the rows, and, for each identity column whose sequence is outside its new type, the sequence,
+// lower or higher, which the migration can do first instead (`sequencesToSet`). It ends with why
+// the gate does not know: it counts before the migration runs, and does not block on rows
+function rowsStep(record: GateRecord): string {
+  // 1. The sequences that are to be set, and whether any row fails
+  const settings = sequenceSettings(record);
+  const rowsFail = anyRowFails(record);
+  const wait =
+    'The gate counts before the migration runs, and does not block on rows in this version.';
+
+  // 2. No sequence: the rows alone
   if (settings.length === 0) {
-    return `change the rows counted above, or make the migration change them first. ${wait}`;
+    return `if your migration changes these rows first, there is nothing to do. If not, change them, or make the migration do it. ${wait}`;
   }
 
   // 3. A sequence, set as it needs, with the rows when some fail
-  const noun = settings.length === 1 ? 'the sequence' : 'the sequences';
-  let way = 'to values that fit';
-  if (settings.every((setting) => setting === 'lower')) way = 'lower';
-  if (settings.every((setting) => setting === 'higher')) way = 'higher';
+  const { noun, way } = sequencesToSet(settings);
+  const first = `your migration sets ${noun} ${way} first`;
   const set = `set ${noun} ${way}`;
-  if (!rowsFail) return `${set}, or make the migration do it first. ${wait}`;
-  return `change the rows counted above and ${set}, or make the migration do both first. ${wait}`;
+  if (!rowsFail) {
+    return `if ${first}, there is nothing to do. If not, ${set}, or make the migration do it. ${wait}`;
+  }
+  return `if your migration changes these rows and sets ${noun} ${way} first, there is nothing to do. If not, change the rows and ${set}, or make the migration do both. ${wait}`;
+}
+
+// The warning above the next step of a gate that is blocked by dangers nothing accepts, when its
+// counts also say the migration fails (as of 2026-12-23): accepting lets the gate pass, and the
+// migration still fails unless it changes the rows counted, or sets the sequences, first. The mark
+// is a warning's and the words carry on under their own start when wrapped
+function stillFailsLine(record: GateRecord): Line {
+  // 1. What the migration has to do first: the rows, the sequences, or both (the rows when no
+  // sequence is outside its type, as the next step of a pass says it)
+  const settings = sequenceSettings(record);
+  const first = [
+    ...(anyRowFails(record) || settings.length === 0 ? ['changes the rows counted above'] : []),
+    ...(settings.length === 0 ? [] : [`sets ${sequencesToSet(settings).noun}`])
+  ].join(' and ');
+
+  // 2. The warning
+  return hung(
+    [mark('warn'), ' '],
+    [`Accepting lets the gate pass, but the migration still fails unless it ${first} first`]
+  );
+}
+
+// Whether the gate counted a danger that nothing accepts at 0 rows and found nothing else in the
+// count (as of 2026-12-23): the count was made, no row fails, no row is changed (rounded or with
+// trailing spaces cut) and no sequence is outside its type, so the 0 is a clean one
+function anyRefusedDangerAtZero(record: GateRecord): boolean {
+  return record.findings.some(
+    ({ severity, accepted, rows }) =>
+      severity === 'danger' &&
+      accepted === null &&
+      rows !== null &&
+      rows.notCounted === null &&
+      rows.count === 0 &&
+      (rows.changed ?? 0) === 0 &&
+      rows.sequenceValue === null
+  );
+}
+
+// The note above the next step of a gate that is blocked by dangers nothing accepts, with no count
+// that says the migration fails and a refused danger counted at 0 (as of 2026-12-23): a count of 0
+// is not a promise, as rows can change before the migration runs. The mark is a note's and the
+// words carry on under their own start when wrapped, as in `emptyBaseLines`
+function zeroCountNote(): Line {
+  return hung(
+    [mark('note'), ' '],
+    ['A danger blocks even when its count is 0: rows can change before the migration runs']
+  );
 }
 
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
@@ -211,6 +303,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
       ])
     );
   } else if (refused > 0) {
+    // Accepting lets the gate pass but not the migration, when the counts say it fails
+    if (failingCounts(record) > 0) next.push(stillFailsLine(record));
+    else if (anyRefusedDangerAtZero(record)) next.push(zeroCountNote());
     next.push(...acceptingAdvice('gate', refused, accepting, record.bflooVersion));
   } else if (record.outcome === 'passed' && failingCounts(record) > 0) {
     next.push(nextStep([rowsStep(record)]));
@@ -224,17 +319,22 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * nothing blocks, or, for a pass that accepted dangers, how many (`2 dangers accepted`, and `, 1 of
  * them earlier` for those by an entry the commit deployed already held; as of 2026-11-24 neither
  * the file nor `--accept-danger` is named: the rows say it); a pass with counts that say the
- * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails on rows in
- * production (2 counts)` in place of `nothing blocks this deploy`, or after the dangers accepted,
- * `1 danger accepted · the migration fails on rows in production (1 count)`, and its label is
- * yellow, as the gate still passes; a pass that removes or edits a merged migration is yellow too,
- * and its sentence ends with how many, `; 1 merged migration removed`, as of 2026-12-23), under it,
- * each part moved in two spaces and set apart by a blank line:
+ * migration fails (`failsMigration`, as of 2026-12-18) says `the migration fails unless it changes
+ * rows in production first (2 counts)` (as of 2026-12-23, `a sequence` or `sequences` in place of
+ * `rows` when no row fails, `rows and a sequence` when a row and a sequence do, `rows and
+ * sequences` for several) in place of `nothing blocks this deploy`, or after the dangers accepted,
+ * `1 danger accepted · the migration fails unless it changes rows in production first (1 count)`,
+ * and its label is yellow, as the gate still passes; a pass that removes or edits a merged migration
+ * is yellow too, and its sentence ends with how many, `; 1 merged migration removed`, as of
+ * 2026-12-23), under it, each part moved in two spaces and set apart by a blank line:
  *
  * - the direction, two lines: the target against the deployed commit (`production ≠ main
  *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
  *   `✓ no drift in what was checked`, as of 2026-12-23), then the deployed commit against the head,
  *   an arrow between;
+ * - when the deployed commit has no migrations yet and was taken as an empty database, a note
+ *   line (`emptyBaseLines`, as of 2026-12-23): `• main has no migrations yet: compared with an
+ *   empty database`, naming the deployed commit as the other lines do, outside the counts;
  * - the Schemas block (`schemasLines`, as of 2026-11-28), as a review's, and under it a line for
  *   each listed schema that is in no database (`schemaTypoLines`), outside the counts;
  * - the migrations of the deployed commit that the head removed or edited, as a review's, each
@@ -244,7 +344,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   accepted when any were;
  * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
  *   marked as a failure, in words saying which side has what (the first {@link SHOWN_DRIFT}, the
- *   rest counted);
+ *   rest counted: `and 2 more differences: --record <file> writes them all`, or, when the run
+ *   writes the record, `and 2 more differences: the record holds them all`, as of 2026-12-23, as
+ *   for the findings and the changes);
  * - the findings as a tree by table as a review's, an accepted danger's words ending in
  *   `(accepted, <file>:<line>)`, `(accepted earlier, <file>:<line>)` with a note under its row for
  *   an entry the commit deployed already held (as of 2026-11-23), or `(accepted,
@@ -267,13 +369,27 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
  *   of 2026-11-23);
- * - when it passes with counts that say the migration fails, the next step `change the rows counted
- *   above, or make the migration change them first. The gate does not block on rows in this
- *   version.` (as of 2026-12-18); with an identity column's sequence outside its new type (as of
- *   2026-12-20), `change the rows counted above and set the sequence lower, or make the migration
- *   do both first.` when rows fail too, `set the sequence lower, or make the migration do it
- *   first.` when none does (`the sequences` for several, `higher` when all are below their type,
- *   `to values that fit` when some are above and some below), then the same last sentence;
+ * - when it passes with counts that say the migration fails, the next step (as of 2026-12-18, in
+ *   these words as of 2026-12-23) `if your migration changes these rows first, there is nothing to
+ *   do. If not, change them, or make the migration do it. The gate counts before the migration
+ *   runs, and does not block on rows in this version.`; with an identity column's sequence
+ *   outside its new type (as of 2026-12-20), `if your migration changes these rows and sets the
+ *   sequence lower first, there is nothing to do. If not, change the rows and set the sequence
+ *   lower, or make the migration do both.` when rows fail too, `if your migration sets the
+ *   sequence lower first, there is nothing to do. If not, set the sequence lower, or make the
+ *   migration do it.` when none does (`the sequences` for several, `higher` when all are below
+ *   their type, `to values that fit` when some are above and some below), then the same last
+ *   sentence;
+ * - when it is blocked by dangers nothing accepts and its counts say the migration fails too, with
+ *   no drift (as of 2026-12-23), one line above the next step, with the warning mark: `⚠
+ *   Accepting lets the gate pass, but the migration still fails unless it changes the rows
+ *   counted above first` (`sets the sequence first` for a sequence outside its type, both joined
+ *   by `and` when both fail); the verdict, the counts and the exit code are as they were;
+ * - when it is blocked by dangers nothing accepts, with no drift and no count that says the
+ *   migration fails, and a danger no entry accepts was counted at 0 rows (a count that was made,
+ *   with no row changed and no sequence outside its type; as of 2026-12-23), a note line in that
+ *   place, hung under its own text: `• A danger blocks even when its count is 0: rows can change
+ *   before the migration runs`;
  * - when it is blocked, the next step (for drift: put the target right, or deploy what it holds,
  *   and, if the target is not at the commit `--deployed` names, give the commit deployed there
  *   with `--deployed`, naming the environment, the ref and its short commit (as of 2026-11-23);
@@ -284,9 +400,10 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   deploy (`bfloo gate --accept-danger`) and the link to how to accept a danger), and when
  *   there is a finding, the link to the page that tells each;
  * - the footer, dim, in groups a blank line apart (as a review's, as of 2026-11-28): the warning of
- *   git submodules when the repository has any (as of 2026-11-23) and which PostgreSQL the replay
- *   ran on; the references not checked, every reference of the replayed head with the total in the
- *   heading (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
+ *   git submodules when the repository has any (as of 2026-11-23), that of a checkout that stores a
+ *   git token (`FooterNotes.tokenStored`, as of 2026-12-24) and which PostgreSQL the replay ran on;
+ *   the references not checked, every reference of the replayed head with the total in the heading
+ *   (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
  *   review's, as of 2026-11-23); and where the record was written, then, when `--no-rows` kept
  *   the gate from counting (`FooterNotes.rowsNotRead`, as of 2026-12-10), `• Rows not read:
  *   --no-rows`, then the note of a key not followed, then the note of an image the config names
@@ -359,6 +476,7 @@ export function renderGate(
   // 2. Each part that has anything to say, under it
   return assembled(verdict, [
     direction(record, headName),
+    emptyBaseLines(record.run, placeOf(record.deployed.ref, record.deployed.commit).name),
     schemasLines(record.schemas),
     schemaTypoLines(record.schemas.notFound, record.bflooVersion),
     mergedMigrationsLines(
@@ -367,8 +485,8 @@ export function renderGate(
       'gate'
     ),
     [recordCounts(record)],
-    driftPart(record),
-    findingsPart(record, accepting),
+    driftPart(record, written !== undefined),
+    findingsPart(record, accepting, written !== undefined),
     rowsLines(record, counted),
     uncommittedNote(accepting, 'gate', headName, record.head.commit),
     advice(record, accepting),

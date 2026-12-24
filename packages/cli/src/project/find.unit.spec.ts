@@ -37,6 +37,14 @@ describe('ConfigSearchError', () => {
     );
   });
 
+  test("says whose config it is, and what to do, when it isn't the user's", () => {
+    const error = ConfigSearchError.notYours('/work', 1001);
+
+    expect(error.message).toBe(
+      "Couldn't look for bfloo/config.yaml in /work: it belongs to another user (id 1001), and a config above the folder bfloo runs in is used only when it is yours or root's; run bfloo in the project's own folder, or ask that user to remove it"
+    );
+  });
+
   test('holds the folder and the reason apart, for a message that shows the folder its own way', () => {
     const error = new ConfigSearchError('/work/app', 'EACCES');
 

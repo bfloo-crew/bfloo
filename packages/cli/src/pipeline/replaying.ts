@@ -7,6 +7,7 @@ import { type HeldLock, takeLock } from '@bfloo/database/connection/lock';
 import { readServer } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 
+import { failedAtStartWithExit } from '../replay/failed-at-start.ts';
 import { replayMigrations } from '../replay/replay.ts';
 import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types.ts';
 import type { ImageFrom, RecordImage } from '../review/types.ts';
@@ -14,7 +15,7 @@ import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
 import { areFirstMigrations } from './migration-files.ts';
 import { type PoolerName, poolerOf } from './pooler-address.ts';
-import { failedAtStartWithExit, replayProblemOf } from './replay-problem.ts';
+import { replayProblemOf } from './replay-problem.ts';
 import { targetEncodingOf, throwawayEncodingProblem } from './throwaway-encoding.ts';
 import {
   lockedProblem,
@@ -36,8 +37,9 @@ export type LockTaker = typeof takeLock;
 export type PoolerRecogniser = (address: { host: string; port: number }) => PoolerName | undefined;
 
 /**
- * What a replay gives: the database after each commit, the PostgreSQL version it ran on and the
- * image it was started from.
+ * What a replay gives: the database after each commit, whether the base was taken as an empty
+ * database (`Replayed.baseTakenAsEmpty`, as of 2026-12-23), the PostgreSQL version it ran on and
+ * the image it was started from.
  */
 export interface ReplayedOn extends Replayed {
   /**
@@ -96,6 +98,12 @@ function migratingAt(name: string): StepWords {
   };
 }
 
+// The words a base's step ends with when it was taken as an empty database (as of 2026-12-23): no
+// migration ran there, so the line never says it ran any
+function noMigrationsAt(name: string): string {
+  return `${name} has no migrations yet: an empty database`;
+}
+
 /**
  * Replays the team's migrations at a base and a head commit on the throwaway database, each step a
  * line on the checklist while it runs (`checklistOf`): the database started (or the one given
@@ -125,14 +133,21 @@ function migratingAt(name: string): StepWords {
  * silently may go unheard for minutes and a replay on a database another run used fails for
  * reasons that are not the team's. A migrate command that fails on a given address that is a
  * transaction pooler bfloo recognises (`poolerOf`) says in its next step that the tool may need a
- * direct address. A command that fails at the start commit with an exit code, when that commit
- * holds no migration file and the head holds some (`areFirstMigrations`, asked of the two trees
- * only then, as of 2026-12-04), says in its next step that the start commit may have none to run
- * yet, and links the manual's section on it. The read of the server's version that gets no answer
- * in time right after the lock was taken says a pooler may have no server connection free beside
- * the lock's, and to give it a pool of two or more or the direct address (`poolMayBeFull`, as of
- * 2026-11-28): PgBouncer with a pool of one ends that read with its own `query_wait_timeout`
- * error.
+ * direct address. A command that fails at the start commit with an exit code (never a signal, a
+ * time limit or an interrupt), when that commit holds no migration file and the head holds some
+ * (`areFirstMigrations`, asked of the two trees only then and once, as of 2026-12-04), is no
+ * problem when the failed command made no table in the schemas compared, no enum type, and none of
+ * the schemas the config lists (as of 2026-12-23): the start commit is taken as an empty
+ * database, its step on the checklist ends as `main has no migrations yet: an empty database`
+ * (never as having run migrations), the head is replayed on the same database, and
+ * `baseTakenAsEmpty` is `true`; a head command that then fails has an error that says too that
+ * the start commit's command failed (`CommandProblem.baseTakenAsEmpty`). When the command made a
+ * table, an enum type or a listed schema, the run stops with the command's own error, which says
+ * in its next step that the start commit may have none to run yet and links the manual's section
+ * on it. The read of the server's version that gets no answer in time right after
+ * the lock was taken says a pooler may have no server connection free beside the lock's, and to
+ * give it a pool of two or more or the direct address (`poolMayBeFull`, as of 2026-11-28):
+ * PgBouncer with a pool of one ends that read with its own `query_wait_timeout` error.
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
  * which may pull the image, and removes it when the replay ends, with a result, a problem or a
@@ -165,16 +180,16 @@ function migratingAt(name: string): StepWords {
  * own machine's.
  * @param lockWith - What takes the lock on a given database, `takeLock`; a spec that gives a
  * made-up address gives a fake.
- * @returns The database after each commit, the PostgreSQL version it ran on and the image it was
- * started from (`image`, `null` for a database given; as of 2026-11-30), and the encoding it ran
- * in (`encoding`); or why the replay stopped, a throwaway on another major than expected
- * (`throwawayVersionProblem`), a given one in another encoding than the target
- * (`throwawayEncodingProblem`), or a given one another run holds the lock of (`lockedProblem`) or
- * whose lock could not be taken (`lockFailedProblem`), said as `no_database`; or a lock lost, said
- * as `replay_failed`.
+ * @returns The database after each commit and whether the base was taken as empty, the PostgreSQL
+ * version it ran on and the image it was started from (`image`, `null` for a database given; as of
+ * 2026-11-30), and the encoding it ran in (`encoding`); or why the replay stopped, a throwaway on
+ * another major than expected (`throwawayVersionProblem`), a given one in another encoding than the
+ * target (`throwawayEncodingProblem`), or a given one another run holds the lock of
+ * (`lockedProblem`) or whose lock could not be taken (`lockFailedProblem`), said as `no_database`;
+ * or a lock lost, said as `replay_failed`.
  */
 export async function replayShown(
-  input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
+  input: Omit<ReplayInput, 'settings' | 'url' | 'onStart' | 'firstMigrations' | 'onBaseEmpty'>,
   throwaway: { url: string; settings: Settings } | { start: true },
   on: { image: string; from?: ImageFrom; expected: ReplayExpectation },
   shown: Checklist | undefined,
@@ -226,11 +241,28 @@ export async function replayShown(
   const running: { end?: (failed: boolean) => void } = {};
   // Where the started image came from, the pinned one when no option or config named another
   const imageFrom = on.from ?? 'pinned';
+  // Whether the base was taken as an empty database, which the base's step is ended with before
+  // the head's begins (as of 2026-12-23)
+  const emptied = { base: false };
   const begin = (at: Side) => {
     running.end?.(false);
     const words = migratingAt(at === 'base' ? names.base : names.head);
     const task = shown?.task(words.running);
-    running.end = (failed) => (failed ? task?.fail(words.failed) : task?.succeed(words.done));
+    running.end = (failed) => {
+      if (failed) {
+        task?.fail(words.failed);
+      } else {
+        task?.succeed(at === 'base' && emptied.base ? noMigrationsAt(names.base) : words.done);
+      }
+    };
+  };
+  // Whether the migrations are a project's first ones, read from the two commits' trees only when
+  // the replay asks, after a command failed at the base with an exit code, and once: the problem's
+  // hint asks it again when the base was not taken as empty (as of 2026-12-23)
+  let first: boolean | undefined;
+  const firstMigrations = (): boolean => {
+    first ??= areFirstMigrations(input.repo, input.base, input.head, input.shell);
+    return first;
   };
   let replayed: Replayed | { problem: ReplayProblem };
   let engineVersion: string;
@@ -266,6 +298,7 @@ export async function replayShown(
           {
             found: 'unreadable',
             why: asked.problem.what,
+            ...(asked.problem.next === undefined ? {} : { next: asked.problem.next }),
             ...(unanswered ? { poolMayBeFull: true as const } : {})
           },
           names
@@ -308,6 +341,10 @@ export async function replayShown(
       url: database.url,
       settings: database.settings,
       onStart: begin,
+      firstMigrations,
+      onBaseEmpty: () => {
+        emptied.base = true;
+      },
       stop: () => heard.lost
     });
 
@@ -347,7 +384,9 @@ export async function replayShown(
   // migrate command on an address that is a transaction pooler bfloo recognises says so, as the
   // team's tool may need the direct address (`poolerOf`); a command that failed at the start
   // commit with an exit code is told the migrations may be the project's first (as of 2026-12-04),
-  // asked of the two trees only then, so a run that passes lists none
+  // asked of the two trees only then, so a run that passes lists none; one that made nothing was
+  // taken as an empty database and is no problem (as of 2026-12-23), so this is the one that made
+  // a table, an enum type or a schema the config lists
   if ('problem' in replayed) {
     const { problem } = replayed;
     const pooler = started === undefined ? recognise(database.settings) : undefined;
@@ -355,9 +394,7 @@ export async function replayShown(
       kind: 'replay_failed',
       problem: replayProblemOf(problem, names, given, {
         ...(pooler === undefined ? {} : { pooler }),
-        firstMigrations:
-          failedAtStartWithExit(problem) &&
-          areFirstMigrations(input.repo, input.base, input.head, input.shell)
+        firstMigrations: failedAtStartWithExit(problem) && firstMigrations()
       })
     };
   }

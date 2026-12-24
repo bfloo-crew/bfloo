@@ -86,13 +86,19 @@ function referenceOf(row: ConstraintRow): ConstraintReference | null {
  * @param row - A row of the constraints query (`CONSTRAINTS`).
  * @param check - The check's expression as `readExpression` read it; `null` for a constraint
  * that is no check.
+ * @param backingExpressions - The backing index's expressions as `readExpression` read them;
+ * `null` for a constraint with none.
+ * @param backingPredicate - The backing index's `WHERE` condition as `readExpression` read it;
+ * `null` for none.
  * @returns The constraint.
  * @throws {Error} When the row holds a code PostgreSQL does not write, or a list of names that
  * does not fit its numbers one for one (a bug: both come from one catalog row).
  */
 export function constraintOf(
   row: ConstraintRow,
-  check: StoredExpression | null
+  check: StoredExpression | null,
+  backingExpressions: StoredExpression | null,
+  backingPredicate: StoredExpression | null
 ): SnapshotConstraint {
   // The covered columns' numbers, which their names of the same row must fit
   const columns = (row.columns ?? []).map(Number);
@@ -111,7 +117,15 @@ export function constraintOf(
     checkStored: check?.review ?? null,
     noInherit: row.no_inherit,
     // Converted only when there is one: pg may type the oid as a string
-    backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid)
+    backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid),
+    backingStored:
+      row.backing_index_oid === null
+        ? null
+        : {
+            includes: (row.backing_includes ?? []).map(Number),
+            expressions: backingExpressions?.review ?? null,
+            predicate: backingPredicate?.review ?? null
+          }
   };
 }
 

@@ -449,6 +449,67 @@ describe('explain', () => {
       });
     });
 
+    // A read that ran past its limit, once the connection is open: the server answered at the
+    // connection, so the host is not blamed; another session's lock, a busy server or the network
+    // may be the cause, and it is said as that, of a table of the user's or not (as of 2026-12-23).
+    // `timedOut` stays, as callers read it
+    describe('a read that did not finish in time', () => {
+      // What a person reads for each: the phrase, and what to check, with the views named
+      const READ_TIMED_OUT = {
+        what: ['db.example.com:5432 answered, but a read did not finish in time'],
+        next: say`look in ${asName('pg_stat_activity')} and ${asName('pg_locks')} for another session's lock or a busy server, or check the network, then run it again`,
+        timedOut: true as const
+      };
+
+      test('says the server’s own limit on a statement (57014) with the code kept', () => {
+        expect(explain(failure('57014'), PARTS, 'reading')).toEqual({
+          ...READ_TIMED_OUT,
+          code: '57014'
+        });
+      });
+
+      // pg's own limit on a query, in words with no code, and a connection's wait in words
+      test.each([{ message: 'Query read timeout' }, { message: 'timeout expired' }])(
+        "says a read that got '$message' did not finish in time, with no code",
+        ({ message }) => {
+          const said = explain(new Error(message), PARTS, 'reading');
+
+          expect(said).toEqual(READ_TIMED_OUT);
+          expect(said).not.toHaveProperty('code');
+        }
+      );
+
+      // A slow network ends the same way, and `bfloo ping` reads no table of the user's, so the
+      // words name no table and no one cause
+      test('names no table and no one cause', () => {
+        const said = explain(new Error('Query read timeout'), PARTS, 'reading');
+
+        expect(plain(failureSentence(said))).toBe(
+          "db.example.com:5432 answered, but a read did not finish in time: look in pg_stat_activity and pg_locks for another session's lock or a busy server, or check the network, then run it again."
+        );
+        expect(plain(said.next ?? [])).not.toContain('table');
+      });
+
+      // The pooler's own wait error is not a lock on a table: it keeps its words
+      test('keeps a pooler’s wait error (08P01) as no answer in time', () => {
+        expect(explain(failure('08P01', 'query_wait_timeout'), PARTS, 'reading')).toEqual({
+          what: ["db.example.com:5432 didn't answer in time"],
+          next: ['check the host and port, or the network'],
+          timedOut: true
+        });
+      });
+
+      // The system's own timeout is the network's, however the connection was made
+      test('keeps ETIMEDOUT as no answer in time', () => {
+        expect(explain(failure('ETIMEDOUT'), PARTS, 'reading')).toEqual({
+          what: ["db.example.com:5432 didn't answer in time"],
+          next: ['check the host and port, or the network'],
+          code: 'ETIMEDOUT',
+          timedOut: true
+        });
+      });
+    });
+
     test('says anything else is what the server answered', () => {
       expect(
         explain(failure('XX000', 'relation pg_stat_ssl does not exist'), PARTS, 'reading')

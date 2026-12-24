@@ -38,6 +38,19 @@ const LOOK_OF: Readonly<Record<Exclude<Style, 'together'>, StyleLook>> = {
 // What plain text kept whole is shown in: no look at all, and never broken by wrapping
 const TOGETHER = { look: [], whole: true } as const;
 
+// What may come before a line's first `::` for the runner to still read it as a command: spaces
+// and the colour codes of the look the line starts in
+const BEFORE_COMMAND = `(?:\\s|${'\x1b'}\\[[0-9;]*m)*`;
+
+// A line's first `::` after what may come before it, its first colon kept for the code to replace
+const LEADING_COMMAND = new RegExp(`^(${BEFORE_COMMAND}):(?=:)`);
+
+// Writes one painted line so the runner of GitHub Actions reads no workflow command in it: the
+// first colon of a leading `::` as its code, and every `##[` with its bracket as its code
+function withoutCommands(line: string): string {
+  return line.replace(LEADING_COMMAND, '$1\\u003a').replaceAll('##[', '##\\u005b');
+}
+
 /**
  * Renders text for a stream, each line wrapped to the width and ending with a line break
  * (`paintWrapped`): broken at spaces, its continuation lines under its text or at its `HANG`, a
@@ -54,12 +67,23 @@ const TOGETHER = { look: [], whole: true } as const;
  * never wrapped, as for a pipe or a file.
  * @param links - Whether the stream shows clickable links (`wantsLinks`); left out: no. A link
  * span is written as its text alone where the stream doesn't.
+ * @param inActions - Whether the stream is a GitHub Actions log (`GITHUB_ACTIONS`), where the runner
+ * reads a line as a workflow command when it starts with `::` after any spaces, and anywhere in a
+ * line when it holds `##[`: no line written then does, its colon or bracket written as its code
+ * (`\u003a:`, `##\u005b`), a name from a database or a repository included. Left out: no, and the
+ * text is written as it is.
  * @returns The text to write. Empty for no lines.
  */
-export function render(text: Text, colours: Colours, width = Infinity, links = false): string {
+export function render(
+  text: Text,
+  colours: Colours,
+  width = Infinity,
+  links = false,
+  inActions = false
+): string {
   return text
     .flatMap((line) => paintWrapped(looks(line), colours, width, undefined, links))
-    .map((line) => `${line}\n`)
+    .map((line) => `${inActions ? withoutCommands(line) : line}\n`)
     .join('');
 }
 

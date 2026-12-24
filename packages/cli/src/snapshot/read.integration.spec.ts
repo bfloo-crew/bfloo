@@ -6,6 +6,7 @@
 import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
 import { Client } from 'pg';
 
+import { PINNED_SEARCH_PATH } from '@bfloo/database/connection/constants';
 import { failureSentence } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { readOnly } from '@bfloo/database/connection/session';
@@ -25,7 +26,7 @@ import { changesAcross } from '../diff/across.fixtures.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
 import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { CONSTRAINTS, DISPLAY_PATH } from './catalog.ts';
-import { PINNED_SEARCH_PATH, PRINT_SETTINGS } from './constants.ts';
+import { PRINT_SETTINGS } from './constants.ts';
 import { emptyIdentities } from './identities.ts';
 import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
 import { treesByName } from './trees-by-name.ts';
@@ -81,6 +82,32 @@ const LIMIT = 10_000;
 // A read's problem as a sentence in plain text; undefined for a read that gave a snapshot
 function problemOf(read: Awaited<ReturnType<typeof readSnapshot>>): string | undefined {
   return 'problem' in read ? plain(failureSentence(read.problem)) : undefined;
+}
+
+// The snapshot of the public schema read with a time limit of `limit` milliseconds while another
+// session holds `table` in ACCESS EXCLUSIVE mode, the lock let go once the read has ended (as of
+// 2026-12-23)
+async function readWhileLocked(
+  connection: DatabaseConnection,
+  table: string,
+  limit: number
+): Promise<Awaited<ReturnType<typeof readSnapshot>>> {
+  // 1. The other session, its errors left to the read's own checks
+  const holder = new Client({ ...connection });
+  holder.on('error', () => {});
+  await holder.connect();
+
+  // 2. The lock taken in a transaction left open, the read made, and the session ended either way
+  try {
+    await holder.query('BEGIN');
+    await holder.query(`LOCK TABLE ${holder.escapeIdentifier(table)} IN ACCESS EXCLUSIVE MODE`);
+    return await readSnapshot(
+      { ...settingsOf(connection), limits: { connect: 10_000, query: limit } },
+      PUBLIC_ONLY
+    );
+  } finally {
+    await holder.end().catch(() => {});
+  }
 }
 
 // The oids of the built-in types a test reads, with the oid of the collation a column of each has
@@ -170,6 +197,7 @@ function constraint(
   columnNames: string[],
   rest: Partial<SnapshotConstraint> = {}
 ) {
+  const backed = ['primary-key', 'unique', 'exclusion'].includes(kind);
   return {
     oid: expect.any(Number),
     name,
@@ -184,9 +212,8 @@ function constraint(
     references: null,
     checkStored: null,
     noInherit: false,
-    backingIndexOid: ['primary-key', 'unique', 'exclusion'].includes(kind)
-      ? expect.any(Number)
-      : null,
+    backingIndexOid: backed ? expect.any(Number) : null,
+    backingStored: backed ? { includes: [], expressions: null, predicate: null } : null,
     ...rest
   } satisfies SnapshotConstraint;
 }
@@ -257,7 +284,9 @@ describePostgres(
 
         const statements = spy.mock.calls.map(([statement]) => statement);
 
-        expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+        expect(statements).toContainEqual(
+          expect.stringContaining('SET LOCAL statement_timeout = 3000')
+        );
       });
 
       // A relay ends the connection as the tables are asked for (it cuts on the first statement that
@@ -753,6 +782,23 @@ describePostgres(
         });
       });
 
+      // Another session holds a table the read needs (ACCESS EXCLUSIVE, as a migration running in
+      // production would): the read waits past its short limit, and the words say the server
+      // answered, and the next step names a lock, a busy server and the network, not one cause
+      // (as of 2026-12-23)
+      test('says a read held up by another session’s lock did not finish in time, and a lock may be why', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A table with a check, whose expression the read prints and so needs the table for
+        await sql.query('CREATE TABLE held (id int, CHECK (id > 0))');
+
+        const read = await readWhileLocked(connection, 'held', 1_000);
+
+        expect({ read, said: problemOf(read) }).toMatchObject({
+          read: { problem: { timedOut: true } },
+          said: `${connection.host}:${connection.port} answered, but a read did not finish in time: look in pg_stat_activity and pg_locks for another session's lock or a busy server, or check the network, then run it again.`
+        });
+      });
+
       describe('constraints', () => {
         test('reads a composite primary key with its columns in key order', async () => {
           const { connection, sql } = await freshDatabase();
@@ -951,7 +997,14 @@ describePostgres(
               'exclusion',
               'EXCLUDE USING gist (int4range(a, b) WITH &&)',
               [0],
-              ['int4range(a, b)']
+              ['int4range(a, b)'],
+              {
+                backingStored: {
+                  includes: [],
+                  expressions: expect.stringContaining('"varattno":1'),
+                  predicate: null
+                }
+              }
             )
           ]);
         });
@@ -2545,15 +2598,16 @@ describePostgres(
           ).join('\n')
         );
 
-        // Fourteen statements: the transaction asked, the search_path pinned, the print settings
-        // pinned, then the tables, the columns, the constraints, the indexes, the clones, the enum
-        // types, the schemas the database has and the references onto schemas not given, then the
-        // server's byte order, the first statement that names the ids the snapshot holds and the
-        // one that names what the indexes' printed keys and the constraints' printed checks and
-        // equalities refer to, both sent whether it holds any (as of 2026-12-12)
+        // Fifteen statements: the transaction asked, the search_path pinned, the print settings
+        // pinned, then the tables, the columns, the constraints, the indexes, the clones of the
+        // constraints, the clones of the indexes, the enum types, the schemas the database has and
+        // the references onto schemas not given, then the server's byte order, the first statement
+        // that names the ids the snapshot holds and the one that names what the indexes' printed
+        // keys and the constraints' printed checks and equalities refer to, both sent whether it
+        // holds any (as of 2026-12-24)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 14, tables: 1, columns: 2 },
-          { queries: 14, tables: 60, columns: 600 }
+          { queries: 15, tables: 1, columns: 2 },
+          { queries: 15, tables: 60, columns: 600 }
         ]);
       });
 
@@ -2570,7 +2624,7 @@ describePostgres(
               CREATE INDEX i${i} ON t${i} USING gist (n gist_trgm_ops (siglen = 32));`
           ).join('\n')}`);
 
-        expect(await counted(connection)).toEqual({ queries: 14, tables: 61, columns: 181 });
+        expect(await counted(connection)).toEqual({ queries: 15, tables: 61, columns: 181 });
       });
 
       test('asks one more query when a constant holds ids that only the first answer lets be read, however many tables hold one', async () => {
@@ -2589,12 +2643,12 @@ describePostgres(
           ).join('\n')}`
         );
 
-        // Fifteen: the fourteen of a snapshot that holds no such constant, and the second
+        // Sixteen: the fifteen of a snapshot that holds no such constant, and the second
         // statement of the names, which names the relation and the types the arrays hold (as of
         // 2026-12-11)
         expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-          { queries: 15, tables: 1, columns: 2 },
-          { queries: 15, tables: 30, columns: 60 }
+          { queries: 16, tables: 1, columns: 2 },
+          { queries: 16, tables: 30, columns: 60 }
         ]);
       });
 
@@ -2610,23 +2664,23 @@ describePostgres(
           ).join('\n')
         );
 
-        // Seventeen: the fourteen, and the display path set, the definitions read and the pinned
+        // Eighteen: the fifteen, and the display path set, the definitions read and the pinned
         // path put back (as of 2026-12-11)
         expect([
           await counted(small.connection, true),
           await counted(large.connection, true)
         ]).toEqual([
-          { queries: 17, tables: 1, columns: 2 },
-          { queries: 17, tables: 60, columns: 600 }
+          { queries: 18, tables: 1, columns: 2 },
+          { queries: 18, tables: 60, columns: 600 }
         ]);
       });
 
-      test('asks the display print with the second statement of the names, eighteen in all', async () => {
+      test('asks the display print with the second statement of the names, nineteen in all', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TYPE holder AS (kinds regtype[], n int);
           CREATE TABLE t1 (r regclass[] DEFAULT '{pg_class}', h holder DEFAULT '("{int4,text}",1)')`);
 
-        expect(await counted(connection, true)).toEqual({ queries: 18, tables: 1, columns: 2 });
+        expect(await counted(connection, true)).toEqual({ queries: 19, tables: 1, columns: 2 });
       });
 
       // The snapshot of the public schema read with the display print, in a session
@@ -2693,6 +2747,63 @@ describePostgres(
           ['events', 'RANGE (at)', null],
           ['events_2026', null, "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')"]
         ]);
+      });
+
+      test('runs nothing but PostgreSQL’s own in the display print, whatever a schema on the display path holds', async () => {
+        // A schema `team` on the path (it is one of the covered ones) with an operator for each of
+        // these pairs of types, none of which PostgreSQL's own catalog has exactly, each of which
+        // raises when it runs, and a table with every kind of definition the print reads
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA team;
+          CREATE FUNCTION team.refuse() RETURNS boolean LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'a function of the team ran'; END $$;
+          CREATE FUNCTION team.refuse(oid, int) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(int, oid) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse("char", text) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(name, text) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(int2, int8) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE FUNCTION team.refuse(oid, int8) RETURNS boolean LANGUAGE sql AS 'SELECT team.refuse()';
+          CREATE OPERATOR team.= (LEFTARG = oid, RIGHTARG = int, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = int, RIGHTARG = oid, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = "char", RIGHTARG = text, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = name, RIGHTARG = text, FUNCTION = team.refuse);
+          CREATE OPERATOR team.= (LEFTARG = oid, RIGHTARG = int8, FUNCTION = team.refuse);
+          CREATE OPERATOR team.> (LEFTARG = int2, RIGHTARG = int8, FUNCTION = team.refuse);
+          CREATE TABLE events (
+            id int, n int DEFAULT 1 + 1, m int GENERATED ALWAYS AS (n * 2) STORED,
+            at date, PRIMARY KEY (id, at), CONSTRAINT events_n_check CHECK (n > 0)
+          ) PARTITION BY RANGE (at);
+          CREATE UNIQUE INDEX events_n_idx ON events (at, n);
+          CREATE TABLE events_2026 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')`);
+
+        const tables = await inSession(
+          connection,
+          async (session) =>
+            (await readSnapshotIn(session, ['public', 'team'], { display: true })).tables
+        );
+
+        expect(tables.map(({ name, display }) => [name, display?.bound])).toEqual([
+          ['events', null],
+          ['events_2026', "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')"]
+        ]);
+        expect(tables[0]?.display).toMatchObject({
+          partitionKey: 'RANGE (at)',
+          columns: [
+            { name: 'n', default: '(1 + 1)' },
+            { name: 'm', generated: '(n * 2)' }
+          ],
+          constraints: [
+            { name: 'events_n_check', definition: 'CHECK ((n > 0))' },
+            { name: 'events_pkey', definition: 'PRIMARY KEY (id, at)' }
+          ],
+          indexes: [
+            {
+              name: 'events_n_idx',
+              definition:
+                'CREATE UNIQUE INDEX events_n_idx ON ONLY public.events USING btree (at, n)'
+            }
+          ]
+        });
       });
 
       test('leaves the display print out of a read that is not asked for it, and keeps the pinned path for what follows', async () => {

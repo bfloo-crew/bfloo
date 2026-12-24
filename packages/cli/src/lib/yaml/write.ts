@@ -56,24 +56,44 @@ export function writeYaml(value: unknown, comments: YamlComments = {}): string {
  * Writes one string as a YAML value on one line, to be read back by `readYaml` as the same string:
  * plain when it reads back as itself, quoted when it would read back as something else (`'true'`,
  * `'5432'`, `'a: b'`, `''`), and double-quoted with escapes when it holds a line break, which a
- * value to paste after `key: ` must never spread over lines (as of 2026-11-23). The one place a
- * value written by hand into a line is quoted, so every such text quotes alike.
+ * value to paste after `key: ` must never spread over lines (as of 2026-11-23), or a character that
+ * shows as nothing or reorders the text around it (a zero-width space), so the text shows what it
+ * holds and still reads back as the same string (as of 2026-12-24). The one place a value written
+ * by hand into a line is quoted, so every such text quotes alike.
  *
  * @param text - The string, whatever it holds.
  * @returns The text to write after a key's colon, with no line break at its end or inside.
  */
 export function yamlScalar(text: string): string {
-  // 1. The string as YAML's node, its text with no line folded
-  const document = new Document(text);
-  let out = document.toString({ lineWidth: 0 }).trimEnd();
+  // 1. A character that would not show is written as its code, which only double quotes hold
+  if (text.search(UNSHOWN) !== -1) return doubleQuoted(text);
 
-  // 2. A text that came out over several lines (a line break inside, or `---` and `...`, which
-  // the library writes as a block) is double-quoted, which is always one line
-  if (out.includes('\n') && isScalar(document.contents)) {
-    document.contents.type = 'QUOTE_DOUBLE';
-    out = document.toString({ lineWidth: 0 }).trimEnd();
-  }
-  return out;
+  // 2. The string as YAML's node, its text with no line folded. `---` and `...`, which the library
+  // writes as a block over several lines, are double-quoted too
+  const out = withoutFinalBreak(new Document(text).toString({ lineWidth: 0 }));
+  return out.includes('\n') ? doubleQuoted(text) : out;
+}
+
+// The characters a reader of the text does not see as themselves: the controls, line breaks among
+// them, the invisible formatting ones, which hold the bidirectional ones, and the line and
+// paragraph separators
+const UNSHOWN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+// A string between double quotes on one line. A JSON string is one of YAML's, and what JSON leaves
+// raw of the characters above takes YAML's own escapes, `\uXXXX` and, above the first plane,
+// `\UXXXXXXXX`. Never the library's double quotes, which spread a long text over lines
+function doubleQuoted(text: string): string {
+  return JSON.stringify(text).replace(UNSHOWN, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    const digits = code.toString(16);
+    return code > 0xffff ? `\\U${digits.padStart(8, '0')}` : `\\u${digits.padStart(4, '0')}`;
+  });
+}
+
+// The text without the one line break the library ends a document with, and nothing else: a
+// trailing space of the value itself, as a no-break space, is part of the value
+function withoutFinalBreak(text: string): string {
+  return text.endsWith('\n') ? text.slice(0, -1) : text;
 }
 
 // Places the comment above each key under a node, and lays out each mapping: on one line when it

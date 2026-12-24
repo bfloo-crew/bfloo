@@ -8,7 +8,6 @@ import {
   mkdirSync,
   realpathSync,
   rmdirSync,
-  statSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -216,12 +215,18 @@ export function writeNewConfig(root: string, text: string, disk: ConfigDisk = DI
   try {
     // 2. The `bfloo/` folder, made, and only it, never the project's folder should that be gone;
     // made already, as by another `bfloo init` a moment before, it is used; something else in
-    // its place is said
+    // its place is said, a symbolic link too: nothing is written through one
     try {
       mkdirSync(folder);
       madeFolder = true;
     } catch (error) {
       const there = errorCode(error) === 'EEXIST' ? folderThere(folder) : 'absent';
+      if (there === 'link') {
+        return {
+          found: 'failed',
+          message: say`Couldn't write ${asPath(CONFIG_FILE)}: ${asPath('bfloo')} here is a symbolic link`
+        };
+      }
       if (there === 'other') {
         return {
           found: 'failed',
@@ -281,10 +286,15 @@ export function writeNewConfig(root: string, text: string, disk: ConfigDisk = DI
   }
 }
 
-// What a path holds: a folder (a symbolic link to one counts), nothing yet, or something else
-function folderThere(path: string): 'folder' | 'absent' | 'other' {
+// What a path holds: a real folder, a symbolic link (never followed: where it leads is the
+// project's to say, not the link's), nothing yet, or something else
+function folderThere(path: string): 'folder' | 'link' | 'absent' | 'other' {
   try {
-    return statSync(path).isDirectory() ? 'folder' : 'other';
+    const entry = lstatSync(path);
+    if (entry.isSymbolicLink()) {
+      return 'link';
+    }
+    return entry.isDirectory() ? 'folder' : 'other';
   } catch (error) {
     if (errorCode(error) === 'ENOENT') {
       return 'absent';

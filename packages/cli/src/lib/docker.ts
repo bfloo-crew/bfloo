@@ -5,6 +5,8 @@
 
 import { spawn } from 'node:child_process';
 
+import { programPath } from './programs.ts';
+
 // The most characters kept of each output: its end, which is where docker says why it failed
 const KEEP = 16_000;
 
@@ -36,6 +38,9 @@ export interface DockerRun {
   stderr: string;
 }
 
+// What a run is when there is no docker to start
+const NO_DOCKER: DockerRun = { found: 'no_docker', exit: null, stdout: '', stderr: '' };
+
 // The end of an output, at most KEEP characters
 function endOf(text: string): string {
   return text.length > KEEP ? text.slice(text.length - KEEP) : text;
@@ -54,8 +59,14 @@ function endOf(text: string): string {
  */
 export function runDocker(args: readonly string[], options: DockerOptions): Promise<DockerRun> {
   return new Promise((resolve, reject) => {
-    // 1. The program, with no input and one pipe for each output, stopped at the time limit
-    const child = spawn('docker', [...args], {
+    // 1. The program, from the place it was found at first (`programPath`), with no input and one
+    // pipe for each output, stopped at the time limit
+    const docker = programPath('docker', options.env);
+    if (docker === undefined) {
+      resolve(NO_DOCKER);
+      return;
+    }
+    const child = spawn(docker, [...args], {
       env: { ...options.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: options.timeLimit,
@@ -72,10 +83,10 @@ export function runDocker(args: readonly string[], options: DockerOptions): Prom
       stderr = endOf(stderr + chunk.toString('utf8'));
     });
 
-    // 3. A program that is not there is a value; any other failure to start is a bug
+    // 3. A program that is gone since is a value; any other failure to start is a bug
     child.on('error', (error) => {
       if ('code' in error && error.code === 'ENOENT') {
-        resolve({ found: 'no_docker', exit: null, stdout: '', stderr: '' });
+        resolve(NO_DOCKER);
       } else {
         reject(error);
       }
