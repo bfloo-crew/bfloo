@@ -6,7 +6,7 @@
 // rules are pure, judging a parsed file; ci-workflow.unit.spec.ts holds them to examples and
 // ci-workflow.integration.spec.ts to the real file
 
-import { isString, jobsOf, needsOf, recordOf, stepsOf } from './workflow-parts.ts';
+import { isString, jobsOf, listOf, needsOf, recordOf, stepsOf } from './workflow-parts.ts';
 
 /** The name of the job main requires, which gathers every other job of the checks. */
 export const GATHERING_JOB = 'Checks';
@@ -30,7 +30,8 @@ const FAILS_THE_JOB = 'exit 1';
  * What keeps the checks' one required job, `Checks`, from passing a pull request a job of the
  * checks failed: it waits for every other job, runs however they ended, and has a step that always
  * runs and fails on any result but success; no job continues on error, which would make its
- * failure read as success; and every job, `Checks` with them, is skipped on a draft alike.
+ * failure read as success; every job, `Checks` with them, is skipped on a draft alike; and the
+ * workflow runs on the pull request event `edited`, which GitHub sends when the base changes.
  *
  * @param parsed - The workflow parsed as YAML.
  * @returns A sentence for each rule broken, naming the job; none for a sound workflow.
@@ -85,6 +86,17 @@ export function ciWorkflowProblems(parsed: unknown): string[] {
   );
   if (!judges) {
     problems.push(`job ${id} must have a step that fails when a job before it did not succeed`);
+  }
+
+  // 6. The pull request event `edited`, which GitHub sends when the pull request's base changes:
+  // the range checks are made against the base, so a green result for an old base must not stand
+  // for the new one. The job is never skipped on an edit, as a skipped required check counts as
+  // passed
+  const types = listOf(recordOf(recordOf(recordOf(parsed).on).pull_request).types);
+  if (!types.includes('edited')) {
+    problems.push(
+      'the workflow must run on the pull request event `edited`, which GitHub sends when the base changes, or a pull request pointed at another base would keep a result made against the old one'
+    );
   }
   return problems;
 }
