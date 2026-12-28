@@ -8,4 +8,4 @@
 # the spec is run by hand on it before it is merged, and the new digest must list linux/amd64
 # and linux/arm64 (`docker buildx imagetools inspect <image>`), as a single-platform digest fails
 # on the other machines
-FROM supabase/postgres:17.12.0.010@sha256:5831b31b5bf0b9f26106b370fd05c3675880eb5278e16776db453ecb8bc99b75
+FROM supabase/postgres:17.12.0.011@sha256:ed778b864e3eb428ca8f55f0926e954a2a008901eb69c50d42e38ab5786bb009
