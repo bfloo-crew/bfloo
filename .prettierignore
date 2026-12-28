@@ -9,6 +9,9 @@ coverage
 # Canonical text, kept byte-identical to the Apache Software Foundation's copy
 LICENSE
 
+# Written by a script (packages/cli/scripts/bun-licences.ts), in the form it writes
+packages/cli/licences/bun.json
+
 # Local-only files
 .local
 *.bak

@@ -138,6 +138,9 @@ export default [
       // back to the target's names is checked against; `lib/node-tree` for the columns a stored
       // expression or condition reads (`columns-read.ts`, as of 2026-12-11)
       rows: ['findings', 'diff', 'snapshot', 'review', 'lib/node-tree', 'lib/sql-names.ts'],
+      // The licence texts of what is inside the program (as of 2026-12-28): the shape of the file a
+      // build puts into it, which the build's scripts write and `bfloo licenses` reads
+      licences: [],
       // Where the manual's pages are and the address of each at a version (`manualPage`), imported
       // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
       manual: ['version'],
@@ -312,7 +315,7 @@ export default [
       'node:process': ['lib/command.ts', 'lib/process.ts'],
       'node:util': ['program', 'variables'],
       yaml: ['lib/yaml'],
-      zod: ['config', 'acceptance']
+      zod: ['config', 'acceptance', 'licences']
     }
   }),
   // Only main.ts reads the process; `no-restricted-globals` is set nowhere else (as of 2026-10-19)

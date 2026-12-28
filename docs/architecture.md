@@ -48,6 +48,8 @@ src/
 │                    ref of a version, and the folder at this build's own version
 ├── version/         the build's own version, and the git ref a version reads the repository's
 │                    files at (as of 2026-12-07)
+├── licences/        the licence texts of what is inside the program (as of 2026-12-28): the shape
+│                    of the files that hold them
 ├── review/          what a record and its JSON are built from (as of 2026-11-23): a run's record
 │                    (changes, findings, outcome), the gate's record (drift, what was accepted,
 │                    blocked or passed), the sentence and the link each finding carries in it; it
@@ -816,6 +818,10 @@ this list: a change that adds, moves or removes a file updates it.
   version ending in exactly `-dev`, else the tag `v<version>`, which the manual's links and the
   comment's images are both read at). `version.ts` is listed apart from the area in the table
   below, so only the areas that say what the CLI is of itself can read the build's version.
+- **`licences`** (as of 2026-12-28), the licence texts of what is inside the program: `schema.ts`
+  (the shape of one part, with its name, version, licence, source, texts and what its licence asks
+  besides its text; of the committed file of Bun's texts; and of the file a build puts into the
+  program). The scripts write both files in it: "The licence texts" below.
 - **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
   what it is, a label, a link or a layout mark, and the outcome), `constants.ts` (how much is
   shown, the list of exit codes `ExitCode` is made from, the codes signals give, the exit code of a
@@ -1825,6 +1831,7 @@ keeps to the areas, but is free of the modules column.
 | `findings`               | diff                                                                                                                                                              |                                                                                                                                  |
 | `review`                 | diff, findings, snapshot, manual, lib/sql-names.ts                                                                                                                |                                                                                                                                  |
 | `rows`                   | findings, diff, snapshot, review, lib/node-tree, lib/sql-names.ts                                                                                                 | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`                                                                           |
+| `licences`               | nothing                                                                                                                                                           | `zod`                                                                                                                            |
 | `report`                 | output, review, findings, diff, snapshot, acceptance, manual, version, project, lib/git.ts, lib/sql-on-one-line.ts                                                | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `program`                | project, config, manual, manual/folder.ts, version/version.ts, output, lib/utils                                                                                  | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
 | `pipeline`               | program, manual, version/version.ts, variables, replay, diff, findings, review, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/process.ts, lib/utils | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
@@ -1928,6 +1935,23 @@ code and removes what it wrote at the outfile (`main.binary.spec.ts` holds it, a
 on the Bun that runs the spec). A target alone builds on the running Bun or downloads a runtime,
 so a release always gives both flags. With no argument it compiles the same as it always has, but
 a failed compile now leaves no file at `dist/bfloo`.
+
+**The licence texts** (as of 2026-12-28). A program that Bun compiles holds a whole Bun, which is
+made of more than 300 pieces of other people's software, and whoever passes the program on passes
+their licence texts on with it. `packages/cli/licences/bun.json` is the committed file of those
+texts, for the version of Bun that `packageManager` pins, and
+`packages/cli/scripts/bun-licences.ts` writes it. It is run by hand when that version changes
+(`bun scripts/bun-licences.ts` in `packages/cli`), as it downloads about 100 MB and asks GitHub's
+API through `gh`. What is inside comes from Bun's own source at that version, not from a list kept
+here: the libraries its build pins, its licence page, its lockfiles, and the comments of its files.
+`bun-lists.ts` reads those, `bun-crates.ts` tells which Rust packages of a lockfile are in the
+program (none that only Windows, the compiler or a test needs), `licence-texts.ts` finds the texts
+in a package's folder and keeps each different one once, and `downloads.ts` downloads. What Bun's
+source can't say, such as a text that lies in an unusual place, is in the tables of
+`bun-licences.ts`, and a file that has moved, or a part without a text, stops the script, which
+names it. The specs are in `src/test/`: one for each of the three readers, on made-up inputs, and
+`bun-licences.unit.spec.ts`, a drift check: it fails when the file is for another Bun than the
+pinned one, and when a part asks for more than its text and the spec has no row for it.
 
 **The release table.** `packages/verify/src/release-targets.ts` is the one table of the platforms
 a release is built for (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) and of the Bun

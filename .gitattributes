@@ -13,6 +13,9 @@
 # still a text diff, since a lockfile change is a supply-chain change that needs review
 bun.lock linguist-generated=true
 
+# Generated, and collapsed for the same reason: the licence texts of what Bun is made of
+packages/cli/licences/bun.json linguist-generated=true
+
 # Binary assets, so Git never tries to normalise them
 *.png binary
 *.jpg binary

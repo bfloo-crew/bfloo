@@ -1,0 +1,282 @@
+// How scripts/licence-texts.ts finds the licence texts of what goes into the program: the files and
+// the README sections that hold one, the packages the bundler really put in, and the file made of
+// them, which a package without a text, or under a licence nobody looked at, keeps from being made.
+// The spec lives in src/ because lint refuses a spec anywhere else (docs/testing/README.md, "Where
+// the files live")
+
+import { describe, expect, test } from 'bun:test';
+
+import {
+  isLicenceFile,
+  keepTexts,
+  licenceName,
+  licenceTexts,
+  npmPart,
+  type PackageFolder,
+  packagesInside,
+  programLicences,
+  textLines
+} from '../../scripts/licence-texts.ts';
+
+// A README whose licence section is a whole licence, between two other sections
+const README = `# pgpass
+
+Reads the file.
+
+## License
+
+Copyright (c) 2013-2016 Hannes Hörl
+
+Permission is hereby granted, free of charge.
+
+## Thanks
+
+To everybody.
+`;
+
+// A package's folder with these files
+function folder(files: Record<string, string>): PackageFolder {
+  return { names: Object.keys(files), read: (name) => files[name] ?? '' };
+}
+
+// The folder of an npm package under a licence, with these files beside its package.json
+function npmFolder(name: string, license: string, files: Record<string, string>): PackageFolder {
+  return folder({ 'package.json': JSON.stringify({ name, version: '1.2.3', license }), ...files });
+}
+
+// Bfloo's own part, as small as it can be
+const OWN = {
+  name: 'Bfloo',
+  version: '0.3.0',
+  licence: 'Apache 2.0',
+  source: 'https://github.com/bfloo-crew/bfloo',
+  texts: ['Apache License']
+};
+
+// The file of Bun's texts, for a Bun with no parts
+const BUN = {
+  itself: {
+    name: 'Bun',
+    version: '1.4.5',
+    licence: 'MIT',
+    source: 'https://github.com/oven-sh/bun',
+    texts: ['b0b0b0b0b0b0']
+  },
+  parts: [],
+  texts: { b0b0b0b0b0b0: ['Bun’s text'] }
+};
+
+describe('isLicenceFile', () => {
+  test.each([
+    { name: 'LICENSE' },
+    { name: 'LICENCE.md' },
+    { name: 'license.txt' },
+    { name: 'LICENSE-MIT' },
+    { name: 'LICENSE.chrome' },
+    { name: 'COPYING.LIB' },
+    { name: 'COPYRIGHT' },
+    { name: 'NOTICE' },
+    { name: 'UNLICENSE' }
+  ])('takes $name', ({ name }) => {
+    expect(isLicenceFile(name)).toBe(true);
+  });
+
+  test.each([
+    { name: 'license.js' },
+    { name: 'license-metadata.json' },
+    { name: 'copyright.rs' },
+    { name: 'licensing.md' },
+    { name: 'README.md' }
+  ])('leaves out $name', ({ name }) => {
+    expect(isLicenceFile(name)).toBe(false);
+  });
+});
+
+describe('licenceTexts', () => {
+  test('takes every licence file, in the order of their names', () => {
+    const files = { NOTICE: 'a notice', 'index.js': 'code', 'LICENSE-MIT': 'mit', LICENSE: 'main' };
+
+    expect(licenceTexts(folder(files))).toEqual(['main', 'mit', 'a notice']);
+  });
+
+  test('takes the licence section of the README when no file holds a licence', () => {
+    expect(licenceTexts(folder({ 'README.md': README }))).toEqual([
+      '\nCopyright (c) 2013-2016 Hannes Hörl\n\nPermission is hereby granted, free of charge.\n'
+    ]);
+  });
+
+  test('leaves the README alone when a file holds the licence', () => {
+    expect(licenceTexts(folder({ 'README.md': README, LICENSE: 'main' }))).toEqual(['main']);
+  });
+
+  test.each([
+    { without: 'a permission', section: 'Copyright (c) 2013 Hannes Hörl. MIT.' },
+    { without: 'a copyright line', section: 'Permission is hereby granted, free of charge.' }
+  ])('finds nothing in a README section without $without', ({ section }) => {
+    expect(licenceTexts(folder({ 'README.md': `## License\n\n${section}\n` }))).toEqual([]);
+  });
+
+  test('finds nothing in a package that only names its licence', () => {
+    expect(licenceTexts(folder({ 'package.json': '{}', 'index.js': '// MIT' }))).toEqual([]);
+  });
+});
+
+describe('licenceName', () => {
+  test.each([
+    { expression: 'MIT', name: 'MIT' },
+    { expression: 'Apache-2.0', name: 'Apache 2.0' },
+    { expression: 'BSD-3-Clause', name: 'BSD 3-Clause' },
+    { expression: 'MIT OR Apache-2.0', name: 'MIT or Apache 2.0' },
+    { expression: 'MIT/Apache-2.0', name: 'MIT or Apache 2.0' },
+    { expression: '(MIT AND Zlib)', name: 'MIT and zlib' },
+    {
+      expression: '(MIT OR Apache-2.0) AND BSD-3-Clause',
+      name: '(MIT or Apache 2.0) and BSD 3-Clause'
+    },
+    { expression: 'Apache-2.0 WITH LLVM-exception', name: 'Apache 2.0 with LLVM exception' }
+  ])('says $expression as $name', ({ expression, name }) => {
+    expect(licenceName(expression)).toBe(name);
+  });
+});
+
+describe('packagesInside', () => {
+  // The bundler's list of one output, made in `/work/packages/cli`: each file and its bytes in it
+  const metafile = {
+    inputs: {},
+    outputs: {
+      './main.js': {
+        inputs: {
+          'src/main.ts': { bytesInOutput: 900 },
+          '../../node_modules/.bun/pg@8.23.1/node_modules/pg/lib/index.js': { bytesInOutput: 40 },
+          '../../node_modules/.bun/pg@8.23.1/node_modules/pg/lib/query.js': { bytesInOutput: 7 },
+          '../../node_modules/.bun/pg@7.0.0/node_modules/pg/index.js': { bytesInOutput: 1 },
+          '../../node_modules/@scope/tool/index.js': { bytesInOutput: 12 },
+          '../../node_modules/dropped/index.js': { bytesInOutput: 0 },
+          '../words/src/words.ts': { bytesInOutput: 30 }
+        }
+      }
+    }
+  };
+
+  test('gives the folder of each package with a byte in the output, each version for itself', () => {
+    expect(packagesInside(metafile, '/work/packages/cli')).toEqual([
+      '/work/node_modules/.bun/pg@7.0.0/node_modules/pg',
+      '/work/node_modules/.bun/pg@8.23.1/node_modules/pg',
+      '/work/node_modules/@scope/tool'
+    ]);
+  });
+});
+
+describe('npmPart', () => {
+  test('makes a part of a package, with its page at that version', () => {
+    expect(npmPart(npmFolder('@scope/tool', 'BSD-2-Clause', { LICENSE: 'text' }))).toEqual({
+      part: {
+        name: '@scope/tool',
+        version: '1.2.3',
+        licence: 'BSD 2-Clause',
+        source: 'https://www.npmjs.com/package/@scope/tool/v/1.2.3',
+        texts: ['text']
+      }
+    });
+  });
+
+  test('names a package that holds no licence text', () => {
+    expect(npmPart(npmFolder('pgpass', 'MIT', {}))).toEqual({
+      problem: 'pgpass 1.2.3 (MIT) holds no licence text, in a file or in its README'
+    });
+  });
+});
+
+describe('textLines', () => {
+  test('keeps the words and leaves out what only a file or a printer needs', () => {
+    const text = '\uFEFFThe Licence  \r\n\r\n\tone\ttab\r\n\f  page two\rlast\n \n';
+
+    expect(textLines(text)).toEqual(['The Licence', '', '\tone\ttab', '  page two', 'last']);
+  });
+
+  test('leaves out blank lines before the first word', () => {
+    expect(textLines('\n \n  The Licence\n')).toEqual(['  The Licence']);
+  });
+
+  test('gives no lines for a text without a word', () => {
+    expect(textLines(' \n\n')).toEqual([]);
+  });
+});
+
+// The keys below are the first 12 characters that `shasum -a 256` gives for each text
+describe('keepTexts', () => {
+  const part = { licence: 'MIT', source: 'https://example.com/' };
+  const kept = keepTexts([
+    { ...part, name: 'one', texts: ['shared', 'own'] },
+    { ...part, name: 'two', texts: ['shared\r\n', 'shared'] }
+  ]);
+
+  test('keeps a text that parts share once, and each part’s texts in their order', () => {
+    expect(kept).toEqual({
+      parts: [
+        { ...part, name: 'one', texts: ['a4d26868017c', '5b3975651c3c'] },
+        { ...part, name: 'two', texts: ['a4d26868017c'] }
+      ],
+      texts: { '5b3975651c3c': ['own'], a4d26868017c: ['shared'] }
+    });
+  });
+
+  test('sorts the texts by their keys, so the same parts make the same file', () => {
+    expect(Object.keys(kept.texts)).toEqual(['5b3975651c3c', 'a4d26868017c']);
+  });
+});
+
+describe('programLicences', () => {
+  test('makes the program’s file of Bfloo, Bun and the packages, by their names', () => {
+    const made = programLicences(OWN, BUN, [
+      npmFolder('zod', 'MIT', { LICENSE: 'zod’s text' }),
+      npmFolder('pg', 'MIT', { LICENSE: 'pg’s text' })
+    ]);
+
+    expect(made).toEqual({
+      licences: {
+        bfloo: { ...OWN, texts: ['b142bb415e88'] },
+        bun: { itself: BUN.itself, parts: [] },
+        packages: [
+          {
+            name: 'pg',
+            version: '1.2.3',
+            licence: 'MIT',
+            source: 'https://www.npmjs.com/package/pg/v/1.2.3',
+            texts: ['2898df31fd12']
+          },
+          {
+            name: 'zod',
+            version: '1.2.3',
+            licence: 'MIT',
+            source: 'https://www.npmjs.com/package/zod/v/1.2.3',
+            texts: ['2167663d447e']
+          }
+        ],
+        texts: {
+          b0b0b0b0b0b0: ['Bun’s text'],
+          b142bb415e88: ['Apache License'],
+          '2898df31fd12': ['pg’s text'],
+          '2167663d447e': ['zod’s text']
+        }
+      }
+    });
+  });
+
+  test('refuses every package without a text or under a licence nobody looked at', () => {
+    const made = programLicences(OWN, BUN, [
+      npmFolder('bare', 'MIT', {}),
+      npmFolder('fine', 'ISC', { LICENSE: 'text' }),
+      npmFolder('copyleft', 'GPL-3.0-only', { LICENSE: 'text' }),
+      npmFolder('choice', 'MIT OR GPL-3.0-only', { LICENSE: 'text' })
+    ]);
+
+    expect(made).toEqual({
+      problems: [
+        'bare 1.2.3 (MIT) holds no licence text, in a file or in its README',
+        'copyleft 1.2.3 is under GPL 3.0-only, which may ask for more than its text',
+        'choice 1.2.3 is under MIT or GPL 3.0-only, which may ask for more than its text'
+      ]
+    });
+  });
+});
