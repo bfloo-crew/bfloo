@@ -111,6 +111,27 @@ describe('tree', () => {
     );
   });
 
+  test('puts every text in one column when aligned by tree, a mark’s slot in front of every name', () => {
+    const nodes: TreeNode[] = [
+      { name: 'one', text: ['root'], children: [{ mark: 'ok', name: 'a', text: ['marked'] }] },
+      {
+        name: 'other',
+        children: [{ name: 'bbbb', text: ['longest'], children: [{ name: 'c', text: ['deep'] }] }]
+      }
+    ];
+
+    expect(render(tree(nodes, 'tree'), 0)).toBe(
+      [
+        '  one       root',
+        '└─ ✓ a      marked',
+        '  other',
+        '└─   bbbb   longest',
+        '   └─   c   deep',
+        ''
+      ].join('\n')
+    );
+  });
+
   test('never sorts: the order given is the order drawn', () => {
     const lines = tree([{ name: 'z', children: [{ name: 'b' }, { name: 'a' }] }, { name: 'a' }]);
 
@@ -300,6 +321,22 @@ describe('tree', () => {
     const lines = tree([{ name: 'a', count: 1, children: [{ name: 'b', text: ['t'] }] }], 'depth');
 
     expect(render(lines, 0)).toBe('a (1)\n└─ b   t\n');
+  });
+
+  test('draws a version after its bold name, dim, before the count', () => {
+    const lines = tree([{ name: 'Bun', version: '1.4.5', count: 2 }]);
+
+    expect(render(lines, 0)).toBe('Bun 1.4.5 (2)\n');
+    expect(render(lines, 16)).toBe('\x1b[1mBun\x1b[22m\x1b[2m 1.4.5\x1b[22m (2)\n');
+  });
+
+  test('counts the version in the width a node’s text lines up after', () => {
+    const lines = tree([
+      { name: 'pg', version: '8.23.1', text: ['MIT'] },
+      { name: 'pgpass', text: ['ISC'] }
+    ]);
+
+    expect(render(lines, 0)).toBe('pg 8.23.1   MIT\npgpass      ISC\n');
   });
 
   test('shows a name in the look its span gives, padded by the name it stands for', () => {

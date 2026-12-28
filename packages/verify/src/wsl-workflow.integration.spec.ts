@@ -77,7 +77,7 @@ describe('.github/workflows/wsl.yml', () => {
   });
 
   // What the route is made of: the script it runs, the table of the binary it installs, the
-  // script that builds it, and the workflow itself
+  // script that builds it with the licence texts it puts in, and the workflow itself
   test('runs for a pull request only when the install route or this file changes', () => {
     const paths = recordOf(recordOf(recordOf(PARSED).on).pull_request).paths;
 
@@ -86,6 +86,8 @@ describe('.github/workflows/wsl.yml', () => {
       'packages/verify/src/release-targets.ts',
       'packages/verify/src/release-targets-list.ts',
       'packages/cli/scripts/**',
+      'packages/cli/licences/**',
+      'packages/cli/src/licences/**',
       '.github/workflows/wsl.yml'
     ]);
   });

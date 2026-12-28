@@ -127,24 +127,31 @@ the changelog's section of that version, and every job compares against the same
 - **`build`** makes all four binaries once, on Linux, and nothing builds them again. Each is built
   on the Bun release the repository pins (`packageManager`), whose zip is checked against the
   sha256 in `release-targets.ts` before it is opened: a version number is not proof of what a
-  download holds. The Linux binaries must stay within the table's glibc floor and need no
-  libstdc++ (`glibc-check.ts`). The macOS binaries are signed ad hoc with `rcodesign` (Bun's own
+  download holds. A move to another Bun changes `packageManager`, that table, the licence texts of
+  what is inside Bun, which `bun scripts/bun-licences.ts` in `packages/cli` gathers again, and the
+  version the manual names: specs fail until all four name one version (`docs/architecture.md`,
+  "The licence texts"). The steps of `manual/cli/licenses.md` that build a changed Bun are then
+  read against that version's own guide. The Linux binaries must stay within the table's glibc
+  floor and need no libstdc++ (`glibc-check.ts`). The macOS binaries are signed ad hoc with `rcodesign` (Bun's own
   signature is the linker's, or Developer ID on x64 and invalid once the bundle is appended), whose
   tarball is checked against a pinned sha256, and then pass `signature-check.ts`. Each archive
-  holds the one file `bfloo`. `SHA256SUMS` lists the four archives and `install.sh`, and the digest
-  of `SHA256SUMS` is the job's output `sums_digest`.
+  holds the one file `bfloo`, which has the licence texts of everything inside it. `SHA256SUMS`
+  lists the four archives and `install.sh`, and the digest of `SHA256SUMS` is the job's output
+  `sums_digest`.
 - **`verify`** runs once on each platform's own runner (`macos-26`, `macos-15-intel`,
   `ubuntu-24.04`, `ubuntu-24.04-arm`) and rebuilds nothing. It downloads the files, recomputes the
   digest of `SHA256SUMS` and stops when it differs from `sums_digest`, installs with the release's
   own `install.sh` from a local folder, and checks that `bfloo --version` prints the version, that
-  `--help` works and that `bfloo init --yes` works in an empty folder. On macOS it checks that the
-  installed file has no `com.apple.quarantine` mark and that `codesign --verify --strict` accepts
-  it. On Linux it runs the binary in an `almalinux:8` container (glibc 2.28, the oldest mainstream
-  distribution still supported, pinned by its digest), because the runner's own glibc is newer
-  and would pass a binary that needs it. On `linux-x64` it also runs the binary under `qemu-user`
-  as a Nehalem CPU (SSE4.2, no AVX2) and a Haswell CPU, which must print the version, and as a
-  Penryn CPU (no SSE4.2), which must fail: that last run is the proof the model restricts the CPU
-  and the two passes mean something. The x64 binary needs a CPU with SSE4.2 (Intel since 2008, AMD since 2011).
+  `--help` works, that `bfloo licenses --full` prints the licence texts and they are for the Bun
+  inside the binary (as of 2026-12-28), and that `bfloo init --yes` works in an empty folder. On
+  macOS it checks that the installed file has no `com.apple.quarantine` mark and that
+  `codesign --verify --strict` accepts it. On Linux it runs the binary in an `almalinux:8`
+  container (glibc 2.28, the oldest mainstream distribution still supported, pinned by its digest),
+  because the runner's own glibc is newer and would pass a binary that needs it. On `linux-x64` it
+  also runs the binary under `qemu-user` as a Nehalem CPU (SSE4.2, no AVX2) and a Haswell CPU, which
+  must print the version, and as a Penryn CPU (no SSE4.2), which must fail: that last run is the
+  proof the model restricts the CPU and the two passes mean something. The x64 binary needs a CPU
+  with SSE4.2 (Intel since 2008, AMD since 2011).
 - **`publish`** is the only job that can write, behind the `release` environment. It checks out
   nothing and installs nothing: its only action is the artifact download. It recomputes the digest
   against `sums_digest`, makes a **draft** release with the notes (`--verify-tag` refuses a tag not

@@ -30,8 +30,8 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
   macOS binary, the release workflow's rules and the list of what a `0.x` release keeps.
 
 The commands are `init`, `env`, `ping`, `review` and `gate`, each as text or, with `--json`, as
-JSON; run bare, `bfloo` checks the project's `bfloo/config.yaml`. The GitHub Action is the root
-`action.yml`.
+JSON, and `licenses`, as text alone; run bare, `bfloo` checks the project's `bfloo/config.yaml`.
+The GitHub Action is the root `action.yml`.
 
 More to read: `docs/architecture.md` (how the code is laid out, each area's files), `docs/testing/`
 (the tests), `docs/doc-comments.md`, `manual/cli/` (what a user sees, changed in the same commit as
@@ -170,8 +170,8 @@ notes are made from).
 - The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
   a quick start for each migration tool it was run with (`quick-start-drizzle.md`,
   `quick-start-prisma.md`, `quick-start-dbmate.md`), `how-it-works.md`, a page for each command
-  (`init.md`, `env.md`, `ping.md`, `review.md`, `gate.md`), `gate-rows.md` (the rows the gate
-  counts, which `gate.md`'s section of that name takes the detail of), `config.md`,
+  (`init.md`, `env.md`, `ping.md`, `review.md`, `gate.md`, `licenses.md`), `gate-rows.md` (the rows
+  the gate counts, which `gate.md`'s section of that name takes the detail of), `config.md`,
   `github-action.md`, `findings.md`, `accepted-dangers.md`, `exit-codes.md`, `json.md`,
   `migrate-command.md` and `versioning.md` (what a `0.x` release keeps). Every page is for users,
   not contributors: `docs/` is for the people who work on the code. A change to what a user sees
@@ -272,6 +272,12 @@ notes are made from).
   both, since a target alone builds on the running Bun or downloads a runtime); a compile that fails ends the script
   with its exit code and leaves no file at the outfile. `packages/verify/src/release-targets.ts`
   is the one table of the release's platforms and the Bun version they are pinned to.
+- Every binary holds the licence texts of everything inside it, which `bfloo licenses` shows (as of
+  2026-12-28). The build script gathers those of the npm packages that went in, by the bundler's own
+  list, and makes no binary when one has no text or is under another licence than MIT, ISC, BSD or
+  Apache 2.0. Those of Bun and its parts are the committed `packages/cli/licences/bun.json`, which
+  `bun scripts/bun-licences.ts` in `packages/cli` writes again when `packageManager` moves to another
+  Bun (`docs/architecture.md`, "The licence texts").
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
 - TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and

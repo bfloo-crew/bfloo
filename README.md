@@ -35,4 +35,6 @@ Questions and ideas go to [Discussions](https://github.com/bfloo-crew/bfloo/disc
 
 ## Licence
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). The `bfloo` program also holds Bun and npm
+packages, which have licences of their own: [`bfloo licenses`](manual/cli/licenses.md) lists them,
+and with `--full` prints the text of each.

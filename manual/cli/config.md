@@ -688,8 +688,9 @@ Comments are welcome anywhere.
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,
   and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 15 to 18 fails.
 
-Every command takes `--json`, for scripts and agents; with it, `env`, `ping` and `gate` list every
-problem of the file, not only the first 20. The shapes are on [the JSON page](json.md).
+Every command that reads the file takes `--json`, for scripts and agents; with it, `env`, `ping` and
+`gate` list every problem of the file, not only the first 20. The shapes are on
+[the JSON page](json.md).
 
 ## What the Bfloo CLI reads in a `.env` file
 

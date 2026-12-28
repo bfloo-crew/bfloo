@@ -1,12 +1,25 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
-// `bfloo env`, `bfloo init` from a pipe, a review that passes and a gate that blocks, a run ended by
-// a signal, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour, and
+// `bfloo env`, `bfloo init` from a pipe, every licence text `bfloo licenses` has inside, with the
+// release workflow's check of them, a review that passes and a gate that blocks, a run ended by a
+// signal, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour, and
 // the build script's `--version`, `--outfile`, `--target` and `--compile-executable-path`, with a
-// wrong call and a failed compile ended as they should
+// wrong call, a failed compile and a package without a licence text ended as they should
 
+import { Glob } from 'bun';
 import { describe, expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 
 import { errorCode } from '@bfloo/error-code';
 import {
@@ -24,7 +37,9 @@ import {
 } from '@bfloo/test-harness';
 
 import { BUILD_USAGE } from '../scripts/build-options.ts';
+import { licenceTexts, textLines } from '../scripts/licence-texts.ts';
 import { CONFIG_DOCS } from './config/constants.ts';
+import { Licences_BunSchema } from './licences/schema.ts';
 import { BFLOO_HELP as HELP } from './program/help.fixtures.ts';
 import { SOUND } from './test/config.fixtures.ts';
 
@@ -49,6 +64,29 @@ function trap(): string {
   writeFileSync(join(folder, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
   writeFileSync(join(folder, 'preload.ts'), "await Bun.write('ran', '');\n");
   return folder;
+}
+
+// The build script of a copy of the CLI whose package `yaml` came without its licence file, in a
+// folder of its own
+function buildWithoutLicence(): string {
+  // 1. The script and what it reads, copied, with the repository's own licence
+  const here = join(import.meta.dirname, '..');
+  const copy = join(tempFolder(), 'packages', 'cli');
+  for (const folder of ['licences', 'scripts', 'src']) {
+    cpSync(join(here, folder), join(copy, folder), { recursive: true });
+  }
+  cpSync(join(here, '..', '..', 'LICENSE'), join(copy, '..', '..', 'LICENSE'));
+
+  // 2. The packages it bundles: links to the real ones, and a copy of `yaml` without the file
+  const packages = join(copy, 'node_modules');
+  mkdirSync(packages);
+  for (const name of ['@bfloo', 'zod']) {
+    symlinkSync(join(here, 'node_modules', name), join(packages, name));
+  }
+  const yaml = join(packages, 'yaml');
+  cpSync(realpathSync(join(here, 'node_modules', 'yaml')), yaml, { recursive: true });
+  rmSync(join(yaml, 'LICENSE'));
+  return join(copy, 'scripts', 'build.ts');
 }
 
 describe('the compiled bfloo', () => {
@@ -88,9 +126,11 @@ describe('the compiled bfloo', () => {
     // Only the binary: the compile's full copy, a dotfile, is gone from its folder
     expect(readdirSync(join(folder, 'out'))).toEqual(['bfloo']);
 
-    // The same binary links the manual at its own tag: in its help, and in the header of the
-    // config a dry run of `init` would write, in a project folder made as the init specs make one
+    // The same binary links the manual at its own tag: in its help, in its licences, where it
+    // names its own version too, and in the header of the config a dry run of `init` would write,
+    // in a project folder made as the init specs make one
     const help = await runProcess([built, '--help'], { cwd: folder });
+    const licences = await runProcess([built, 'licenses', '--full'], { cwd: folder });
     const dry = await runProcess([built, 'init', '--dry-run'], {
       cwd: initRepo(),
       env: gitEnvironment()
@@ -98,6 +138,12 @@ describe('the compiled bfloo', () => {
 
     expect(help.stdout).toContain(
       'Manual       https://github.com/bfloo-crew/bfloo/blob/v0.1.0-rc.1/manual/cli/README.md\n'
+    );
+    expect(licences.stdout).toContain(
+      '\nBfloo 0.1.0-rc.1 · Apache 2.0 · https://github.com/bfloo-crew/bfloo/tree/v0.1.0-rc.1\n'
+    );
+    expect(licences.stdout).toContain(
+      '\nHow to run bfloo with a changed one: https://github.com/bfloo-crew/bfloo/blob/v0.1.0-rc.1/manual/cli/licenses.md#run-bfloo-with-a-changed-bun\n'
     );
     expect(dry.stdout).toContain(
       '# Every option: https://github.com/bfloo-crew/bfloo/blob/v0.1.0-rc.1/manual/cli/config.md\n'
@@ -186,6 +232,27 @@ describe('the compiled bfloo', () => {
     expect(build.exitCode).not.toBe(0);
     expect(build.exitCode).not.toBe(2);
     expect(build.stderr).toContain('Unsupported target "nowhere" in "bun-nowhere-x64"');
+    expect(readdirSync(folder)).toEqual([]);
+  }, 150_000);
+
+  // A stale file at the path, which a refused build must not leave either
+  test('refuses to build with a package that has no licence text, naming it, and leaves no file', async () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, 'bfloo'), 'stale');
+
+    const build = await runProcess(
+      [process.execPath, buildWithoutLicence(), '--outfile', 'bfloo'],
+      { cwd: folder, timeout: 120_000 }
+    );
+
+    expect(build).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: expect.stringMatching(
+        /^No binary was built, [^\n]+:\n {2}yaml \S+ \(ISC\) holds no licence text, in a file or in its README\n$/
+      )
+    });
     expect(readdirSync(folder)).toEqual([]);
   }, 150_000);
 
@@ -411,6 +478,164 @@ describe('a pipe its reader closed', () => {
     });
 
     expect(run).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });
+  });
+
+  // Every licence text is far more than a pipe holds, so bfloo still writes when its reader ends
+  test('leaves bfloo to end the same way when its reader stops after one line', async () => {
+    const run = await runProcess(
+      [
+        'bash',
+        '-c',
+        '"$1" licenses --full | head -1; echo "exit code ${PIPESTATUS[0]}"',
+        'bash',
+        bflooBinary()
+      ],
+      { cwd: tempFolder() }
+    );
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: expect.stringMatching(/^bfloo licenses · [^\n]+\nexit code 0\n$/),
+      stderr: ''
+    });
+  });
+});
+
+// What Bun is made of, as the committed file holds it and the build puts it into the program
+const BUN = Licences_BunSchema.parse(
+  JSON.parse(readFileSync(join(import.meta.dirname, '..', 'licences', 'bun.json'), 'utf8'))
+);
+
+// Each part `bfloo licenses --full` shows after its list: what stands under its rule
+function partsOf(stdout: string): string[] {
+  return stdout.split(`\n${'─'.repeat(72)}\n`).slice(1);
+}
+
+// The names of Bun's parts, itself the first, whose texts are not all there to the letter, in order
+// and to the end of the part
+function notWhole(shown: readonly string[]): string[] {
+  return [BUN.itself, ...BUN.parts]
+    .filter(({ name, texts }, at) => {
+      const part = shown[at] ?? '';
+      const whole = texts.map((key) => BUN.texts[key]?.join('\n')).join('\n\n');
+      return !part.startsWith(name) || !part.endsWith(`\n\n${whole}\n`);
+    })
+    .map(({ name }) => name);
+}
+
+// The npm packages shown whose texts are not all there to the letter and to the end of the part, by
+// what is installed: each is looked for at the name and the version the part's first line says
+function npmNotWhole(shown: readonly string[]): string[] {
+  const store = join(import.meta.dirname, '..', '..', '..', 'node_modules', '.bun');
+  return shown.filter((part) => {
+    // 1. The package's folder, whose name in the store can end in `+` and a mark of what it needs
+    const [name = '', version = ''] = part.split(' ');
+    const folders = new Glob(`${name}@${version}{,+*}/node_modules/${name}`);
+    const [folder] = folders.scanSync({ cwd: store, onlyFiles: false, dot: true });
+    if (folder === undefined) return true;
+
+    // 2. Its texts, as the build finds them (`licence-texts.unit.spec.ts` holds how)
+    const texts = licenceTexts({
+      names: readdirSync(join(store, folder)),
+      read: (file) => readFileSync(join(store, folder, file), 'utf8')
+    });
+    const whole = texts.map((text) => textLines(text).join('\n')).join('\n\n');
+    return whole === '' || !part.endsWith(`\n\n${whole}\n`);
+  });
+}
+
+// A licence file, by its path from the CLI's folder, as the command shows it: without the blank
+// lines at its end
+function licenceAt(path: string): string {
+  return `${readFileSync(join(import.meta.dirname, '..', path), 'utf8').trimEnd()}\n`;
+}
+
+// What is read here of the release workflow: the steps of the job that runs each platform's binary
+const ReleaseWorkflow_Schema = z.object({
+  jobs: z.object({
+    verify: z.object({
+      steps: z.array(z.object({ name: z.string().optional(), run: z.string().optional() }))
+    })
+  })
+});
+
+// The script of a step of that job, by the step's name
+function releaseStep(name: string): string {
+  const file = join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'release.yml');
+  const { jobs } = ReleaseWorkflow_Schema.parse(Bun.YAML.parse(readFileSync(file, 'utf8')));
+  const step = jobs.verify.steps.find((one) => one.name === name);
+  if (step?.run === undefined) throw new Error(`release.yml runs nothing named "${name}"`);
+  return step.run;
+}
+
+describe('bfloo licenses', () => {
+  test('writes every text of Bfloo and of all that is inside through a pipe, to the letter', async () => {
+    const run = await runBfloo(['licenses', '--full'], { cwd: tempFolder() });
+    const [own, ...inside] = partsOf(run.stdout);
+
+    expect({ ...run, stdout: '' }).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });
+    expect(own).toBe(
+      'Bfloo 0.0.0-dev · Apache 2.0 · https://github.com/bfloo-crew/bfloo/tree/main\n\n' +
+        licenceAt('../../LICENSE')
+    );
+    expect(notWhole(inside)).toEqual([]);
+
+    // Every npm package inside, written out here and not read from the build: a new one is a line
+    // more, once a person has looked at its licence
+    const packages = inside.slice(1 + BUN.parts.length);
+
+    expect(npmNotWhole(packages)).toEqual([]);
+    expect(packages.map((part) => part.split(' ')[0])).toEqual([
+      'pg',
+      'pg-cloudflare',
+      'pg-connection-string',
+      'pg-int8',
+      'pg-pool',
+      'pg-protocol',
+      'pg-types',
+      'pgpass',
+      'postgres-array',
+      'postgres-bytea',
+      'postgres-date',
+      'postgres-interval',
+      'split2',
+      'xtend',
+      'yaml',
+      'zod'
+    ]);
+    // The last text of all, whose end is the end of what was written
+    expect(inside.at(-1)).toEndWith(`\n\n${licenceAt('node_modules/zod/LICENSE')}`);
+  });
+
+  // The workflow looks for a line of this output, and runs only for a release: a line worded
+  // another way fails here first. The runner may force colours, which the line can't have
+  test('passes the check the release workflow makes of its texts, colours forced or not', async () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bin'));
+    symlinkSync(bflooBinary(), join(folder, 'bin', 'bfloo'));
+
+    const script = releaseStep('The binary prints its licence texts, for the Bun inside it');
+    const run = await runProcess(['bash', '-c', script], {
+      cwd: folder,
+      env: { RUNNER_TEMP: folder, FORCE_COLOR: '1' }
+    });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });
+  });
+
+  test('says from source that only a built bfloo has them, with exit code 1', async () => {
+    const run = await runProcess(
+      [process.execPath, join(import.meta.dirname, 'main.ts'), 'licenses'],
+      { cwd: tempFolder() }
+    );
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: expect.stringMatching(/^✗ This bfloo runs from source, [^\n]+\n/)
+    });
   });
 });
 

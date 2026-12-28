@@ -5,8 +5,8 @@
 // `{` outside code; a command page also has its H1 and its sections in the manual's order. The
 // pages are read by the caller, so a spec can hand these functions a page that is wrong
 
-// The sections of a command page, in their order: the manual's rule for init, env, ping, review
-// and gate
+// The sections of a command page, in their order: the manual's rule for init, env, ping, review,
+// gate and licenses
 const COMMAND_SECTIONS = [
   'Usage',
   'Options',
@@ -20,7 +20,10 @@ const COMMAND_SECTIONS = [
 
 // The manual's command pages, by path from the repository's root, each with its command's name
 const COMMAND_PAGES = new Map(
-  ['init', 'env', 'ping', 'review', 'gate'].map((name) => [`manual/cli/${name}.md`, name])
+  ['init', 'env', 'ping', 'review', 'gate', 'licenses'].map((name) => [
+    `manual/cli/${name}.md`,
+    name
+  ])
 );
 
 // An address of the manual's folder or a page of it on the `main` branch, in any of GitHub's forms

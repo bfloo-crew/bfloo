@@ -24,6 +24,7 @@ What each command needs besides the binary:
 | You want to run             | You need                                                                    |
 | --------------------------- | --------------------------------------------------------------------------- |
 | `bfloo init`, `env`, `ping` | nothing more: `init` writes the config that `env` and `ping` read           |
+| `bfloo licenses`            | nothing more, and no project                                                |
 | `bfloo review`, `gate`      | the project's `bfloo/config.yaml`, which `bfloo init` writes                |
 | `bfloo review`, `gate`      | git, with the project's repository checked out                              |
 | `bfloo review`, `gate`      | Docker, unless `BFLOO_REPLAY_DATABASE_URL` points at a throwaway one        |
@@ -185,6 +186,10 @@ mv bfloo ~/.local/bin/bfloo
 A binary downloaded with `curl` runs on macOS with no warning: macOS marks a file that a browser
 downloads, not one that `curl` downloads, and it is the mark that brings the warning. So the steps
 above use `curl`.
+
+The archive holds no licence file. The licence texts, of the Bfloo CLI and of everything inside it,
+are in the program itself: [`bfloo licenses --full`](licenses.md) prints them, whichever way you
+installed it.
 
 ## What the checksum guards
 

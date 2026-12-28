@@ -19,7 +19,8 @@ export default [
     root: join(import.meta.dirname, 'src'),
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
-      'main.ts': ['program', 'commands', 'output'],
+      // `licences` for the name of the file it finds in the program (as of 2026-12-28)
+      'main.ts': ['program', 'commands', 'licences', 'output'],
       // `version/version.ts` for the build's version, which a command stamps into the record it
       // makes (as of 2026-12-07); never `manual/folder.ts`, as a command's links to the manual
       // are made by the areas it calls
@@ -36,6 +37,7 @@ export default [
         'acceptance',
         'review',
         'rows',
+        'licences',
         'report',
         'pipeline',
         'output',
@@ -138,6 +140,10 @@ export default [
       // back to the target's names is checked against; `lib/node-tree` for the columns a stored
       // expression or condition reads (`columns-read.ts`, as of 2026-12-11)
       rows: ['findings', 'diff', 'snapshot', 'review', 'lib/node-tree', 'lib/sql-names.ts'],
+      // The licence texts of what is inside the program (as of 2026-12-28): the file a build puts
+      // into it, which the build's scripts write and `bfloo licenses` reads; `manual` and
+      // `version/version.ts` for the link to the manual at this build's version (`manualPage`)
+      licences: ['manual', 'version/version.ts'],
       // Where the manual's pages are and the address of each at a version (`manualPage`), imported
       // by the areas that name a page; `version` for the ref a version reads at (as of 2026-12-07)
       manual: ['version'],
@@ -312,7 +318,7 @@ export default [
       'node:process': ['lib/command.ts', 'lib/process.ts'],
       'node:util': ['program', 'variables'],
       yaml: ['lib/yaml'],
-      zod: ['config', 'acceptance']
+      zod: ['config', 'acceptance', 'licences']
     }
   }),
   // Only main.ts reads the process; `no-restricted-globals` is set nowhere else (as of 2026-10-19)

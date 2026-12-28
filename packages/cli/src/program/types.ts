@@ -93,6 +93,14 @@ export interface Context {
    * waits.
    */
   ask?: <Value>(question: Question<Value>) => Promise<Answer<Value>>;
+
+  /**
+   * Reads the file with the licence texts of everything inside the program, which a build puts
+   * into it (`LICENCES_FILE`), and gives its text; `undefined` where there is none, as in a run
+   * from source. It is read only when a command asks, so that no other one waits for it. Left out,
+   * as a spec leaves it: the same as none.
+   */
+  licences?: () => Promise<string | undefined>;
 }
 
 /**

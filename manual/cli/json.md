@@ -1,9 +1,9 @@
 # JSON output
 
-Every command (`init`, `env`, `ping`, `review`, `gate`) takes `--json`. It is for scripts and
-agents: the command prints one JSON document instead of its text. This page says what that
-promises, and lists the fields of the documents that matter most: the problems document, and the
-review and gate records.
+Every command but [`licenses`](licenses.md) takes `--json`: `init`, `env`, `ping`, `review` and
+`gate`. It is for scripts and agents: the command prints one JSON document instead of its text. This
+page says what that promises, and lists the fields of the documents that matter most: the problems
+document, and the review and gate records.
 
 ## What `--json` promises
 

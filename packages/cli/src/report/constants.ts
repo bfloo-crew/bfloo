@@ -121,7 +121,10 @@ export const USUAL_ENCODING = 'UTF8';
  */
 export const RULE_MIN_WIDTH = 30;
 
-/** What a rule above and below the entries to paste is drawn with, repeated. */
+/**
+ * What a rule is drawn with, repeated: above and below the entries to paste, and above each part
+ * that `bfloo licenses --full` prints.
+ */
 export const RULE_CHARACTER = '─';
 
 /**

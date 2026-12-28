@@ -2,21 +2,48 @@
 // extension there as expected (untested on Windows as of 2026-10-16). `--version <x.y.z>` stamps a
 // release's version into it, `--outfile <path>` writes it elsewhere, and `--target <name>` with
 // `--compile-executable-path <path>` builds it for another platform on a pinned Bun executable
-// (build-options.ts)
+// (build-options.ts). The licence texts of everything inside go into it too, as one file that
+// `bfloo licenses` reads (licence-texts.ts); a package without a text ends the build, with no binary
 
 import { Glob } from 'bun';
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { LICENCES_FILE } from '../src/licences/constants.ts';
+import { Licences_BunSchema } from '../src/licences/schema.ts';
+import { releaseRef } from '../src/version/release-ref.ts';
+import { VERSION } from '../src/version/version.ts';
 import {
   BUILD_USAGE,
   type BuildOptions,
   parseBuildOptions,
   resolveCompileExecutable
 } from './build-options.ts';
+import {
+  decodeText,
+  type FoundPart,
+  licenceTexts,
+  type PackageFolder,
+  packagesInside,
+  programLicences
+} from './licence-texts.ts';
 
 // The CLI's package folder, the parent of this script's folder
 const PACKAGE_DIR = join(import.meta.dirname, '..');
+
+// The repository's folder, which holds Bfloo's own licence
+const REPOSITORY_DIR = join(PACKAGE_DIR, '..', '..');
 
 // Where the binary is built when no `--outfile` says otherwise
 const DIST = join(PACKAGE_DIR, 'dist');
@@ -25,8 +52,8 @@ const DIST = join(PACKAGE_DIR, 'dist');
 // these names, an `--outfile` build removes just the path it was given
 const DIST_NAMES = ['bfloo', 'bfloo.exe'];
 
-// Compiles the CLI as `options` ask, and returns the exit code the script ends with: the compile's
-// own, or 1 for a compile killed by a signal
+// Compiles the CLI as `options` ask, and returns the exit code the script ends with: that of
+// `makeBinary`, or 2 for a wrong call
 function compile(options: BuildOptions): number {
   // 1. Where the binary goes: `--outfile` resolves against the folder the script was started from
   const outfile =
@@ -63,53 +90,156 @@ function compile(options: BuildOptions): number {
     options.outfile === undefined ? DIST_NAMES.map((name) => join(DIST, name)) : [outfile];
   for (const path of stale) rmSync(path, { force: true });
 
-  // 5. The compile, by the Bun that runs this script
-  const build = Bun.spawnSync(
-    [
-      process.execPath,
-      'build',
-      '--compile',
-      // The platform to compile for, and the Bun executable to build it on. The options refuse
-      // the executable without a target (it builds on another runtime or fails); a target alone
-      // builds on the running Bun or downloads a runtime, so a release always gives both. Each is
-      // one argument, `--flag=value`: the target's form was checked, so nothing in it reaches the
-      // flag's syntax, and the path is absolute
-      ...(options.target === undefined ? [] : [`--target=${options.target}`]),
-      ...(executable === undefined ? [] : [`--compile-executable-path=${executable}`]),
-      // A binary built with Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs
-      // in: a project's bunfig.toml `preload` would run inside bfloo, and its `.env` would reach
-      // bfloo's environment. The binary test holds both halves
-      '--no-compile-autoload-dotenv',
-      '--no-compile-autoload-bunfig',
-      // The version replaces `BFLOO_VERSION` in the source, as one argument whose value is a JSON
-      // string: the form of the version was checked, so nothing in it reaches the flag's syntax
-      ...(options.version === undefined
-        ? []
-        : ['--define', `BFLOO_VERSION=${JSON.stringify(options.version)}`]),
-      join(PACKAGE_DIR, 'src', 'main.ts'),
-      '--outfile',
-      outfile
-    ],
-    // From the binary's folder: each compile leaves a full copy of the binary,
-    // `.<hex>-00000000.bun-build`, in the folder it runs from (oven-sh/bun#14020, open as of
-    // 2026-10-16), and the loop below removes it
-    { cwd: folder, stdout: 'inherit', stderr: 'inherit' }
-  );
+  // 5. The binary, made with a folder of this run's own for what is needed on the way. What is
+  // removed after it is removed when making it throws too
+  const work = mkdtempSync(join(tmpdir(), 'bfloo-build-'));
+  let code = 1;
+  try {
+    code = makeBinary(options, { outfile, executable, folder, work });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
 
-  // 6. The copies the compile left behind, removed with `force`, so a second build running at the
-  // same time can't fail on a copy this one removed
-  for (const leftover of new Glob('.*.bun-build').scanSync({ cwd: folder, dot: true })) {
-    rmSync(join(folder, leftover), { force: true });
+    // 6. The copies the compile left behind, removed with `force`, so a second build running at the
+    // same time can't fail on a copy this one removed
+    for (const leftover of new Glob('.*.bun-build').scanSync({ cwd: folder, dot: true })) {
+      rmSync(join(folder, leftover), { force: true });
+    }
+
+    // 7. A failed build leaves nothing at the path: neither a partial file a compile might write
+    // before it fails (Bun 1.4.4 writes none on the failures measured: the spec holds that, not
+    // this removal), nor a binary without all its licence texts
+    if (code !== 0) rmSync(outfile, { force: true });
   }
+  return code;
+}
 
-  // 7. A failed compile leaves nothing at the path, even a partial file a compile might write
-  // before it fails (Bun 1.4.4 writes none on the failures measured: the spec holds that, not
-  // this removal)
-  if (!build.success) rmSync(outfile, { force: true });
+// Makes the binary at `outfile`, with the licence texts of everything inside it: `folder` is where
+// Bun runs, `work` where the files needed on the way go. Returns Bun's own exit code, or 1 when a
+// licence text is missing, said on standard error
+function makeBinary(
+  options: BuildOptions,
+  paths: { outfile: string; executable: string | undefined; folder: string; work: string }
+): number {
+  const { outfile, executable, folder, work } = paths;
 
-  // 8. The compile's own exit code. A compile killed by a signal has no exit code, which
-  // `process.exit` would read as success
+  // 1. What Bun is given each time: the file the CLI starts from, and the version, which replaces
+  // `BFLOO_VERSION` in the source, as one argument whose value is a JSON string: the form of the
+  // version was checked, so nothing in it reaches the flag's syntax
+  const cli = [
+    ...(options.version === undefined
+      ? []
+      : ['--define', `BFLOO_VERSION=${JSON.stringify(options.version)}`]),
+    join(PACKAGE_DIR, 'src', 'main.ts')
+  ];
+
+  // 2. The npm packages that go in, by the bundler's own list, as the file of their texts has to be
+  // there before the compile
+  const bundleList = join(work, 'bundle.json');
+  const bundled = bunBuild(folder, 'ignore', [
+    '--target=bun',
+    `--outdir=${work}`,
+    `--metafile=${bundleList}`,
+    ...cli
+  ]);
+  if (bundled !== 0) return bundled;
+  const packages = packagesOf(bundleList, folder);
+
+  // 3. Their licence texts, with Bun's and Bfloo's own, in the file that goes in too. Bun's are for
+  // one version of it: when the Bun running this goes in and is another, the binary is still made,
+  // but the person building it is told. An executable the call names isn't asked, as it can be for
+  // another platform: the release workflow asks the binary made of it
+  const bun = Licences_BunSchema.parse(JSON.parse(read(join(PACKAGE_DIR, 'licences', 'bun.json'))));
+  if (executable === undefined && bun.itself.version !== Bun.version) {
+    console.error(
+      `The licence texts are for Bun ${bun.itself.version}, and Bun ${Bun.version} goes into this binary`
+    );
+  }
+  const made = programLicences(ownPart(options.version ?? VERSION), bun, packages.map(folderAt));
+  if ('problems' in made) return refuse(made.problems);
+  const licences = join(work, LICENCES_FILE);
+  writeFileSync(licences, JSON.stringify(made.licences));
+
+  // 4. The compile
+  const binaryList = join(work, 'binary.json');
+  const compiled = bunBuild(folder, 'inherit', [
+    '--compile',
+    // The platform to compile for, and the Bun executable to build it on. The options refuse the
+    // executable without a target (it builds on another runtime or fails); a target alone builds
+    // on the running Bun or downloads a runtime, so a release always gives both. Each is one
+    // argument, `--flag=value`: the target's form was checked, so nothing in it reaches the
+    // flag's syntax, and the path is absolute
+    ...(options.target === undefined ? [] : [`--target=${options.target}`]),
+    ...(executable === undefined ? [] : [`--compile-executable-path=${executable}`]),
+    // A binary built with Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs
+    // in: a project's bunfig.toml `preload` would run inside bfloo, and its `.env` would reach
+    // bfloo's environment. The binary test holds both halves
+    '--no-compile-autoload-dotenv',
+    '--no-compile-autoload-bunfig',
+    `--asset=${licences}`,
+    `--metafile=${binaryList}`,
+    ...cli,
+    '--outfile',
+    outfile
+  ]);
+  if (compiled !== 0) return compiled;
+
+  // 5. The compile's own list, held to the first: a package only it has is inside without its text
+  // (none as of Bun 1.4.5, whose compile puts in what its bundle does)
+  const others = packagesOf(binaryList, folder).filter((path) => !packages.includes(path));
+  return others.length === 0
+    ? 0
+    : refuse(others.map((path) => `${path} went in after the texts were gathered`));
+}
+
+// Runs `bun build` by the Bun that runs this script, from the binary's folder: each compile leaves
+// a full copy of the binary, `.<hex>-00000000.bun-build`, in the folder it runs from
+// (oven-sh/bun#14020, open as of 2026-10-16), and `compile` removes it. Returns its exit code, or 1
+// for a run killed by a signal, which has none and which `process.exit` would read as success
+function bunBuild(
+  folder: string,
+  stdout: 'ignore' | 'inherit',
+  options: readonly string[]
+): number {
+  const command = [process.execPath, 'build', ...options];
+  const build = Bun.spawnSync(command, { cwd: folder, stdout, stderr: 'inherit' });
   return build.success ? 0 : (build.exitCode ?? 1);
+}
+
+// The folders of the npm packages in a list the bundler wrote. Its paths start at the folder Bun
+// ran in, any symbolic link on the way there followed
+function packagesOf(list: string, folder: string): string[] {
+  return packagesInside(JSON.parse(read(list)), realpathSync(folder));
+}
+
+// Bfloo's own part of the binary: its licence files are the repository's
+function ownPart(version: string): FoundPart {
+  return {
+    name: 'Bfloo',
+    version,
+    licence: 'Apache 2.0',
+    source: `https://github.com/bfloo-crew/bfloo/tree/${releaseRef(version)}`,
+    texts: licenceTexts(folderAt(REPOSITORY_DIR))
+  };
+}
+
+// A folder on the disk, as the licence texts of a package are looked for in it
+function folderAt(folder: string): PackageFolder {
+  const files = readdirSync(folder, { withFileTypes: true }).filter((one) => !one.isDirectory());
+  return { names: files.map(({ name }) => name), read: (name) => read(join(folder, name)) };
+}
+
+// The text of a file
+function read(path: string): string {
+  return decodeText(readFileSync(path));
+}
+
+// Ends the build for want of a licence text: says each problem, and gives the exit code
+function refuse(problems: readonly string[]): number {
+  console.error(
+    `No binary was built, as it can't be passed on without every licence text:\n` +
+      problems.map((problem) => `  ${problem}`).join('\n')
+  );
+  return 1;
 }
 
 // The call: a wrong one says what is wrong, above the usage, on standard error, with exit code 2

@@ -91,7 +91,8 @@ describe('the help of every command', () => {
     ['env', []],
     ['ping', []],
     ['review', ['base', 'migrate']],
-    ['gate', ['env', 'deployed', 'migrate']]
+    ['gate', ['env', 'deployed', 'migrate']],
+    ['licenses', []]
   ])('declares the required options of %s: %p', (name, required) => {
     expect(requiredIn(name)).toEqual(required);
   });
@@ -113,7 +114,8 @@ describe('the help of every command', () => {
     ['env', 'bfloo env [options]'],
     ['ping', 'bfloo ping [options]'],
     ['review', 'bfloo review --base <ref> --migrate <command> [options]'],
-    ['gate', 'bfloo gate --env <name> --deployed <ref> --migrate <command> [options]']
+    ['gate', 'bfloo gate --env <name> --deployed <ref> --migrate <command> [options]'],
+    ['licenses', 'bfloo licenses [options]']
   ])('spells out the required options of %s in its usage', (name, usage) => {
     const lines = helpOf(name);
 
@@ -184,7 +186,8 @@ describe('the help of every command', () => {
     ['env', ['0 shown', '1 a variable not set or no sound project', '2 a wrong call']],
     ['ping', ['0 all reached', '1 one failed, none checked or no sound project', '2 a wrong call']],
     ['review', ['0 passed', '1 a danger nothing accepts', '2 a wrong call', '4 could not be made']],
-    ['gate', ['0 passed', '1 blocked', '2 a wrong call', '4 could not be made']]
+    ['gate', ['0 passed', '1 blocked', '2 a wrong call', '4 could not be made']],
+    ['licenses', ['0 shown', '1 run from source, without the texts', '2 a wrong call']]
   ])('says the exit codes of %s, on one line, the crash left out', (name, pairs) => {
     const line = helpOf(name).find((text) => text.startsWith('Exit codes'));
 

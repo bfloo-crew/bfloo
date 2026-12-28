@@ -18,6 +18,7 @@ import {
 } from '@bfloo/terminal';
 
 import { COMMANDS } from './commands/registry.ts';
+import { LICENCES_FILE } from './licences/constants.ts';
 import { SIGNAL_EXIT_CODES } from './output/constants.ts';
 import { render } from './output/terminal.ts';
 import { crashed } from './program/crash.ts';
@@ -101,6 +102,11 @@ const ask =
         return prompter.ask(question);
       };
 
+// The licence texts a build put into the program, as the one file of them (`scripts/build.ts`);
+// none in a run from source, which has no files of its own inside
+const licences = async () =>
+  Bun.embeddedFiles.find((file) => 'name' in file && file.name === LICENCES_FILE)?.text();
+
 // 7. The run, given only what it needs of the process. What it throws is a bug, which ends the
 // run with exit code 3 and says so plainly, instead of Bun's own report and exit code 1. Then
 // stdin let go, which a question read, so the process can end
@@ -108,6 +114,7 @@ const outcome = await run(process.argv.slice(2), COMMANDS, {
   cwd: process.cwd(),
   shell,
   progress,
+  licences,
   ...(ask === undefined ? {} : { ask })
 }).catch((error: unknown) => {
   stopProgress();
