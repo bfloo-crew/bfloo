@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
+import { holdsLicence } from '../../scripts/licence-texts.ts';
 import { Licences_BunSchema } from '../licences/schema.ts';
 
 // The CLI's package folder
@@ -44,6 +45,7 @@ describe('licences/bun.json', () => {
       .map(({ name, licence, asks }) => `${name}, ${licence}: ${asks}`);
 
     expect(asking).toEqual([
+      'Code of others in Bun’s files, LGPL 2 and others: change',
       'cssparser, MPL 2.0: source',
       'domain-browser, Artistic 2.0: source',
       'dtoa-short, MPL 2.0: source',
@@ -54,6 +56,27 @@ describe('licences/bun.json', () => {
       'Servo, MPL 2.0: source',
       'TinyCC, LGPL 2.1: change'
     ]);
+  });
+
+  test('holds for each part the text of the licence it is listed under', () => {
+    const lacking = [bun.itself, ...bun.parts]
+      .filter(({ licence, texts }) => {
+        return !holdsLicence(
+          licence,
+          texts.map((key) => (bun.texts[key] ?? []).join('\n'))
+        );
+      })
+      .map(({ name }) => name);
+
+    expect(lacking).toEqual([]);
+  });
+
+  test('says where Bun’s own changes to TinyCC are, which its licence asks for', () => {
+    const { itself, parts } = bun;
+
+    expect(parts.find(({ name }) => name === 'TinyCC')?.note).toBe(
+      `Bun changes it with these patches: ${itself.source}/patches/tinycc`
+    );
   });
 
   test('links the source of each of those at a version, not of whatever is newest', () => {

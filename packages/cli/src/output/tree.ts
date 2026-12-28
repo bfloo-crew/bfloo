@@ -72,11 +72,13 @@ function headWidth(node: TreeNode): number {
  * | ---------- | ----------------------------------------------------------------------- |
  * | `siblings` | Its siblings' do: each parent's children padded to their widest name    |
  * | `depth`    | Every node's at its depth does, whatever its parent: a column per level |
+ * | `tree`     | Every node's does, at whatever depth: one column (as of 2026-12-28)     |
  *
  * `depth` suits a short list under each of a few parents, such as an environment's databases;
+ * `tree` one whose texts all say the same kind of thing, such as a licence, the roots' too;
  * `siblings` a long one, where one long name would push every other parent's texts away.
  */
-export type TreeAlignment = 'siblings' | 'depth';
+export type TreeAlignment = 'siblings' | 'depth' | 'tree';
 
 // How the names at a level are laid out: the widest name, and whether any has a mark
 interface Columns {
@@ -85,8 +87,8 @@ interface Columns {
 }
 
 // What a level of the tree needs to draw each of its nodes: the guides in front of it (what the
-// levels above it leave in the margin), its columns, how deep it is, and, for `depth` alignment,
-// the columns of every depth
+// levels above it leave in the margin), its columns, how deep it is, and, for `depth` and `tree`
+// alignment, the columns of every depth
 interface Level extends Columns {
   lead: string;
   root: boolean;
@@ -111,6 +113,16 @@ function columnsByDepth(nodes: readonly TreeNode[]): Columns[] {
 
   // 2. This depth's columns, then those of the depths under it, over all their nodes together
   return [columnsOf(nodes), ...columnsByDepth(nodes.flatMap(({ children = [] }) => children))];
+}
+
+// The columns of every depth of a tree whose texts all start in one column: each depth's names are
+// padded by as much more as its branches take less room than the deepest ones
+function columnsOfTree(nodes: readonly TreeNode[]): Columns[] {
+  const indent = (depth: number) => depth * TREE_BRANCHES.middle.length;
+  const depths = columnsByDepth(nodes);
+  const widest = Math.max(0, ...depths.map(({ nameWidth }, depth) => indent(depth) + nameWidth));
+  const marked = depths.some((columns) => columns.marked);
+  return depths.map((_, depth) => ({ nameWidth: widest - indent(depth), marked }));
 }
 
 // The column a node's text starts at, counted from the end of its branch: its mark's slot, its
@@ -168,8 +180,8 @@ function nodeLines(node: TreeNode, last: boolean, level: Level): Line[] {
   return [own, ...after, ...children];
 }
 
-// A level of nodes, padded to the longest name among them, or among every node at its depth when
-// the tree is aligned by depth
+// A level of nodes, padded to the longest name among them, or as wide as its depth's columns are when
+// the tree is aligned by depth or as a whole
 function drawLevel(
   nodes: readonly TreeNode[],
   lead: string,
@@ -196,16 +208,21 @@ function drawLevel(
  * - the names of siblings are padded to the longest, as a terminal draws them (a wide character
  *   two columns), so their texts start in one column, and marks make room in that column for
  *   siblings that have none; aligned by `depth`, every node at a depth is padded alike, whatever
- *   its parent ({@link TreeAlignment});
+ *   its parent, and by `tree` every node's text starts in one column ({@link TreeAlignment});
  * - a text that wraps goes on under itself, the branch's `│` kept where more follow it, and the
  *   lines after a node (`after`) start in the same column as its text;
  * - it never sorts: the order given is the order drawn.
  *
  * @param nodes - The roots, in the order to draw them.
- * @param alignment - Whose names a node's is padded with: its siblings' or its whole depth's;
- * left out: its siblings'.
+ * @param alignment - Whose names a node's is padded with: its siblings', its whole depth's or the
+ * whole tree's; left out: its siblings'.
  * @returns The lines, none for no nodes.
  */
 export function tree(nodes: readonly TreeNode[], alignment: TreeAlignment = 'siblings'): Line[] {
-  return drawLevel(nodes, '', 0, alignment === 'depth' ? columnsByDepth(nodes) : undefined);
+  const columns = {
+    siblings: () => undefined,
+    depth: () => columnsByDepth(nodes),
+    tree: () => columnsOfTree(nodes)
+  };
+  return drawLevel(nodes, '', 0, columns[alignment]());
 }

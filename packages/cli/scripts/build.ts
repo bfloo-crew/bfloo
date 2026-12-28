@@ -31,6 +31,7 @@ import {
   resolveCompileExecutable
 } from './build-options.ts';
 import {
+  decodeText,
   type FoundPart,
   licenceTexts,
   type PackageFolder,
@@ -89,25 +90,26 @@ function compile(options: BuildOptions): number {
     options.outfile === undefined ? DIST_NAMES.map((name) => join(DIST, name)) : [outfile];
   for (const path of stale) rmSync(path, { force: true });
 
-  // 5. The binary, made with a folder of this run's own for what is needed on the way
+  // 5. The binary, made with a folder of this run's own for what is needed on the way. What is
+  // removed after it is removed when making it throws too
   const work = mkdtempSync(join(tmpdir(), 'bfloo-build-'));
-  let code: number;
+  let code = 1;
   try {
     code = makeBinary(options, { outfile, executable, folder, work });
   } finally {
     rmSync(work, { recursive: true, force: true });
-  }
 
-  // 6. The copies the compile left behind, removed with `force`, so a second build running at the
-  // same time can't fail on a copy this one removed
-  for (const leftover of new Glob('.*.bun-build').scanSync({ cwd: folder, dot: true })) {
-    rmSync(join(folder, leftover), { force: true });
-  }
+    // 6. The copies the compile left behind, removed with `force`, so a second build running at the
+    // same time can't fail on a copy this one removed
+    for (const leftover of new Glob('.*.bun-build').scanSync({ cwd: folder, dot: true })) {
+      rmSync(join(folder, leftover), { force: true });
+    }
 
-  // 7. A failed build leaves nothing at the path: neither a partial file a compile might write
-  // before it fails (Bun 1.4.4 writes none on the failures measured: the spec holds that, not
-  // this removal), nor a binary without all its licence texts
-  if (code !== 0) rmSync(outfile, { force: true });
+    // 7. A failed build leaves nothing at the path: neither a partial file a compile might write
+    // before it fails (Bun 1.4.4 writes none on the failures measured: the spec holds that, not
+    // this removal), nor a binary without all its licence texts
+    if (code !== 0) rmSync(outfile, { force: true });
+  }
   return code;
 }
 
@@ -142,12 +144,16 @@ function makeBinary(
   if (bundled !== 0) return bundled;
   const packages = packagesOf(bundleList, folder);
 
-  // 3. Their licence texts, with Bun's and Bfloo's own, in the file that goes in too
-  const made = programLicences(
-    ownPart(options.version ?? VERSION),
-    Licences_BunSchema.parse(JSON.parse(read(join(PACKAGE_DIR, 'licences', 'bun.json')))),
-    packages.map(folderAt)
-  );
+  // 3. Their licence texts, with Bun's and Bfloo's own, in the file that goes in too. Bun's are for
+  // one version of it: another one that goes in, which is the Bun running this unless the call names
+  // an executable, still makes a binary, but the person building it is told
+  const bun = Licences_BunSchema.parse(JSON.parse(read(join(PACKAGE_DIR, 'licences', 'bun.json'))));
+  if (executable === undefined && bun.itself.version !== Bun.version) {
+    console.error(
+      `The licence texts are for Bun ${bun.itself.version}, and Bun ${Bun.version} goes into this binary`
+    );
+  }
+  const made = programLicences(ownPart(options.version ?? VERSION), bun, packages.map(folderAt));
   if ('problems' in made) return refuse(made.problems);
   const licences = join(work, LICENCES_FILE);
   writeFileSync(licences, JSON.stringify(made.licences));
@@ -223,7 +229,7 @@ function folderAt(folder: string): PackageFolder {
 
 // The text of a file
 function read(path: string): string {
-  return readFileSync(path, 'utf8');
+  return decodeText(readFileSync(path));
 }
 
 // Ends the build for want of a licence text: says each problem, and gives the exit code

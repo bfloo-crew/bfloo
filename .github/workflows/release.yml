@@ -310,12 +310,13 @@ jobs:
 
       # The licence texts of what is inside Bun are gathered once for each version of it
       # (packages/cli/licences/bun.json), so they must name the Bun this binary holds, which
-      # says its own version when BUN_BE_BUN makes the binary run as that Bun
+      # says its own version when BUN_BE_BUN makes the binary run as that Bun. No colour, whatever
+      # the runner's shell sets: a colour's codes would be inside the line that is looked for
       - name: The binary prints its licence texts, for the Bun inside it
         run: |
           set -euo pipefail
           texts="$RUNNER_TEMP/licences.txt"
-          "$RUNNER_TEMP/bin/bfloo" licenses --full > "$texts"
+          NO_COLOR=1 "$RUNNER_TEMP/bin/bfloo" licenses --full > "$texts"
           bun=$(BUN_BE_BUN=1 "$RUNNER_TEMP/bin/bfloo" --version)
           if ! grep -Fxq "Bun $bun · MIT · https://github.com/oven-sh/bun/tree/bun-v$bun" "$texts"; then
             echo "::error::The licence texts are not for Bun $bun, which is inside."

@@ -14,6 +14,8 @@ export interface GithubPlace {
   repo: string;
   /** A commit, a tag or a branch; `HEAD` for the newest version. */
   ref: string;
+  /** The folder of Bun's source with the changes Bun makes to it; left out where it makes none. */
+  patches?: string;
 }
 
 /** A package of npm or of crates.io, whose newest version is meant. */
@@ -55,8 +57,14 @@ const TAKEN =
 // A link to a repository on GitHub, whatever of it the link is to
 const REPOSITORY = /https:\/\/github\.com\/([\w.-]+\/[\w.-]*[\w-])/g;
 
-// What is read of a bun.lock: each package's name and version, first in its row
-const NpmLockSchema = z.object({ packages: z.record(z.string(), z.array(z.unknown())) });
+// What is read of a bun.lock, a row for each package: its name and version, its registry, what it
+// needs, and the checksum of its archive
+const NpmLock_Schema = z.object({
+  packages: z.record(
+    z.string(),
+    z.tuple([z.string(), z.string(), z.unknown(), z.string().startsWith('sha512-')])
+  )
+});
 
 // The place a link of the page leads to; none for a person's page or another site
 function placeOf(address: string): GithubPlace | PackagePlace | undefined {
@@ -97,7 +105,8 @@ function pageLicence(cell: string): string {
 
 /**
  * Reads the pin of a library from the file of Bun's build that names it
- * (`scripts/build/deps/<library>.ts`): the repository Bun takes it from, and the commit.
+ * (`scripts/build/deps/<library>.ts`): the repository Bun takes it from, the commit, and the folder
+ * of the patches Bun applies to it.
  *
  * @param source - The file's text.
  * @returns Where the library lies; `undefined` when the file pins nothing on GitHub, as for a library
@@ -108,9 +117,11 @@ export function pinnedLibrary(source: string): GithubPlace | undefined {
   const repo = /\brepo: "([\w.-]+\/[\w.-]+)"/.exec(source)?.[1];
   const constant = /\bcommit: (\w+)/.exec(source)?.[1];
   const ref = new RegExp(`\\b${constant ?? ''} = "([0-9a-f]{40})"`).exec(source)?.[1];
-  return repo === undefined || constant === undefined || ref === undefined
-    ? undefined
-    : { on: 'github', repo, ref };
+  if (repo === undefined || constant === undefined || ref === undefined) return undefined;
+
+  // The folder of its patches, which the path of each one names
+  const patches = /"(patches\/[\w.-]+)\/[\w.-]+\.patch"/.exec(source)?.[1];
+  return { on: 'github', repo, ref, ...(patches === undefined ? {} : { patches }) };
 }
 
 /**
@@ -145,20 +156,25 @@ export function pageParts(page: string): PagePart[] {
  * Reads the npm packages of a `bun.lock`, each at its version, once.
  *
  * @param lock - The lockfile's text.
- * @returns The packages, by name, then by version.
+ * @returns The packages, each with the sha512 the lockfile holds its archive to, in hexadecimal
+ * digits, by name, then by version.
  */
-export function packedPackages(lock: string): { name: string; version: string }[] {
-  // 1. Each row's first word, `name@version`, a scope's own `@` left in the name
-  const { packages } = NpmLockSchema.parse(Bun.JSONC.parse(lock));
-  const ids = Object.values(packages).flatMap(([id]) => (typeof id === 'string' ? [id] : []));
+export function packedPackages(lock: string): { name: string; version: string; sha512: string }[] {
+  // 1. Each row's first word, `name@version`, and its last, `sha512-` and the checksum. A package
+  // several others need has a row for each, and counts once
+  const { packages } = NpmLock_Schema.parse(Bun.JSONC.parse(lock));
+  const checksums = new Map(Object.values(packages).map(([id, , , checksum]) => [id, checksum]));
 
-  // 2. Each once: a package several others need has a row for each
-  return [...new Set(ids)]
-    .map((id) => ({
+  // 2. Each as its name, a scope's own `@` left in it, its version and its checksum
+  return [...checksums]
+    .map(([id, checksum]) => ({
       name: id.slice(0, id.lastIndexOf('@')),
-      version: id.slice(id.lastIndexOf('@') + 1)
+      version: id.slice(id.lastIndexOf('@') + 1),
+      sha512: Buffer.from(checksum.slice('sha512-'.length), 'base64').toString('hex')
     }))
-    .toSorted((a, b) => a.name.localeCompare(b.name) || Bun.semver.order(a.version, b.version));
+    .toSorted(
+      (a, b) => a.name.localeCompare(b.name, 'en') || Bun.semver.order(a.version, b.version)
+    );
 }
 
 // Whether a comment is a licence notice

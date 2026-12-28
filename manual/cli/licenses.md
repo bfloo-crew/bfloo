@@ -20,7 +20,7 @@ bfloo licenses [options]
 ## What it reads and writes
 
 It reads the program itself and nothing else: no project, no config and no network. It writes
-nothing and asks nothing. Everything goes to stdout, and nothing to stderr.
+nothing and asks nothing. The list and the texts go to stdout; an error goes to stderr.
 
 Every copy of `bfloo` holds every text, however you got it: with Homebrew, with the install script,
 by hand or built from source. So whoever you give the program to has the texts too.
@@ -44,8 +44,8 @@ its licence and a link to its source. Some parts have a line or two more:
   can get the part's source. The link leads to it.
 - `How to run bfloo with a changed one: ...`: the licence is the LGPL, which lets you change the
   part and use your own. The link leads to [the steps](#run-bfloo-with-a-changed-bun).
-- A note, such as that the authors publish no text of the licence they name, so the standard text is
-  shown.
+- A note, such as where Bun's own changes to the part are, or that the authors publish no text of the
+  licence they name, so the standard text is shown.
 
 A text that several parts share is there with each of them, so the whole is long: about 40,000
 lines.
@@ -62,7 +62,7 @@ lines.
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | The list is shown, with `--full` the texts too.                                                                                    |
 | `1`  | The Bfloo CLI runs from its source code, which has no texts inside. A release has them, and so has a binary you build from source. |
-| `2`  | An option is unknown.                                                                                                              |
+| `2`  | The call was wrong: an unknown option, or an argument.                                                                             |
 | `3`  | A bug in the Bfloo CLI.                                                                                                            |
 
 The signals' codes are in [exit codes](exit-codes.md).
@@ -80,18 +80,22 @@ and ends with exit code `2`.
 bfloo licenses
 ```
 
-The output, with most of the rows left out here:
+The output, with `…` here for the rows left out:
 
 ```text
 bfloo licenses · Apache 2.0 · Bun and 16 npm packages are inside
 
-  Bun 1.4.5      MIT
+  Bun 1.4.5                           MIT
+  ├─ Code of others in Bun’s files    LGPL 2 and others
   ├─ cssparser 0.36.0                 MPL 2.0
+  …
   ├─ JavaScriptCore and WebKit        LGPL 2
+  …
   ├─ TinyCC                           LGPL 2.1
-  └─ 322 other parts                  MIT, Apache 2.0, BSD, ISC and others
+  └─ 336 other parts                  MIT, Apache 2.0, BSD, ISC and others
   npm packages
   ├─ pg 8.23.1                        MIT
+  …
   ├─ yaml 2.9.1                       ISC
   └─ zod 4.6.7                        MIT
 
@@ -120,22 +124,31 @@ Permission is hereby granted, free of charge, to any person obtaining a copy
 
 ### Run `bfloo` with a changed Bun
 
-Two parts of Bun are under the LGPL: JavaScriptCore, which runs the JavaScript, and TinyCC, a small
-C compiler. You may change them and use the Bfloo CLI with your own version, because it can be built
-on any Bun you give it:
+Parts of Bun are under the LGPL: JavaScriptCore, which runs the JavaScript, TinyCC, a small C
+compiler, and some of Bun's own files, which came from WebKit. You may change them and use the Bfloo
+CLI with your own version, because it can be built on any Bun you give it:
 
 1. Build Bun with your change. Take the source of Bun 1.4.5 and of the part, both as
-   `bfloo licenses --full` links them, so that you start from the versions inside. Bun says how to
-   build it with
-   [your own JavaScriptCore](https://github.com/oven-sh/bun/blob/bun-v1.4.5/CONTRIBUTING.md#building-webkit-locally--debug-mode-of-jsc)
-   and with
-   [your own copy of another part](https://github.com/oven-sh/bun/blob/bun-v1.4.5/scripts/build/deps/README.md#iterating-on-a-dep-from-a-local-checkout).
+   `bfloo licenses --full` links them, so that you start from the versions inside, and set your
+   machine up as [Bun's guide](https://github.com/oven-sh/bun/blob/bun-v1.4.5/CONTRIBUTING.md) says.
+   Then, in the folder of Bun's source:
 
-2. Get the source of your release of the Bfloo CLI, and its dependencies. This takes the published
-   Bun 1.4.5, as in [Build from source](install.md#build-from-source):
+   - **JavaScriptCore:** get its source as
+     [the guide says](https://github.com/oven-sh/bun/blob/bun-v1.4.5/CONTRIBUTING.md#building-webkit-locally--debug-mode-of-jsc),
+     change it, and run `bun run build:release:local`. Your Bun is `build/release-local/bun`.
+   - **TinyCC:** apply Bun's own patch to your copy, `patches/tinycc/tcc.h.patch`, as Bun does not
+     do that for [a copy of yours](https://github.com/oven-sh/bun/blob/bun-v1.4.5/scripts/build/deps/README.md#iterating-on-a-dep-from-a-local-checkout).
+     Change it, and run `bun run build:release --local-deps=tinycc=<its folder>`. Your Bun is
+     `build/release/bun`.
+   - **A file of Bun's own:** change it, and run `bun run build:release`. Your Bun is
+     `build/release/bun`.
+
+2. Get the source of your release of the Bfloo CLI, which `bfloo --version` names, and its
+   dependencies. For this step you need the published Bun 1.4.5, as in
+   [Build from source](install.md#build-from-source):
 
    ```bash
-   git clone --branch v0.2.0 https://github.com/bfloo-crew/bfloo.git
+   git clone --branch "v$(bfloo --version)" https://github.com/bfloo-crew/bfloo.git
    cd bfloo
    bun install
    ```
@@ -145,7 +158,7 @@ on any Bun you give it:
    `~/my-bun/bun`:
 
    ```bash
-   bun packages/cli/scripts/build.ts --version 0.2.0 --target bun-darwin-arm64 --compile-executable-path ~/my-bun/bun
+   bun packages/cli/scripts/build.ts --version "$(bfloo --version)" --target bun-darwin-arm64 --compile-executable-path ~/my-bun/bun
    ```
 
    The binary is `packages/cli/dist/bfloo`, with your Bun inside.

@@ -7,8 +7,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { type Crate, cratesInside, isForRelease, lockedCrates } from '../../scripts/bun-crates.ts';
 
-// Where Cargo.lock says a crate of crates.io comes from
-const REGISTRY = 'source = "registry+https://github.com/rust-lang/crates.io-index"';
+// Where Cargo.lock says a crate of crates.io comes from, and its checksum, the same one for all here
+const REGISTRY = `source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0de"`;
 
 // A lockfile: the program `app`, the crates it names, and what those need in turn
 const LOCK = `
@@ -148,18 +149,18 @@ describe('isForRelease', () => {
 });
 
 describe('lockedCrates', () => {
-  test('gives the crates of crates.io, and not the workspace’s own', () => {
+  test('gives the crates of crates.io with their checksums, and not the workspace’s own', () => {
     expect(lockedCrates(LOCK)).toEqual([
-      { name: 'fast', version: '2.0.0' },
-      { name: 'deep', version: '0.1.0' },
-      { name: 'builder', version: '3.0.0' },
-      { name: 'macros', version: '1.1.0' },
-      { name: 'renamed-crate', version: '5.0.0' },
-      { name: 'tester', version: '6.0.0' },
-      { name: 'twice', version: '1.0.0' },
-      { name: 'twice', version: '2.0.0' },
-      { name: 'winapi', version: '0.3.0' },
-      { name: 'libc', version: '0.2.0' }
+      { name: 'fast', version: '2.0.0', sha256: 'c0de' },
+      { name: 'deep', version: '0.1.0', sha256: 'c0de' },
+      { name: 'builder', version: '3.0.0', sha256: 'c0de' },
+      { name: 'macros', version: '1.1.0', sha256: 'c0de' },
+      { name: 'renamed-crate', version: '5.0.0', sha256: 'c0de' },
+      { name: 'tester', version: '6.0.0', sha256: 'c0de' },
+      { name: 'twice', version: '1.0.0', sha256: 'c0de' },
+      { name: 'twice', version: '2.0.0', sha256: 'c0de' },
+      { name: 'winapi', version: '0.3.0', sha256: 'c0de' },
+      { name: 'libc', version: '0.2.0', sha256: 'c0de' }
     ]);
   });
 });

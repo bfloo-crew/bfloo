@@ -31,6 +31,23 @@ export const brotli = {
     });
   });
 
+  test('reads the folder of the patches Bun changes it with', () => {
+    const source = `
+const TINYCC_COMMIT = "05f0fafaa3be31e31d7b4b5c17dc60f62c991171";
+export const tinycc = {
+  source: () => ({ kind: "github-archive", repo: "oven-sh/tinycc", commit: TINYCC_COMMIT }),
+  patches: ["patches/tinycc/tcc.h.patch"],
+};
+`;
+
+    expect(pinnedLibrary(source)).toEqual({
+      on: 'github',
+      repo: 'oven-sh/tinycc',
+      ref: '05f0fafaa3be31e31d7b4b5c17dc60f62c991171',
+      patches: 'patches/tinycc'
+    });
+  });
+
   test('gives nothing for a part that is not taken from GitHub', () => {
     expect(pinnedLibrary('export const sqlite = { source: () => ({ kind: "in-tree" }) };')).toBe(
       undefined
@@ -111,20 +128,26 @@ describe('packedPackages', () => {
     const lock = `{
   "lockfileVersion": 1,
   "packages": {
-    "util": ["util@0.12.5", "", {}, "sha512-a=="],
-    "buffer": ["buffer@6.0.3", "", {}, "sha512-b=="],
-    "old/buffer": ["buffer@5.0.5", "", {}, "sha512-c=="],
-    "other/buffer": ["buffer@5.0.5", "", {}, "sha512-c=="],
-    "@scope/tool": ["@scope/tool@1.0.0", "", {}, "sha512-d=="], // the last one
+    "util": ["util@0.12.5", "", {}, "sha512-q80="],
+    "buffer": ["buffer@6.0.3", "", {}, "sha512-AQI="],
+    "old/buffer": ["buffer@5.0.5", "", {}, "sha512-/w8="],
+    "other/buffer": ["buffer@5.0.5", "", {}, "sha512-/w8="],
+    "@scope/tool": ["@scope/tool@1.0.0", "", {}, "sha512-AAA="], // the last one
   },
 }`;
 
     expect(packedPackages(lock)).toEqual([
-      { name: '@scope/tool', version: '1.0.0' },
-      { name: 'buffer', version: '5.0.5' },
-      { name: 'buffer', version: '6.0.3' },
-      { name: 'util', version: '0.12.5' }
+      { name: '@scope/tool', version: '1.0.0', sha512: '0000' },
+      { name: 'buffer', version: '5.0.5', sha512: 'ff0f' },
+      { name: 'buffer', version: '6.0.3', sha512: '0102' },
+      { name: 'util', version: '0.12.5', sha512: 'abcd' }
     ]);
+  });
+
+  test('throws for a package that the lockfile holds to no sha512', () => {
+    const lock = '{ "packages": { "util": ["util@0.12.5", "", {}, "sha1-q80="] } }';
+
+    expect(() => packedPackages(lock)).toThrow('sha512-');
   });
 });
 

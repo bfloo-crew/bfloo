@@ -1957,9 +1957,9 @@ way of getting `bfloo` gives them, and a release's archive still holds the one f
 The npm packages come from the build itself, on every build: the bundler's list (`--metafile`) says
 which have code in the program (`packagesInside`), `package.json` their name, version and licence,
 and their folder the texts, or the README where a package has them only there (`licenceTexts`). A
-package with no text, or under another licence than MIT, ISC, BSD or Apache 2.0, ends the build with
-exit code 1 and its name, and leaves no binary: `programLicences` in `licence-texts.ts` holds both
-rules. The list of the compile is held to the bundle's afterwards, so nothing goes in unseen.
+package without the text of the licence it names (`holdsLicence`), or under another licence than
+MIT, ISC, BSD or Apache 2.0, ends the build with exit code 1 and its name, and leaves no binary:
+`programLicences` in `licence-texts.ts` holds both rules. The list of the compile is held to the bundle's afterwards, so nothing goes in unseen.
 
 Bun's own texts can't be found on each build. `packages/cli/licences/bun.json` is the committed file
 of them, for the version of Bun that `packageManager` pins, and
@@ -1969,12 +1969,14 @@ API through `gh`. What is inside comes from Bun's own source at that version, no
 here: the libraries its build pins, its licence page, its lockfiles, and the comments of its files.
 `bun-lists.ts` reads those, `bun-crates.ts` tells which Rust packages of a lockfile are in the
 program (none that only Windows, the compiler or a test needs), `licence-texts.ts` finds the texts
-in a package's folder and keeps each different one once, and `downloads.ts` downloads. What Bun's
-source can't say, such as a text that lies in an unusual place, is in the tables of
-`bun-licences.ts`, and a file that has moved, or a part without a text, stops the script, which
-names it. The specs are in `src/test/`: one for each of the three readers, on made-up inputs, and
-`bun-licences.unit.spec.ts`, a drift check: it fails when the file is for another Bun than the
-pinned one, and when a part asks for more than its text and the spec has no row for it.
+in a package's folder and keeps each different one once, and `downloads.ts` downloads, and holds a
+package to the checksum its lockfile has. What Bun's source can't say, such as a text that lies in
+an unusual place or a copied file that says nothing of where it is from, is in the tables of
+`bun-licences.ts`, which a move to another Bun is a moment to read again. A file that has moved, or
+a part without the text of its licence, stops the script, which names it. The specs are in
+`src/test/`: one for each of the three readers, on made-up inputs, and `bun-licences.unit.spec.ts`,
+a drift check: it fails when the file is for another Bun than the pinned one, when a part lacks the
+text of its licence, and when a part asks for more than its text and the spec has no row for it.
 `main.binary.spec.ts` reads every text back from the built program, and holds the refusal.
 
 **The release table.** `packages/verify/src/release-targets.ts` is the one table of the platforms

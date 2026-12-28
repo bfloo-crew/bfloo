@@ -44,7 +44,7 @@ export const LICENSES: Command = {
   examples: ['bfloo licenses', 'bfloo licenses --full'],
   exitCodes: [
     [0, 'shown'],
-    [1, 'run from source, with none inside'],
+    [1, 'run from source, without the texts'],
     [2, 'a wrong call']
   ],
   options: {

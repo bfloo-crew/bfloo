@@ -4,10 +4,18 @@
 
 import { z } from 'zod';
 
-import type { PackageFolder } from './licence-texts.ts';
+import { decodeText, type PackageFolder } from './licence-texts.ts';
 
 /** The files of something downloaded: each file's path in it, and its text. */
 export type Tree = ReadonlyMap<string, string>;
+
+/** What a lockfile holds a download to. */
+export interface Checksum {
+  /** How it is made: crates.io's lockfile has the one, npm's the other. */
+  algorithm: 'sha256' | 'sha512';
+  /** The checksum, in hexadecimal digits. */
+  digest: string;
+}
 
 /**
  * What stops the script, in a message that says what it was: a download that failed, a file that is
@@ -16,7 +24,7 @@ export type Tree = ReadonlyMap<string, string>;
 export class Stop extends Error {}
 
 // What is read of a signed tag, as GitHub answers it: the commit it is on
-const TagSchema = z.object({ object: z.object({ sha: z.string() }) });
+const Tag_Schema = z.object({ object: z.object({ sha: z.string() }) });
 
 /**
  * Does the same work for each item, eight at a time.
@@ -27,7 +35,7 @@ const TagSchema = z.object({ object: z.object({ sha: z.string() }) });
  * @param work - The work for one of them.
  * @returns The answers, in the items' order.
  */
-export async function inTurn<Item, Answer>(
+export async function eightAtOnce<Item, Answer>(
   items: readonly Item[],
   work: (item: Item) => Promise<Answer>
 ): Promise<Answer[]> {
@@ -43,17 +51,23 @@ export async function inTurn<Item, Answer>(
   return answers;
 }
 
-// Downloads a file as it is
-async function bytesAt(address: string): Promise<Uint8Array> {
-  const response = await fetch(address);
-  if (!response.ok) throw new Stop(`${address} answered ${response.status}`);
-  return response.bytes();
-}
+// Downloads a file as it is, and holds it to its checksum where a lockfile has one
+async function bytesAt(address: string, checksum?: Checksum): Promise<Uint8Array> {
+  // 1. The file, whole; a connection that fails is said with the address too
+  const answer = await fetch(address)
+    .then(async (response) => ({ status: response.status, bytes: await response.bytes() }))
+    .catch((error: unknown) => {
+      throw new Stop(`${address} could not be read: ${String(error)}`);
+    });
+  if (answer.status !== 200) throw new Stop(`${address} answered ${answer.status}`);
 
-// The text of a file: UTF-8, or, of an old one that isn't, Latin-1
-function decode(bytes: Uint8Array): string {
-  const text = new TextDecoder().decode(bytes);
-  return text.includes('\uFFFD') ? new TextDecoder('latin1').decode(bytes) : text;
+  // 2. Its checksum
+  if (checksum !== undefined) {
+    const { algorithm, digest } = checksum;
+    const read = new Bun.CryptoHasher(algorithm).update(answer.bytes).digest('hex');
+    if (read !== digest) throw new Stop(`${address} is not the file the lockfile names`);
+  }
+  return answer.bytes;
 }
 
 /**
@@ -64,7 +78,7 @@ function decode(bytes: Uint8Array): string {
  * @throws {Stop} When it can't be had.
  */
 export async function download(address: string): Promise<string> {
-  return decode(await bytesAt(address));
+  return decodeText(await bytesAt(address));
 }
 
 /**
@@ -73,17 +87,19 @@ export async function download(address: string): Promise<string> {
  *
  * @param address - Where it lies.
  * @param isWanted - Which files to read, by their paths.
+ * @param checksum - What the archive is held to; left out: nothing.
  * @returns Those files.
- * @throws {Stop} When it can't be had.
+ * @throws {Stop} When it can't be had, or is not the file of the checksum.
  */
 export async function downloadTree(
   address: string,
-  isWanted: (path: string) => boolean
+  isWanted: (path: string) => boolean,
+  checksum?: Checksum
 ): Promise<Tree> {
-  const files = await new Bun.Archive(await bytesAt(address)).files();
+  const files = await new Bun.Archive(await bytesAt(address, checksum)).files();
   const texts = [...files].flatMap(([whole, file]) => {
     const path = whole.slice(whole.indexOf('/') + 1);
-    return isWanted(path) ? [file.bytes().then((bytes) => [path, decode(bytes)] as const)] : [];
+    return isWanted(path) ? [file.bytes().then((bytes) => [path, decodeText(bytes)] as const)] : [];
   });
   return new Map(await Promise.all(texts));
 }
@@ -120,11 +136,15 @@ export function folderOf(tree: Tree, folder = ''): PackageFolder {
  * Downloads a published package, of npm or crates.io.
  *
  * @param address - Where its archive lies.
+ * @param checksum - What the lockfile that names it holds it to; left out: nothing.
  * @returns The files of its first folder.
- * @throws {Stop} When it can't be had.
+ * @throws {Stop} When it can't be had, or is not the file of the checksum.
  */
-export async function downloadPackage(address: string): Promise<PackageFolder> {
-  return folderOf(await downloadTree(address, (path) => !path.includes('/')));
+export async function downloadPackage(
+  address: string,
+  checksum?: Checksum
+): Promise<PackageFolder> {
+  return folderOf(await downloadTree(address, (path) => !path.includes('/'), checksum));
 }
 
 // Asks GitHub's API through `gh`, which is signed in: without it, 60 questions an hour are answered
@@ -154,15 +174,15 @@ export async function askGithub(question: string): Promise<unknown> {
 }
 
 /**
- * The commit a pin leads to. Some pins are the id of a signed tag, under which GitHub shows no page
- * and serves no file. An id that is neither is given back: the first file read there then stops the
- * script.
+ * What a pin leads to. Some pins are the id of a signed tag, under which GitHub shows no page and
+ * serves no file, so its commit is given. Any other is given back as it is: a commit, a tag's name,
+ * or an id that is neither, and then the first file read there stops the script.
  *
  * @param repo - The repository, `owner/name`.
- * @param id - The pin: 40 hexadecimal digits.
- * @returns The commit.
+ * @param id - The pin: 40 hexadecimal digits, or a tag's name.
+ * @returns The commit, or the tag's name.
  */
 export async function commitOf(repo: string, id: string): Promise<string> {
   const asked = await ask(`repos/${repo}/git/tags/${id}`);
-  return 'problem' in asked ? id : TagSchema.parse(asked.answer).object.sha;
+  return 'problem' in asked ? id : Tag_Schema.parse(asked.answer).object.sha;
 }

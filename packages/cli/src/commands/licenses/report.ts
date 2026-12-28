@@ -11,7 +11,7 @@ import type { Licences_PartSchema, Licences_Schema } from '../../licences/schema
 import { verbatim } from '../../output/layout.ts';
 import { urlLink } from '../../output/links.ts';
 import { nextStep } from '../../output/next-step.ts';
-import { asDim } from '../../output/spans.ts';
+import { asDim, asTogether } from '../../output/spans.ts';
 import { tree, type TreeNode } from '../../output/tree.ts';
 import type { Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
@@ -25,19 +25,20 @@ const COMMON_LICENCES = 4;
 // The rule above each part of the full output, as wide as most licence texts are
 const RULE: Line = verbatim([asDim(RULE_CHARACTER.repeat(72))]);
 
-// A part as a row of the list: its name, its version and its licence
+// A part as a row of the list: its name, its version and its licence, whose words stay on one line
 function partNode({ name, version, licence }: z.infer<typeof Licences_PartSchema>): TreeNode {
-  return { name, ...(version === undefined ? {} : { version }), text: [licence] };
+  return { name, ...(version === undefined ? {} : { version }), text: [asTogether(licence)] };
 }
 
 // The licences most of the parts are under, the most common first and the rest as "others": a
-// choice counts for each licence it leaves, and every BSD as one
+// choice or a list of several (`(Apache 2.0 or MIT) and BSD 3-Clause`) counts for each licence it
+// names, and every BSD as one
 function commonLicences(parts: readonly z.infer<typeof Licences_PartSchema>[]): Line {
   // 1. How many parts each licence stands for
   const counts = new Map<string, number>();
-  for (const choice of parts.flatMap(({ licence }) => licence.split(' or '))) {
-    const name = choice.replace(/ \d-Clause$/, '');
-    counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const one of parts.flatMap(({ licence }) => licence.split(/ or | and | \/ |[()]/))) {
+    const name = one.trim().replace(/ \d-Clause$/, '');
+    if (name !== '') counts.set(name, (counts.get(name) ?? 0) + 1);
   }
 
   // 2. The most common of them
@@ -122,7 +123,7 @@ export function renderLicences(licences: z.infer<typeof Licences_Schema>, full: 
 
   // 2. The list: alone, with how to see the texts, or with every part and its texts after it
   const npm: TreeNode = { name: 'npm packages', children: packages.map(partNode) };
-  const list = tree([bunNode(bun), npm], 'depth');
+  const list = tree([bunNode(bun), npm], 'tree');
   if (!full) {
     const next = say`${asCommand('bfloo licenses --full')} adds the text of every licence.`;
     return assembled(verdict, [list, [nextStep(next)]]);

@@ -28,9 +28,12 @@ export interface FoundPart extends Omit<z.infer<typeof Licences_PartSchema>, 'te
   texts: readonly string[];
 }
 
-// The names a file with a licence has, in any case, on their own or with an ending: `LICENSE`,
-// `LICENCE.md`, `LICENSE-MIT`, `COPYING.LIB`, `NOTICE`, `UNLICENSE`
-const LICENCE_FILE = /^(?:(?:un)?licen[cs]es?|copying|copyright|notices?)(?:[-_.]|$)/i;
+// The words a file with a licence has in its name, in any case and anywhere in it: `LICENSE`,
+// `MIT-LICENSE.txt`, `COPYING.LIB`, `UNLICENSE`, `ThirdPartyNotices.txt`
+const LICENCE_FILE = /licen[cs]e|copying|copyright|notice/i;
+
+// Those of them that say more than who made it: a `NOTICE` or a `COPYRIGHT` alone gives no licence
+const GIVING_FILE = /licen[cs]e|copying/i;
 
 // The endings of a file that is code or data, whatever its name says: `license.js`
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|json|toml|ya?ml|html?|rs|c|h|py|sh|license)$/i;
@@ -42,15 +45,29 @@ const LICENCE_HEADING = /^#+\s*licen[cs]e\s*$/i;
 // that its text goes along with a copy, which `bfloo licenses` does
 const ALLOWED = ['MIT', 'ISC', 'BSD 2-Clause', 'BSD 3-Clause', 'Apache 2.0'];
 
+// The words that only the text of a licence has, for each licence most parts are under. A text
+// without them, such as `See the LICENSE file` or `Licensed under the MIT licence`, only names one
+const GRANTS: readonly { licence: RegExp; words: RegExp }[] = [
+  { licence: /^MIT\b/, words: /permission is hereby granted/i },
+  { licence: /^ISC\b/, words: /permission to use, copy/i },
+  { licence: /^BSD\b/, words: /redistribution and use in source/i },
+  { licence: /^Apache\b/, words: /terms and conditions for use, reproduction/i },
+  { licence: /^MPL\b/, words: /mozilla public license,? version/i },
+  { licence: /^LGPL\b/, words: /gnu (?:lesser|library) general public license/i }
+];
+
+// How a package is named whose package.json names no licence, or names it in npm's older forms
+const UNNAMED = 'no licence';
+
 // What is read of a package.json
-const ManifestSchema = z.object({
+const Manifest_Schema = z.object({
   name: z.string(),
   version: z.string(),
-  license: z.string().optional()
+  license: z.string().default(UNNAMED).catch(UNNAMED)
 });
 
 // What is read of the bundler's list: how many bytes of each file went into each output
-const MetafileSchema = z.object({
+const Metafile_Schema = z.object({
   outputs: z.record(
     z.string(),
     z.object({ inputs: z.record(z.string(), z.object({ bytesInOutput: z.number() })) })
@@ -58,8 +75,8 @@ const MetafileSchema = z.object({
 });
 
 /**
- * Whether a file holds a licence text, by its name: `LICENSE`, `LICENCE`, `COPYING`, `COPYRIGHT`,
- * `NOTICE` and `UNLICENSE`, in any case, alone or with an ending (`LICENSE-MIT`, `COPYING.LIB`),
+ * Whether a file holds a licence text, by its name: one with the word licence, copying, copyright or
+ * notice in it, in any case (`LICENSE`, `MIT-LICENSE.txt`, `COPYING.LIB`, `ThirdPartyNotices.txt`),
  * but no file of code or data (`license.js`).
  *
  * @param name - The file's name, without its folder.
@@ -69,38 +86,96 @@ export function isLicenceFile(name: string): boolean {
   return LICENCE_FILE.test(name) && !CODE_FILE.test(name);
 }
 
+/**
+ * Decodes a file with a licence text: UTF-8, UTF-16 where the file starts with its mark, or, of an
+ * old one that is neither, Latin-1.
+ *
+ * @param bytes - The file as it is.
+ * @returns Its text.
+ */
+export function decodeText(bytes: Uint8Array): string {
+  // 1. The two marks of UTF-16
+  const [first, second] = bytes;
+  if (first === 0xff && second === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (first === 0xfe && second === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+
+  // 2. UTF-8, which refuses bytes of anything else
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('latin1').decode(bytes);
+  }
+}
+
+// Whether a text has these words of a licence, however its lines are broken
+function holds(text: string, words: RegExp): boolean {
+  return words.test(text.replace(/\s+/g, ' '));
+}
+
+/**
+ * Whether some of a part's texts are those of the licence it is under, and not only a word about it
+ * or the text of another one: of a choice (`MIT or Apache 2.0`) one side is enough, of several at
+ * once (`MIT and ISC`) each has to be there.
+ *
+ * @param licence - The part's licence, as {@link licenceName} says it.
+ * @param texts - Its texts, whole.
+ * @returns Whether they are; for a licence whose words are not known here, whether there is a text.
+ */
+export function holdsLicence(licence: string, texts: readonly string[]): boolean {
+  const plain = licence.replace(/[()]/g, '');
+  return plain.split(/ or | \/ /).some((choice) =>
+    choice.split(' and ').every((one) => {
+      const known = GRANTS.find((grant) => grant.licence.test(one));
+      return texts.some((text) => known === undefined || holds(text, known.words));
+    })
+  );
+}
+
 // The licence section of a README, up to the next heading. It counts only when it is a licence and
 // not a word about one: it must hold a copyright line and the permission
 function readmeLicence(readme: string): string | undefined {
-  // 1. The section: from under its heading to the next heading, or to the end
+  // 1. The section: from under its heading to the next heading, or to the end. A `#` in a block of
+  // code is no heading
   const lines = readme.split(/\r?\n/);
   const heading = lines.findIndex((line) => LICENCE_HEADING.test(line));
   if (heading === -1) return undefined;
   const rest = lines.slice(heading + 1);
-  const next = rest.findIndex((line) => /^#+\s/.test(line));
+  let inCode = false;
+  const next = rest.findIndex((line) => {
+    if (/^\s*(?:```|~~~)/.test(line)) inCode = !inCode;
+    return !inCode && /^#+\s/.test(line);
+  });
   const section = (next === -1 ? rest : rest.slice(0, next)).join('\n');
 
   // 2. Whether it is a whole licence
-  return /copyright/i.test(section) && /permission/i.test(section) ? section : undefined;
+  const isWhole = GRANTS.some(({ words }) => holds(section, words));
+  return isWhole && /copyright/i.test(section) ? section : undefined;
 }
 
 /**
  * The licence texts a package carries: every file that holds one ({@link isLicenceFile}), in the
- * order of their names, or, where no file does, the licence section of its README, if that holds
- * a copyright line and the permission.
+ * order of their names. Where no file gives a licence, as a `NOTICE` alone does not, the licence
+ * section of its README comes first, if that holds a copyright line and the permission.
  *
  * @param folder - The package's folder.
- * @returns The texts, whole; none when the package carries none.
+ * @returns The texts, whole; none when the package carries no licence. An empty file is no text.
  */
 export function licenceTexts({ names, read }: PackageFolder): string[] {
   // 1. Its files, all of them: a `NOTICE` goes along with the `LICENSE` beside it
-  const files = names.filter(isLicenceFile).toSorted();
-  if (files.length > 0) return files.map(read);
+  const files = names
+    .filter(isLicenceFile)
+    .toSorted()
+    .map((name) => ({ name, text: read(name) }))
+    .filter(({ text }) => textLines(text).length > 0);
+  const texts = files.map(({ text }) => text);
+  if (files.some(({ name }) => GIVING_FILE.test(name))) return texts;
 
-  // 2. The section of its README
-  const readme = names.find((name) => /^readme(?:\.|$)/i.test(name));
-  const section = readme === undefined ? undefined : readmeLicence(read(readme));
-  return section === undefined ? [] : [section];
+  // 2. The section of its README; of several, in more than one language, the first that has it
+  const sections = names
+    .filter((name) => /^readme(?:\.|$)/i.test(name))
+    .toSorted()
+    .flatMap((name) => readmeLicence(read(name)) ?? []);
+  return sections.length === 0 ? [] : [...sections.slice(0, 1), ...texts];
 }
 
 /**
@@ -133,15 +208,16 @@ export function licenceName(expression: string): string {
  */
 export function packagesInside(metafile: unknown, base: string): string[] {
   // 1. The files with a byte in the program
-  const inside = Object.values(MetafileSchema.parse(metafile).outputs).flatMap(({ inputs }) =>
+  const inside = Object.values(Metafile_Schema.parse(metafile).outputs).flatMap(({ inputs }) =>
     Object.keys(inputs).filter((path) => (inputs[path]?.bytesInOutput ?? 0) > 0)
   );
 
-  // 2. The package each is of: the last `node_modules/<name>` of its path, a scope included
+  // 2. The package each is of: the last `node_modules/<name>` of its path, a scope included. The
+  // whole path is read, as one relative to a folder inside `node_modules` doesn't name that
   const folders = inside.flatMap(
-    (path) => /^.*\bnode_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(path)?.[0] ?? []
+    (path) => /^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(resolve(base, path))?.[0] ?? []
   );
-  return [...new Set(folders.map((folder) => resolve(base, folder)))].toSorted();
+  return [...new Set(folders)].toSorted();
 }
 
 /**
@@ -153,19 +229,38 @@ export function packagesInside(metafile: unknown, base: string): string[] {
  */
 export function npmPart(folder: PackageFolder): { part: FoundPart } | { problem: string } {
   // 1. What its package.json says of it
-  const manifest = ManifestSchema.parse(JSON.parse(folder.read('package.json')));
+  const manifest = Manifest_Schema.parse(JSON.parse(folder.read('package.json')));
   const { name, version } = manifest;
-  const licence = manifest.license === undefined ? 'no licence' : licenceName(manifest.license);
+  const licence = licenceName(manifest.license);
 
   // 2. Its texts, without which it can't go along
   const texts = licenceTexts(folder);
-  if (texts.length === 0) {
-    return {
-      problem: `${name} ${version} (${licence}) holds no licence text, in a file or in its README`
-    };
-  }
+  if (texts.length === 0) return { problem: withoutText({ name, version, licence }) };
   const source = `https://www.npmjs.com/package/${name}/v/${version}`;
   return { part: { name, version, licence, source, texts } };
+}
+
+// The problem of a part that carries no licence text
+function withoutText({ name, version, licence }: Omit<FoundPart, 'source' | 'texts'>): string {
+  return `${name} ${version} (${licence}) holds no licence text, in a file or in its README`;
+}
+
+// Whether a licence is one of those allowed. Where it leaves a choice (`MIT or Apache 2.0`), one of
+// them is enough; where it is several at once (`MIT and ISC`), each has to be one
+function isAllowed(licence: string): boolean {
+  return licence
+    .split(' or ')
+    .some((choice) => choice.split(' and ').every((one) => ALLOWED.includes(one)));
+}
+
+// What keeps a part of the program from going in; nothing when it may
+function problemOf(part: FoundPart): string[] {
+  const { name, version, licence, texts } = part;
+  if (licence === UNNAMED) return [`${name} ${version} names no licence in its package.json`];
+  if (!isAllowed(licence)) {
+    return [`${name} ${version} is under ${licence}, which may ask for more than its text`];
+  }
+  return holdsLicence(licence, texts) ? [] : [withoutText(part)];
 }
 
 /**
@@ -220,11 +315,12 @@ export function keepTexts(found: readonly FoundPart[]): {
 /**
  * Makes the file a build puts into the program, which `bfloo licenses` reads.
  *
- * **Problems:** each names its package, one for every package that is wrong:
+ * **Problems:** each names its package, or Bfloo itself, one for every one that is wrong:
  *
- * - it carries no licence text;
+ * - it carries no text of the licence it names ({@link holdsLicence}), such as only a `NOTICE`;
+ * - its package.json names no licence;
  * - its licence may ask for more than its text, as any but MIT, ISC, BSD and Apache 2.0 may, so a
- *   person decides first.
+ *   person decides first. A choice that leaves one of these is allowed.
  *
  * @param own - Bfloo's own part.
  * @param bun - Bun's parts and their texts, as `licences/bun.json` holds them.
@@ -241,17 +337,13 @@ export function programLicences(
   const parts = found.flatMap((one) => ('part' in one ? [one.part] : []));
   const problems = [
     ...found.flatMap((one) => ('problem' in one ? [one.problem] : [])),
-    ...parts
-      .filter(({ licence }) => !ALLOWED.includes(licence))
-      .map(
-        ({ name, version, licence }) =>
-          `${name} ${version} is under ${licence}, which may ask for more than its text`
-      )
+    ...[own, ...parts].flatMap(problemOf)
   ];
   if (problems.length > 0) return { problems };
 
-  // 2. The packages by name, then every text once, Bun's own among them
-  const byName = parts.toSorted((a, b) => a.name.localeCompare(b.name));
+  // 2. The packages by name, in one order on every machine, then every text once, Bun's own among
+  // them
+  const byName = parts.toSorted((a, b) => a.name.localeCompare(b.name, 'en'));
   const kept = keepTexts([own, ...byName]);
   const [bfloo, ...packages] = kept.parts;
   if (bfloo === undefined) throw new Error('Bfloo’s own part was lost.');

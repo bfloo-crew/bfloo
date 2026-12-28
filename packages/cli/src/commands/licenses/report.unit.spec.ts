@@ -97,7 +97,7 @@ describe('renderLicences', () => {
       [
         'bfloo licenses · Apache 2.0 · Bun and 1 npm package are inside',
         '',
-        '  Bun 1.4.5      MIT',
+        '  Bun 1.4.5         MIT',
         '  ├─ The engine     LGPL 2',
         '  ├─ styles 0.3.5   MPL 2.0',
         '  └─ 1 other part   MIT and Apache 2.0',
@@ -115,6 +115,10 @@ describe('renderLicences', () => {
     {
       licences: ['BSD 2-Clause', 'MIT', 'zlib', 'ISC', 'BSD 3-Clause or MIT', 'Apache 2.0 or MIT'],
       words: '6 other parts   MIT, BSD, zlib, ISC and others'
+    },
+    {
+      licences: ['(Apache 2.0 or MIT) and BSD 3-Clause', 'Perl / MIT', 'MIT'],
+      words: '3 other parts   MIT, Apache 2.0, BSD and Perl'
     }
   ])(
     'names the most common licences of the other parts, each choice and every BSD counted: $words',
@@ -132,7 +136,7 @@ describe('renderLicences', () => {
       [
         'bfloo licenses · Apache 2.0 · Bun and 1 npm package are inside',
         '',
-        '  Bun 1.4.5      MIT',
+        '  Bun 1.4.5         MIT',
         '  ├─ The engine     LGPL 2',
         '  ├─ styles 0.3.5   MPL 2.0',
         '  └─ 1 other part   MIT and Apache 2.0',

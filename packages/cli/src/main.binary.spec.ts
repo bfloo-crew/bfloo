@@ -5,6 +5,7 @@
 // the build script's `--version`, `--outfile`, `--target` and `--compile-executable-path`, with a
 // wrong call, a failed compile and a package without a licence text ended as they should
 
+import { Glob } from 'bun';
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import {
   cpSync,
@@ -36,6 +37,7 @@ import {
 } from '@bfloo/test-harness';
 
 import { BUILD_USAGE } from '../scripts/build-options.ts';
+import { licenceTexts, textLines } from '../scripts/licence-texts.ts';
 import { CONFIG_DOCS } from './config/constants.ts';
 import { Licences_BunSchema } from './licences/schema.ts';
 import { BFLOO_HELP as HELP } from './program/help.fixtures.ts';
@@ -67,12 +69,13 @@ function trap(): string {
 // The build script of a copy of the CLI whose package `yaml` came without its licence file, in a
 // folder of its own
 function buildWithoutLicence(): string {
-  // 1. The script and what it reads, copied
+  // 1. The script and what it reads, copied, with the repository's own licence
   const here = join(import.meta.dirname, '..');
   const copy = join(tempFolder(), 'packages', 'cli');
   for (const folder of ['licences', 'scripts', 'src']) {
     cpSync(join(here, folder), join(copy, folder), { recursive: true });
   }
+  cpSync(join(here, '..', '..', 'LICENSE'), join(copy, '..', '..', 'LICENSE'));
 
   // 2. The packages it bundles: links to the real ones, and a copy of `yaml` without the file
   const packages = join(copy, 'node_modules');
@@ -521,6 +524,27 @@ function notWhole(shown: readonly string[]): string[] {
     .map(({ name }) => name);
 }
 
+// The npm packages shown whose texts are not all there to the letter and to the end of the part, by
+// what is installed: each is looked for at the name and the version the part's first line says
+function npmNotWhole(shown: readonly string[]): string[] {
+  const store = join(import.meta.dirname, '..', '..', '..', 'node_modules', '.bun');
+  return shown.filter((part) => {
+    // 1. The package's folder, whose name in the store can end in `+` and a mark of what it needs
+    const [name = '', version = ''] = part.split(' ');
+    const folders = new Glob(`${name}@${version}{,+*}/node_modules/${name}`);
+    const [folder] = folders.scanSync({ cwd: store, onlyFiles: false, dot: true });
+    if (folder === undefined) return true;
+
+    // 2. Its texts, as the build finds them (`licence-texts.unit.spec.ts` holds how)
+    const texts = licenceTexts({
+      names: readdirSync(join(store, folder)),
+      read: (file) => readFileSync(join(store, folder, file), 'utf8')
+    });
+    const whole = texts.map((text) => textLines(text).join('\n')).join('\n\n');
+    return whole === '' || !part.endsWith(`\n\n${whole}\n`);
+  });
+}
+
 // A licence file, by its path from the CLI's folder, as the command shows it: without the blank
 // lines at its end
 function licenceAt(path: string): string {
@@ -556,9 +580,13 @@ describe('bfloo licenses', () => {
         licenceAt('../../LICENSE')
     );
     expect(notWhole(inside)).toEqual([]);
+
     // Every npm package inside, written out here and not read from the build: a new one is a line
     // more, once a person has looked at its licence
-    expect(inside.slice(1 + BUN.parts.length).map((part) => part.split(' ')[0])).toEqual([
+    const packages = inside.slice(1 + BUN.parts.length);
+
+    expect(npmNotWhole(packages)).toEqual([]);
+    expect(packages.map((part) => part.split(' ')[0])).toEqual([
       'pg',
       'pg-cloudflare',
       'pg-connection-string',
@@ -581,8 +609,8 @@ describe('bfloo licenses', () => {
   });
 
   // The workflow looks for a line of this output, and runs only for a release: a line worded
-  // another way fails here first
-  test('passes the check the release workflow makes of its texts', async () => {
+  // another way fails here first. The runner may force colours, which the line can't have
+  test('passes the check the release workflow makes of its texts, colours forced or not', async () => {
     const folder = tempFolder();
     mkdirSync(join(folder, 'bin'));
     symlinkSync(bflooBinary(), join(folder, 'bin', 'bfloo'));
@@ -590,7 +618,7 @@ describe('bfloo licenses', () => {
     const script = releaseStep('The binary prints its licence texts, for the Bun inside it');
     const run = await runProcess(['bash', '-c', script], {
       cwd: folder,
-      env: { RUNNER_TEMP: folder }
+      env: { RUNNER_TEMP: folder, FORCE_COLOR: '1' }
     });
 
     expect(run).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });

@@ -14,6 +14,9 @@
 // The tables below hold only what those can't say, such as a licence text that lies in an unusual
 // place. A file that has moved, or a part without a text, stops the script, which names it.
 //
+// A part Bun has a port or a copy of, at a version Bun doesn't say, is read at its newest version. So
+// the script can write a few other texts for the same Bun some weeks later.
+//
 // It downloads about 100 MB from GitHub, npm, crates.io, Rust's site and SPDX's list, and asks
 // GitHub's API through `gh`, which has to be signed in. Nothing is written unless all was found.
 
@@ -37,14 +40,15 @@ import {
   download,
   downloadPackage,
   downloadTree,
+  eightAtOnce,
   fileOf,
   folderOf,
-  inTurn,
   Stop,
   type Tree
 } from './downloads.ts';
 import {
   type FoundPart,
+  holdsLicence,
   isLicenceFile,
   keepTexts,
   licenceName,
@@ -98,21 +102,45 @@ const SAID = new Map<string, { name?: string; licence?: string }>([
   ['sru-systems/rust-argon2', { licence: 'MIT or Apache 2.0' }]
 ]);
 
-// The code that Bun's files say they hold without a link to where it is from. The last three are
-// one copied file, whose licences Bun's comment gives wrongly (as of 1.4.5)
+// The repositories with code in Bun's files that no list names and no comment in words the script
+// reads (`a port of …`, with a link): found by reading every link and every such word in Bun's
+// source at 1.4.5. A name and a licence stand where GitHub can't say them
 const UNLINKED: readonly PagePart[] = [
-  {
-    name: 'node-jsc',
-    licence: 'MIT',
-    place: { on: 'github', repo: 'mceSystems/node-jsc', ref: 'HEAD' }
-  },
-  { name: 'SonicBoom', place: { on: 'github', repo: 'pinojs/sonic-boom', ref: 'HEAD' } },
-  { name: 'Yarn’s extensions', place: { on: 'github', repo: 'yarnpkg/berry', ref: 'HEAD' } },
-  { name: 'Zig', place: { on: 'github', repo: 'ziglang/zig', ref: 'HEAD' } },
-  { name: 'balanced-match', place: { on: 'npm', name: 'balanced-match' } },
-  { name: 'brace-expansion', place: { on: 'npm', name: 'brace-expansion' } },
-  { name: 'minimatch', place: { on: 'npm', name: 'minimatch' } }
-];
+  { name: 'CityHash', repo: 'google/cityhash' },
+  { name: 'isomorphic-timers-promises', repo: 'niksy/isomorphic-timers-promises' },
+  { name: 'llhttp', repo: 'nodejs/llhttp' },
+  { name: 'md4c', repo: 'mity/md4c' },
+  { name: 'Metro', repo: 'facebook/metro' },
+  { name: 'ncrypto', repo: 'nodejs/ncrypto' },
+  { name: 'node-jsc', repo: 'mceSystems/node-jsc', licence: 'MIT' },
+  { name: 'node-wasi', repo: 'devsnek/node-wasi' },
+  { name: 'rapidhash', repo: 'Nicoshev/rapidhash' },
+  { name: 'SonicBoom', repo: 'pinojs/sonic-boom' },
+  { name: 'ThumbHash', repo: 'evanw/thumbhash' },
+  { name: 'tiny-querystring', repo: 'Cap32/tiny-querystring' },
+  { name: 'tmux', repo: 'tmux/tmux' },
+  { name: 'wasi-js', repo: 'sagemathinc/cowasm' },
+  { name: 'xxHash', repo: 'Cyan4973/xxHash', licence: 'BSD 2-Clause' },
+  { name: 'Yarn’s extensions', repo: 'yarnpkg/berry' },
+  { name: 'Zig', repo: 'ziglang/zig' },
+  { name: 'zig-uuid', repo: 'dmgk/zig-uuid' }
+].map(({ repo, ...row }) => ({ ...row, place: { on: 'github', repo, ref: 'HEAD' } }));
+
+// The npm packages such code is from. The last three are one copied file, whose licences Bun's
+// comment gives wrongly (as of 1.4.5)
+const UNLINKED_PACKAGES: readonly PagePart[] = [
+  '@wasmer/wasi',
+  'balanced-match',
+  'brace-expansion',
+  'minimatch'
+].map((name) => ({ name, place: { on: 'npm', name } }));
+
+// The npm packages Bun has code of at an old version, by that version, where the newest one is under
+// another licence or no longer the same code
+const OLD_VERSIONS = new Map([
+  ['@wasmer/wasi', '0.12.0'],
+  ['postcss-values-parser', '2.0.1']
+]);
 
 // The repositories whose texts are not all in licence files of their first folder, and what is read
 // there instead: a folder (its path ends in `/`) for its licence files, a file of code for the
@@ -121,10 +149,22 @@ const ELSEWHERE = new Map([
   ['acornjs/acorn', ['acorn/', 'acorn-walk/', 'acorn-loose/']],
   ['gcc-mirror/gcc', ['COPYING.RUNTIME', 'COPYING3']],
   ['h2o/picohttpparser', ['picohttpparser.c']],
+  [
+    'libarchive/libarchive',
+    ['', 'libarchive/archive_write_add_filter_compress.c', 'libarchive/xxhash.c']
+  ],
   ['libjpeg-turbo/libjpeg-turbo', ['', 'README.ijg']],
+  ['litespeedtech/ls-hpack', ['', 'deps/xxhash/xxhash.c']],
+  ['oven-sh/boringssl', ['', 'third_party/fiat/']],
   [
     'oven-sh/WebKit',
-    ['Source/JavaScriptCore/', 'Source/WTF/', 'Source/WTF/icu/', 'Source/WebCore/']
+    [
+      'Source/JavaScriptCore/',
+      'Source/JavaScriptCore/runtime/temporal/core/',
+      'Source/WTF/',
+      'Source/WTF/icu/',
+      'Source/WebCore/'
+    ]
   ]
 ]);
 
@@ -151,31 +191,34 @@ const OWN_FILES = new Map([
 ]);
 
 // What is read of the root package.json: the version of Bun
-const RootSchema = z.object({ packageManager: z.string().regex(/^bun@/) });
+const Root_Schema = z.object({ packageManager: z.string().regex(/^bun@/) });
 
 // What is read of a folder's list of files, as GitHub answers it
-const ContentsSchema = z.array(z.object({ name: z.string(), type: z.string() }));
+const Contents_Schema = z.array(z.object({ name: z.string(), type: z.string() }));
 
 // What is read of GitHub's word on a repository's licence: its short name
-const LicenceSchema = z.object({ license: z.object({ spdx_id: z.string() }) });
+const Licence_Schema = z.object({ license: z.object({ spdx_id: z.string() }) });
+
+// What is read of the file by which Bun's WebKit pins ICU: its version
+const Icu_Schema = z.object({ version: z.string() });
 
 // What is read of Bun's rust-toolchain.toml: the version of Rust
-const ToolchainSchema = z.object({ toolchain: z.object({ channel: z.string() }) });
+const Toolchain_Schema = z.object({ toolchain: z.object({ channel: z.string() }) });
 
-// What is read of npm's word on the newest version of a package
-const LatestSchema = z.object({
+// What is read of npm's word on a version of a package
+const Published_Schema = z.object({
   license: z.string().default('no licence'),
   dist: z.object({ tarball: z.url() })
 });
 
 // What is read of a crate's file in the index of crates.io, one line for each version
-const VersionSchema = z.object({ vers: z.string(), yanked: z.boolean() });
+const Version_Schema = z.object({ vers: z.string(), yanked: z.boolean() });
 
 // What is read of the Cargo.toml of a workspace's own package: its name
-const OwnCrateSchema = z.object({ package: z.object({ name: z.string() }) });
+const OwnCrate_Schema = z.object({ package: z.object({ name: z.string() }) });
 
 // What is read of a published crate's Cargo.toml
-const CrateSchema = z.object({
+const Crate_Schema = z.object({
   package: z.object({
     license: z.string().default('no licence'),
     repository: z.string().default('')
@@ -183,14 +226,14 @@ const CrateSchema = z.object({
 });
 
 // What is read of a crate's `.cargo_vcs_info.json`: the commit it was published from
-const VcsSchema = z.object({ git: z.object({ sha1: z.string() }) });
+const Vcs_Schema = z.object({ git: z.object({ sha1: z.string() }) });
 
 // The licence texts of a repository on GitHub: those of its first folder, or of the places
 // ELSEWHERE names; none when it holds none
 async function repositoryTexts(repo: string, ref: string): Promise<string[]> {
   const read = (path: string) =>
     download(`https://raw.githubusercontent.com/${repo}/${ref}/${path}`);
-  const texts = await inTurn(ELSEWHERE.get(repo) ?? [''], async (path) => {
+  const texts = await eightAtOnce(ELSEWHERE.get(repo) ?? [''], async (path) => {
     // 1. A file: whole, or, of code, the notices in its comments
     if (path !== '' && !path.endsWith('/')) {
       const text = await read(path);
@@ -200,13 +243,16 @@ async function repositoryTexts(repo: string, ref: string): Promise<string[]> {
     // 2. A folder: its files that can hold a text are read, then searched as a package's are. It is
     // asked for without its last `/`: with it, GitHub lists the newest version, whatever `ref` says
     const folder = path.replace(/\/$/, '');
-    const listed = ContentsSchema.parse(
+    const listed = Contents_Schema.parse(
       await askGithub(`repos/${repo}/contents/${folder}?ref=${ref}`)
     );
     const names = listed
       .filter(({ name, type }) => type === 'file' && (isLicenceFile(name) || /^readme/i.test(name)))
       .map(({ name }) => name);
-    const files = await inTurn(names, async (name) => [name, await read(path + name)] as const);
+    const files = await eightAtOnce(
+      names,
+      async (name) => [name, await read(path + name)] as const
+    );
     return licenceTexts(folderOf(new Map(files)));
   });
 
@@ -218,7 +264,7 @@ async function repositoryTexts(repo: string, ref: string): Promise<string[]> {
 async function repositoryLicence(repo: string): Promise<string> {
   const said = SAID.get(repo)?.licence;
   if (said !== undefined) return said;
-  const { license } = LicenceSchema.parse(await askGithub(`repos/${repo}/license`));
+  const { license } = Licence_Schema.parse(await askGithub(`repos/${repo}/license`));
   if (license.spdx_id === 'NOASSERTION') {
     throw new Stop(`GitHub can't name the licence of ${repo}: add it to the table SAID`);
   }
@@ -232,32 +278,43 @@ function shortName(repo: string): string {
 
 // A part that lies on GitHub, its texts read there; the page's row says its name and its licence,
 // where there is one
-async function repositoryPart({ repo, ref }: GithubPlace, row?: PagePart): Promise<FoundPart> {
+async function repositoryPart(
+  { repo, ref, patches }: GithubPlace,
+  row?: PagePart
+): Promise<FoundPart> {
   const page = `https://github.com/${repo}`;
   return {
     name: SAID.get(repo)?.name ?? row?.name ?? repo.slice(repo.indexOf('/') + 1),
     licence: row?.licence ?? (await repositoryLicence(repo)),
     source: ref === 'HEAD' ? page : `${page}/tree/${ref}`,
+    ...(patches === undefined ? {} : { note: `Bun changes it with these patches: ${patches}` }),
     texts: await repositoryTexts(repo, ref)
   };
 }
 
-// The libraries Bun's build takes from GitHub, each at the commit it is pinned to
-async function pinnedLibraries(bun: Tree): Promise<GithubPlace[]> {
+// The libraries Bun's build takes from GitHub, each at the commit it is pinned to, with the address
+// of Bun's patches of it; `source` is where Bun's own source is
+async function pinnedLibraries(bun: Tree, source: string): Promise<GithubPlace[]> {
   // 1. A file each, but for one that only Windows needs
-  const pins = [...bun].flatMap(([path, source]) => {
+  const pins = [...bun].flatMap(([path, text]) => {
     if (!path.startsWith(PINS) || UNPINNED.includes(basename(path))) return [];
-    if (/enabled: \w+ => \w+\.windows\b/.test(source)) return [];
-    const pin = pinnedLibrary(source);
+    if (/enabled: \w+ => \w+\.windows\b/.test(text)) return [];
+    const pin = pinnedLibrary(text);
     if (pin === undefined) throw new Stop(`${path} names a part of Bun in a way not known here`);
-    return [pin];
+    return [pin.patches === undefined ? pin : { ...pin, patches: `${source}/${pin.patches}` }];
   });
 
-  // 2. WebKit, with JavaScriptCore
+  // 2. WebKit, with JavaScriptCore, and ICU, which WebKit pins by its version
   const ref = /WEBKIT_VERSION = "([0-9a-f]{40})"/.exec(fileOf(bun, `${PINS}webkit.ts`))?.[1];
   if (ref === undefined) throw new Stop(`${PINS}webkit.ts pins no commit of WebKit any more`);
   const webkit: GithubPlace = { on: 'github', repo: 'oven-sh/WebKit', ref };
-  return inTurn([...pins, webkit], async (pin) => ({
+  const { version } = Icu_Schema.parse(
+    JSON.parse(
+      await download(`https://raw.githubusercontent.com/oven-sh/WebKit/${ref}/icu/source.json`)
+    )
+  );
+  const icu: GithubPlace = { on: 'github', repo: 'unicode-org/icu', ref: `release-${version}` };
+  return eightAtOnce([...pins, webkit, icu], async (pin) => ({
     ...pin,
     ref: await commitOf(pin.repo, pin.ref)
   }));
@@ -296,30 +353,39 @@ async function linkedAndPorted(
 
   // 4. Each looked up where it lies
   return [
-    ...(await inTurn(pinned, (pin) =>
+    ...(await eightAtOnce(pinned, (pin) =>
       repositoryPart(
         pin,
         rows.find((row) => isOf(row, pin.repo))
       )
     )),
-    ...(await inTurn([...others, ...UNLINKED], unversionedPart)),
-    ...(await inTurn(origins, (repo) => repositoryPart({ on: 'github', repo, ref: 'HEAD' })))
+    ...(await eightAtOnce([...others, ...UNLINKED, ...UNLINKED_PACKAGES], unversionedPart)),
+    ...(await eightAtOnce(origins, (repo) => repositoryPart({ on: 'github', repo, ref: 'HEAD' })))
   ];
 }
 
-// A part that only Bun's licence page or the table UNLINKED names. Bun has a port or a copy of it,
-// of a version neither says, so its newest texts are read, and no version is given
+// A part that only Bun's licence page or the two tables of unlinked code name. Bun has a port or a
+// copy of it, of a version they don't say, so its newest texts are read, and no version is given,
+// but for the packages of OLD_VERSIONS
 async function unversionedPart(row: PagePart): Promise<FoundPart> {
   const { name, place } = row;
   switch (place?.on) {
     case 'github':
       return repositoryPart(place, row);
     case 'npm': {
-      const latest = await download(`https://registry.npmjs.org/${place.name}/latest`);
-      const { dist, license } = LatestSchema.parse(JSON.parse(latest));
-      const texts = licenceTexts(await downloadPackage(dist.tarball));
-      const source = `https://www.npmjs.com/package/${place.name}`;
-      return { name, licence: row.licence ?? licenceName(license), source, texts };
+      const version = OLD_VERSIONS.get(place.name);
+      const published = await download(
+        `https://registry.npmjs.org/${place.name}/${version ?? 'latest'}`
+      );
+      const { dist, license } = Published_Schema.parse(JSON.parse(published));
+      const page = `https://www.npmjs.com/package/${place.name}`;
+      return {
+        name,
+        ...(version === undefined ? {} : { version }),
+        licence: row.licence ?? licenceName(license),
+        source: version === undefined ? page : `${page}/v/${version}`,
+        texts: licenceTexts(await downloadPackage(dist.tarball))
+      };
     }
     case 'crates.io': {
       const crate = { name: place.name, version: await newestCrate(place.name) };
@@ -336,35 +402,47 @@ async function unversionedPart(row: PagePart): Promise<FoundPart> {
 async function newestCrate(name: string): Promise<string> {
   const path = `${name.slice(0, 2)}/${name.slice(2, 4)}/${name}`;
   const lines = (await download(`https://index.crates.io/${path}`)).trim().split('\n');
-  const versions = lines.map((line) => VersionSchema.parse(JSON.parse(line)));
+  const versions = lines.map((line) => Version_Schema.parse(JSON.parse(line)));
   const newest = versions.findLast(({ yanked }) => !yanked);
   if (newest === undefined) throw new Stop(`crates.io has no version of ${name}`);
   return newest.vers;
 }
 
-// Downloads a crate from crates.io
-function downloadCrate({ name, version }: Crate): Promise<PackageFolder> {
+// Downloads a crate from crates.io, held to the checksum of the lockfile that names it, if one does
+function downloadCrate({
+  name,
+  version,
+  sha256
+}: Crate & { sha256?: string }): Promise<PackageFolder> {
   const file = `${name}-${encodeURIComponent(version)}.crate`;
-  return downloadPackage(`https://static.crates.io/crates/${name}/${file}`);
+  return downloadPackage(
+    `https://static.crates.io/crates/${name}/${file}`,
+    sha256 === undefined ? undefined : { algorithm: 'sha256', digest: sha256 }
+  );
 }
 
 // A crate as a part: its licence as its manifest names it, and its texts, or, where it carries
-// none, those of its repository on GitHub at the commit it was published from
+// only a word about it or none, those of its repository on GitHub, at the commit it is of or, where
+// its authors added them later, at the newest
 async function cratePart(crate: Crate, folder: PackageFolder): Promise<FoundPart> {
   // 1. What it carries itself
-  const manifest = CrateSchema.parse(Bun.TOML.parse(folder.read('Cargo.toml'))).package;
+  const manifest = Crate_Schema.parse(Bun.TOML.parse(folder.read('Cargo.toml'))).package;
+  const licence = licenceName(manifest.license);
   const texts = licenceTexts(folder);
 
   // 2. Its repository
   const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w-]+)/.exec(manifest.repository)?.[1];
   const published = '.cargo_vcs_info.json';
-  if (texts.length === 0 && repo !== undefined && folder.names.includes(published)) {
-    const { git } = VcsSchema.parse(JSON.parse(folder.read(published)));
+  const isLacking = !holdsLicence(licence, texts);
+  if (isLacking && repo !== undefined && folder.names.includes(published)) {
+    const { git } = Vcs_Schema.parse(JSON.parse(folder.read(published)));
     texts.push(...(await repositoryTexts(repo, git.sha1)));
+    if (!holdsLicence(licence, texts)) texts.push(...(await repositoryTexts(repo, 'HEAD')));
   }
   return {
-    ...crate,
-    licence: licenceName(manifest.license),
+    name: crate.name,
+    version: crate.version,
+    licence,
     source: `https://crates.io/crates/${crate.name}/${crate.version}`,
     texts
   };
@@ -376,7 +454,7 @@ async function cratePart(crate: Crate, folder: PackageFolder): Promise<FoundPart
 async function crateParts(
   tree: Tree,
   folder: string,
-  folderOfCrate: (crate: Crate) => Promise<PackageFolder>,
+  folderOfCrate: (crate: Crate & { sha256: string }) => Promise<PackageFolder>,
   beside: readonly string[] = []
 ): Promise<FoundPart[]> {
   // 1. The manifests of its own packages, by their names; the workspace's own may name no package
@@ -385,14 +463,14 @@ async function crateParts(
     .map(([, text]) => text);
   const manifests = new Map(
     [...own, ...beside].flatMap((text) => {
-      const read = OwnCrateSchema.safeParse(Bun.TOML.parse(text));
+      const read = OwnCrate_Schema.safeParse(Bun.TOML.parse(text));
       return read.success ? [[read.data.package.name, text] as const] : [];
     })
   );
 
   // 2. Every crate the lockfile names, as only their manifests say which are in the program
   const lock = fileOf(tree, `${folder}Cargo.lock`);
-  const crates = await inTurn(lockedCrates(lock), async (crate) => ({
+  const crates = await eightAtOnce(lockedCrates(lock), async (crate) => ({
     crate,
     files: await folderOfCrate(crate)
   }));
@@ -418,9 +496,9 @@ async function crateParts(
 async function packedParts(bun: Tree): Promise<FoundPart[]> {
   const locks = ['src/node-fallbacks/bun.lock', 'packages/bun-error/bun.lock'];
   const packages = locks.flatMap((path) => packedPackages(fileOf(bun, path)));
-  return inTurn(packages, async ({ name, version }) => {
-    const file = `${name.slice(name.indexOf('/') + 1)}-${version}.tgz`;
-    const found = npmPart(await downloadPackage(`https://registry.npmjs.org/${name}/-/${file}`));
+  return eightAtOnce(packages, async ({ name, version, sha512 }) => {
+    const address = `https://registry.npmjs.org/${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`;
+    const found = npmPart(await downloadPackage(address, { algorithm: 'sha512', digest: sha512 }));
     if ('problem' in found) throw new Stop(found.problem);
     return found.part;
   });
@@ -466,10 +544,10 @@ async function ownFiles(bun: Tree, source: string): Promise<FoundPart[]> {
       texts: [await standardText('MPL-2.0')]
     },
     {
-      name: 'Notices in Bun’s own files',
-      licence: 'several licences',
+      name: 'Code of others in Bun’s files',
+      licence: 'LGPL 2 and others',
       source,
-      note: 'These stand in the comments of Bun’s source files, each here with the file it is in. The files that came from WebKit are under its licence, the LGPL 2, whose text is with JavaScriptCore and WebKit.',
+      note: 'These notices stand in the comments of Bun’s source files, each here with the file it is in. The files that came from WebKit are under its licence, the LGPL 2, whose text is with JavaScriptCore and WebKit.',
       texts: sourceNotices(others)
     }
   ];
@@ -479,7 +557,7 @@ async function ownFiles(bun: Tree, source: string): Promise<FoundPart[]> {
 // is made of, and, on Linux, the C++ library of GCC
 async function runtimeParts(bun: Tree): Promise<FoundPart[]> {
   // 1. The version of Rust that Bun is built with, and the source of its library
-  const { toolchain } = ToolchainSchema.parse(Bun.TOML.parse(fileOf(bun, 'rust-toolchain.toml')));
+  const { toolchain } = Toolchain_Schema.parse(Bun.TOML.parse(fileOf(bun, 'rust-toolchain.toml')));
   const date = /^nightly-(\d{4}-\d{2}-\d{2})$/.exec(toolchain.channel)?.[1];
   if (date === undefined) throw new Stop(`Bun is built with a Rust not known here`);
   const rust = await downloadTree(
@@ -528,13 +606,13 @@ async function standardText(name: string): Promise<string> {
 // that the table WITHOUT_TEXT lacks is given back as it is
 async function withText(part: FoundPart): Promise<FoundPart> {
   const known = WITHOUT_TEXT.get(part.name);
-  if (part.texts.length > 0 || known === undefined) return part;
+  if (known === undefined || holdsLicence(part.licence, part.texts)) return part;
   const { author, standard } = known;
   const named = author === undefined ? '' : ` Its package names the author: ${author}.`;
   return {
     ...part,
     note: `Its authors publish no licence text, so this is the standard one.${named}`,
-    texts: [await standardText(standard)]
+    texts: [...part.texts, await standardText(standard)]
   };
 }
 
@@ -563,7 +641,7 @@ function withAsks(part: FoundPart, bun: string): FoundPart {
 // Gathers everything and writes the file; says what was written
 async function run(): Promise<string> {
   // 1. The version of Bun, and its source: its lists and its code
-  const root = RootSchema.parse(await Bun.file(ROOT_PACKAGE).json());
+  const root = Root_Schema.parse(await Bun.file(ROOT_PACKAGE).json());
   const version = root.packageManager.slice('bun@'.length);
   const source = `https://github.com/oven-sh/bun/tree/bun-v${version}`;
   const bun = await downloadTree(
@@ -572,8 +650,8 @@ async function run(): Promise<string> {
   );
 
   // 2. The libraries it pins, two of which are Rust packages: their manifests lie there
-  const pinned = await pinnedLibraries(bun);
-  const beside = await inTurn(['lol-html', 'rust-argon2'], (name) => {
+  const pinned = await pinnedLibraries(bun, source);
+  const beside = await eightAtOnce(['lol-html', 'rust-argon2'], (name) => {
     const pin = pinned.find(({ repo }) => shortName(repo) === name);
     if (pin === undefined) throw new Stop(`Bun pins no ${name} any more`);
     return download(`https://raw.githubusercontent.com/${pin.repo}/${pin.ref}/Cargo.toml`);
@@ -588,17 +666,17 @@ async function run(): Promise<string> {
     ...(await ownFiles(bun, source)),
     ...(await runtimeParts(bun))
   ];
-  const parts = (await inTurn(found, withText)).map((part) => withAsks(part, source));
-  const missing = parts.filter(({ texts }) => texts.length === 0);
+  const parts = (await eightAtOnce(found, withText)).map((part) => withAsks(part, source));
+  const missing = parts.filter(({ licence, texts }) => !holdsLicence(licence, texts));
   if (missing.length > 0) {
-    const names = missing.map(({ name, source: page }) => `  ${name}, ${page}`).join('\n');
-    throw new Stop(`no licence text was found for:\n${names}`);
+    const names = missing.map((one) => `  ${one.name}, ${one.licence}, ${one.source}`).join('\n');
+    throw new Stop(`the text of the licence named here was not found for:\n${names}`);
   }
 
   // 4. Each once, by name, after Bun itself, whose page names its licence without the text
   const once = new Map(parts.map((part) => [`${part.name} ${part.source}`, part]));
   const sorted = [...once.values()].toSorted(
-    (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
+    (a, b) => a.name.localeCompare(b.name, 'en') || a.source.localeCompare(b.source, 'en')
   );
   const itself: FoundPart = {
     name: 'Bun',

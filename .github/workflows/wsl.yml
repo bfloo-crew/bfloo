@@ -8,11 +8,11 @@
 # The manual says Windows runs inside WSL 2 only because this has passed.
 #
 # Runs when what the route is made of changes (the install script, the release table and the
-# lister the build reads it through, the build script and its options; not the Bun pin in
-# package.json or the lockfile) or this file, and on demand: not on every pull request, as few
-# changes touch the route. It is its own workflow because a path filter is per workflow, and every
-# job of ci.yml runs on every pull request. It reads the repository and nothing else: no secret,
-# no write permission, no release.
+# lister the build reads it through, the build script and its options, the licence texts it puts
+# in; not the Bun pin in package.json or the lockfile) or this file, and on demand: not on every
+# pull request, as few changes touch the route. It is its own workflow because a path filter is per
+# workflow, and every job of ci.yml runs on every pull request. It reads the repository and nothing
+# else: no secret, no write permission, no release.
 name: WSL
 
 on:
@@ -23,6 +23,8 @@ on:
       - packages/verify/src/release-targets.ts
       - packages/verify/src/release-targets-list.ts
       - packages/cli/scripts/**
+      - packages/cli/licences/**
+      - packages/cli/src/licences/**
       - .github/workflows/wsl.yml
   workflow_dispatch:
 

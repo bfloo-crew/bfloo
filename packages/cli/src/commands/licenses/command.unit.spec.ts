@@ -43,7 +43,7 @@ describe('bfloo licenses', () => {
       stdout: [
         'bfloo licenses · MIT · Bun and 1 npm package are inside',
         '',
-        '  Bun            MIT',
+        '  Bun               MIT',
         '  └─ 1 other part   MIT',
         '  npm packages',
         '  └─ pg             MIT',
@@ -60,6 +60,25 @@ describe('bfloo licenses', () => {
 
     expect(stdout).toEndWith('\npg · MIT · https://example.com\n\nMIT License\n');
   });
+
+  test('refuses --json as an option it has not, in the JSON every such call gets', async () => {
+    expect(await licenses(['--json'], async () => FILE)).toEqual({
+      exitCode: 2,
+      stdout:
+        '{"problems":[{"kind":"invalid_option","message":"bfloo licenses has no option --json."}]}\n',
+      stderr: ''
+    });
+  });
+
+  test.each([{ wrong: '--ful' }, { wrong: 'pg' }])(
+    'ends with exit code 2 for $wrong, and lists nothing',
+    async ({ wrong }) => {
+      const { exitCode, stdout, stderr } = await licenses([wrong], async () => FILE);
+
+      expect({ exitCode, stdout }).toEqual({ exitCode: 2, stdout: '' });
+      expect(stderr).toContain(wrong);
+    }
+  );
 
   test.each([
     { how: 'no program to read from', licences: undefined },

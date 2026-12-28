@@ -14,14 +14,16 @@ export interface Crate {
   version: string;
 }
 
-// What is read of Cargo.lock: each crate, where it comes from (nothing for Bun's own and for one
-// that lies in a folder), and what it needs, a name with its version where the name has several
-const LockSchema = z.object({
+// What is read of Cargo.lock: each crate, where it comes from and its archive's checksum (neither for
+// Bun's own and for one that lies in a folder), and what it needs, a name with its version where
+// the name has several
+const Lock_Schema = z.object({
   package: z.array(
     z.object({
       name: z.string(),
       version: z.string(),
       source: z.string().optional(),
+      checksum: z.string().optional(),
       dependencies: z.array(z.string()).default([])
     })
   )
@@ -29,7 +31,7 @@ const LockSchema = z.object({
 
 // A manifest's table of dependencies, by the name the crate's code calls each: a version, or a
 // table that may say the crate's own name, or that the workspace's table says it
-const DependenciesSchema = z
+const Dependencies_Schema = z
   .record(
     z.string(),
     z.union([
@@ -40,16 +42,16 @@ const DependenciesSchema = z
   .default({});
 
 // What is read of a crate's Cargo.toml. What only its build script or its tests need is not
-const ManifestSchema = z.object({
+const Manifest_Schema = z.object({
   lib: z
     .object({ 'proc-macro': z.boolean().optional(), proc_macro: z.boolean().optional() })
     .default({}),
-  dependencies: DependenciesSchema,
-  target: z.record(z.string(), z.object({ dependencies: DependenciesSchema })).default({})
+  dependencies: Dependencies_Schema,
+  target: z.record(z.string(), z.object({ dependencies: Dependencies_Schema })).default({})
 });
 
 // What is read of the workspace's Cargo.toml: the table its crates take dependencies from
-const WorkspaceSchema = z.object({ workspace: z.object({ dependencies: DependenciesSchema }) });
+const Workspace_Schema = z.object({ workspace: z.object({ dependencies: Dependencies_Schema }) });
 
 // What is true of every platform bfloo is released for, as Rust's conditions name it
 const EVERYWHERE = [
@@ -131,12 +133,12 @@ export function isForRelease(condition: string): boolean {
  * The crates of a Cargo.lock that come from crates.io, so that their manifests can be fetched.
  *
  * @param lock - The text of Cargo.lock.
- * @returns The crates, in the lockfile's order.
+ * @returns The crates, each with the sha256 the lockfile holds its archive to, in its order.
  */
-export function lockedCrates(lock: string): Crate[] {
-  return LockSchema.parse(Bun.TOML.parse(lock))
-    .package.filter(({ source }) => source !== undefined)
-    .map(({ name, version }) => ({ name, version }));
+export function lockedCrates(lock: string): (Crate & { sha256: string })[] {
+  return Lock_Schema.parse(Bun.TOML.parse(lock)).package.flatMap(({ name, version, checksum }) =>
+    checksum === undefined ? [] : [{ name, version, sha256: checksum }]
+  );
 }
 
 /**
@@ -156,8 +158,8 @@ export function cratesInside(
   manifestOf: (crate: Crate) => string | undefined
 ): { crates: Crate[] } | { problem: string } {
   // 1. The lockfile, and the workspace's table, which can say the own name of a dependency
-  const locked = LockSchema.parse(Bun.TOML.parse(lock)).package;
-  const shared = WorkspaceSchema.parse(Bun.TOML.parse(workspace)).workspace.dependencies;
+  const locked = Lock_Schema.parse(Bun.TOML.parse(lock)).package;
+  const shared = Workspace_Schema.parse(Bun.TOML.parse(workspace)).workspace.dependencies;
 
   // The own name of a dependency, as crates.io has it
   const ownName = (called: string, dependency: string | { package?: string | undefined }) => {
@@ -177,7 +179,7 @@ export function cratesInside(
     if (text === undefined) return { problem: `no Cargo.toml was found for the crate ${key}` };
 
     // A procedural macro runs in the compiler, so neither it nor what it needs is in the program
-    const manifest = ManifestSchema.parse(Bun.TOML.parse(text));
+    const manifest = Manifest_Schema.parse(Bun.TOML.parse(text));
     if (manifest.lib['proc-macro'] === true || manifest.lib.proc_macro === true) continue;
     inside.set(key, { name, version, published: source !== undefined });
 
@@ -205,6 +207,8 @@ export function cratesInside(
   const crates = [...inside.values()]
     .filter(({ published }) => published)
     .map(({ name, version }) => ({ name, version }))
-    .toSorted((a, b) => a.name.localeCompare(b.name) || Bun.semver.order(a.version, b.version));
+    .toSorted(
+      (a, b) => a.name.localeCompare(b.name, 'en') || Bun.semver.order(a.version, b.version)
+    );
   return { crates };
 }

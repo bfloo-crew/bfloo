@@ -111,6 +111,27 @@ describe('tree', () => {
     );
   });
 
+  test('puts every text in one column when aligned by tree, a mark’s slot in front of every name', () => {
+    const nodes: TreeNode[] = [
+      { name: 'one', text: ['root'], children: [{ mark: 'ok', name: 'a', text: ['marked'] }] },
+      {
+        name: 'other',
+        children: [{ name: 'bbbb', text: ['longest'], children: [{ name: 'c', text: ['deep'] }] }]
+      }
+    ];
+
+    expect(render(tree(nodes, 'tree'), 0)).toBe(
+      [
+        '  one       root',
+        '└─ ✓ a      marked',
+        '  other',
+        '└─   bbbb   longest',
+        '   └─   c   deep',
+        ''
+      ].join('\n')
+    );
+  });
+
   test('never sorts: the order given is the order drawn', () => {
     const lines = tree([{ name: 'z', children: [{ name: 'b' }, { name: 'a' }] }, { name: 'a' }]);
 
