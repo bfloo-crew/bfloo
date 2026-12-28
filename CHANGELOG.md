@@ -23,6 +23,12 @@ last candidate where there is one, as the release is tagged on that candidate's 
     16 November 2026 or ends after 4 June 2027, with a CA file of your own too.
   - A server that closes an encrypted connection while it is being made is said to have done so, with
     the advice to try again, where the message named an error of the socket before.
+- **`bfloo` runs no code but its own in its process.** When a variable of Bun's, such as
+  `BUN_OPTIONS`, names a script to load, or `BUN_INSPECT` asks for a debugger, `bfloo` stops before it
+  does anything. In a terminal of VS Code with Bun's extension, one more line on stderr may say that
+  `BUN_INSPECT_CONNECT_TO` is ignored
+  ([what it never does](https://github.com/bfloo-crew/bfloo/blob/v0.3.0/manual/cli/how-it-works.md#what-the-bfloo-cli-never-does)).
+- When `bfloo` crashes, the lines it asks you to report name its source files and their lines.
 
 ## 0.2.0 - 2026-12-25
 

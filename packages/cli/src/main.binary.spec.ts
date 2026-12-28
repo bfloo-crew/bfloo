@@ -66,26 +66,42 @@ function trap(): string {
   return folder;
 }
 
-// The build script of a copy of the CLI whose package `yaml` came without its licence file, in a
-// folder of its own
-function buildWithoutLicence(): string {
-  // 1. The script and what it reads, copied, with the repository's own licence
-  const here = join(import.meta.dirname, '..');
+// The CLI's package folder
+const HERE = join(import.meta.dirname, '..');
+
+// A copy of the CLI's package in a folder of its own, for a test to change before it is built: the
+// build script and what it reads, the repository's own licence, and links to the packages it bundles
+// but for `yaml`, which is copied
+function copyOfCli(): string {
   const copy = join(tempFolder(), 'packages', 'cli');
   for (const folder of ['licences', 'scripts', 'src']) {
-    cpSync(join(here, folder), join(copy, folder), { recursive: true });
+    cpSync(join(HERE, folder), join(copy, folder), { recursive: true });
   }
-  cpSync(join(here, '..', '..', 'LICENSE'), join(copy, '..', '..', 'LICENSE'));
-
-  // 2. The packages it bundles: links to the real ones, and a copy of `yaml` without the file
+  cpSync(join(HERE, '..', '..', 'LICENSE'), join(copy, '..', '..', 'LICENSE'));
   const packages = join(copy, 'node_modules');
   mkdirSync(packages);
   for (const name of ['@bfloo', 'zod']) {
-    symlinkSync(join(here, 'node_modules', name), join(packages, name));
+    symlinkSync(join(HERE, 'node_modules', name), join(packages, name));
   }
-  const yaml = join(packages, 'yaml');
-  cpSync(realpathSync(join(here, 'node_modules', 'yaml')), yaml, { recursive: true });
-  rmSync(join(yaml, 'LICENSE'));
+  const yaml = realpathSync(join(HERE, 'node_modules', 'yaml'));
+  cpSync(yaml, join(packages, 'yaml'), { recursive: true });
+  return copy;
+}
+
+// The build script of a copy of the CLI whose package `yaml` came without its licence file
+function buildWithoutLicence(): string {
+  const copy = copyOfCli();
+  rmSync(join(copy, 'node_modules', 'yaml', 'LICENSE'));
+  return join(copy, 'scripts', 'build.ts');
+}
+
+// The build script of a copy of the CLI whose every run throws, on the second line of a file
+function buildThatCrashes(): string {
+  const copy = copyOfCli();
+  writeFileSync(
+    join(copy, 'src', 'program', 'run.ts'),
+    "export async function run(): Promise<never> {\n  throw new Error('made to crash');\n}\n"
+  );
   return join(copy, 'scripts', 'build.ts');
 }
 
@@ -123,7 +139,7 @@ describe('the compiled bfloo', () => {
     expect(build).toMatchObject({ exitCode: 0, signal: null, stderr: '' });
     expect(readFileSync(built).length).toBeGreaterThan(1000);
     expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.1.0-rc.1\n', stderr: '' });
-    // Only the binary: the compile's full copy, a dotfile, is gone from its folder
+    // Only the binary: the source map the compile writes beside it is gone
     expect(readdirSync(join(folder, 'out'))).toEqual(['bfloo']);
 
     // The same binary links the manual at its own tag: in its help, in its licences, where it
@@ -254,6 +270,22 @@ describe('the compiled bfloo', () => {
       )
     });
     expect(readdirSync(folder)).toEqual([]);
+  }, 150_000);
+
+  // The lines a person reports name the source file and its line, wherever the binary was built
+  test('names the source file and line in a crash', async () => {
+    const folder = tempFolder();
+
+    const build = await runProcess([process.execPath, buildThatCrashes(), '--outfile', 'bfloo'], {
+      cwd: folder,
+      timeout: 120_000
+    });
+    const run = await runProcess([join(folder, 'bfloo'), '--version'], { cwd: folder });
+
+    expect(build).toMatchObject({ exitCode: 0, signal: null, stderr: '' });
+    expect(run).toMatchObject({ exitCode: 3, signal: null, stdout: '' });
+    expect(run.stderr).toStartWith('✗ bfloo crashed: made to crash\n');
+    expect(run.stderr).toContain('src/program/run.ts:2:');
   }, 150_000);
 
   // An executable that is no file is a wrong call: stopped before anything is removed or made
@@ -1150,5 +1182,46 @@ describe('a bunfig.toml in the folder', () => {
 
     expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
     expect(existsSync(join(folder, 'ran'))).toBe(false);
+  });
+});
+
+// The ways a variable in the environment names a script for Bun to run before the program, or a
+// debugger for it to wait on. The scripts leave a file named `ran`
+const LOADERS = [
+  { way: '--preload in BUN_OPTIONS', env: { BUN_OPTIONS: '--preload=./preload.ts' } },
+  { way: '--require in BUN_OPTIONS', env: { BUN_OPTIONS: '--require=./preload.ts' } },
+  { way: '--import in BUN_OPTIONS', env: { BUN_OPTIONS: '--import=./preload.ts' } },
+  { way: 'a bunfig.toml named in BUN_OPTIONS', env: { BUN_OPTIONS: '--config=./bunfig.toml' } }
+];
+
+describe('a script named in the environment', () => {
+  // The positive control: plain Bun runs the script, so each trap works
+  test.each(LOADERS)('runs in plain bun: $way', async ({ env }) => {
+    const folder = trap();
+    writeFileSync(join(folder, 'program.ts'), 'console.log(1);\n');
+
+    await runProcess([process.execPath, './program.ts'], { cwd: folder, env });
+
+    expect(existsSync(join(folder, 'ran'))).toBe(true);
+  });
+
+  test.each(LOADERS)('never runs in the compiled bfloo, which stops: $way', async ({ env }) => {
+    const folder = trap();
+
+    const run = await runBfloo(['--version'], { cwd: folder, env });
+
+    expect(run).toMatchObject({ exitCode: 1, signal: null, stdout: '' });
+    expect(run.stderr).toContain('Code generation from strings disallowed');
+    expect(existsSync(join(folder, 'ran'))).toBe(false);
+  });
+
+  test('opens no debugger in the compiled bfloo, which stops', async () => {
+    const run = await runBfloo(['--version'], {
+      cwd: tempFolder(),
+      env: { BUN_INSPECT: 'ws://127.0.0.1:0/debugger' }
+    });
+
+    expect(run).toMatchObject({ exitCode: 1, signal: null, stdout: '' });
+    expect(run.stderr).toContain('BUN_INSPECT cannot be used');
   });
 });

@@ -98,6 +98,10 @@ function compile(options: BuildOptions): number {
   } finally {
     rmSync(work, { recursive: true, force: true });
 
+    // The source map, which is in the binary too: Bun writes it beside it in every form of the flag
+    // (as of 2026-12-29, Bun 1.5.0)
+    rmSync(`${outfile}.map`, { force: true });
+
     // 6. A failed build leaves nothing at the path: neither a partial file a compile might write
     // before it fails (Bun 1.4.4 writes none on the failures measured: the spec holds that, not
     // this removal), nor a binary without all its licence texts
@@ -168,6 +172,12 @@ function makeBinary(
     // bfloo's environment. The binary test holds both halves
     '--no-compile-autoload-dotenv',
     '--no-compile-autoload-bunfig',
+    // Only the code inside runs: a script that a variable of Bun's own names (`BUN_OPTIONS`) would
+    // run first in bfloo otherwise, in the process that holds a database's address. The binary test
+    // holds it. `BUN_BE_BUN`, which makes the binary a plain Bun, is not covered (as of 2026-12-29)
+    '--disallow-code-generation-from-strings=strict',
+    // A crash names the lines of the source files, not of the bundle
+    '--sourcemap',
     `--asset=${licences}`,
     `--metafile=${binaryList}`,
     ...cli,
