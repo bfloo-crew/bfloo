@@ -11,4 +11,4 @@
 # before it is merged, and its digest must list linux/amd64 and linux/arm64
 # (`docker buildx imagetools inspect <image>`), as a single-platform digest fails on the other
 # machines. PgBouncer's major is chosen, never bumped into
-FROM edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
+FROM edoburu/pgbouncer:v1.26.2-p0@sha256:001ba8507c02529935f25116d7ca678b95a1112c7b1d8b682f6d986b8c76f28c
