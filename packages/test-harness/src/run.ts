@@ -92,7 +92,7 @@
 // `bun test` exits 0 but prints no summary of its run (`Ran N tests across M files.`, or the line
 // that says a test name pattern matched nothing) is a failed lane with code 1: that is how a lane
 // a test ended with `process.exit(0)` looks, the files after that test never run. So is a lane
-// whose `bun test` exits 0 while its report names a failed test, which Bun's exit code would hide.
+// whose `bun test` exits 0 while its report names a failure, which Bun's exit code would hide.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
@@ -159,6 +159,7 @@ import {
   findSpecFiles,
   holdsBinarySpec,
   inCi,
+  laneFlagProblem,
   lanesOf,
   optInReport,
   parallelProblem,
@@ -343,10 +344,16 @@ if (parallel !== undefined) {
   console.error(parallel);
   process.exit(1);
 }
-// A `--reporter` or `--reporter-outfile` would replace the JUnit report each lane is asked for
+// A `--reporter` or one of its options would replace the JUnit report each lane is asked for
 const reporter = reporterProblem(flags);
 if (reporter !== undefined) {
   console.error(reporter);
+  process.exit(1);
+}
+// A flag that would add files to a lane, or keep its files less apart, would undo the lanes
+const laneFlag = laneFlagProblem(flags);
+if (laneFlag !== undefined) {
+  console.error(laneFlag);
   process.exit(1);
 }
 // The PostgreSQL majors the run takes: a whole run all four, a run given a path or `-t` the primary
@@ -733,7 +740,7 @@ function readReport(report: string): { text: string } | { problem: string } {
 // what is shown where nothing names the failure). A lane whose `bun test` exits 0 without Bun's
 // end-of-run line (`endedEarly`: a test called `process.exit(0)`, so the files after it never ran)
 // is a failure, 1, said on stderr and in the step's output for the log, and so is one that exits 0
-// while its report names a failed test; one a signal stopped is already a stop, so it is left as
+// while its report names a failure; one a signal stopped is already a stop, so it is left as
 // it ended. However the lane's `bun test` ends (passed, failed, crashed, stopped by a signal), a
 // `lane` progress line with its file count comes after it, so after every `file` line its workers
 // wrote; a lane whose `bun test` could not be started writes none, as none of its files ran
@@ -770,11 +777,11 @@ async function runLane(
   }
 
   // 4. The lane's result, from its report, Bun's own output and its files; a lane that exited 0
-  // whose report names a failed test is no pass, as Bun's exit code would have hidden the failure
+  // whose report names a failure is no pass, as Bun's exit code would have hidden it
   const fileReport = readReport(report);
   let result = laneResultOf({ exitCode, files, output: bunOutput, report: fileReport, sentence });
   if (!stopped && exitCode === 0 && namesFailure(result)) {
-    sentence = `${name} ended with exit code 0, but Bun's report names a failed test`;
+    sentence = `${name} ended with exit code 0, but Bun's report names a failure`;
     console.error(sentence);
     exitCode = 1;
     output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${sentence}\n`;

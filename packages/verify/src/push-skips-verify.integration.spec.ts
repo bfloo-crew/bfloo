@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { type CheckRun, ROOT, runCheckWithInput } from './test/checks.ts';
+import { type CheckRun, checkRunOf, ROOT, runCheckWithInput } from './test/checks.ts';
 import { recordVerified, VERIFIED_FILE } from './verified-trees.ts';
 
 // A sha of zeros, which git gives for a ref the push deletes
@@ -256,7 +256,7 @@ function runHook(input: string): CheckRun {
     ['sh', join(ROOT, '.husky', 'pre-push'), 'origin', 'git@github.com:example/example.git'],
     { cwd: repo, env: gitEnvironment(), stdin: Buffer.from(input) }
   );
-  return { exitCode: run.exitCode, output: `${run.stdout.toString()}${run.stderr.toString()}` };
+  return checkRunOf('pre-push', run);
 }
 
 describe('the pre-push hook', () => {

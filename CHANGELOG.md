@@ -15,6 +15,14 @@ last candidate where there is one, as the release is tagged on that candidate's 
 - `bfloo licenses` lists the licences of the Bfloo CLI and of everything inside the program, Bun and
   the npm packages it uses, and with `--full` prints every text
   ([the command](https://github.com/bfloo-crew/bfloo/blob/v0.3.0/manual/cli/licenses.md)).
+- **The Bfloo CLI is built on Bun 1.5,** which has security fixes in TLS and network connections. What
+  you may notice:
+  - The program and its download are bigger, as Bun is.
+  - With `verify-full` and no CA file of your own, or with `sslrootcert=system`, a database's
+    certificate is refused when it comes from one of eight revoked eMudhra authorities, or from one
+    of emSign's G1 authorities when it was issued after 16 November 2026 or ends after 4 June 2027.
+  - A server that closes an encrypted connection while it is being made is said to have done so, with
+    the advice to try again, where the message named an error of the socket before.
 
 ## 0.2.0 - 2026-12-25
 

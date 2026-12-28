@@ -77,8 +77,10 @@ function jqExitCode(findings: readonly [FindingCode, FindingRows | null][]): num
     const file = join(folder, 'gate.json');
     writeFileSync(file, JSON.stringify(recordJson(record)));
 
-    // 2. The page's filter run on it
-    return Bun.spawnSync(['jq', '-e', FILTER, file]).exitCode;
+    // 2. The page's filter run on it; a run ended by a signal has no code to compare
+    const { exitCode, signalCode } = Bun.spawnSync(['jq', '-e', FILTER, file]);
+    if (exitCode === null) throw new Error(`jq was ended by ${signalCode ?? 'a signal'}.`);
+    return exitCode;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

@@ -53,11 +53,23 @@ export interface JunitFailedTest {
   place: JunitPlace | undefined;
 }
 
+/**
+ * An error outside any test, as the report names it: a file that failed to load, or an error thrown
+ * between tests. Bun writes it as a case of its own, `(unhandled error)`, with no line (as of
+ * 2026-12-29, Bun 1.5.0).
+ */
+export interface JunitOutsideError {
+  /** The spec file whose suite holds it, without a leading `./`. */
+  file: string;
+  /** The error's whole text, its stack frames included. */
+  text: string;
+}
+
 /** How many cases a report holds, by what became of them: the counts its root states too. */
 export interface JunitCounts {
-  /** Every test case, whatever became of it. */
+  /** Every case, whatever became of it, an error outside a test included. */
   tests: number;
-  /** The cases with a failure. */
+  /** The cases with a failure, an error outside a test included. */
   failures: number;
   /** The cases skipped, a todo and a test a name pattern left out included. */
   skipped: number;
@@ -67,16 +79,27 @@ export interface JunitCounts {
 export interface JunitReport {
   /** The spec files with a suite in the report, as Bun wrote them without a leading `./`. */
   files: string[];
+  /**
+   * Those of the files with a case that is no error outside a test: a test of theirs ran, was
+   * skipped, or never could (a failed `beforeAll`, a crashed worker).
+   */
+  tested: string[];
   /** The tests that failed, in the report's order. */
   failed: JunitFailedTest[];
+  /** The errors outside any test, in the report's order, none of them among the failed tests. */
+  outside: JunitOutsideError[];
   /** The counts, which agree with the report root's own. */
   counts: JunitCounts;
 }
 
 // What the reader found, as it walks the tree
 interface Found {
+  // The files with a case of a test so far
+  tested: Set<string>;
   // The failed tests so far
   failed: JunitFailedTest[];
+  // The errors outside tests so far
+  outside: JunitOutsideError[];
   // The counts so far
   counts: JunitCounts;
 }
@@ -180,6 +203,10 @@ export function placeOf(text: string): JunitPlace | undefined {
     : { file, line: Number(line), column: Number(column) };
 }
 
+// The name of the case Bun writes for an error outside any test, which has no line, as a person's
+// own test of that name does (as of 2026-12-29, Bun 1.5.0)
+const OUTSIDE_NAME = '(unhandled error)';
+
 // Reads one test case, and keeps it in what was found: counted, and kept in full when it failed
 function readCase(testcase: XmlNode, file: string, describes: string[], found: Found): void {
   // 1. The case's name and the file it claims, which must be the suite's: a case under another
@@ -210,8 +237,16 @@ function readCase(testcase: XmlNode, file: string, describes: string[], found: F
     found.counts.skipped += 1;
   }
 
-  // 4. A failure kept whole
+  // 4. An error outside any test, which is no test of the file, kept apart
   const [failure] = failures;
+  if (failure !== undefined && name === OUTSIDE_NAME && line === undefined) {
+    found.counts.failures += 1;
+    found.outside.push({ file, text: textOf(failure) });
+    return;
+  }
+  found.tested.add(file);
+
+  // 5. A failure kept whole
   if (failure !== undefined) {
     found.counts.failures += 1;
     const text = textOf(failure);
@@ -293,7 +328,12 @@ function readRoot(root: XmlNode): JunitReport {
 
   // 2. Each file's suite, once, and what is under it
   const files: string[] = [];
-  const found: Found = { failed: [], counts: { tests: 0, failures: 0, skipped: 0 } };
+  const found: Found = {
+    tested: new Set(),
+    failed: [],
+    outside: [],
+    counts: { tests: 0, failures: 0, skipped: 0 }
+  };
   for (const suite of elementsOf(root, ['testsuite'])) {
     const file = plainPath(requiredText(suite, 'file'));
     if (files.includes(file)) {
@@ -313,20 +353,22 @@ function readRoot(root: XmlNode): JunitReport {
       );
     }
   }
-  return { files, failed: found.failed, counts: found.counts };
+  const { counts, failed, outside, tested } = found;
+  return { files, tested: [...tested], failed, outside, counts };
 }
 
 /**
  * Reads the XML report Bun writes with `--reporter=junit`. The report lists a suite for each spec
- * file that ran at least one test and holds each failure under the file it happened in; it does
- * not list a file that failed to load, or one that registers no test, and a lane that a test ended
- * by exiting writes none at all, so what is absent from a report is not known to have passed (as
- * of 2026-11-28, Bun 1.4.4). The properties a file's suite opens with in a CI job, the job's
- * address and the commit (as of 2026-12-01), are checked and left aside.
+ * file Bun came to, and holds each failure under the file it happened in, an error outside any test
+ * too. Two things it does not say: a file with several syntax errors has an empty suite, as one
+ * that registers no test has, and a lane that a test ended by exiting writes no report at all (as
+ * of 2026-12-29, Bun 1.5.0). So an empty suite, or a file with none, is not known to have passed.
+ * The properties a file's suite opens with in a CI job, the job's address and the commit (as of
+ * 2026-12-01), are checked and left aside.
  *
- * **Refused**, with a `problem` that says why: text that is not XML (a raw U+FFFE in a test's name
- * makes a whole report so, as of 2026-11-28, Bun 1.4.4), a root that is not `testsuites`, an
- * element or text the reader does not know, a test case without a name or a file, a case under
+ * **Refused**, with a `problem` that says why: text that is not XML, a root that is not
+ * `testsuites`, an element or text the reader does not know (a retried test's `flakyFailure` too,
+ * as no test here is retried), a test case without a name or a file, a case under
  * another file's suite, two suites for one file, a case with more than one result, a failure
  * without a type, and counts on the root that differ from the cases'. Properties are refused
  * anywhere but first in a file's own suite, and when they hold anything but a property with a name

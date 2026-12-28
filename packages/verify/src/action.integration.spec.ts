@@ -232,7 +232,10 @@ function runStep(step: Step, env: Record<string, string>): StepRun {
     }
   });
 
-  // 3. What it said and left
+  // 3. What it said and left; a step ended by a signal has no code to say
+  if (result.exitCode === null) {
+    throw new Error(`The step was ended by ${result.signalCode ?? 'a signal'}.`);
+  }
   return {
     exitCode: result.exitCode,
     stdout: result.stdout.toString(),

@@ -220,7 +220,7 @@ describe('the test script, on a failing run', () => {
       const run = await testScript(folder);
 
       expect(run.exitCode).toBe(1);
-      expect(theLog(folder)).toContain('Failed tests: none named.');
+      expect(theLog(folder)).not.toContain('Failed tests');
       expect(theLog(folder)).toContain('===== Quick lane: its whole output =====');
       expect(theLog(folder)).toContain('nowhere.ts');
     },
@@ -1091,11 +1091,21 @@ function reportFoldersIn(tmp: string): string[] {
 
 describe("the test script, asking Bun for each lane's JUnit report", () => {
   test.each([
-    { flag: '--reporter=dots', name: '--reporter' },
-    { flag: '--reporter-outfile=x.xml', name: '--reporter-outfile' }
+    {
+      flag: '--reporter=dots',
+      why: '--reporter is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.'
+    },
+    {
+      flag: '--reporter-outfile=x.xml',
+      why: '--reporter-outfile is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.'
+    },
+    {
+      flag: '--isolate=modules',
+      why: '--isolate is set by the harness: every spec file runs in a fresh process state.'
+    }
   ])(
     'refuses $flag before it runs anything',
-    async ({ flag, name }) => {
+    async ({ flag, why }) => {
       const folder = project({
         'src/a.unit.spec.ts':
           "import { expect, test } from 'bun:test';\n" +
@@ -1106,9 +1116,7 @@ describe("the test script, asking Bun for each lane's JUnit report", () => {
       const run = await testScript(folder, [flag]);
 
       expect(run.exitCode).toBe(1);
-      expect(run.stderr).toBe(
-        `${name} is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.\n`
-      );
+      expect(run.stderr).toBe(`${why}\n`);
       expect(existsSync(join(folder, 'a.ran'))).toBe(false);
       expect(logsOf(folder)).toEqual([]);
     },
@@ -1250,6 +1258,12 @@ describe("the test script, telling each lane's failures from Bun's report", () =
       message: 'error: Unexpected =>'
     },
     {
+      // Bun's report says nothing of these: the file's suite is empty (as of 2026-12-29, Bun 1.5.0)
+      cause: 'two syntax errors',
+      spec: "import { test } from 'bun:test';\ntest('x', () => { const = ; });\n",
+      message: 'error: This constant must be initialized'
+    },
+    {
       cause: 'a missing import',
       spec: "import { gone } from './nowhere.ts';\ngone();\n",
       message: "error: Cannot find module './nowhere.ts'"
@@ -1304,7 +1318,7 @@ describe("the test script, telling each lane's failures from Bun's report", () =
   );
 
   test(
-    'says Bun wrote no report and gives the lane whole, for a lane of files that all failed to load',
+    'names the files of a lane in which every one failed to load',
     async () => {
       const folder = project({ 'src/a.unit.spec.ts': BROKEN_SPEC });
 
@@ -1312,7 +1326,7 @@ describe("the test script, telling each lane's failures from Bun's report", () =
 
       expect(run.exitCode).toBe(1);
       expect(saidByLanes(folder)).toContain(
-        'Failed tests: none named.\nQuick lane:\n  Bun wrote no report.\n'
+        'Quick lane:\n  Files that failed to load (1):\n    src/a.unit.spec.ts\n'
       );
       expect(theLog(folder)).toContain('nowhere.ts');
     },
@@ -1339,7 +1353,7 @@ describe("the test script, telling each lane's failures from Bun's report", () =
   );
 
   test(
-    'says why a report could not be read, for a test whose name holds a character XML refuses',
+    'names a failed test beside one whose name holds a character XML refuses',
     async () => {
       const folder = project({
         'src/a.unit.spec.ts':
@@ -1354,11 +1368,8 @@ describe("the test script, telling each lane's failures from Bun's report", () =
 
       const said = saidByLanes(folder);
 
-      expect(said).toContain(
-        "Quick lane:\n  Bun's report could not be read: the report is not readable XML"
-      );
-      expect(said).toContain('none named');
-      expect(theLog(folder)).toContain('(fail) breaks');
+      expect(said).toContain('      breaks  (src/a.unit.spec.ts:3:');
+      expect(said).not.toContain('could not be read');
     },
     SLOW
   );

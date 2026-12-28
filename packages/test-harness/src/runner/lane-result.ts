@@ -1,17 +1,24 @@
 // Test only: what a lane of the test script (run.ts) made of its run, one result from what the lane
 // leaves: Bun's exit code, its JUnit report (runner/junit.ts), the lane's console and the lane's
 // file list, and the script's own sentence when it ended early (runner/lane-end.ts). The report
-// names each failed test under its own file; it never names a file that failed to load or that
-// registers no test (as of 2026-11-28, Bun 1.4.4), so those are told by the console's own block
-// for the file (`# Unhandled error between tests`) under its header, and only when the blocks can
-// be paired to files for certain, else the lane's console is shown, never a guess. The failure log
-// (runner/failure-log.ts) says the result (docs/testing/README.md, "The log of a failed run";
-// runner/lane-result.unit.spec.ts over console texts and reports Bun 1.4.4 wrote,
+// names each failed test under its own file, and most errors outside tests, but a file with several
+// syntax errors looks there like one that registers no test (as of 2026-12-29, Bun 1.5.0). So the
+// files that failed to load are told by the console's own block for each (`# Unhandled error
+// between tests`) under its header, held to what the report names, and only when the blocks can be
+// paired to files for certain; else the lane's console is shown beside what the report names, never
+// a guess. The failure log (runner/failure-log.ts) says the result (docs/testing/README.md, "The
+// log of a failed run"; runner/lane-result.unit.spec.ts over console texts and reports Bun wrote,
 // run.integration.spec.ts over real runs)
 
 import { printableLine, withoutEscapes } from '@bfloo/terminal';
 
-import { type JunitFailedTest, plainPath, readJunit } from './junit.ts';
+import {
+  type JunitFailedTest,
+  type JunitOutsideError,
+  type JunitReport,
+  plainPath,
+  readJunit
+} from './junit.ts';
 
 // The line that names the file a block of Bun's output belongs to: `src/a.unit.spec.ts:`
 const FILE_HEADER = /^\S+\.[cm]?[jt]sx?:$/;
@@ -39,11 +46,14 @@ const FAILED_LINE = /^\(fail\) /;
 // The line of a test that did not fail, `(pass)`, `(skip)` or `(todo)`
 const ENDED_TEST = /^\((?:pass|skip|todo)\) /;
 
-/** An error Bun printed outside any test, kept whole, with the file whose header it sits under. */
+/** An error outside any test, kept whole, with the file it belongs to. */
 export interface LaneBlock {
   /** The spec file, as the lane lists it, without a leading `./`. */
   file: string;
-  /** The block's lines, from `# Unhandled error between tests` to its closing line of dashes. */
+  /**
+   * The console's lines of it, from `# Unhandled error between tests` to the closing line of dashes;
+   * or, where the console's blocks could not be paired to files, the error as the report has it.
+   */
   text: string;
 }
 
@@ -55,23 +65,22 @@ export interface LaneResult {
    */
   failed: JunitFailedTest[];
   /**
-   * The files that failed to load: a file the report lacks, with the console's block for it under
-   * its header (a syntax error, a missing import, a helper that threw as the file loaded; as of
-   * 2026-11-28, Bun 1.4.4, with several workers a block may land under another file's header,
-   * which is why pairing is refused on any doubt). Empty
-   * for a lane that passed, and when the blocks could not be paired to files for certain
-   * ({@link LaneResult.notes} says so).
+   * The files that failed to load: a file with no test in the report, with the console's block for
+   * it under its header (a syntax error, a missing import, a helper that threw as the file loaded;
+   * as of 2026-11-28, Bun 1.4.4, with several workers a block may land under another file's header,
+   * which is why pairing is refused on any doubt). When the blocks could not be paired to files for
+   * certain ({@link LaneResult.notes} says so), only those the report itself names.
    */
   loadFailures: LaneBlock[];
   /**
-   * The errors Bun printed outside a test under a file that IS in the report, kept with that file.
-   * Empty under the same conditions as {@link LaneResult.loadFailures}.
+   * The errors outside a test in a file that has a test in the report, kept with that file. Told as
+   * {@link LaneResult.loadFailures} are.
    */
   unhandled: LaneBlock[];
   /**
-   * The files the report lacks, with no block of the console's for them: they registered no test,
-   * or never ran (a lane that bailed out stops before its later files), which is a note and never a
-   * failure. Empty under the same conditions as {@link LaneResult.loadFailures}.
+   * The files with no test in the report and no block of the console's for them: they registered no
+   * test, or never ran (a lane that bailed out stops before its later files), which is a note and
+   * never a failure. Empty for a lane that passed, and when the blocks could not be paired.
    */
   noTests: string[];
   /**
@@ -184,12 +193,28 @@ function errorsIn(output: string): ConsoleErrors {
 type Paired =
   { loadFailures: LaneBlock[]; unhandled: LaneBlock[]; noTests: string[] } | { problem: string };
 
+// What is read of a report: every part of it the lane's result needs
+type Report = Pick<JunitReport, 'tested' | 'failed' | 'outside'>;
+
+// The errors outside tests as the report names them, split by whether their file has a test: such a
+// file ran, and the others failed to load
+function outsideOf({ tested, outside }: Report): Pick<LaneResult, 'loadFailures' | 'unhandled'> {
+  const blocks = outside.map(({ file, text }: JunitOutsideError) => ({
+    file,
+    text: text.trimEnd()
+  }));
+  return {
+    loadFailures: blocks.filter(({ file }) => !tested.includes(file)),
+    unhandled: blocks.filter(({ file }) => tested.includes(file))
+  };
+}
+
 // Pairs a failed lane's console blocks to its files, for certain or not at all: a block under the
-// header of a file the report lacks is that file's load failure; under the header of a file the
-// report holds, an error kept with that file; a lane file the report lacks and no block names ran
-// no test. With several workers Bun prints an error wherever a worker's message lands, which at
-// times is under another file's header (as of 2026-11-28, Bun 1.4.4), so every doubt refuses
-function pairBlocks(errors: ConsoleErrors, lane: string[], present: string[]): Paired {
+// header of a file with no test in the report is that file's load failure; under the header of a
+// file with one, an error kept with that file; a lane file with neither a test nor a block ran no
+// test. With several workers Bun prints an error wherever a worker's message lands, which at times
+// is under another file's header (as of 2026-11-28, Bun 1.4.4), so every doubt refuses
+function pairBlocks(errors: ConsoleErrors, lane: string[], { tested, outside }: Report): Paired {
   // 1. What makes pairing unsafe: a block cut short, a count of errors that differs from the blocks
   // found, a block under no header or under a file the lane does not hold
   if (errors.torn) {
@@ -211,15 +236,28 @@ function pairBlocks(errors: ConsoleErrors, lane: string[], present: string[]): P
     paired.push({ file, text });
   }
 
-  // 2. The files the report lacks, and which of them a block names
-  const absent = lane.filter((file) => !present.includes(file));
-  const loadFailures = paired.filter(({ file }) => absent.includes(file));
-  const unhandled = paired.filter(({ file }) => present.includes(file));
-  const noTests = absent.filter((file) => !loadFailures.some((block) => block.file === file));
+  // 2. The errors the report names, which have to be there: a file with more of them than blocks has
+  // one printed under another file's header
+  const countIn = (list: readonly { file: string }[], file: string) =>
+    list.filter((one) => one.file === file).length;
+  const short = lane.find((file) => countIn(outside, file) > countIn(paired, file));
+  if (short !== undefined) {
+    return {
+      problem: `Bun's report names an error outside tests in ${short}, which the console has under another file`
+    };
+  }
 
-  // 3. An error under a file that ran, with a file that has no block of its own, may be that file's
-  // load failure printed under another's header: the two cannot be told apart
-  if (unhandled.length > 0 && noTests.length > 0) {
+  // 3. The files with no test in the report, and which of them a block names
+  const testless = lane.filter((file) => !tested.includes(file));
+  const loadFailures = paired.filter(({ file }) => testless.includes(file));
+  const unhandled = paired.filter(({ file }) => tested.includes(file));
+  const noTests = testless.filter((file) => countIn(loadFailures, file) === 0);
+
+  // 4. An error under a file that ran and that the report doesn't name there, with a file that has no
+  // block of its own, may be that file's load failure printed under another's header: the two cannot
+  // be told apart
+  const isUnnamed = unhandled.some(({ file }) => countIn(unhandled, file) > countIn(outside, file));
+  if (isUnnamed && noTests.length > 0) {
     return {
       problem: `an error block sits under a file that ran while ${noTests.join(', ')} has no block of its own, so it may be that file's load failure`
     };
@@ -257,10 +295,7 @@ export function withoutPassingTests(output: string): string {
 
 // Reads the lane's report into its failures, refusing one that names a file the lane was not given;
 // `{ problem }` is the whole sentence the result gives
-function readReport(
-  report: ReportFile,
-  lane: string[]
-): { failed: JunitFailedTest[]; files: string[] } | { problem: string } {
+function readReport(report: ReportFile, lane: string[]): Report | { problem: string } {
   // 1. No file, or one that could not be read
   if ('problem' in report) {
     return report;
@@ -280,18 +315,19 @@ function readReport(
       problem: `Bun's report could not be read: it names ${outside}, which is not one of the lane's files`
     };
   }
-  return { failed: read.report.failed, files: read.report.files };
+  return read.report;
 }
 
 /**
  * Makes one result of what a lane leaves, by these rules. A lane that passed (exit code 0) shows
  * nothing, but for the failures a report names. A lane that failed shows the failed tests its
  * report names, each under its own file; the files that failed to load, each with the console's
- * block for it (a file the report lacks, with a block under its header), and the errors Bun
- * printed outside tests under files that ran; a file the report lacks with no block of its own is
- * only noted as having no tests. When the lane failed and nothing is named, or no report was read
- * (`Bun wrote no report`, or one the reader refused), or the console's blocks could not be paired
- * to files for certain, the lane's console is kept, but for its passing tests' lines.
+ * block for it (a file with no test in the report, with a block under its header), and the errors
+ * Bun printed outside tests under files that ran; a file with neither a test nor a block is only
+ * noted as having no tests. When the console's blocks could not be paired to files for certain, the
+ * errors outside tests are those the report names, as it has them. The lane's console is kept, but
+ * for its passing tests' lines, when the blocks could not be paired, when the lane failed and
+ * nothing is named, and when no report was read (`Bun wrote no report`, or one the reader refused).
  *
  * @param run - What the lane left.
  * @returns The result, whole: every field set.
@@ -304,8 +340,7 @@ export function laneResultOf(run: LaneRun): LaneResult {
   const reportProblem = 'problem' in read ? read.problem : undefined;
   const result: LaneResult = {
     failed,
-    loadFailures: [],
-    unhandled: [],
+    ...('problem' in read ? { loadFailures: [], unhandled: [] } : outsideOf(read)),
     noTests: [],
     reportProblem,
     sentence: run.sentence,
@@ -318,10 +353,10 @@ export function laneResultOf(run: LaneRun): LaneResult {
     return result;
   }
 
-  // 3. A failed lane with a report read: its console's blocks paired to its files, for certain or
-  // not at all
+  // 3. A failed lane with a report read: its console's blocks paired to its files, for certain, in
+  // place of what the report names, or not at all
   if (!('problem' in read)) {
-    const paired = pairBlocks(errorsIn(run.output), lane, read.files);
+    const paired = pairBlocks(errorsIn(run.output), lane, read);
     if ('problem' in paired) {
       result.notes.push(
         `Its console is shown, as errors outside tests could not be told to their files: ${paired.problem}.`

@@ -14,6 +14,7 @@ import {
   UNREADABLE
 } from './junit.fixtures.ts';
 import { type JunitReport, placeOf, readJunit } from './junit.ts';
+import { LOADS_REPORT } from './lane-result.fixtures.ts';
 
 // Reads a report that must be readable, failing the test with the reader's reason when it is not
 function reportOf(text: string): JunitReport {
@@ -241,9 +242,38 @@ describe('readJunit, over real reports', () => {
   test('tells no failure of a report where every test passed', () => {
     expect(reportOf(PASSING)).toEqual({
       files: ['ok.spec.ts'],
+      tested: ['ok.spec.ts'],
       failed: [],
+      outside: [],
       counts: { tests: 1, failures: 0, skipped: 0 }
     });
+  });
+
+  test('tells the errors outside tests apart from the failed tests, and the files that ran one', () => {
+    const report = reportOf(LOADS_REPORT);
+
+    expect(report.files).toHaveLength(6);
+    expect(report.tested).toEqual(['fail.spec.ts', 'ok.spec.ts']);
+    expect(report.failed.map(({ name }) => name)).toEqual(['bad']);
+    expect(report.outside.map(({ file }) => file)).toEqual([
+      'help.spec.ts',
+      'miss.spec.ts',
+      'syn.spec.ts'
+    ]);
+    expect(report.outside[0]?.text).toBe('Error: helper at load\n      at helper.ts:1:11\n');
+  });
+
+  test("keeps a person's own test called (unhandled error), which has a line, as a test", () => {
+    const report = reportOf(
+      madeUp(
+        '<testcase name="(unhandled error)" file="a.spec.ts" line="3"><failure type="Error" message="m">Error: m</failure></testcase>',
+        'a.spec.ts',
+        { tests: 1, failures: 1, skipped: 0 }
+      )
+    );
+
+    expect(report.failed.map(({ name }) => name)).toEqual(['(unhandled error)']);
+    expect(report.outside).toEqual([]);
   });
 });
 

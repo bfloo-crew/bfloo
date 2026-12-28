@@ -10,6 +10,7 @@ import {
   binaryPath,
   holdsBinarySpec,
   inCi,
+  laneFlagProblem,
   lanesOf,
   leftovers,
   optInReport,
@@ -106,7 +107,8 @@ describe('reporterProblem', () => {
     { flags: ['--reporter=dots'], flag: '--reporter' },
     { flags: ['--bail', '--reporter', 'junit'], flag: '--reporter' },
     { flags: ['--reporter-outfile=x.xml'], flag: '--reporter-outfile' },
-    { flags: ['--reporter-outfile', 'x.xml'], flag: '--reporter-outfile' }
+    { flags: ['--reporter-outfile', 'x.xml'], flag: '--reporter-outfile' },
+    { flags: ['--reporter-junit-suites=flat'], flag: '--reporter-junit-suites' }
   ])('refuses the flags $flags, naming $flag', ({ flags, flag }) => {
     expect(reporterProblem(flags)).toBe(
       `${flag} is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.`
@@ -122,6 +124,30 @@ describe('reporterProblem', () => {
   ])('leaves the flags $flags alone', ({ flags }) => {
     expect(reporterProblem(flags)).toBeUndefined();
   });
+});
+
+describe('laneFlagProblem', () => {
+  test.each([{ flags: ['--files-from', 'list.txt'] }, { flags: ['--files-from=list.txt'] }])(
+    'refuses the flags $flags, whose files would run in both lanes',
+    ({ flags }) => {
+      expect(laneFlagProblem(flags)).toBe(
+        '--files-from would add its files to both lanes: give the files as paths instead.'
+      );
+    }
+  );
+
+  test('refuses an isolation other than its own', () => {
+    expect(laneFlagProblem(['--bail', '--isolate=modules'])).toBe(
+      '--isolate is set by the harness: every spec file runs in a fresh process state.'
+    );
+  });
+
+  test.each([{ flags: [] }, { flags: ['--isolate'] }, { flags: ['--bail', '--timeout=5'] }])(
+    'leaves the flags $flags alone',
+    ({ flags }) => {
+      expect(laneFlagProblem(flags)).toBeUndefined();
+    }
+  );
 });
 
 describe('picksTestsByName', () => {

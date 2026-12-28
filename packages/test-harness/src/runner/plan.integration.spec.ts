@@ -112,7 +112,7 @@ describe('findPostgresSpecs', () => {
 
 // The options `bun test --help` shows as `--name=<val>` whose value is optional: they take it only
 // after an `=`, so the list leaves them out on purpose
-const OPTIONAL_VALUE = new Set(['--bail', '--changed', '--parallel']);
+const OPTIONAL_VALUE = new Set(['--bail', '--changed', '--globals', '--isolate', '--parallel']);
 
 // The options the help of the running Bun shows with a value (`--name=<val>`, or
 // `-n, --name=<val>`: both names), and the help's exit code
