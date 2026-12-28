@@ -742,5 +742,9 @@ runs:
         echo "record=$record" >> "$GITHUB_OUTPUT"
 
         # 2. The job fails with bfloo's exit code; a step that never ran (build or database failed)
-        # has no code and fails with 1
+        # has no code and fails with 1. So does a pass that no record says: Bun, which bfloo is built
+        # on, can answer in its place and end with 0 (`BUN_OPTIONS=--version`)
+        if [ "${EXIT_CODE:-1}" = 0 ] && [ "$outcome" != passed ]; then
+          exit 1
+        fi
         exit "${EXIT_CODE:-1}"

@@ -1899,6 +1899,13 @@ describe('Report the outcome', () => {
     expect(run.exitCode).toBe(1);
   });
 
+  test('fails with 1 when bfloo ended with 0 and no record says that a review passed', () => {
+    const run = runStep(step, { RECORD_FILE: '', EXIT_CODE: '0' });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.outputs).toBe('outcome=could-not-review\nrecord=\n');
+  });
+
   test('passes, the check green, with a record that passed by accepting its dangers', () => {
     const record = join(work, 'record.json');
     writeFileSync(

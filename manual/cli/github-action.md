@@ -697,7 +697,8 @@ The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the
 The outcome is `could-not-review` when no record was written, when `bfloo review` exited with 4 (the
 review could not be made, even if a file was written before the problem), or when a step before the
 review failed (the build, the database). A review that fails and cannot write its comment or record
-file still prints its findings, but ends with 4, so the outcome is `could-not-review`.
+file still prints its findings, but ends with 4, so the outcome is `could-not-review`. The job
+passes only with a record that says so.
 
 The comment and the job summary end each finding with its code as a link to its section of the
 [findings page](findings.md), which tells what the finding means and the safe way to write the
