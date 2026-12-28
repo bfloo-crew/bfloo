@@ -186,6 +186,10 @@ A binary downloaded with `curl` runs on macOS with no warning: macOS marks a fil
 downloads, not one that `curl` downloads, and it is the mark that brings the warning. So the steps
 above use `curl`.
 
+The archive holds no licence file, because the program holds the licence texts itself, those of
+everything inside it included: [`bfloo licenses --full`](licenses.md) prints them, whichever way you
+installed it.
+
 ## What the checksum guards
 
 The check tells you the archive is the file the release lists, and that it arrived undamaged: a

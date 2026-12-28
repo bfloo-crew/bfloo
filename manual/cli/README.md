@@ -62,6 +62,8 @@ always read from commits: what you have not committed is not in the review.
   do.
 - [`bfloo gate`](gate.md): just before a deploy, block a target that has drifted from the commit
   deployed to it (`--deployed`) or a danger nothing accepts.
+- [`bfloo licenses`](licenses.md): show the licence of the Bfloo CLI and of everything inside it,
+  with the text of each.
 
 ## Reference
 

@@ -22,6 +22,11 @@ export interface TreeNode {
    */
   nameSpan?: Span;
   /**
+   * Its version, drawn dim after its name (`pg 8.23.1`), for a thing that has one; it counts in the
+   * column widths. Left out: none.
+   */
+  version?: string;
+  /**
    * How many things are under it, drawn plain in parentheses after its bold name (`auth (2)`),
    * for a root that counts what it holds; it counts in the column widths. Left out: none.
    */
@@ -42,15 +47,22 @@ function shownWidth(name: string): number {
   return displayWidth(printableLine(name));
 }
 
+// The version a node carries, as it is drawn after its name: a space and the version, nothing for a
+// node with none
+function versionText({ version }: TreeNode): string {
+  return version === undefined ? '' : ` ${version}`;
+}
+
 // The count a node carries, as it is drawn after its name: a space and the number in parentheses,
 // nothing for a node with none
 function countText({ count }: TreeNode): string {
   return count === undefined ? '' : ` (${count})`;
 }
 
-// The columns a node's name takes with its count, which its siblings' texts line up after
+// The columns a node's name takes with its version and its count, which its siblings' texts line
+// up after
 function headWidth(node: TreeNode): number {
-  return shownWidth(node.name) + countText(node).length;
+  return shownWidth(node.name) + shownWidth(versionText(node)) + countText(node).length;
 }
 
 /**
@@ -135,6 +147,7 @@ function nodeLines(node: TreeNode, last: boolean, level: Level): Line[] {
     ...(level.root ? [] : [asDim(`${level.lead}${branch}`)]),
     ...slot,
     node.nameSpan ?? asName(node.name),
+    ...(node.version === undefined ? [] : [asDim(versionText(node))]),
     ...(node.count === undefined ? [] : [countText(node)]),
     ...(node.text === undefined || node.text.length === 0 ? [] : [padding, HANG, ...node.text]),
     ...(node.code === undefined ? [] : [RIGHT, asCode(node.code)])
@@ -177,9 +190,9 @@ function drawLevel(
  * Draws nodes as a tree, a root at the margin and what belongs to it under it with `├─ ` and
  * `└─ `, its children's own children indented under `│  ` or spaces:
  *
- * - a node's line is its mark (when it has one), its name in bold, its count in parentheses
- *   (when it has one: `auth (2)`), its text, and at the right edge its code, dim (`RIGHT`: after
- *   two spaces where it doesn't fit, or in a pipe);
+ * - a node's line is its mark (when it has one), its name in bold, its version, dim, and its count
+ *   in parentheses (each when it has one: `pg 8.23.1`, `auth (2)`), its text, and at the right edge
+ *   its code, dim (`RIGHT`: after two spaces where it doesn't fit, or in a pipe);
  * - the names of siblings are padded to the longest, as a terminal draws them (a wide character
  *   two columns), so their texts start in one column, and marks make room in that column for
  *   siblings that have none; aligned by `depth`, every node at a depth is padded alike, whatever

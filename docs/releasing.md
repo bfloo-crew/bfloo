@@ -127,12 +127,16 @@ the changelog's section of that version, and every job compares against the same
 - **`build`** makes all four binaries once, on Linux, and nothing builds them again. Each is built
   on the Bun release the repository pins (`packageManager`), whose zip is checked against the
   sha256 in `release-targets.ts` before it is opened: a version number is not proof of what a
-  download holds. The Linux binaries must stay within the table's glibc floor and need no
+  download holds. A move to another Bun changes `packageManager`, that table and the licence texts
+  of what is inside Bun, which `bun scripts/bun-licences.ts` in `packages/cli` gathers again: specs
+  fail until all three name one version (`docs/architecture.md`, "The licence texts"). The Linux
+  binaries must stay within the table's glibc floor and need no
   libstdc++ (`glibc-check.ts`). The macOS binaries are signed ad hoc with `rcodesign` (Bun's own
   signature is the linker's, or Developer ID on x64 and invalid once the bundle is appended), whose
   tarball is checked against a pinned sha256, and then pass `signature-check.ts`. Each archive
-  holds the one file `bfloo`. `SHA256SUMS` lists the four archives and `install.sh`, and the digest
-  of `SHA256SUMS` is the job's output `sums_digest`.
+  holds the one file `bfloo`, which has the licence texts of everything inside it. `SHA256SUMS`
+  lists the four archives and `install.sh`, and the digest of `SHA256SUMS` is the job's output
+  `sums_digest`.
 - **`verify`** runs once on each platform's own runner (`macos-26`, `macos-15-intel`,
   `ubuntu-24.04`, `ubuntu-24.04-arm`) and rebuilds nothing. It downloads the files, recomputes the
   digest of `SHA256SUMS` and stops when it differs from `sums_digest`, installs with the release's

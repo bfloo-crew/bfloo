@@ -10,6 +10,12 @@ without a line here saying so. A release candidate has no section of its own: it
 of the version it is a candidate for. The heading gets the release's date before the tag: with the
 last candidate where there is one, as the release is tagged on that candidate's commit.
 
+## 0.3.0
+
+- `bfloo licenses` lists the licences of the Bfloo CLI and of everything inside the program, Bun and
+  the npm packages it uses, and with `--full` prints every text
+  ([the command](https://github.com/bfloo-crew/bfloo/blob/v0.3.0/manual/cli/licenses.md)).
+
 ## 0.2.0 - 2026-12-25
 
 `bfloo gate` counts, on the database a deploy is about to change, the rows the migration would fail

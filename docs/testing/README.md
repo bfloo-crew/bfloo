@@ -59,6 +59,9 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   - the pull request comment's images: the files in `assets/comment/` against the CLI's table of
     them (`COMMENT_IMAGES`), in both directions and in size, and each file against the rules of an
     image GitHub serves to every reader (`comment-images.integration.spec.ts`);
+  - the licence texts of what is inside Bun (`packages/cli/licences/bun.json`) against the Bun
+    `packageManager` pins, and the parts whose licence asks for more than its text against a table
+    (`src/test/bun-licences.unit.spec.ts`, in `packages/cli`);
   - the manual (`manual/cli/`): each command page's options against the command's help
     (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
     `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the

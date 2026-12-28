@@ -41,6 +41,7 @@ const EXPECTED_PAGES = [
   'review',
   'gate',
   'gate-rows',
+  'licenses',
   'config',
   'github-action',
   'findings',
