@@ -96,7 +96,7 @@ bfloo licenses · Apache 2.0 · Bun and 16 npm packages are inside
   ├─ JavaScriptCore and WebKit        LGPL 2
   …
   ├─ TinyCC                           LGPL 2.1
-  └─ 338 other parts                  MIT, Apache 2.0, BSD, ISC and others
+  └─ 339 other parts                  MIT, Apache 2.0, BSD, ISC and others
   npm packages
   ├─ pg 8.23.1                        MIT
   …

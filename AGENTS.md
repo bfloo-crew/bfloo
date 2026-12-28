@@ -264,9 +264,9 @@ notes are made from).
   passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's
   bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
-  The CLI's binary test holds both halves. It takes `--version <x.y.z>` (or `x.y.z-rc.N`), which stamps a release's version
-  into the binary (`BFLOO_VERSION`, read in `version/version.ts`; a build without it prints
-  `0.0.0-dev`), `--outfile <path>`, where the binary is written in place of `dist/bfloo`, and for
+  The CLI's binary test holds both halves. The script takes `--version <x.y.z>` (or
+  `x.y.z-rc.N`), which stamps a release's version into the binary (`BFLOO_VERSION`, read in
+  `version/version.ts`; a build without it prints `0.0.0-dev`), `--outfile <path>`, where the binary is written in place of `dist/bfloo`, and for
   another platform `--target <bun-os-arch>` with `--compile-executable-path <path>`, the pinned Bun
   executable it is built on (an executable is never given without a target, and a release gives
   both, since a target alone builds on the running Bun or downloads a runtime); a compile that fails ends the script

@@ -234,8 +234,8 @@ describe('tooNew', () => {
 });
 ```
 
-`.each` is the table here, not `test.for` or `describe.for`, which do the same. Rows of arrays work
-too, but a title that is only `%s` says nothing a failure can be checked against. Prefer rows of
+`.each` is the table here, the one form of it: `test.for` and `describe.for` pass a row of an array
+whole, where `.each` gives its cells one by one. Rows of arrays work too, but a title that is only `%s` says nothing a failure can be checked against. Prefer rows of
 objects with `$name` titles.
 The tagged-template table (`` test.each`a | b ${1} | ${2}` ``) is refused by lint: its rows reach
 the test as `any`, so the type check reads nothing of them. A loop or a condition that writes tests
@@ -287,8 +287,9 @@ repository passes its own credential check.
 
 ### Await everything
 
-`.resolves` and `.rejects` return promises: await every one. The lines after one that isn't awaited
-run before it has checked anything (as of 2026-12-29, Bun 1.5.0). Bun still fails the test when it
+`.resolves` and `.rejects` return promises: await every one. Where the promise given has not settled
+yet, the lines after an assertion that isn't awaited run before it has checked anything (as of
+2026-12-29, Bun 1.5.0). Bun still fails the test when it
 turns out wrong, and times it out when it never settles, but an assertion made after the test has
 returned (in a timer or a callback) fails a later test, or checks nothing at all. Lint refuses an
 `expect` that isn't awaited where it must be.

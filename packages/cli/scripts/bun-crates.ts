@@ -161,11 +161,16 @@ export function cratesInside(
   const locked = Lock_Schema.parse(Bun.TOML.parse(lock)).package;
   const shared = Workspace_Schema.parse(Bun.TOML.parse(workspace)).workspace.dependencies;
 
-  // The own name of a dependency, as crates.io has it
-  const ownName = (called: string, dependency: string | { package?: string | undefined }) => {
-    const table = typeof dependency === 'string' ? {} : dependency;
-    const common = shared[called];
-    return table.package ?? (typeof common === 'object' ? common.package : undefined) ?? called;
+  // The own name of a dependency, as crates.io has it. The workspace's table is asked only where the
+  // dependency says so: Bun has a crate of its own there under the name of one it is made with
+  // (`rustc-hash`, as of 1.5.0)
+  const ownName = (
+    called: string,
+    dependency: string | { package?: string | undefined; workspace?: boolean | undefined }
+  ) => {
+    if (typeof dependency === 'string') return called;
+    const common = dependency.workspace === true ? shared[called] : dependency;
+    return (typeof common === 'object' ? common.package : undefined) ?? called;
   };
 
   // 2. From Bun's own crates on, each crate once

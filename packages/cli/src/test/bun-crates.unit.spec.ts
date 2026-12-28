@@ -178,6 +178,34 @@ describe('cratesInside', () => {
     });
   });
 
+  test('finds a crate that the workspace has a package of its own under the name of', () => {
+    // `own-hash` is the workspace's, which its other crates call `hash`, and is made with the `hash`
+    // of crates.io
+    const lock = `
+[[package]]
+name = "own-hash"
+version = "0.0.0"
+dependencies = ["hash"]
+
+[[package]]
+name = "hash"
+version = "2.1.0"
+${REGISTRY}
+`;
+    const workspace = `
+[workspace.dependencies]
+hash = { package = "own-hash", path = "src/hash" }
+`;
+    const manifests = new Map([
+      ['own-hash', '[dependencies]\nhash = "2"'],
+      ['hash', '']
+    ]);
+
+    expect(cratesInside(lock, workspace, ({ name }) => manifests.get(name))).toEqual({
+      crates: [{ name: 'hash', version: '2.1.0' }]
+    });
+  });
+
   test('names a crate whose manifest is missing', () => {
     expect(cratesInside(LOCK, WORKSPACE, withoutDeep)).toEqual({
       problem: 'no Cargo.toml was found for the crate deep 0.1.0'
