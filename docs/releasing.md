@@ -135,7 +135,8 @@ the changelog's section of that version, and every job compares against the same
   floor and need no libstdc++ (`glibc-check.ts`). The macOS binaries are signed ad hoc with `rcodesign` (Bun's own
   signature is the linker's, or Developer ID on x64 and invalid once the bundle is appended), whose
   tarball is checked against a pinned sha256, and then pass `signature-check.ts`. Each archive
-  holds the one file `bfloo`, which has the licence texts of everything inside it. `SHA256SUMS`
+  holds the one file `bfloo`, which has the licence texts of everything inside it, and stays under
+  50 MB: a build that left Bun's command line in would not (`compileTrimmed` in `build.ts`). `SHA256SUMS`
   lists the four archives and `install.sh`, and the digest of `SHA256SUMS` is the job's output
   `sums_digest`.
 - **`verify`** runs once on each platform's own runner (`macos-26`, `macos-15-intel`,
@@ -143,7 +144,8 @@ the changelog's section of that version, and every job compares against the same
   digest of `SHA256SUMS` and stops when it differs from `sums_digest`, installs with the release's
   own `install.sh` from a local folder, and checks that `bfloo --version` prints the version, that
   `--help` works, that `bfloo licenses --full` prints the licence texts and they are for the Bun
-  inside the binary (as of 2026-12-28), and that `bfloo init --yes` works in an empty folder. On
+  inside the binary (as of 2026-12-28), that it doesn't act as that Bun when `BUN_BE_BUN` asks it to
+  (as of 2026-12-29), and that `bfloo init --yes` works in an empty folder. On
   macOS it checks that the installed file has no `com.apple.quarantine` mark and that
   `codesign --verify --strict` accepts it. On Linux it runs the binary in an `almalinux:8`
   container (glibc 2.28, the oldest mainstream distribution still supported, pinned by its digest),

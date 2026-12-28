@@ -2,9 +2,10 @@
 // `bfloo env`, `bfloo init` from a pipe, every licence text `bfloo licenses` has inside, with the
 // release workflow's check of them, a review that passes and a gate that blocks, a run ended by a
 // signal, a folder's `.env` and `bunfig.toml` and a script named in the environment kept out, each
-// beside plain Bun's behaviour, and the build script's `--version`, `--outfile`, `--target` and
-// `--compile-executable-path`, with a crash that names its source, and a wrong call, a failed
-// compile and a package without a licence text ended as they should
+// beside plain Bun's behaviour, `BUN_BE_BUN` refused, and the build script's `--version`,
+// `--outfile`, `--target` and `--compile-executable-path`, with a crash that names its source, a Bun
+// that can't be trimmed, and a wrong call, a failed compile and a package without a licence text
+// ended as they should
 
 import { Glob } from 'bun';
 import { describe, expect, onTestFinished, test } from 'bun:test';
@@ -16,6 +17,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -104,6 +106,20 @@ function buildThatCrashes(): string {
     "export async function run(): Promise<never> {\n  throw new Error('made to crash');\n}\n"
   );
   return join(copy, 'scripts', 'build.ts');
+}
+
+// What Bun marks the part of itself with that `--trim` reads
+const TRIM_MARK = 'bun_trim';
+
+// The Bun that runs the spec, without that mark
+function withoutTrimMark(): Buffer {
+  const bun = readFileSync(process.execPath);
+  let at = bun.indexOf(TRIM_MARK);
+  while (at !== -1) {
+    bun.write('bun_none', at);
+    at = bun.indexOf(TRIM_MARK, at);
+  }
+  return bun;
 }
 
 describe('the compiled bfloo', () => {
@@ -271,6 +287,38 @@ describe('the compiled bfloo', () => {
       )
     });
     expect(readdirSync(folder)).toEqual([]);
+  }, 150_000);
+
+  // A Bun that can't be trimmed, as Homebrew's: the one that runs the spec, without the mark that its
+  // parts can be told apart. The binary has the whole of it, which `BUN_BE_BUN` shows
+  test('builds on a Bun that cannot be trimmed, and says that the whole of it goes in', async () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, 'bun'), withoutTrimMark(), { mode: 0o755 });
+    writeFileSync(join(folder, 'script.ts'), "console.log('ran');\n");
+
+    const build = await runProcess(
+      [
+        process.execPath,
+        join(HERE, 'scripts', 'build.ts'),
+        '--outfile',
+        'bfloo',
+        '--target',
+        `bun-${process.platform}-${process.arch}`,
+        '--compile-executable-path',
+        'bun'
+      ],
+      { cwd: folder, timeout: 120_000 }
+    );
+    const run = await runProcess([join(folder, 'bfloo'), '--version'], { cwd: folder });
+    const asBun = await runProcess([join(folder, 'bfloo'), './script.ts'], {
+      cwd: folder,
+      env: { BUN_BE_BUN: '1' }
+    });
+
+    expect(build).toMatchObject({ exitCode: 0, signal: null, stderr: '' });
+    expect(build.stdout).toContain('its command line cannot be left out');
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
+    expect(asBun).toEqual({ exitCode: 0, signal: null, stdout: 'ran\n', stderr: '' });
   }, 150_000);
 
   // The lines a person reports name the source file and its line, wherever the binary was built
@@ -1245,5 +1293,19 @@ describe('a script named in the environment', () => {
 
     expect(run).toMatchObject({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n' });
     expect(run.stderr).toMatch(/^warn: BUN_INSPECT_CONNECT_TO is ignored [^\n]*\n$/);
+  });
+});
+
+// Skipped where the binary has Bun's command line inside, as on Homebrew's Bun, which can't be
+// trimmed: it is then no smaller than the Bun it was built on. Never in CI, whose Bun can be
+// eslint-disable-next-line no-restricted-syntax -- TODO(test-harness): a gate of the harness for a Bun that can be trimmed, which lists the suite it skipped after the run as it does for Docker
+describe.skipIf(
+  statSync(bflooBinary()).size >= statSync(process.execPath).size && (process.env.CI ?? '') === ''
+)('BUN_BE_BUN in the environment', () => {
+  test('ends the compiled bfloo with an error, as no Bun to act as is inside', async () => {
+    const run = await runBfloo(['gate'], { cwd: tempFolder(), env: { BUN_BE_BUN: '1' } });
+
+    expect(run).toMatchObject({ exitCode: 70, signal: null, stdout: '' });
+    expect(run.stderr).toContain('BUN_BE_BUN is set');
   });
 });

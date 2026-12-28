@@ -444,11 +444,15 @@ costs the target.
   such as `BUN_OPTIONS`. When one of them names a script to load, or `BUN_INSPECT` asks for a
   debugger, `bfloo` stops before it does anything, with Bun's own message and exit code `1`.
 
-  Two cases it cannot stop, as Bun answers before `bfloo` starts: `BUN_BE_BUN=1` makes the file act
-  as Bun, and a `BUN_OPTIONS` that asks for Bun's version or help prints that and ends with `0`, so a
-  gate that never ran would look passed. The GitHub Action fails then, as no record was written. In
-  a pipeline of your own whose variables others can set, start it as
-  `env -u BUN_OPTIONS -u BUN_BE_BUN bfloo gate …`.
+  With `BUN_BE_BUN=1`, which makes other programs built on Bun act as Bun, every command of `bfloo`
+  ends with an error and exit code `70`: Bun's own command line is not inside. Only `bfloo --version`
+  still answers, with Bun's version. In a `bfloo` you built on a Bun that Bun didn't publish, such as
+  Homebrew's, that command line is inside, and `BUN_BE_BUN=1` makes it act as Bun.
+
+  One case it cannot stop, as Bun answers before `bfloo` starts: a `BUN_OPTIONS` that asks for Bun's
+  version prints that and ends with `0`, so a gate that never ran would look passed. The GitHub Action
+  fails then, as no record was written. In a pipeline of your own whose variables others can set,
+  start it as `env -u BUN_OPTIONS -u BUN_BE_BUN bfloo gate …`.
 
   In a terminal of VS Code with Bun's extension, a line that starts with
   `warn: BUN_INSPECT_CONNECT_TO is ignored` may stand above the output, on stderr: the run is not

@@ -3,8 +3,8 @@
 // table, how publish makes the release (a draft first, made public last), the checks on the Bun and
 // rcodesign it downloads, the pinned image of the old-glibc check, and the steps whose work the
 // rules cannot see (the digest comparison, the final release's gates, each platform's own checks).
-// The check of the binary's licence texts is run too, over stand-ins for a binary it must refuse;
-// the CLI's main.binary.spec.ts runs it on the real one
+// The checks of the binary's licence texts and of its acting as Bun are run too, over stand-ins for a
+// binary they must refuse; the CLI's main.binary.spec.ts holds both on the real one
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -83,27 +83,31 @@ function rcodesignStep() {
   };
 }
 
-// Runs the verify job's check of the licence texts with bash, over a stand-in for the installed
-// `bfloo` that has the Bun 1.4.5 inside and answers `licenses --full` with the shell command given
-async function checkLicences(answer: string) {
+// Runs a step of the verify job with bash, over a stand-in for the installed `bfloo`, a shell script
+// given by its lines
+async function verifyWith(stepName: string, bfloo: string[]) {
   // 1. The stand-in, where the install step puts the real one
   const folder = tempFolder();
   mkdirSync(join(folder, 'bin'));
-  const bfloo = [
-    '#!/bin/sh',
+  const script = ['#!/bin/sh', ...bfloo].join('\n');
+  writeFileSync(join(folder, 'bin', 'bfloo'), script, { mode: 0o755 });
+
+  // 2. The run, with the one variable the step reads
+  return runProcess(['bash', '-c', String(stepNamed('verify', stepName).run)], {
+    cwd: folder,
+    env: { RUNNER_TEMP: folder }
+  });
+}
+
+// Runs the verify job's check of the licence texts over a stand-in that has the Bun 1.4.5 inside and
+// answers `licenses --full` with the shell command given
+function checkLicences(answer: string) {
+  return verifyWith('The binary prints its licence texts, for the Bun inside it', [
     'case "$BUN_BE_BUN $*" in',
     '  "1 --version") echo 1.4.5 ;;',
     `  " licenses --full") ${answer} ;;`,
     'esac'
-  ].join('\n');
-  writeFileSync(join(folder, 'bin', 'bfloo'), bfloo, { mode: 0o755 });
-
-  // 2. The run, with the one variable the step reads
-  const step = stepNamed('verify', 'The binary prints its licence texts, for the Bun inside it');
-  return runProcess(['bash', '-c', String(step.run)], {
-    cwd: folder,
-    env: { RUNNER_TEMP: folder }
-  });
+  ]);
 }
 
 describe('.github/workflows/release.yml', () => {
@@ -243,6 +247,24 @@ describe('.github/workflows/release.yml', () => {
 
   test('holds each archive to the one file bfloo', () => {
     expect(scriptCalling('build', 'tar -tzf')).toContain(`!= 'bfloo' ]`);
+  });
+
+  test('refuses an archive of 50 MB or more, before its checksum is taken', () => {
+    const script = scriptCalling('build', 'tar -tzf');
+
+    expect(script).toContain('if [ "$megabytes" -ge 50 ]; then');
+    expect(script.indexOf('-ge 50')).toBeLessThan(script.indexOf('sha256sum "$asset"'));
+  });
+
+  test.each([
+    { binary: 'refuses a binary that runs as the Bun inside it', ends: 'exit 0', exitCode: 1 },
+    { binary: 'takes one that ends with an error then', ends: 'exit 70', exitCode: 0 }
+  ])('$binary', async ({ ends, exitCode }) => {
+    const run = await verifyWith('The binary does not act as the Bun inside it', [
+      `if [ "$BUN_BE_BUN" = 1 ]; then ${ends}; fi`
+    ]);
+
+    expect(run.exitCode).toBe(exitCode);
   });
 
   test('installs from the release files with the tag, and runs the binary', () => {

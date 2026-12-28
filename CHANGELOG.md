@@ -17,12 +17,14 @@ last candidate where there is one, as the release is tagged on that candidate's 
   ([the command](https://github.com/bfloo-crew/bfloo/blob/v0.3.0/manual/cli/licenses.md)).
 - **The Bfloo CLI is built on Bun 1.5,** which has security fixes in TLS and network connections. What
   you may notice:
-  - The program and its download are bigger, as Bun is.
   - With `verify-full` and `verify-ca`, a database's certificate is refused when it comes from one of
     eMudhra's revoked G2 authorities, or from one of emSign's G1 authorities when it was issued after
     16 November 2026 or ends after 4 June 2027, with a CA file of your own too.
   - A server that closes an encrypted connection while it is being made is said to have done so, with
     the advice to try again, where the message named an error of the socket before.
+- **A smaller download, and a faster start.** `bfloo` leaves out the command line of Bun, which it
+  never used, and its code is parsed when it is built. So `BUN_BE_BUN=1` doesn't make it act as Bun
+  any more: every command ends with an error then, exit code `70`.
 - **`bfloo` runs no script that a variable of Bun's names.** When `BUN_OPTIONS` names one to load, or
   `BUN_INSPECT` asks for a debugger, `bfloo` stops before it does anything, with exit code `1`. In a
   terminal of VS Code with Bun's extension, one more line on stderr may say that

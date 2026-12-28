@@ -70,7 +70,9 @@ nor `good first issue` isn't open yet: ask on the card first.
 
 - **Bun**, at exactly the version `packageManager` names in `package.json` (1.5.0 as of
   2026-12-29): [installation](https://bun.com/docs/installation). Bun installs the dependencies,
-  runs the scripts and the tests, and compiles the CLI.
+  runs the scripts and the tests, and compiles the CLI. With Homebrew, take Bun's own formula,
+  `oven-sh/bun/bun`: on the one of Homebrew the binary comes out twice as big, and one test is
+  skipped.
 - **Node**, at the version in `.nvmrc`, for ESLint, Prettier and the type checker, which run on
   Node.
 - **Git.** `bun install` sets up the repository's git hooks.

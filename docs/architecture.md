@@ -1944,7 +1944,10 @@ outside `src/` is refused by lint. A compile that fails ends the script with the
 code and removes what it wrote at the outfile (`main.binary.spec.ts` holds it, and both flags built
 on the Bun that runs the spec). A target alone builds on the running Bun or downloads a runtime,
 so a release always gives both flags. With no argument it compiles the same as it always has, but
-a failed compile now leaves no file at `dist/bfloo`. Before the compile it bundles the CLI once, to
+a failed compile now leaves no file at `dist/bfloo`. Bun's own command line is left out of the
+binary (`--trim`) and its code is parsed ahead (`--bytecode`), as of 2026-12-29. Only the Buns that Bun
+publishes can be trimmed, so on another one, Homebrew's or one a person built, `compileTrimmed` makes
+the whole binary and says so; the release workflow refuses such a one. Before the compile it bundles the CLI once, to
 learn from the bundler's own list which npm packages go in, gathers their licence texts, and puts
 them into the program (as of 2026-12-28, "The licence texts" next).
 

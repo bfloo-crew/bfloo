@@ -266,7 +266,10 @@ notes are made from).
   bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
   It passes `--disallow-code-generation-from-strings=strict` too, so that no script a variable of
   Bun's names (`BUN_OPTIONS`) runs in `bfloo`: nothing in the CLI, a dependency included, may need
-  `eval` or `new Function`. The CLI's binary test holds all three. The script takes `--version <x.y.z>` (or
+  `eval` or `new Function`. The CLI's binary test holds all three. The script leaves
+  Bun's own command line out of the binary (`--trim`) and parses the code ahead (`--bytecode`), as of
+  2026-12-29; a Bun that Bun didn't publish, such as Homebrew's, can't be trimmed, so on it the script
+  builds the whole binary and says so. The script takes `--version <x.y.z>` (or
   `x.y.z-rc.N`), which stamps a release's version into the binary (`BFLOO_VERSION`, read in
   `version/version.ts`; a build without it prints `0.0.0-dev`), `--outfile <path>`, where the binary is written in place of `dist/bfloo`, and for
   another platform `--target <bun-os-arch>` with `--compile-executable-path <path>`, the pinned Bun

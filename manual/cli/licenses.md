@@ -165,7 +165,9 @@ CLI with your own version, because it can be built on any Bun you give it:
    bun packages/cli/scripts/build.ts --version "$(bfloo --version)" --target bun-darwin-arm64 --compile-executable-path ~/my-bun/bun
    ```
 
-   The binary is `packages/cli/dist/bfloo`, with your Bun inside.
+   The binary is `packages/cli/dist/bfloo`, with your Bun inside. It is about twice as big as a
+   release's, which leaves out the command line of Bun: only the Buns that Bun publishes are made so
+   that a part can be left out, and the build says so.
 
 ## See also
 

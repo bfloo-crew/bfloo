@@ -158,7 +158,7 @@ function makeBinary(
 
   // 4. The compile
   const binaryList = join(work, 'binary.json');
-  const compiled = bunBuild(folder, 'inherit', [
+  const compiled = compileTrimmed(folder, [
     '--compile',
     // The platform to compile for, and the Bun executable to build it on. The options refuse the
     // executable without a target (it builds on another runtime or fails); a target alone builds
@@ -174,10 +174,14 @@ function makeBinary(
     '--no-compile-autoload-bunfig',
     // Only the code inside runs: a script that a variable of Bun's own names (`BUN_OPTIONS`) would
     // run first in bfloo otherwise, in the process that holds a database's address. The binary test
-    // holds it. `BUN_BE_BUN`, which makes the binary a plain Bun, is not covered (as of 2026-12-29)
+    // holds it
     '--disallow-code-generation-from-strings=strict',
     // A crash names the lines of the source files, not of the bundle
     '--sourcemap',
+    // The code is parsed now and not at each start, which is faster then. Only an ES module may await
+    // at its top level, as main.ts does, and bytecode makes CommonJS unless told
+    '--bytecode',
+    '--format=esm',
     `--asset=${licences}`,
     `--metafile=${binaryList}`,
     ...cli,
@@ -192,6 +196,33 @@ function makeBinary(
   return others.length === 0
     ? 0
     : refuse(others.map((path) => `${path} went in after the texts were gathered`));
+}
+
+// The reason Bun gives when it can't trim a Bun because nothing in it says where its parts are. Only
+// the ones that Bun publishes say it: not Homebrew's, nor one a person built (as of 2026-12-29, Bun
+// 1.5.0). Any other reason, such as a file that is no Bun, fails the build
+const UNTRIMMABLE = 'NoTrimTable';
+
+// Compiles with Bun's own command line left out (`--trim`), which bfloo never uses: nearly half of
+// the binary, and what `BUN_BE_BUN` would run in bfloo's place. On a Bun that can't be trimmed, the
+// whole of it goes in, which is said, so that anyone can build bfloo on a Bun of their own
+// (`manual/cli/licenses.md`); the release refuses such a binary. Returns Bun's own exit code
+function compileTrimmed(folder: string, options: readonly string[]): number {
+  // 1. Trimmed, what Bun says on standard error kept until it is known whether it could be
+  const command = [process.execPath, 'build', '--trim', ...options];
+  const build = Bun.spawnSync(command, { cwd: folder, stdout: 'inherit', stderr: 'pipe' });
+  const said = build.stderr.toString();
+  if (build.success || !said.includes(UNTRIMMABLE)) {
+    if (said !== '') console.error(said.trimEnd());
+    return build.success ? 0 : (build.exitCode ?? 1);
+  }
+
+  // 2. Whole
+  console.log(
+    'This Bun is not one that Bun publishes, so its command line cannot be left out:\n' +
+      'the binary is about twice as big, and acts as Bun where BUN_BE_BUN=1 is set.'
+  );
+  return bunBuild(folder, 'inherit', options);
 }
 
 // Runs `bun build` by the Bun that runs this script, from the binary's folder, where the paths of the
