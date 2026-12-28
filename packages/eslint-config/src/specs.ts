@@ -156,12 +156,12 @@ const SPEC_SYNTAX: Selector[] = [
     message: SOMETIMES
   },
   {
-    // Bun runs each chunk of the template's text as a test of its own, called with that text
-    // instead of a row (Bun 1.4.3, as of 2026-10-18)
+    // One form of table for every spec, and the one whose rows the type check reads: in a template
+    // the columns are text, and a row's values reach the test untyped
     selector: "TaggedTemplateExpression[tag.property.name='each']",
     message:
-      'Bun runs a tagged-template table as chunks of raw text, not rows: write rows of objects ' +
-      '(unit.md).'
+      'Write a table as rows of objects, not a tagged template, whose rows the type check cannot ' +
+      'read (unit.md).'
   },
   {
     selector: `${ANY_CALL} > ObjectExpression > :matches(Property[key.name='retry'], Property[key.value='retry'])`,
@@ -191,12 +191,13 @@ const SPEC_SYNTAX: Selector[] = [
     message: SLEEP
   },
   {
-    // `vi.mock` and `jest.mock` are Bun's `mock.module` under other names
+    // `vi.mock` and `jest.mock` replace the module before the spec's imports run, `mock.module` when
+    // it is called (Bun 1.5.0, as of 2026-12-29)
     selector:
       "CallExpression:matches([callee.object.name='mock'][callee.property.name='module'], [callee.object.name=/^(vi|jest)$/][callee.property.name='mock'])",
     message:
-      'No module mocks: one stays in place for every later test in its file, and replaces the ' +
-      'module only after it has run. Pass the collaborator in instead (unit.md).'
+      'No module mocks: one stays in place for every later test in its file, and stands for a ' +
+      'collaborator the code should be given. Pass it in instead (unit.md).'
   },
   // A variable set, replaced, counted up or deleted, and the environment changed by a call
   { selector: `AssignmentExpression${isEnv('left.object')}`, message: ENVIRONMENT },

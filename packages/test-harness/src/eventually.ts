@@ -1,5 +1,5 @@
-// Test only: waiting for a state, the one wait the testing guides allow, since Bun has no
-// expect.poll (as of 2026-10-17)
+// Test only: waiting for a state, the one wait the testing guides allow. Bun has waits of its own
+// since 1.5.0, `expect.poll` and `vi.waitFor`, with a time limit of one second (as of 2026-12-29)
 
 /** How long to keep trying, and how often. */
 export interface EventuallyOptions {

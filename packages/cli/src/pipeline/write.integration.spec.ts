@@ -43,12 +43,15 @@ function scriptWriting(cwd: string, path: string, length: number): string {
 }
 
 // Runs a script from a shell, its output sent where `to` says, as a person's shell does: the exit
-// code, and what still came out
+// code, and what still came out; a shell ended by a signal, which has no code, throws
 function shell(script: string, to: string, cwd: string): { exitCode: number; out: string } {
   const ran = Bun.spawnSync(['sh', '-c', `"$0" "$1" ${to}`, process.execPath, script], {
     cwd,
     stdout: 'pipe'
   });
+  if (ran.exitCode === null) {
+    throw new Error(`The shell was ended by ${ran.signalCode ?? 'a signal'}.`);
+  }
   return { exitCode: ran.exitCode, out: ran.stdout.toString() };
 }
 

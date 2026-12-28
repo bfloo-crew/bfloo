@@ -8,7 +8,7 @@
  * The Bun version the release binaries are built on, which is the repository's own: the specs hold
  * it equal to `packageManager` in the root package.json.
  */
-export const RELEASE_BUN_VERSION = '1.4.5';
+export const RELEASE_BUN_VERSION = '1.5.0';
 
 /**
  * One platform a release is built for.
@@ -42,14 +42,14 @@ export type ReleaseTarget = {
  * Every platform a release is built for, in the order a release lists them: `darwin-arm64`,
  * `darwin-x64`, `linux-x64`, `linux-arm64`.
  *
- * The plain x64 zips and not `-baseline`: they hold the same executable in Bun 1.4.5 (measured
- * 2026-12-01), and an x64 binary needs a CPU with SSE4.2 (Intel since 2008, AMD since 2011). The
- * sha256 values are Bun's own, from SHASUMS256.txt of the release bun-v1.4.5 (fetched 2026-12-01),
+ * The plain x64 zips and not `-baseline`: they hold the same executable in Bun 1.5.0 (measured
+ * 2026-12-29), and an x64 binary needs a CPU with SSE4.2 (Intel since 2008, AMD since 2011). The
+ * sha256 values are Bun's own, from SHASUMS256.txt of the release bun-v1.5.0 (fetched 2026-12-29),
  * and the same as GitHub's digests of the release's assets. A Linux binary needs at most glibc
- * 2.17 (measured 2026-12-01 on both Linux builds, with Bun 1.4.5) and no libstdc++ name:
+ * 2.17 (measured 2026-12-29 on both Linux builds, with Bun 1.5.0) and no libstdc++ name:
  * `glibc.ts` checks both. A macOS binary carries the ad-hoc signature `rcodesign` makes, which
  * `release-signature.ts` checks; the x64 one keeps Bun's hardened-runtime flag after the re-sign
- * (measured 2026-12-01 with Bun 1.4.5 and rcodesign 0.29.0), the arm64 one has none.
+ * (measured 2026-12-29 with Bun 1.5.0 and rcodesign 0.29.0), the arm64 one has none.
  */
 export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
   {
@@ -57,7 +57,7 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     asset: 'bfloo-darwin-arm64.tar.gz',
     bunZip: 'bun-darwin-aarch64.zip',
     bunZipFolder: 'bun-darwin-aarch64',
-    bunZipSha256: 'b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10',
+    bunZipSha256: 'f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67',
     bunTarget: 'bun-darwin-arm64',
     runner: 'macos-26',
     glibcFloor: undefined,
@@ -68,7 +68,7 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     asset: 'bfloo-darwin-x64.tar.gz',
     bunZip: 'bun-darwin-x64.zip',
     bunZipFolder: 'bun-darwin-x64',
-    bunZipSha256: 'a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd',
+    bunZipSha256: '02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5',
     bunTarget: 'bun-darwin-x64',
     runner: 'macos-15-intel',
     glibcFloor: undefined,
@@ -79,7 +79,7 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     asset: 'bfloo-linux-x64.tar.gz',
     bunZip: 'bun-linux-x64.zip',
     bunZipFolder: 'bun-linux-x64',
-    bunZipSha256: '94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb',
+    bunZipSha256: 'a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e',
     bunTarget: 'bun-linux-x64',
     runner: 'ubuntu-24.04',
     glibcFloor: '2.17',
@@ -90,7 +90,7 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
     asset: 'bfloo-linux-arm64.tar.gz',
     bunZip: 'bun-linux-aarch64.zip',
     bunZipFolder: 'bun-linux-aarch64',
-    bunZipSha256: '18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84',
+    bunZipSha256: '24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159',
     bunTarget: 'bun-linux-arm64',
     runner: 'ubuntu-24.04-arm',
     glibcFloor: '2.17',

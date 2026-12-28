@@ -110,10 +110,14 @@ const SAID = new Map<string, { name?: string; licence?: string; note?: string }>
 
 // The repositories with code in Bun's files that no list names and no comment in words the script
 // reads (`a port of …`, with a link): found by reading every link and every such word in Bun's
-// source at 1.4.5. A name and a licence stand where GitHub can't say them
+// source at 1.4.5, and the links that 1.5.0 added. A name and a licence stand where GitHub can't say
+// them. Bun's page does name libuv, but in a row on its code for Windows, which the script leaves
+// out: libuv's headers are inside on every system
 const UNLINKED: readonly PagePart[] = [
   { name: 'CityHash', repo: 'google/cityhash' },
+  { name: 'HdrHistogram_c', repo: 'HdrHistogram/HdrHistogram_c' },
   { name: 'isomorphic-timers-promises', repo: 'niksy/isomorphic-timers-promises' },
+  { name: 'libuv', repo: 'libuv/libuv' },
   { name: 'llhttp', repo: 'nodejs/llhttp' },
   { name: 'md4c', repo: 'mity/md4c' },
   { name: 'Metro', repo: 'facebook/metro' },
@@ -311,17 +315,22 @@ async function repositoryPart(
 // The libraries Bun's build takes from GitHub, each at the commit it is pinned to, with the address
 // of Bun's patches of it; `source` is where Bun's own source is
 async function pinnedLibraries(bun: Tree, source: string): Promise<GithubPlace[]> {
-  // 1. A file each, but for one that only Windows needs
+  // 1. A file of code each, but for one that only Windows needs; beside them lie a guide and the
+  // checksums of WebKit's builds, which pin nothing
   const pins = [...bun].flatMap(([path, text]) => {
-    if (!path.startsWith(PINS) || UNPINNED.includes(basename(path))) return [];
+    if (!path.startsWith(PINS) || !path.endsWith('.ts')) return [];
+    if (UNPINNED.includes(basename(path))) return [];
     if (/enabled: \w+ => \w+\.windows\b/.test(text)) return [];
     const pin = pinnedLibrary(text);
     if (pin === undefined) throw new Stop(`${path} names a part of Bun in a way not known here`);
     return [pin.patches === undefined ? pin : { ...pin, patches: `${source}/${pin.patches}` }];
   });
 
-  // 2. WebKit, with JavaScriptCore, and ICU, which WebKit pins by its version
-  const ref = /WEBKIT_VERSION = "([0-9a-f]{40})"/.exec(fileOf(bun, `${PINS}webkit.ts`))?.[1];
+  // 2. WebKit, with JavaScriptCore, which Bun pins by the name of a build of it, `autobuild-` and
+  // the commit, and ICU, which WebKit pins by its version
+  const ref = /WEBKIT_VERSION = "autobuild-([0-9a-f]{40})"/.exec(
+    fileOf(bun, `${PINS}webkit.ts`)
+  )?.[1];
   if (ref === undefined) throw new Stop(`${PINS}webkit.ts pins no commit of WebKit any more`);
   const webkit: GithubPlace = { on: 'github', repo: 'oven-sh/WebKit', ref };
   const { version } = Icu_Schema.parse(

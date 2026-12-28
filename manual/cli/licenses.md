@@ -89,14 +89,14 @@ The output, with `…` here for the rows left out:
 ```text
 bfloo licenses · Apache 2.0 · Bun and 16 npm packages are inside
 
-  Bun 1.4.5                           MIT
+  Bun 1.5.0                           MIT
   ├─ Code of others in Bun’s files    LGPL 2 and others
   ├─ cssparser 0.36.0                 MPL 2.0
   …
   ├─ JavaScriptCore and WebKit        LGPL 2
   …
   ├─ TinyCC                           LGPL 2.1
-  └─ 336 other parts                  MIT, Apache 2.0, BSD, ISC and others
+  └─ 339 other parts                  MIT, Apache 2.0, BSD, ISC and others
   npm packages
   ├─ pg 8.23.1                        MIT
   …
@@ -132,23 +132,23 @@ Parts of Bun are under the LGPL: JavaScriptCore, which runs the JavaScript, Tiny
 compiler, and some of Bun's own files, which came from WebKit. You may change them and use the Bfloo
 CLI with your own version, because it can be built on any Bun you give it:
 
-1. Build Bun with your change. Take the source of Bun 1.4.5 and of the part, both as
+1. Build Bun with your change. Take the source of Bun 1.5.0 and of the part, both as
    `bfloo licenses --full` links them, so that you start from the versions inside, and set your
-   machine up as [Bun's guide](https://github.com/oven-sh/bun/blob/bun-v1.4.5/CONTRIBUTING.md) says.
+   machine up as [Bun's guide](https://github.com/oven-sh/bun/blob/bun-v1.5.0/CONTRIBUTING.md) says.
    Then, in the folder of Bun's source:
 
    - **JavaScriptCore:** get its source as
-     [the guide says](https://github.com/oven-sh/bun/blob/bun-v1.4.5/CONTRIBUTING.md#building-webkit-locally--debug-mode-of-jsc),
+     [the guide says](https://github.com/oven-sh/bun/blob/bun-v1.5.0/CONTRIBUTING.md#building-webkit-locally--debug-mode-of-jsc),
      change it, and run `bun run build:release:local`. Your Bun is `build/release-local/bun`.
-   - **TinyCC:** apply Bun's own patch to your copy, `patches/tinycc/tcc.h.patch`, as Bun does not
-     do that for [a copy of yours](https://github.com/oven-sh/bun/blob/bun-v1.4.5/scripts/build/deps/README.md#iterating-on-a-dep-from-a-local-checkout).
+   - **TinyCC:** apply Bun's own patches to your copy, the three files in `patches/tinycc`, as Bun does
+     not do that for [a copy of yours](https://github.com/oven-sh/bun/blob/bun-v1.5.0/scripts/build/deps/README.md#iterating-on-a-dep-from-a-local-checkout).
      Change it, and run `bun run build:release --local-deps=tinycc=<its folder>`. Your Bun is
      `build/release/bun`.
    - **A file of Bun's own:** change it, and run `bun run build:release`. Your Bun is
      `build/release/bun`.
 
 2. Get the source of your release of the Bfloo CLI, which `bfloo --version` names, and its
-   dependencies. For this step you need the published Bun 1.4.5, as in
+   dependencies. For this step you need the published Bun 1.5.0, as in
    [Build from source](install.md#build-from-source):
 
    ```bash

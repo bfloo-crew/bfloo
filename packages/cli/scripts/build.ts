@@ -5,7 +5,6 @@
 // (build-options.ts). The licence texts of everything inside go into it too, as one file that
 // `bfloo licenses` reads (licence-texts.ts); a package without a text ends the build, with no binary
 
-import { Glob } from 'bun';
 import {
   existsSync,
   mkdirSync,
@@ -99,13 +98,7 @@ function compile(options: BuildOptions): number {
   } finally {
     rmSync(work, { recursive: true, force: true });
 
-    // 6. The copies the compile left behind, removed with `force`, so a second build running at the
-    // same time can't fail on a copy this one removed
-    for (const leftover of new Glob('.*.bun-build').scanSync({ cwd: folder, dot: true })) {
-      rmSync(join(folder, leftover), { force: true });
-    }
-
-    // 7. A failed build leaves nothing at the path: neither a partial file a compile might write
+    // 6. A failed build leaves nothing at the path: neither a partial file a compile might write
     // before it fails (Bun 1.4.4 writes none on the failures measured: the spec holds that, not
     // this removal), nor a binary without all its licence texts
     if (code !== 0) rmSync(outfile, { force: true });
@@ -184,17 +177,16 @@ function makeBinary(
   if (compiled !== 0) return compiled;
 
   // 5. The compile's own list, held to the first: a package only it has is inside without its text
-  // (none as of Bun 1.4.5, whose compile puts in what its bundle does)
+  // (none as of Bun 1.5.0, whose compile puts in what its bundle does)
   const others = packagesOf(binaryList, folder).filter((path) => !packages.includes(path));
   return others.length === 0
     ? 0
     : refuse(others.map((path) => `${path} went in after the texts were gathered`));
 }
 
-// Runs `bun build` by the Bun that runs this script, from the binary's folder: each compile leaves
-// a full copy of the binary, `.<hex>-00000000.bun-build`, in the folder it runs from
-// (oven-sh/bun#14020, open as of 2026-10-16), and `compile` removes it. Returns its exit code, or 1
-// for a run killed by a signal, which has none and which `process.exit` would read as success
+// Runs `bun build` by the Bun that runs this script, from the binary's folder, where the paths of the
+// lists it writes start. Returns its exit code, or 1 for a run killed by a signal, which has none and
+// which `process.exit` would read as success
 function bunBuild(
   folder: string,
   stdout: 'ignore' | 'inherit',

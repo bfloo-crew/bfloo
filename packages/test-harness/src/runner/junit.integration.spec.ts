@@ -94,11 +94,20 @@ describe('readJunit, over a report Bun wrote on a throwaway project', () => {
     );
     const read = reportAt(report);
 
-    // Bun failed the run, and its report says only what it knows: not the file that failed to load,
-    // not the file with no test
+    // Bun failed the run, and its report has every file, which of them ran a test told apart: not the
+    // file that failed to load, whose error is counted among the failures, nor the one with no test
     expect(run.exitCode).toBe(1);
-    expect([...read.files].sort()).toEqual(['hook.spec.ts', 'mixed.spec.ts']);
-    expect(read.counts).toEqual({ tests: 6, failures: 3, skipped: 2 });
+    expect([...read.files].sort()).toEqual([
+      'broken.spec.ts',
+      'empty.spec.ts',
+      'hook.spec.ts',
+      'mixed.spec.ts'
+    ]);
+    expect([...read.tested].sort()).toEqual(['hook.spec.ts', 'mixed.spec.ts']);
+    expect(read.outside).toEqual([
+      { file: 'broken.spec.ts', text: expect.stringContaining("Cannot find module './nowhere.ts'") }
+    ]);
+    expect(read.counts).toEqual({ tests: 7, failures: 4, skipped: 2 });
 
     // Each failure, under its own file, with its line, describes and place
     expect(summariesOf(read)).toEqual([

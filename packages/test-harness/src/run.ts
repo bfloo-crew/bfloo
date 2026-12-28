@@ -40,10 +40,10 @@
 //    is not run, and another major's pass names its lane for it (`Quick lane, PostgreSQL 17`). A
 //    failing lane does not stop the next pass. The person's arguments pass on: a path filter
 //    selects files within each lane (a substring of the path; a `./` or `/` start names one
-//    file, or the files under a folder), a flag goes to every lane, except `--parallel`, which
-//    the script refuses, as it sets the workers itself, and `--reporter` and `--reporter-outfile`,
-//    refused too, as it asks Bun for each lane's JUnit report itself: a file in a folder of the
-//    run's own in the system's temp folder, one for each pass and lane, deleted before the lane
+//    file, or the files under a folder), a flag goes to every lane, except the ones the
+//    script refuses (runner/plan.ts), as it sets them itself or they would undo the lanes. It asks
+//    Bun for each lane's JUnit report: a file in a folder of the run's own in the system's temp
+//    folder, one for each pass and lane, deleted before the lane
 //    runs and removed with the run's other logs (made when the first lane is about to run: a count
 //    only run makes none); runner/junit.ts reads one. A test name pattern (`-t`) also passes
 //    `--pass-with-no-tests`, as it often matches in one lane only. A pass's container is removed
@@ -80,19 +80,18 @@
 //    are written apart: one that
 //    cannot be written is said and loses neither the other nor its line. A run that
 //    passes, or that a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS,
-//    BFLOO_TEST_POSTGRES_VERSIONS or BFLOO_TEST_LANE, a `--parallel`, `--reporter` or
-//    `--reporter-outfile` flag, a suite for every major declared outside a spec file or in a
-//    `*.docker.spec.ts` one, or no spec file ends the run with a message and writes no log.
+//    BFLOO_TEST_POSTGRES_VERSIONS or BFLOO_TEST_LANE, a flag the script refuses, a suite for
+//    every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec file ends
+//    the run with a message and writes no log.
 // Exit codes: 0 every test passed (or a part was asked for, one major or one lane, and it has
 // nothing to run); 1 a test failed, or the build, the built binary's start, PostgreSQL, a wrong
-// BFLOO_TEST_WORKERS, BFLOO_TEST_POSTGRES_VERSIONS or BFLOO_TEST_LANE, a `--parallel`,
-// `--reporter` or `--reporter-outfile` flag or a suite for every major declared outside a spec file or in a
-// container-lane one did; 128 and the signal's
-// number when one stopped the run; another, the first failed lane's `bun test` code. A lane whose
-// `bun test` exits 0 but prints no summary of its run (`Ran N tests across M files.`, or the line
+// BFLOO_TEST_WORKERS, BFLOO_TEST_POSTGRES_VERSIONS or BFLOO_TEST_LANE, a flag the script refuses or
+// a suite for every major declared outside a spec file or in a container-lane one did; 128 and the
+// signal's number when one stopped the run; another, the first failed lane's `bun test` code. A lane
+// whose `bun test` exits 0 but prints no summary of its run (`Ran N tests across M files.`, or the line
 // that says a test name pattern matched nothing) is a failed lane with code 1: that is how a lane
 // a test ended with `process.exit(0)` looks, the files after that test never run. So is a lane
-// whose `bun test` exits 0 while its report names a failed test, which Bun's exit code would hide.
+// whose `bun test` exits 0 while its report names a failure, which Bun's exit code would hide.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
@@ -159,6 +158,7 @@ import {
   findSpecFiles,
   holdsBinarySpec,
   inCi,
+  laneFlagProblem,
   lanesOf,
   optInReport,
   parallelProblem,
@@ -343,10 +343,16 @@ if (parallel !== undefined) {
   console.error(parallel);
   process.exit(1);
 }
-// A `--reporter` or `--reporter-outfile` would replace the JUnit report each lane is asked for
+// A `--reporter` or one of its options would replace the JUnit report each lane is asked for
 const reporter = reporterProblem(flags);
 if (reporter !== undefined) {
   console.error(reporter);
+  process.exit(1);
+}
+// A flag that would add files to a lane, or keep its files less apart, would undo the lanes
+const laneFlag = laneFlagProblem(flags);
+if (laneFlag !== undefined) {
+  console.error(laneFlag);
   process.exit(1);
 }
 // The PostgreSQL majors the run takes: a whole run all four, a run given a path or `-t` the primary
@@ -712,8 +718,7 @@ function sayLane(name: string, count: number, how: string): string {
 let guard: DockerGuard | undefined;
 
 // Reads a lane's JUnit report file: its text, or the sentence that says why there is none: Bun
-// wrote none (a lane a test ended by exiting the process, a lane whose files all failed to load,
-// as of 2026-11-28, Bun 1.4.4), or the file could not be read
+// wrote none (a lane a test ended by exiting the process), or the file could not be read
 function readReport(report: string): { text: string } | { problem: string } {
   // A missing file is the usual case and has its own words; any other failure says what it was
   if (!existsSync(report)) {
@@ -733,7 +738,7 @@ function readReport(report: string): { text: string } | { problem: string } {
 // what is shown where nothing names the failure). A lane whose `bun test` exits 0 without Bun's
 // end-of-run line (`endedEarly`: a test called `process.exit(0)`, so the files after it never ran)
 // is a failure, 1, said on stderr and in the step's output for the log, and so is one that exits 0
-// while its report names a failed test; one a signal stopped is already a stop, so it is left as
+// while its report names a failure; one a signal stopped is already a stop, so it is left as
 // it ended. However the lane's `bun test` ends (passed, failed, crashed, stopped by a signal), a
 // `lane` progress line with its file count comes after it, so after every `file` line its workers
 // wrote; a lane whose `bun test` could not be started writes none, as none of its files ran
@@ -770,11 +775,11 @@ async function runLane(
   }
 
   // 4. The lane's result, from its report, Bun's own output and its files; a lane that exited 0
-  // whose report names a failed test is no pass, as Bun's exit code would have hidden the failure
+  // whose report names a failure is no pass, as Bun's exit code would have hidden it
   const fileReport = readReport(report);
   let result = laneResultOf({ exitCode, files, output: bunOutput, report: fileReport, sentence });
   if (!stopped && exitCode === 0 && namesFailure(result)) {
-    sentence = `${name} ended with exit code 0, but Bun's report names a failed test`;
+    sentence = `${name} ended with exit code 0, but Bun's report names a failure`;
     console.error(sentence);
     exitCode = 1;
     output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${sentence}\n`;

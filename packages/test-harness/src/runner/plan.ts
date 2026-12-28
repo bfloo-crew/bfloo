@@ -50,9 +50,9 @@ export interface Lanes {
 
 /**
  * The flags of `bun test` that take their value as the next argument when written without `=`
- * (`--test-name-pattern foo`, `-t foo`), as of Bun 1.4.5 (2026-12-05): an argument after one of
+ * (`--test-name-pattern foo`, `-t foo`), as of Bun 1.5.0 (2026-12-29): an argument after one of
  * these is its value, not a path filter. A flag whose value is optional (`--bail`, `--parallel`,
- * `--changed`) takes it only with `=`. A spec holds the list to the options `bun test --help`
+ * `--changed`, `--isolate`, `--globals`) takes it only with `=`. A spec holds the list to the options `bun test --help`
  * shows (`plan.integration.spec.ts`).
  */
 export const FLAGS_WITH_VALUE = new Set([
@@ -66,11 +66,14 @@ export const FLAGS_WITH_VALUE = new Set([
   '-t',
   '--reporter',
   '--reporter-outfile',
+  '--reporter-junit-suites',
   '--max-concurrency',
   '--path-ignore-patterns',
   '--parallel-delay',
+  '--files-from',
   '--shard',
   '--timings',
+  '--environment',
   '--preload',
   '-r',
   '--config',
@@ -120,25 +123,46 @@ export function parallelProblem(flags: readonly string[]): string | undefined {
 }
 
 /**
- * Says what is wrong with a `--reporter` or `--reporter-outfile` flag among the person's flags:
- * the harness asks Bun for a JUnit report of every lane, written to a file of its own, to read
- * which tests failed, and Bun takes one format and one file, so the person's would replace it or be
- * replaced by it.
+ * Says what is wrong with a `--reporter`, `--reporter-outfile` or `--reporter-junit-suites` flag
+ * among the person's flags: the harness asks Bun for a JUnit report of every lane, written to a file
+ * of its own, to read which tests failed, and Bun takes one format, one file and one shape of it, so
+ * the person's would replace it or be replaced by it.
  *
  * @param flags - The person's flags, as {@link splitArguments} gives them.
  * @returns The `problem` in words, naming the first such flag (with or without a value after `=`),
  * or `undefined` when none is. A flag that only starts with the same letters is left alone.
  */
 export function reporterProblem(flags: readonly string[]): string | undefined {
-  // 1. The first flag that is `--reporter` or `--reporter-outfile`, whatever follows an `=`
-  const found = flags
-    .map((flag) => flag.split('=')[0])
-    .find((name) => name === '--reporter' || name === '--reporter-outfile');
+  // 1. The first flag that is one of the three, whatever follows an `=`
+  const names = ['--reporter', '--reporter-outfile', '--reporter-junit-suites'];
+  const found = flags.map((flag) => flag.split('=')[0] ?? '').find((name) => names.includes(name));
 
   // 2. Said in the words of `--parallel`'s refusal, as the harness sets this flag too
   return found === undefined
     ? undefined
     : `${found} is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.`;
+}
+
+/**
+ * Says what is wrong with a flag among the person's that would change which files a lane runs, or
+ * how far apart they are kept: `--files-from`, whose files Bun would add to every lane, and
+ * `--isolate` with a value, such as `--isolate=modules`, which shares more between files than the
+ * harness's own `--isolate` does.
+ *
+ * @param flags - The person's flags, as {@link splitArguments} gives them.
+ * @returns The `problem` in words, or `undefined` when no flag is one of these. A plain `--isolate`
+ * changes nothing and is left alone.
+ */
+export function laneFlagProblem(flags: readonly string[]): string | undefined {
+  // 1. Files of the person's own, which the script has to split into its lanes itself
+  if (flags.some((flag) => flag === '--files-from' || flag.startsWith('--files-from='))) {
+    return '--files-from would add its files to both lanes: give the files as paths instead.';
+  }
+
+  // 2. Another isolation than the harness's
+  return flags.some((flag) => flag.startsWith('--isolate='))
+    ? '--isolate is set by the harness: every spec file runs in a fresh process state.'
+    : undefined;
 }
 
 /**
@@ -153,11 +177,10 @@ export function reporterProblem(flags: readonly string[]): string | undefined {
  * @param bun - The Bun executable to run.
  * @param files - The lane's spec files, relative to the package's folder, as {@link findSpecFiles}
  * gives them.
- * @param flags - The person's flags, as {@link splitArguments} gives them, with no `--reporter`
- * or `--reporter-outfile` ({@link reporterProblem}).
+ * @param flags - The person's flags, as {@link splitArguments} gives them, with none that
+ * {@link reporterProblem} or {@link laneFlagProblem} refuses.
  * @param report - The absolute path of the file Bun writes the lane's JUnit report to, beside its
- * console output. Bun does not make the file's folder, so the folder must exist (as of 2026-11-28,
- * Bun 1.4.4).
+ * console output.
  * @param workers - How many worker processes run the files together (`--parallel`); left out, the
  * files run one after another in one process.
  * @returns The command and its arguments.

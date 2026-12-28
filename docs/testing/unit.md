@@ -6,7 +6,7 @@ on every save. This page is how to write one here: what belongs in it, how to sh
 keep out. The other kinds of test, the question each answers, and which promises deserve a test
 (the refusals each command owes included) are in [the overview](README.md#what-we-test-and-why).
 
-Tests run on `bun test` (Bun 1.4.5 as of 2026-12-01), whose API is close to Vitest's and Jest's
+Tests run on `bun test` (Bun 1.5.0 as of 2026-12-29), whose API is close to Vitest's and Jest's
 but not the same: where it differs, this page says what to do instead.
 
 ## What a unit test may touch
@@ -234,14 +234,12 @@ describe('tooNew', () => {
 });
 ```
 
-Bun has no `test.for` and no `describe.for`: `.each` is the table. Rows of arrays work too, but
-their titles are fussier: `%s` puts in a string cell and is left as written for anything else (a
-number needs `%d`, an object `%j`), and a title that is only `%s` says nothing a failure can be
-checked against. Prefer rows of objects with `$name` titles.
-The tagged-template table (`` test.each`a | b ${1} | ${2}` ``) is **not supported**: Bun turns
-each chunk of the template's text into a test of its own, called with that text instead of a row,
-so the test fails with nonsense, or passes while it tests nothing. Lint refuses it. A loop or a
-condition that writes tests is refused as well: the table is the loop.
+`.each` is the table here, the one form of it: `test.for` and `describe.for` pass a row of an array
+whole, where `.each` gives its cells one by one. Rows of arrays work too, but a title that is only `%s` says nothing a failure can be checked against. Prefer rows of
+objects with `$name` titles.
+The tagged-template table (`` test.each`a | b ${1} | ${2}` ``) is refused by lint: its rows reach
+the test as `any`, so the type check reads nothing of them. A loop or a condition that writes tests
+is refused as well: the table is the loop.
 
 ### Property tests
 
@@ -289,10 +287,12 @@ repository passes its own credential check.
 
 ### Await everything
 
-`.resolves` and `.rejects` return promises: await every one. Bun waits for one made while the test
-runs and fails that test, but one that never settles hangs the whole run, and one made after the
-test has returned (in a timer or a callback) fails a later test, or checks nothing at all. Lint
-refuses an `expect` that isn't awaited where it must be.
+`.resolves` and `.rejects` return promises: await every one. Where the promise given has not settled
+yet, the lines after an assertion that isn't awaited run before it has checked anything (as of
+2026-12-29, Bun 1.5.0). Bun still fails the test when it
+turns out wrong, and times it out when it never settles, but an assertion made after the test has
+returned (in a timer or a callback) fails a later test, or checks nothing at all. Lint refuses an
+`expect` that isn't awaited where it must be.
 
 ## Test doubles
 
@@ -304,8 +304,7 @@ Use the most real thing that keeps the test in one process:
 4. **A call assertion** on a spy or stub (`toHaveBeenCalledWith`), only when the call is the
    behaviour: a connection is closed, a warning written, nothing read. Asserting the calls a result
    was computed with tests how the code works, and breaks when that changes while the result stays
-   right. `@types/bun` doesn't declare `toHaveBeenCalledOnce` (it runs, but `bun run check`
-   refuses it, as of 2026-10-17): use `toHaveBeenCalledTimes(1)`.
+   right. A count is always written `toHaveBeenCalledTimes(n)`, one form for one call and for more.
 
 A collaborator the code takes as a parameter is the easy case. A check that takes the function it
 connects with can be given a stub that answers as PostgreSQL would, or one that throws as an
@@ -347,14 +346,14 @@ The example shows the shape, not the CLI's code: the real ping's names and field
 
 ### Module mocks: don't
 
-Bun can replace a module (`mock.module(…)`, and `vi.mock`, which is the same function). Here it is
-refused, by lint, in every spec:
+Bun can replace a module (`mock.module(…)`, `vi.mock(…)` and `jest.mock(…)`). Here it is refused, by
+lint, in every spec:
 
 - **It leaks.** A replaced module stays replaced for every later test in its file, and
-  `mock.restore()` doesn't undo it; only re-registering a copy of the real module does. (Run
-  without the test script's `--isolate`, it reaches every later file too.)
-- **It isn't hoisted.** The real module's code has already run by the time the mock replaces it,
-  so a module that does something when it's imported has done it.
+  `mock.restore()` doesn't undo it.
+- **When it takes hold depends on the name.** `vi.mock` and `jest.mock` replace the module before the
+  spec's imports run; `mock.module` only when it is called, so a module that does something when it
+  is imported has done it (as of 2026-12-29, Bun 1.5.0).
 - **It means the code can't be tested as it is.** A module that reaches for the environment, the
   terminal or a connection itself gives a test no way in. Pass the collaborator in instead
   ([Code that is easy to test](#code-that-is-easy-to-test)).
@@ -405,8 +404,9 @@ default to `Date.now()`.
 `bun:test`, as every spec imports what it uses, by its own name: `jest.useFakeTimers()` replaces
 `setTimeout`, `setInterval` and every clock (`Date`, `performance.now`, `process.hrtime`,
 `Bun.nanoseconds`), which then stand still until the test moves time with
-`jest.advanceTimersByTime(ms)`. Set the date with `setSystemTime(…)`, also from `bun:test`. Bun has
-no `advanceTimersByTimeAsync`, and `setImmediate` is not faked. A test never sleeps.
+`jest.advanceTimersByTime(ms)`, or with `await jest.advanceTimersByTimeAsync(ms)` where promises have
+to settle between the timers. Set the date with `setSystemTime(…)`, also from `bun:test`.
+`setImmediate` is not faked. A test never sleeps.
 
 **Randomness.** A value the code draws needs no double when the assertion holds for any draw. What
 holds for every value is a [property test](#property-tests): one draw proves little. What is

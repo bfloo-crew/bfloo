@@ -62,12 +62,19 @@ export function runCheckWithInput(
   return checkRunOf(script, run);
 }
 
-// What a finished run of a check gave: its code, and both streams as one text
-function checkRunOf(script: string, run: Bun.SyncSubprocess<'pipe', 'pipe'>): CheckRun {
-  // A signal's end thrown. Bun's types promise a number, but a script ended by a signal has none:
-  // read as 1, it would pass every test that expects a refusal
-  if (run.signalCode) {
-    throw new Error(`${script} was ended by ${run.signalCode}.`);
+/**
+ * Says what a finished run of a check, or of a hook, gave: its code, and both streams as one text.
+ *
+ * @param script - The script's name, for the error.
+ * @param run - The run, as Bun gives it.
+ * @returns Its exit code, and what it printed.
+ * @throws {Error} When a signal ended the script, which no exit code would describe.
+ */
+export function checkRunOf(script: string, run: Bun.SyncSubprocess<'pipe', 'pipe'>): CheckRun {
+  // A signal's end thrown, as a script ended by one has no code: read as 1, it would pass every test
+  // that expects a refusal
+  if (run.exitCode === null) {
+    throw new Error(`${script} was ended by ${run.signalCode ?? 'a signal'}.`);
   }
   return {
     exitCode: run.exitCode,

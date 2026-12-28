@@ -422,8 +422,9 @@ and each is real and cheap:
 
 - **PostgreSQL and TLS use the real clock.** Put the instant in the data: a certificate's dates, a
   row's timestamp.
-- **Never sleep.** Bun has no `expect.poll`: wait for a state with the harness's `eventually(…)`,
-  which re-runs an assertion until it passes or its time limit ends, and then fails with the last
+- **Never sleep.** Wait for a state with the harness's `eventually(…)`, the one wait used here and
+  not Bun's `expect.poll` or `vi.waitFor` (as of 2026-12-29), whose time limit is a second. It
+  re-runs an assertion until it passes or its time limit ends, and then fails with the last
   failure. A session's end is waited for that way, as the test script waits for the container to
   answer a query before the first spec.
 - **Fake only `Date`**, where the code compares dates it reads itself: `setSystemTime(…)` from

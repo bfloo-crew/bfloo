@@ -48,8 +48,8 @@ const LOOPED_TESTS =
 
 // A tagged-template table
 const TAGGED_TABLE =
-  'Bun runs a tagged-template table as chunks of raw text, not rows: write rows of objects ' +
-  '(unit.md).';
+  'Write a table as rows of objects, not a tagged template, whose rows the type check cannot ' +
+  'read (unit.md).';
 
 // A retried test
 const RETRY = 'A flaky test is a bug, fixed the day it is found, never retried (unit.md).';
@@ -67,8 +67,8 @@ const SLEEP =
 
 // A module mock
 const MODULE_MOCK =
-  'No module mocks: one stays in place for every later test in its file, and replaces the ' +
-  'module only after it has run. Pass the collaborator in instead (unit.md).';
+  'No module mocks: one stays in place for every later test in its file, and stands for a ' +
+  'collaborator the code should be given. Pass it in instead (unit.md).';
 
 // A change to the environment or the working folder
 const ENVIRONMENT =

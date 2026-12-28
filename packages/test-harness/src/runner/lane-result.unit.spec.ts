@@ -1,5 +1,5 @@
 // What a lane makes of its run (runner/lane-result.ts), without Bun: each row of the rules by the
-// exit code, the report and the console, over reports and consoles Bun 1.4.4 wrote
+// exit code, the report and the console, over reports and consoles Bun wrote
 // (runner/junit.fixtures.ts, runner/lane-result.fixtures.ts), and every case in which the console's
 // blocks cannot be paired to files for certain
 
@@ -14,7 +14,10 @@ import {
   LOADS_FILES,
   LOADS_REPORT,
   RECAP_CONSOLE,
-  SERIAL_CONSOLE
+  SERIAL_CONSOLE,
+  SEVERAL_CONSOLE,
+  SEVERAL_FILES,
+  SEVERAL_REPORT
 } from './lane-result.fixtures.ts';
 import {
   laneResultOf,
@@ -26,6 +29,9 @@ import {
 
 // The sentence the result gives for a report that is not there
 const NO_REPORT = 'Bun wrote no report';
+
+// The files of `LOADS_FILES` whose load failure the report names, in its order
+const NAMED_BY_REPORT = ['help.spec.ts', 'miss.spec.ts', 'syn.spec.ts'];
 
 // One block of the console, as Bun prints a load failure, with the lines around it
 function block(message: string): string {
@@ -73,6 +79,19 @@ describe('laneResultOf, a lane that passed', () => {
 
     expect(namesFailure(result)).toBe(false);
     expect(result.console).toBeUndefined();
+  });
+
+  test('names a file its report says failed to load, though Bun ended with 0', () => {
+    const result = laneResultOf({
+      exitCode: 0,
+      files: LOADS_FILES,
+      output: '',
+      report: { text: LOADS_REPORT },
+      sentence: undefined
+    });
+
+    expect(result.loadFailures.map(({ file }) => file)).toEqual(NAMED_BY_REPORT);
+    expect(namesFailure(result)).toBe(true);
   });
 
   test('names a failed test its report holds, which the script turns into a failure', () => {
@@ -139,6 +158,22 @@ describe('laneResultOf, a lane that failed with its report read', () => {
     ]);
   });
 
+  test('names a file with several syntax errors, whose suite in the report is empty', () => {
+    const several = laneResultOf({
+      exitCode: 1,
+      files: SEVERAL_FILES,
+      output: SEVERAL_CONSOLE,
+      report: { text: SEVERAL_REPORT },
+      sentence: undefined
+    });
+
+    expect(several.loadFailures).toEqual([
+      { file: 'two.spec.ts', text: expect.stringContaining('This constant must be initialized') }
+    ]);
+    expect(several.noTests).toEqual([]);
+    expect(several.console).toBeUndefined();
+  });
+
   test('notes a file with no block of its own as one that registered no tests, no failure', () => {
     expect(result.noTests).toEqual(['empty.spec.ts']);
     expect(result.unhandled).toEqual([]);
@@ -189,19 +224,17 @@ describe('laneResultOf, a lane that failed with its report read', () => {
     expect(unhandled.console).toBeUndefined();
   });
 
-  test('says the files with no tests when only they are absent and the lane failed otherwise', () => {
-    const output = `bun test v1.4.4 (5d9cc0f4f)\n\nfail.spec.ts:\n(fail) bad [0.12ms]\n\n 1 fail\nRan 1 test across 2 files. [2.00ms]\n`;
-
-    const noTests = laneResultOf({
+  test('says a file that never ran, which the report lacks, as one with no tests', () => {
+    const bailed = laneResultOf({
       exitCode: 1,
-      files: ['fail.spec.ts', 'ok.spec.ts', 'empty.spec.ts'],
-      output,
-      report: { text: LOADS_REPORT },
+      files: ['crash.spec.ts', 'ok.spec.ts', 'later.spec.ts'],
+      output: CRASHED_CONSOLE,
+      report: { text: CRASH },
       sentence: undefined
     });
 
-    expect(noTests.failed).toHaveLength(1);
-    expect(noTests.noTests).toEqual(['empty.spec.ts']);
+    expect(bailed.failed).toHaveLength(1);
+    expect(bailed.noTests).toEqual(['later.spec.ts']);
   });
 });
 
@@ -310,7 +343,7 @@ describe('laneResultOf, a lane with no report or a refused one', () => {
 
     expect(result.failed).toEqual([]);
     expect(result.reportProblem).toBe(
-      "Bun's report could not be read: it names fail.spec.ts, which is not one of the lane's files"
+      "Bun's report could not be read: it names empty.spec.ts, which is not one of the lane's files"
     );
   });
 });
@@ -326,10 +359,11 @@ describe('laneResultOf, console blocks that cannot be paired to files', () => {
       sentence: undefined
     });
 
-  test('shows the console, and names no load failure, when the count of errors differs', () => {
+  test('shows the console, and the load failures as the report has them, when the count differs', () => {
     const result = unpaired(LOADS_CONSOLE.replace(' 3 errors', ' 4 errors'));
 
-    expect(result.loadFailures).toEqual([]);
+    expect(result.loadFailures.map(({ file }) => file)).toEqual(NAMED_BY_REPORT);
+    expect(result.loadFailures[0]?.text).toBe('Error: helper at load\n      at helper.ts:1:11');
     expect(result.noTests).toEqual([]);
     expect(result.notes).toEqual([
       "Its console is shown, as errors outside tests could not be told to their files: Bun's summary states 4 errors outside tests and the console holds 3 blocks."
@@ -341,7 +375,7 @@ describe('laneResultOf, console blocks that cannot be paired to files', () => {
   test('shows the console when the summary has no count and a block is there', () => {
     const result = unpaired(LOADS_CONSOLE.replace(' 3 errors\n', ''));
 
-    expect(result.loadFailures).toEqual([]);
+    expect(result.notes[0]).toContain('states 0 errors outside tests');
     expect(result.console).toContain('error: Cannot find module');
   });
 
@@ -359,7 +393,6 @@ describe('laneResultOf, console blocks that cannot be paired to files', () => {
     const result = unpaired(`bun test\n${block('x')}\n 1 error\nRan 1 test across 6 files.\n`);
 
     expect(result.notes[0]).toContain('sits under no file');
-    expect(result.loadFailures).toEqual([]);
   });
 
   test("shows the console for a block under a file the lane doesn't hold", () => {
@@ -374,10 +407,9 @@ describe('laneResultOf, console blocks that cannot be paired to files', () => {
     );
 
     expect(result.notes[0]).toContain('is cut short');
-    expect(result.loadFailures).toEqual([]);
   });
 
-  test('shows the console when a block sits under a file that ran and a file has none of its own', () => {
+  test("tells a load failure printed under another file's header by the report, and shows the console", () => {
     // The load failure of syn.spec.ts printed under ok.spec.ts's header, as workers' messages may land
     const output = LOADS_CONSOLE.replace(
       /syn\.spec\.ts:\n\n(# Unhandled[\s\S]*?-{31}\n)\n\n/,
@@ -386,9 +418,28 @@ describe('laneResultOf, console blocks that cannot be paired to files', () => {
 
     const result = unpaired(output);
 
-    expect(result.loadFailures).toEqual([]);
+    expect(result.loadFailures.map(({ file }) => file)).toEqual(NAMED_BY_REPORT);
     expect(result.unhandled).toEqual([]);
-    expect(result.notes[0]).toContain('may be that file');
+    expect(result.notes[0]).toContain('an error outside tests in syn.spec.ts, which the console');
+    expect(result.console).toContain('error: Unexpected =>');
+  });
+
+  test('shows the console when a block sits under a file that ran and a file has none of its own', () => {
+    // The two syntax errors of two.spec.ts printed under ok.spec.ts's header: the report says nothing
+    // of them, so whose they are can't be told
+    const result = laneResultOf({
+      exitCode: 1,
+      files: SEVERAL_FILES,
+      output: SEVERAL_CONSOLE.replace('ok.spec.ts:\n', '').replace('two.spec.ts:', 'ok.spec.ts:'),
+      report: { text: SEVERAL_REPORT },
+      sentence: undefined
+    });
+
+    expect([result.loadFailures, result.unhandled, result.noTests]).toEqual([[], [], []]);
+    expect(result.notes[0]).toContain(
+      "two.spec.ts has no block of its own, so it may be that file's"
+    );
+    expect(result.console).toContain('This constant must be initialized');
   });
 
   test('keeps a failed test named when the console is shown for the blocks', () => {
