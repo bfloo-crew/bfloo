@@ -31,14 +31,14 @@ The first line gives the licence of the Bfloo CLI itself, Apache 2.0, and how ma
 inside. The list under it has two branches:
 
 - **Bun.** The program holds the whole of Bun, and Bun is made of many other parts. The list names
-  each part whose licence asks for more than its text, and counts the others in one row, with the
-  licences most of them are under.
+  each part whose licence asks that you can get its source, and counts the others in one row, with
+  the licences most of them are under.
 - **npm packages.** Each package with code in the program, its version and its licence. A package
   that only builds or tests the Bfloo CLI is not inside, so it is not in the list.
 
 With `--full`, each part follows with its texts, as its authors wrote them: the Bfloo CLI first,
-then Bun, each part of Bun and each npm package. Above the texts stand the part's name, its version,
-its licence and a link to its source. Some parts have a line or two more:
+then Bun, each part of Bun and each npm package. Above the texts stand the part's name, its version
+where Bun says one, its licence and a link to its source. Some parts have a line or two more:
 
 - `The source of the version inside: ...`: the licence, such as the MPL or the LGPL, asks that you
   can get the part's source. The link leads to it.
@@ -49,6 +49,9 @@ its licence and a link to its source. Some parts have a line or two more:
 
 A text that several parts share is there with each of them, so the whole is long: about 40,000
 lines.
+
+The licence of one part, libjpeg-turbo, asks that this page says: this software is based in part on
+the work of the Independent JPEG Group.
 
 ## Environment variables
 
@@ -70,7 +73,8 @@ The signals' codes are in [exit codes](exit-codes.md).
 ## JSON output
 
 There is none: the list and the texts are for a person to read. `--json` is an unknown option here,
-and ends with exit code `2`.
+and ends with exit code `2`. As in every wrong call with `--json`, the problem is then printed as
+JSON, on stdout ([problems](json.md#problems)).
 
 ## Examples
 

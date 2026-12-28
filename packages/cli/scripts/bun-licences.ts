@@ -53,6 +53,7 @@ import {
   keepTexts,
   licenceName,
   licenceTexts,
+  meetsLicence,
   npmPart,
   type PackageFolder
 } from './licence-texts.ts';
@@ -89,9 +90,14 @@ const CERTIFICATES = 'packages/bun-usockets/certdata.txt';
 // way, Node.js's headers, SQLite, which lies in Bun's own source, and the list of the others
 const UNPINNED = ['webkit.ts', 'nodejs-headers.ts', 'sqlite.ts', 'index.ts'];
 
-// What neither Bun's page nor GitHub can say of a repository: its licence, or, for those `bfloo
-// licenses` names in its short list, its name as its authors write it
-const SAID = new Map<string, { name?: string; licence?: string }>([
+// What neither Bun's page nor GitHub can say of a repository: its licence; for those the short list
+// of `bfloo licenses` names, its name as its authors write it; or what its licence asks a program's
+// documentation to say, which `manual/cli/licenses.md` says too
+const SAID = new Map<string, { name?: string; licence?: string; note?: string }>([
+  [
+    'libjpeg-turbo/libjpeg-turbo',
+    { note: 'This software is based in part on the work of the Independent JPEG Group.' }
+  ],
   ['oven-sh/WebKit', { name: 'JavaScriptCore and WebKit', licence: 'LGPL 2' }],
   ['oven-sh/tinycc', { name: 'TinyCC' }],
   ['parcel-bundler/lightningcss', { name: 'Lightning CSS' }],
@@ -153,8 +159,9 @@ const ELSEWHERE = new Map([
     'libarchive/libarchive',
     ['', 'libarchive/archive_write_add_filter_compress.c', 'libarchive/xxhash.c']
   ],
-  ['libjpeg-turbo/libjpeg-turbo', ['', 'README.ijg']],
+  ['libjpeg-turbo/libjpeg-turbo', ['', 'README.ijg', 'simd/jsimd.c']],
   ['litespeedtech/ls-hpack', ['', 'deps/xxhash/xxhash.c']],
+  ['nodeca/pako', ['', 'lib/zlib/deflate.js']],
   ['oven-sh/boringssl', ['', 'third_party/fiat/']],
   [
     'oven-sh/WebKit',
@@ -167,6 +174,10 @@ const ELSEWHERE = new Map([
     ]
   ]
 ]);
+
+// The npm packages with a licence whose text stands only in their code: the repository their texts
+// are read from instead, whose tags are their versions
+const PACKAGE_REPOSITORIES = new Map([['pako', 'nodeca/pako']]);
 
 // Where the licence of Node.js goes on with those of the libraries Node.js carries, none in Bun
 const NODE_LIBRARIES = 'The externally maintained libraries used by Node.js are:';
@@ -237,7 +248,7 @@ async function repositoryTexts(repo: string, ref: string): Promise<string[]> {
     // 1. A file: whole, or, of code, the notices in its comments
     if (path !== '' && !path.endsWith('/')) {
       const text = await read(path);
-      return path.endsWith('.c') ? sourceNotices([[path, text]]) : [text];
+      return /\.(?:c|js)$/.test(path) ? sourceNotices([[path, text]]) : [text];
     }
 
     // 2. A folder: its files that can hold a text are read, then searched as a package's are. It is
@@ -283,11 +294,16 @@ async function repositoryPart(
   row?: PagePart
 ): Promise<FoundPart> {
   const page = `https://github.com/${repo}`;
+  const said = SAID.get(repo);
+  const notes = [
+    ...(said?.note === undefined ? [] : [said.note]),
+    ...(patches === undefined ? [] : [`Bun changes it with these patches: ${patches}`])
+  ];
   return {
-    name: SAID.get(repo)?.name ?? row?.name ?? repo.slice(repo.indexOf('/') + 1),
+    name: said?.name ?? row?.name ?? repo.slice(repo.indexOf('/') + 1),
     licence: row?.licence ?? (await repositoryLicence(repo)),
     source: ref === 'HEAD' ? page : `${page}/tree/${ref}`,
-    ...(patches === undefined ? {} : { note: `Bun changes it with these patches: ${patches}` }),
+    ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
     texts: await repositoryTexts(repo, ref)
   };
 }
@@ -500,7 +516,9 @@ async function packedParts(bun: Tree): Promise<FoundPart[]> {
     const address = `https://registry.npmjs.org/${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`;
     const found = npmPart(await downloadPackage(address, { algorithm: 'sha512', digest: sha512 }));
     if ('problem' in found) throw new Stop(found.problem);
-    return found.part;
+    const repo = PACKAGE_REPOSITORIES.get(name);
+    if (repo === undefined) return found.part;
+    return { ...found.part, texts: await repositoryTexts(repo, version) };
   });
 }
 
@@ -547,8 +565,8 @@ async function ownFiles(bun: Tree, source: string): Promise<FoundPart[]> {
       name: 'Code of others in Bun’s files',
       licence: 'LGPL 2 and others',
       source,
-      note: 'These notices stand in the comments of Bun’s source files, each here with the file it is in. The files that came from WebKit are under its licence, the LGPL 2, whose text is with JavaScriptCore and WebKit.',
-      texts: sourceNotices(others)
+      note: 'These notices stand in the comments of Bun’s source files, each here with the file it is in. The files that came from WebKit are under its licence, the LGPL 2, whose text comes last.',
+      texts: [...sourceNotices(others), await standardText('LGPL-2.0-only')]
     }
   ];
 }
@@ -618,20 +636,23 @@ async function withText(part: FoundPart): Promise<FoundPart> {
 
 // What the licence of a part asks besides its text; `bun` is where Bun's own source is
 function withAsks(part: FoundPart, bun: string): FoundPart {
-  // 1. How much it asks, by the choice that asks least where it leaves one: nothing (0), where the
-  // source is (1), that a changed version can take its place (2), or the source of the whole
-  // program (3), which a person has to look at first
-  const choices = part.licence.split(/ or | \/ /).map((choice) => {
-    if (choice === GCC_LICENCE) return 0;
-    if (/LGPL/.test(choice)) return 2;
-    if (/MPL|Artistic/.test(choice)) return 1;
-    return /GPL|EPL|CDDL|SSPL/.test(choice) ? 3 : 0;
-  });
-  const asked = Math.min(...choices);
-  if (asked === 0) return part;
-  if (asked === 3) throw new Stop(`${part.name} is under ${part.licence}: look at it first`);
+  // 1. How much one licence asks: nothing (0), where the source is (1), that a changed version can
+  // take its place (2), or the source of the whole program (3), which a person has to look at first
+  const asksOf = (one: string) => {
+    if (one === GCC_LICENCE) return 0;
+    if (/LGPL/.test(one)) return 2;
+    if (/MPL|Artistic/.test(one)) return 1;
+    return /GPL|EPL|CDDL|SSPL/.test(one) ? 3 : 0;
+  };
 
-  // 2. The source of what is inside: of a port, whose link names no version, that is Bun's own
+  // 2. How much the part asks: the least with which its licence, a choice or several, is met
+  const asked = [0, 1, 2].find((most) => meetsLicence(part.licence, (one) => asksOf(one) <= most));
+  if (asked === 0) return part;
+  if (asked === undefined) {
+    throw new Stop(`${part.name} is under ${part.licence}: look at it first`);
+  }
+
+  // 3. The source of what is inside: of a port, whose link names no version, that is Bun's own
   const asks = asked === 1 ? 'source' : 'change';
   const isPort = part.version === undefined && !part.source.includes('/tree/');
   const note = `Bun’s own version of it is inside. The original: ${part.source}`;

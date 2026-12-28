@@ -45,16 +45,31 @@ const LICENCE_HEADING = /^#+\s*licen[cs]e\s*$/i;
 // that its text goes along with a copy, which `bfloo licenses` does
 const ALLOWED = ['MIT', 'ISC', 'BSD 2-Clause', 'BSD 3-Clause', 'Apache 2.0'];
 
-// The words that only the text of a licence has, for each licence most parts are under. A text
-// without them, such as `See the LICENSE file` or `Licensed under the MIT licence`, only names one
+// Words that only the text of a licence has, out of its terms, for each licence most parts are
+// under. A text without them, such as `See the LICENSE file` or the lines above a file's code that
+// say it is under the LGPL, only names one
 const GRANTS: readonly { licence: RegExp; words: RegExp }[] = [
   { licence: /^MIT\b/, words: /permission is hereby granted/i },
-  { licence: /^ISC\b/, words: /permission to use, copy/i },
+  { licence: /^(?:ISC|0BSD)\b/, words: /permission to use, copy/i },
   { licence: /^BSD\b/, words: /redistribution and use in source/i },
+  { licence: /^zlib\b/, words: /altered source versions must be plainly marked/i },
   { licence: /^Apache\b/, words: /terms and conditions for use, reproduction/i },
-  { licence: /^MPL\b/, words: /mozilla public license,? version/i },
-  { licence: /^LGPL\b/, words: /gnu (?:lesser|library) general public license/i }
+  { licence: /^MPL\b/, words: /"?contributor version"? means/i },
+  {
+    licence: /^LGPL\b/,
+    words: /gnu (?:lesser|library) general public license terms and conditions for copying/i
+  },
+  { licence: /^Artistic\b/, words: /you are permitted to use the standard version/i },
+  { licence: /^BlueOak\b/, words: /each contributor licenses you to do everything/i },
+  { licence: /^Unlicense\b/, words: /free and unencumbered software released/i }
 ];
+
+// What stands in a licence's expression for a bracketed part of it that is met: a sign that no
+// licence's name has, and that a package can't give as its own
+const MET = '✓';
+
+// What stands there for a bracketed part that is not met
+const UNMET = '✗';
 
 // How a package is named whose package.json names no licence, or names it in npm's older forms
 const UNNAMED = 'no licence';
@@ -113,22 +128,49 @@ function holds(text: string, words: RegExp): boolean {
 }
 
 /**
- * Whether some of a part's texts are those of the licence it is under, and not only a word about it
- * or the text of another one: of a choice (`MIT or Apache 2.0`) one side is enough, of several at
- * once (`MIT and ISC`) each has to be there.
+ * Whether a part's licence is met, by what is asked of each single licence it names: of a choice
+ * (`MIT or Apache 2.0`) one is enough, of several at once (`MIT and ISC`, or `BSD / zlib`, as Bun's
+ * page has it) each has to meet it, and what brackets hold together counts as one (`(MIT or Apache
+ * 2.0) and ISC`).
+ *
+ * @param licence - The part's licence, as {@link licenceName} says it.
+ * @param isMet - What is asked of a single licence, given by its name.
+ * @returns Whether the whole is met.
+ */
+export function meetsLicence(licence: string, isMet: (one: string) => boolean): boolean {
+  // 1. The sign for "met" counts only where step 3 puts it, never where a package wrote it
+  if (licence.includes(MET)) return false;
+
+  // 2. An expression without brackets
+  const isMetPlain = (plain: string) =>
+    plain
+      .split(' or ')
+      .some((choice) =>
+        choice.split(/ and | \/ /).every((one) => one === MET || (one !== UNMET && isMet(one)))
+      );
+
+  // 3. The brackets, from the innermost out, each replaced by whether it is met
+  const brackets = /\(([^()]*)\)/;
+  let left = licence;
+  while (brackets.test(left)) {
+    left = left.replace(brackets, (_, inside: string) => (isMetPlain(inside) ? MET : UNMET));
+  }
+  return isMetPlain(left);
+}
+
+/**
+ * Whether some of a part's texts are those of the licence it is under ({@link meetsLicence}), and
+ * not only a word about it or the text of another one.
  *
  * @param licence - The part's licence, as {@link licenceName} says it.
  * @param texts - Its texts, whole.
  * @returns Whether they are; for a licence whose words are not known here, whether there is a text.
  */
 export function holdsLicence(licence: string, texts: readonly string[]): boolean {
-  const plain = licence.replace(/[()]/g, '');
-  return plain.split(/ or | \/ /).some((choice) =>
-    choice.split(' and ').every((one) => {
-      const known = GRANTS.find((grant) => grant.licence.test(one));
-      return texts.some((text) => known === undefined || holds(text, known.words));
-    })
-  );
+  return meetsLicence(licence, (one) => {
+    const known = GRANTS.find((grant) => grant.licence.test(one));
+    return texts.some((text) => known === undefined || holds(text, known.words));
+  });
 }
 
 // The licence section of a README, up to the next heading. It counts only when it is a licence and
@@ -245,19 +287,11 @@ function withoutText({ name, version, licence }: Omit<FoundPart, 'source' | 'tex
   return `${name} ${version} (${licence}) holds no licence text, in a file or in its README`;
 }
 
-// Whether a licence is one of those allowed. Where it leaves a choice (`MIT or Apache 2.0`), one of
-// them is enough; where it is several at once (`MIT and ISC`), each has to be one
-function isAllowed(licence: string): boolean {
-  return licence
-    .split(' or ')
-    .some((choice) => choice.split(' and ').every((one) => ALLOWED.includes(one)));
-}
-
 // What keeps a part of the program from going in; nothing when it may
 function problemOf(part: FoundPart): string[] {
   const { name, version, licence, texts } = part;
   if (licence === UNNAMED) return [`${name} ${version} names no licence in its package.json`];
-  if (!isAllowed(licence)) {
+  if (!meetsLicence(licence, (one) => ALLOWED.includes(one))) {
     return [`${name} ${version} is under ${licence}, which may ask for more than its text`];
   }
   return holdsLicence(licence, texts) ? [] : [withoutText(part)];

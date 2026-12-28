@@ -47,7 +47,7 @@ const COPYRIGHT = /[Cc]opyright (?:\([cC]\)|©|\d{4}|[A-Z])/;
 
 // A licence, by its name or by words of its text, which makes a comment a licence notice too
 const LICENCE =
-  /\b(?:MIT|ISC|BSD|Apache|Zlib|MPL)\b[^.]{0,20}\blicen[cs]ed?\b|licen[cs]ed under|permission is hereby granted|permission to use, copy|are permitted provided|you can redistribute it|subject to the terms|above copyright notice|the software is provided/i;
+  /\b(?:MIT|ISC|BSD|Apache|Zlib|MPL)\b[^.]{0,20}\blicen[cs]ed?\b|licen[cs]ed under|permission is (?:hereby )?granted|permission to use, copy|are permitted provided|you can redistribute it|subject to the terms|above copyright notice|the software is provided/i;
 
 // The words by which a comment says that its code was made by somebody else: `a port of`,
 // `derived from`, `copied from`

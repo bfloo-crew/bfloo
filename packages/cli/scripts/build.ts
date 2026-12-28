@@ -145,8 +145,9 @@ function makeBinary(
   const packages = packagesOf(bundleList, folder);
 
   // 3. Their licence texts, with Bun's and Bfloo's own, in the file that goes in too. Bun's are for
-  // one version of it: another one that goes in, which is the Bun running this unless the call names
-  // an executable, still makes a binary, but the person building it is told
+  // one version of it: when the Bun running this goes in and is another, the binary is still made,
+  // but the person building it is told. An executable the call names isn't asked, as it can be for
+  // another platform: the release workflow asks the binary made of it
   const bun = Licences_BunSchema.parse(JSON.parse(read(join(PACKAGE_DIR, 'licences', 'bun.json'))));
   if (executable === undefined && bun.itself.version !== Bun.version) {
     console.error(

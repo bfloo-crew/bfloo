@@ -208,6 +208,22 @@ describe('holdsLicence', () => {
     { licence: 'MIT and Apache 2.0', texts: [MIT], holds: false },
     { licence: 'MIT and Apache 2.0', texts: [MIT, ...OWN.texts], holds: true },
     { licence: '(MIT or Apache 2.0) and ISC', texts: ['Permission to use, copy'], holds: false },
+    { licence: '(MIT or Apache 2.0) and ISC', texts: [MIT], holds: false },
+    {
+      licence: '(MIT or Apache 2.0) and ISC',
+      texts: [MIT, 'Permission to use, copy'],
+      holds: true
+    },
+    { licence: '((MIT or ISC) and zlib) or MPL 2.0', texts: [MIT], holds: false },
+    { licence: 'MIT and zlib', texts: [MIT], holds: false },
+    { licence: 'MIT / zlib', texts: [MIT], holds: false },
+    {
+      licence: 'zlib',
+      texts: ['2. Altered source versions must be plainly marked as such'],
+      holds: true
+    },
+    { licence: 'LGPL 2', texts: ['under the GNU Library General Public License'], holds: false },
+    { licence: 'MPL 2.0', texts: ['subject to the Mozilla Public License, v. 2.0'], holds: false },
     { licence: 'a licence not known here', texts: ['its text'], holds: true },
     { licence: 'a licence not known here', texts: [], holds: false }
   ])('says $holds for $licence with $texts', ({ licence, texts, holds }) => {
@@ -355,6 +371,7 @@ describe('programLicences', () => {
       npmFolder('fine', 'ISC', { LICENSE: 'Permission to use, copy' }),
       npmFolder('copyleft', 'GPL-3.0-only', { LICENSE: MIT }),
       npmFolder('several', 'MIT AND GPL-3.0-only', { LICENSE: MIT }),
+      npmFolder('ticked', '✓', { LICENSE: MIT }),
       folder({ 'package.json': '{ "name": "silent", "version": "1.2.3" }', LICENSE: MIT }),
       folder({
         'package.json': '{ "name": "old", "version": "1.2.3", "license": { "type": "MIT" } }',
@@ -368,6 +385,7 @@ describe('programLicences', () => {
         'pointing 1.2.3 (MIT) holds no licence text, in a file or in its README',
         'copyleft 1.2.3 is under GPL 3.0-only, which may ask for more than its text',
         'several 1.2.3 is under MIT and GPL 3.0-only, which may ask for more than its text',
+        'ticked 1.2.3 is under ✓, which may ask for more than its text',
         'silent 1.2.3 names no licence in its package.json',
         'old 1.2.3 names no licence in its package.json'
       ]
@@ -380,13 +398,14 @@ describe('programLicences', () => {
     });
   });
 
-  test.each([{ license: 'MIT OR GPL-3.0-only' }, { license: 'MIT AND ISC' }])(
-    'takes a package under $license, as nothing it asks for is missing',
-    ({ license }) => {
-      const LICENSE = `${MIT}\n\nPermission to use, copy`;
-      const made = programLicences(OWN, BUN, [npmFolder('pg', license, { LICENSE })]);
+  test.each([
+    { license: 'MIT OR GPL-3.0-only' },
+    { license: 'MIT AND ISC' },
+    { license: '(MIT OR GPL-3.0-only) AND ISC' }
+  ])('takes a package under $license, as nothing it asks for is missing', ({ license }) => {
+    const LICENSE = `${MIT}\n\nPermission to use, copy`;
+    const made = programLicences(OWN, BUN, [npmFolder('pg', license, { LICENSE })]);
 
-      expect(made).toHaveProperty('licences.packages.0.name', 'pg');
-    }
-  );
+    expect(made).toHaveProperty('licences.packages.0.name', 'pg');
+  });
 });

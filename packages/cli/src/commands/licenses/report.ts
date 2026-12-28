@@ -4,7 +4,7 @@
 
 import type { z } from 'zod';
 
-import { asCommand, asName, joinedWords, say } from '@bfloo/words';
+import { asCommand, asName, say } from '@bfloo/words';
 
 import { CHANGED_BUN_DOCS } from '../../licences/constants.ts';
 import type { Licences_PartSchema, Licences_Schema } from '../../licences/schema.ts';
@@ -41,10 +41,14 @@ function commonLicences(parts: readonly z.infer<typeof Licences_PartSchema>[]): 
     if (name !== '') counts.set(name, (counts.get(name) ?? 0) + 1);
   }
 
-  // 2. The most common of them
+  // 2. The most common of them, listed as a sentence does, the words of each name on one line
   const names = [...counts].toSorted(([, a], [, b]) => b - a).map(([name]) => name);
   const rest = names.length > COMMON_LICENCES ? ['others'] : [];
-  return joinedWords([...names.slice(0, COMMON_LICENCES), ...rest]);
+  const listed = [...names.slice(0, COMMON_LICENCES), ...rest];
+  return listed.flatMap((name, index) => {
+    if (index === 0) return [asTogether(name)];
+    return [index === listed.length - 1 ? ' and ' : ', ', asTogether(name)];
+  });
 }
 
 // Bun as a root of the list, with a row for each part whose licence asks for more than its text,
@@ -72,7 +76,8 @@ function partLines(
   const heading: Line = [
     asName(name),
     ...(version === undefined ? [] : [asDim(` ${version}`)]),
-    ` · ${licence}`,
+    ' · ',
+    asTogether(licence),
     ...(asks === undefined ? [' · ', urlLink(source)] : [])
   ];
 

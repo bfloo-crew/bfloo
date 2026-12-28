@@ -202,6 +202,17 @@ describe('renderLicences', () => {
     );
   });
 
+  // Each width is one where a line would end inside `Apache 2.0`
+  test.each([
+    { place: 'the list', width: 34 },
+    { place: 'the line above the texts', width: 28 }
+  ])('never breaks a licence’s name on a narrow terminal, in $place', ({ width }) => {
+    const text = render(renderLicences(INSIDE, true), 0, width);
+
+    expect(text).toContain('Apache 2.0');
+    expect(text).not.toContain('Apache\n');
+  });
+
   test('throws for a part whose text is not there, naming both', () => {
     const { mit: _, ...others } = TEXTS;
     const broken = { ...INSIDE, texts: others };

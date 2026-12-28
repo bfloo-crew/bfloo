@@ -225,7 +225,8 @@ describe('sourceNotices', () => {
     { comment: '// Vendored: minimatch (v26.3.0, ISC license), unmodified.' },
     { comment: '// acorn, Copyright (C) 2012-2022 by various contributors' },
     { comment: '// Licensed under the terms of a file elsewhere' },
-    { comment: '// Copying, with or without modification, are permitted provided' }
+    { comment: '// Copying, with or without modification, are permitted provided' },
+    { comment: '// Permission is granted to anyone to use this software for any purpose' }
   ])('takes $comment', ({ comment }) => {
     expect(sourceNotices([['a.js', `${comment}\nlet a;\n`]])).toEqual([
       `In a.js:\n\n${comment.slice(3)}`

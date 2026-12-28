@@ -79,6 +79,16 @@ describe('licences/bun.json', () => {
     );
   });
 
+  test('says for libjpeg-turbo what its licence asks for, as manual/cli/licenses.md does', () => {
+    const manual = readFileSync(join(PACKAGE, '../../manual/cli/licenses.md'), 'utf8');
+    const said = 'this software is based in part on the work of the Independent JPEG Group.';
+
+    expect(bun.parts.find(({ name }) => name === 'libjpeg-turbo')?.note?.toLowerCase()).toStartWith(
+      said.toLowerCase()
+    );
+    expect(manual.replace(/\s+/g, ' ')).toContain(said);
+  });
+
   test('links the source of each of those at a version, not of whatever is newest', () => {
     const newest = bun.parts
       .filter(({ asks, source, version }) => {
