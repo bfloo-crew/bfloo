@@ -48,7 +48,7 @@ const REPOSITORY_DIR = join(PACKAGE_DIR, '..', '..');
 const DIST = join(PACKAGE_DIR, 'dist');
 
 // The name `bfloo` has in dist, and the one Bun may give it on Windows: only the dist build uses
-// these names, an `--outfile` build removes just the path it was given
+// these names, an `--outfile` build removes just the path it was given and the `.map` beside it
 const DIST_NAMES = ['bfloo', 'bfloo.exe'];
 
 // Compiles the CLI as `options` ask, and returns the exit code the script ends with: that of

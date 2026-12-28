@@ -1,9 +1,10 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
 // `bfloo env`, `bfloo init` from a pipe, every licence text `bfloo licenses` has inside, with the
 // release workflow's check of them, a review that passes and a gate that blocks, a run ended by a
-// signal, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour, and
-// the build script's `--version`, `--outfile`, `--target` and `--compile-executable-path`, with a
-// wrong call, a failed compile and a package without a licence text ended as they should
+// signal, a folder's `.env` and `bunfig.toml` and a script named in the environment kept out, each
+// beside plain Bun's behaviour, and the build script's `--version`, `--outfile`, `--target` and
+// `--compile-executable-path`, with a crash that names its source, and a wrong call, a failed
+// compile and a package without a licence text ended as they should
 
 import { Glob } from 'bun';
 import { describe, expect, onTestFinished, test } from 'bun:test';
@@ -1185,28 +1186,38 @@ describe('a bunfig.toml in the folder', () => {
   });
 });
 
-// The ways a variable in the environment names a script for Bun to run before the program, or a
-// debugger for it to wait on. The scripts leave a file named `ran`
+// The ways a variable in the environment names a script for Bun to run before the program
 const LOADERS = [
-  { way: '--preload in BUN_OPTIONS', env: { BUN_OPTIONS: '--preload=./preload.ts' } },
-  { way: '--require in BUN_OPTIONS', env: { BUN_OPTIONS: '--require=./preload.ts' } },
-  { way: '--import in BUN_OPTIONS', env: { BUN_OPTIONS: '--import=./preload.ts' } },
-  { way: 'a bunfig.toml named in BUN_OPTIONS', env: { BUN_OPTIONS: '--config=./bunfig.toml' } }
+  { way: '--preload in BUN_OPTIONS', env: { BUN_OPTIONS: '--preload=./script.ts' } },
+  { way: '--require in BUN_OPTIONS', env: { BUN_OPTIONS: '--require=./script.ts' } },
+  { way: '--import in BUN_OPTIONS', env: { BUN_OPTIONS: '--import=./script.ts' } },
+  { way: 'a config named in BUN_OPTIONS', env: { BUN_OPTIONS: '--config=./named.toml' } }
 ];
 
-describe('a script named in the environment', () => {
-  // The positive control: plain Bun runs the script, so each trap works
-  test.each(LOADERS)('runs in plain bun: $way', async ({ env }) => {
-    const folder = trap();
-    writeFileSync(join(folder, 'program.ts'), 'console.log(1);\n');
+// A folder with that script, which leaves a file named `ran`, the config that preloads it, under a
+// name Bun doesn't look for by itself, and a program for plain Bun
+function namedScript(): string {
+  const folder = tempFolder();
+  writeFileSync(join(folder, 'script.ts'), "await Bun.write('ran', '');\n");
+  writeFileSync(join(folder, 'named.toml'), 'preload = ["./script.ts"]\n');
+  writeFileSync(join(folder, 'program.ts'), 'console.log(1);\n');
+  return folder;
+}
 
+describe('a script named in the environment', () => {
+  // The positive control: plain Bun runs the script when the variable names it, and only then
+  test.each(LOADERS)('runs in plain bun: $way', async ({ env }) => {
+    const folder = namedScript();
+
+    await runProcess([process.execPath, './program.ts'], { cwd: folder });
+    const ranUnnamed = existsSync(join(folder, 'ran'));
     await runProcess([process.execPath, './program.ts'], { cwd: folder, env });
 
-    expect(existsSync(join(folder, 'ran'))).toBe(true);
+    expect([ranUnnamed, existsSync(join(folder, 'ran'))]).toEqual([false, true]);
   });
 
   test.each(LOADERS)('never runs in the compiled bfloo, which stops: $way', async ({ env }) => {
-    const folder = trap();
+    const folder = namedScript();
 
     const run = await runBfloo(['--version'], { cwd: folder, env });
 
@@ -1223,5 +1234,16 @@ describe('a script named in the environment', () => {
 
     expect(run).toMatchObject({ exitCode: 1, signal: null, stdout: '' });
     expect(run.stderr).toContain('BUN_INSPECT cannot be used');
+  });
+
+  // The variable an editor's terminal sets for every program started in it
+  test("leaves the run as it is, with one line of Bun's on stderr, for an editor's debugger", async () => {
+    const run = await runBfloo(['--version'], {
+      cwd: tempFolder(),
+      env: { BUN_INSPECT_CONNECT_TO: 'ws://127.0.0.1:0/debugger' }
+    });
+
+    expect(run).toMatchObject({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n' });
+    expect(run.stderr).toMatch(/^warn: BUN_INSPECT_CONNECT_TO is ignored [^\n]*\n$/);
   });
 });

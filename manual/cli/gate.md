@@ -1260,13 +1260,13 @@ every name starting with `PG` and a capital letter), and with the throwaway's ad
 
 ## Exit codes
 
-| Code | When                                                                                                                                          |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The gate was made and passes.                                                                                                                 |
-| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone. |
-| `2`  | The call is wrong, as listed below.                                                                                                           |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                  |
-| `4`  | The gate could not be made. The reason is said on stderr.                                                                                     |
+| Code | When                                                                                                                                                                                                                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The gate was made and passes.                                                                                                                                                                                                         |
+| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. With no report, a variable of Bun's made it [stop before it started](how-it-works.md#what-the-bfloo-cli-never-does). |
+| `2`  | The call is wrong, as listed below.                                                                                                                                                                                                   |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                          |
+| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                                                             |
 
 The call is wrong (`2`) when:
 

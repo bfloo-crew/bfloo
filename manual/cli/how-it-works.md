@@ -440,12 +440,20 @@ costs the target.
 - The binary does not load the `.env` or `bunfig.toml` of the folder it runs in. A variable
   reaches the Bfloo CLI only from your shell, or from the `.env` files your config names in
   `env_files`.
-- `bfloo` runs no code but its own in its process. It is built on Bun, which reads variables such as
-  `BUN_OPTIONS`. When one of them names a script to load, or `BUN_INSPECT` asks for a debugger,
-  `bfloo` stops before it does anything, with Bun's own message and exit code `1`. `BUN_BE_BUN=1` is
-  not covered: it makes the file act as Bun, and no `bfloo` command runs at all. In a terminal of VS
-  Code with Bun's extension, a line that starts with `warn: BUN_INSPECT_CONNECT_TO is ignored` may
-  stand above the output, on stderr: the run is not affected.
+- It runs no script that a variable of Bun's names. `bfloo` is built on Bun, which reads variables
+  such as `BUN_OPTIONS`. When one of them names a script to load, or `BUN_INSPECT` asks for a
+  debugger, `bfloo` stops before it does anything, with Bun's own message and exit code `1`.
+
+  Two cases it cannot stop, as Bun answers before `bfloo` starts: `BUN_BE_BUN=1` makes the file act
+  as Bun, and a `BUN_OPTIONS` that asks for Bun's version or help prints that and ends with `0`, so a
+  gate that never ran would look passed. The GitHub Action fails then, as no record was written. In
+  a pipeline of your own whose variables others can set, start it as
+  `env -u BUN_OPTIONS -u BUN_BE_BUN bfloo gate …`.
+
+  In a terminal of VS Code with Bun's extension, a line that starts with
+  `warn: BUN_INSPECT_CONNECT_TO is ignored` may stand above the output, on stderr: the run is not
+  affected.
+
 - It ignores your `PG*` variables (`PGHOST`, `PGPASSWORD`, `PGOPTIONS` and the rest), and does not
   pass them on to your commands.
 
