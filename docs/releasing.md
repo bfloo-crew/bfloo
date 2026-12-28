@@ -141,11 +141,12 @@ the changelog's section of that version, and every job compares against the same
   `ubuntu-24.04`, `ubuntu-24.04-arm`) and rebuilds nothing. It downloads the files, recomputes the
   digest of `SHA256SUMS` and stops when it differs from `sums_digest`, installs with the release's
   own `install.sh` from a local folder, and checks that `bfloo --version` prints the version, that
-  `--help` works and that `bfloo init --yes` works in an empty folder. On macOS it checks that the
-  installed file has no `com.apple.quarantine` mark and that `codesign --verify --strict` accepts
-  it. On Linux it runs the binary in an `almalinux:8` container (glibc 2.28, the oldest mainstream
-  distribution still supported, pinned by its digest), because the runner's own glibc is newer
-  and would pass a binary that needs it. On `linux-x64` it also runs the binary under `qemu-user`
+  `--help` works, that `bfloo licenses --full` prints the licence texts and they are for the Bun
+  inside the binary (as of 2026-12-28), and that `bfloo init --yes` works in an empty folder. On
+  macOS it checks that the installed file has no `com.apple.quarantine` mark and that
+  `codesign --verify --strict` accepts it. On Linux it runs the binary in an `almalinux:8`
+  container (glibc 2.28, the oldest mainstream distribution still supported, pinned by its digest),
+  because the runner's own glibc is newer and would pass a binary that needs it. On `linux-x64` it also runs the binary under `qemu-user`
   as a Nehalem CPU (SSE4.2, no AVX2) and a Haswell CPU, which must print the version, and as a
   Penryn CPU (no SSE4.2), which must fail: that last run is the proof the model restricts the CPU
   and the two passes mean something. The x64 binary needs a CPU with SSE4.2 (Intel since 2008, AMD since 2011).

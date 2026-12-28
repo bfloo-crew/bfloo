@@ -1,9 +1,9 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
-// `bfloo env`, `bfloo init` from a pipe, every licence text `bfloo licenses` has inside, a review that
-// passes and a gate that blocks, a run ended by a signal, and a folder's `.env` and `bunfig.toml`
-// kept out, each beside plain Bun's behaviour, and the build script's `--version`, `--outfile`,
-// `--target` and `--compile-executable-path`, with a wrong call, a failed compile and a package
-// without a licence text ended as they should
+// `bfloo env`, `bfloo init` from a pipe, every licence text `bfloo licenses` has inside, with the
+// release workflow's check of them, a review that passes and a gate that blocks, a run ended by a
+// signal, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour, and
+// the build script's `--version`, `--outfile`, `--target` and `--compile-executable-path`, with a
+// wrong call, a failed compile and a package without a licence text ended as they should
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import {
@@ -18,6 +18,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 
 import { errorCode } from '@bfloo/error-code';
 import {
@@ -526,6 +527,24 @@ function licenceAt(path: string): string {
   return `${readFileSync(join(import.meta.dirname, '..', path), 'utf8').trimEnd()}\n`;
 }
 
+// What is read here of the release workflow: the steps of the job that runs each platform's binary
+const ReleaseWorkflow_Schema = z.object({
+  jobs: z.object({
+    verify: z.object({
+      steps: z.array(z.object({ name: z.string().optional(), run: z.string().optional() }))
+    })
+  })
+});
+
+// The script of a step of that job, by the step's name
+function releaseStep(name: string): string {
+  const file = join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'release.yml');
+  const { jobs } = ReleaseWorkflow_Schema.parse(Bun.YAML.parse(readFileSync(file, 'utf8')));
+  const step = jobs.verify.steps.find((one) => one.name === name);
+  if (step?.run === undefined) throw new Error(`release.yml runs nothing named "${name}"`);
+  return step.run;
+}
+
 describe('bfloo licenses', () => {
   test('writes every text of Bfloo and of all that is inside through a pipe, to the letter', async () => {
     const run = await runBfloo(['licenses', '--full'], { cwd: tempFolder() });
@@ -559,6 +578,22 @@ describe('bfloo licenses', () => {
     ]);
     // The last text of all, whose end is the end of what was written
     expect(inside.at(-1)).toEndWith(`\n\n${licenceAt('node_modules/zod/LICENSE')}`);
+  });
+
+  // The workflow looks for a line of this output, and runs only for a release: a line worded
+  // another way fails here first
+  test('passes the check the release workflow makes of its texts', async () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bin'));
+    symlinkSync(bflooBinary(), join(folder, 'bin', 'bfloo'));
+
+    const script = releaseStep('The binary prints its licence texts, for the Bun inside it');
+    const run = await runProcess(['bash', '-c', script], {
+      cwd: folder,
+      env: { RUNNER_TEMP: folder }
+    });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });
   });
 
   test('says from source that only a built bfloo has them, with exit code 1', async () => {

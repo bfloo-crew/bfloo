@@ -2,10 +2,15 @@
 // parts of its shape the rules do not say: the jobs it has, that it holds no copy of the release
 // table, how publish makes the release (a draft first, made public last), the checks on the Bun and
 // rcodesign it downloads, the pinned image of the old-glibc check, and the steps whose work the
-// rules cannot see (the digest comparison, the final release's gates, each platform's own checks)
+// rules cannot see (the digest comparison, the final release's gates, each platform's own checks).
+// The check of the binary's licence texts is run too, over stand-ins for a binary it must refuse;
+// the CLI's main.binary.spec.ts runs it on the real one
 
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { runProcess, tempFolder } from '@bfloo/test-harness';
 
 import { RELEASE_TARGETS } from './release-targets.ts';
 import { releaseWorkflowProblems } from './release-workflow.ts';
@@ -76,6 +81,29 @@ function rcodesignStep() {
     sha256: String(env.RCODESIGN_SHA256),
     script: String(step.run)
   };
+}
+
+// Runs the verify job's check of the licence texts with bash, over a stand-in for the installed
+// `bfloo` that has the Bun 1.4.5 inside and answers `licenses --full` with the shell command given
+async function checkLicences(answer: string) {
+  // 1. The stand-in, where the install step puts the real one
+  const folder = tempFolder();
+  mkdirSync(join(folder, 'bin'));
+  const bfloo = [
+    '#!/bin/sh',
+    'case "$BUN_BE_BUN $*" in',
+    '  "1 --version") echo 1.4.5 ;;',
+    `  " licenses --full") ${answer} ;;`,
+    'esac'
+  ].join('\n');
+  writeFileSync(join(folder, 'bin', 'bfloo'), bfloo, { mode: 0o755 });
+
+  // 2. The run, with the one variable the step reads
+  const step = stepNamed('verify', 'The binary prints its licence texts, for the Bun inside it');
+  return runProcess(['bash', '-c', String(step.run)], {
+    cwd: folder,
+    env: { RUNNER_TEMP: folder }
+  });
 }
 
 describe('.github/workflows/release.yml', () => {
@@ -221,6 +249,20 @@ describe('.github/workflows/release.yml', () => {
     expect(scriptCalling('verify', 'install.sh')).toContain('--version "$TAG"');
     expect(scriptCalling('verify', '--help')).toContain('--help');
     expect(scriptCalling('verify', 'init --yes')).toContain('bfloo" init --yes');
+  });
+
+  test.each([
+    {
+      binary: 'whose licence texts are for another Bun than the one inside',
+      answer:
+        'echo "Bun 1.4.4 · MIT · https://github.com/oven-sh/bun/tree/bun-v1.4.4"; echo "MIT License"',
+      stdout: '::error::The licence texts are not for Bun 1.4.5, which is inside.\n'
+    },
+    { binary: 'that has no licence texts', answer: 'exit 1', stdout: '' }
+  ])('refuses a binary $binary', async ({ answer, stdout }) => {
+    const run = await checkLicences(answer);
+
+    expect(run).toEqual({ exitCode: 1, signal: null, stdout, stderr: '' });
   });
 
   test('checks a macOS binary for quarantine and its signature', () => {
