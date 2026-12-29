@@ -215,6 +215,13 @@ jobs:
               echo "::error::$asset must hold the one file bfloo."
               exit 1
             fi
+            # The largest was 45 MB on 2026-12-29, with Bun's own command line left out of the
+            # binary (`--trim`), and 77 MB with it
+            megabytes=$(( $(wc -c < "release/$asset") / 1048576 ))
+            if [ "$megabytes" -ge 50 ]; then
+              echo "::error::$asset is $megabytes MB, and an archive must stay under 50."
+              exit 1
+            fi
           done 3< "$RUNNER_TEMP/targets.tsv"
           cp install.sh release/install.sh
           cd release
@@ -320,6 +327,16 @@ jobs:
           bun=$(BUN_BE_BUN=1 "$RUNNER_TEMP/bin/bfloo" --version)
           if ! grep -Fxq "Bun $bun · MIT · https://github.com/oven-sh/bun/tree/bun-v$bun" "$texts"; then
             echo "::error::The licence texts are not for Bun $bun, which is inside."
+            exit 1
+          fi
+
+      # Bun's own command line is left out of the binary, so nobody can make it run other code as
+      # that Bun: asked to, it ends with an error. Only its version is still said, as above
+      - name: The binary does not act as the Bun inside it
+        run: |
+          set -euo pipefail
+          if BUN_BE_BUN=1 "$RUNNER_TEMP/bin/bfloo" -e '0' > /dev/null 2>&1; then
+            echo "::error::The binary ran as Bun, so Bun's command line is inside."
             exit 1
           fi
 

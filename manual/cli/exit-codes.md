@@ -26,6 +26,10 @@ stops the install or migrate command it was running, with everything that comman
 ends on these signals itself, also when the program that started it had set them to be ignored, as
 `nohup` does with `SIGHUP`.
 
+One more number is not the Bfloo CLI's own: `70`, from the Bun it is built on, when `BUN_BE_BUN=1` is
+set. No command ran then
+([what the Bfloo CLI never does](how-it-works.md#what-the-bfloo-cli-never-does)).
+
 > **Note:** With `--json`, a wrong call is a [problem](json.md#problems) in the document on stdout,
 > and still ends with `2`: an `unknown_command`, an `unknown_environment` or `unknown_database` for
 > an `--env` or `--db` the config lacks, and an `invalid_option` for the rest. Only a crash (`3`) is

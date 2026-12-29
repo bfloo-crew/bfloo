@@ -301,7 +301,10 @@ You need access to the repository's source, and Bun 1.5.0.
    bun run build
    ```
 
-   The binary is `packages/cli/dist/bfloo`.
+   The binary is `packages/cli/dist/bfloo`. With a Bun that Bun didn't publish, such as the one of
+   Homebrew's own formula, the build says that Bun's command line cannot be left out: every command
+   of `bfloo` does the same, but the binary is about twice as big, and
+   [acts as Bun where `BUN_BE_BUN=1` is set](how-it-works.md#what-the-bfloo-cli-never-does).
 
 4. Put it on your `PATH`. This links it into `~/.local/bin`, so a later build is picked up with no
    copy:
